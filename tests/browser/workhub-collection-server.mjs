@@ -14,14 +14,15 @@ import{createEditDrafts,EditDraftsProvider}from'./apps/workhub/src/app/edit-draf
 import{createPendingRequests,PendingRequestsProvider,recoveryScope}from'./apps/workhub/src/app/pending-requests';
 const clone=value=>structuredClone(value),memory=createEditDrafts(),pending=createPendingRequests();
 const members=['담당교사','검토교사','다른학교 교사','공동교사','관리교사'].map((name,index)=>({id:'member-'+index,userId:'user-'+index,schoolId:index===2?'school-other':'school',name,role:'calendar_manager',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]}));
-const policy={extensions:window.initial==='xlsx'?['hwpx','xlsx']:['hwpx'],maxFileBytes:1024*1024,maxFiles:3},state={request:null,unit:null,draft:null,submissions:[],reviews:[],supplements:[],withdrawals:[]},receipts=new Map(),uploads=new Map(),gates=[];
+const policy={extensions:['xlsx','lifecycle'].includes(window.initial)?['hwpx','xlsx']:['hwpx'],maxFileBytes:1024*1024,maxFiles:3},state={request:null,unit:null,draft:null,submissions:[],reviews:[],supplements:[],withdrawals:[]},receipts=new Map(),uploads=new Map(),gates=[];
+if(window.initial==='lifecycle'){members[1].role='teacher';members[1].name='일반교사';}
 window.mode='normal';window.fileMode='ready';window.calls=[];window.uploadCalls=[];window.applied=0;window.release=()=>{while(gates.length)gates.shift()()};
 const wait=()=>new Promise(resolve=>gates.push(resolve));const now='2026-10-15T08:00:00Z';
 function seed(){state.request={id:'request-1',schoolId:'school',managerMemberId:'member-0',status:'published',version:2,publishedAt:now,title:'서버 수합',instructions:'안내',dueDate:'2026-10-31',reviewMode:'required',reviewerMemberId:'member-1',textLabel:'',textRequired:false,numberLabel:'',numberRequired:false,units:[{label:'담당교사',responsibleMemberId:'member-0',contributorMemberIds:[]}],fileCollection:{policy:{...policy,maxFiles:1},required:true,templates:[]}};state.unit={id:'unit-1',requestId:'request-1',schoolId:'school',label:'담당교사',responsibleMemberId:'member-0',members:[{id:'member-0',userId:'user-0',name:'담당교사'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''}}
 if(window.initial==='published'||window.initial==='review'||window.initial==='duplicate'||window.initial==='closed'||window.initial==='archived')seed();
 if(window.initial==='review'){const file={id:'file-seed',name:'제출.pdf',extension:'pdf',bytes:17,sha256:'a'.repeat(64)};uploads.set(file.id,{file,parent:{kind:'draft',requestId:'request-1',unitId:'unit-1',version:0},blob:new Blob(['%PDF-1.7\\nresult']),state:'ready'});state.draft={id:'draft-1',unitId:'unit-1',lastEditorMemberId:'member-0',version:1,text:'',number:null,files:[file]};state.unit.currentSubmissionId='submission-1';state.submissions=[{id:'submission-1',unitId:'unit-1',revision:1,submittedBy:'member-0',receiptAt:now,receiptDate:'2026-10-15',dueSnapshot:'2026-10-31',initiallyLate:false,correctionReason:'',previousSubmissionId:null,reviewMode:'required',requestKey:'seed',text:'',number:null,files:[file]}]}
 if(window.initial==='duplicate')members[1].name='담당교사';
-window.operationPhase=window.initial;window.state=state;window.members=members;window.draftCalls=0;window.pendingCount=()=>pending.count();
+window.operationPhase=window.initial==='lifecycle'?'open':window.initial;window.state=state;window.members=members;window.draftCalls=0;window.pendingCount=()=>pending.count();window.operationVersion=1;window.operationCalls=[];
 const server={
 async readiness(){return window.readinessReason?{available:false,reason:window.readinessReason,policy:null}:window.initial==='missing'?{available:false,reason:'database_missing',policy:null}:{available:true,reason:'ready',policy}},
 async list(member,cursor){if(member==='member-2')return{items:[],nextCursor:null};return{items:state.request?[clone(state.request)]:[],nextCursor:null}},
@@ -30,20 +31,24 @@ async draft(){window.draftCalls++;if(window.mode==='draft-denied')throw new Coll
 async mutate(member,command,key){window.calls.push(clone({member,command,key}));if(window.mode==='delay')await wait();if(window.mode==='idempotency-conflict')throw new CollectionServerError('IDEMPOTENCY_CONFLICT','private-trace');if(window.mode==='not-ready')throw new CollectionServerError('NOT_READY','private-trace');if(receipts.has(key)){if(window.mode==='unknown-always')throw new CollectionServerError('RESULT_UNKNOWN','secret-trace');return clone(receipts.get(key));}if(window.mode==='conflict'){window.mode='normal';state.request={...state.request,version:state.request.version+1,instructions:'다른 교사의 최신 안내'};throw new CollectionServerError('CONFLICT','version');}let version=1,id='request-1';
 if(command.kind==='create'){state.request={...clone(command.input),id,schoolId:'school',managerMemberId:member,status:'draft',version:1,publishedAt:null};}
 if(command.kind==='update'){if(command.expectedVersion!==state.request.version)throw new CollectionServerError('CONFLICT','version');state.request={...state.request,...clone(command.input),version:state.request.version+1};version=state.request.version;}
-if(command.kind==='publish'){state.request={...state.request,status:'published',publishedAt:now,version:state.request.version+1};state.unit={id:'unit-1',requestId:'request-1',schoolId:'school',label:state.request.units[0].label,responsibleMemberId:state.request.units[0].responsibleMemberId,members:[{id:'member-0',userId:'user-0',name:'담당교사'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''};version=state.request.version;}
+if(command.kind==='publish'){state.request={...state.request,status:'published',publishedAt:now,version:state.request.version+1};const source=state.request.units[0];state.unit={id:'unit-1',requestId:'request-1',schoolId:'school',label:source.label,responsibleMemberId:source.responsibleMemberId,members:members.filter(m=>[source.responsibleMemberId,...source.contributorMemberIds].includes(m.id)).map(({id,userId,name})=>({id,userId,name})),version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''};version=state.request.version;}
 if(command.kind==='save_draft'){if(command.expectedVersion!==(state.draft?.version??0))throw new CollectionServerError('CONFLICT','version');state.draft={...clone(command.input),id:'draft-1',unitId:command.unitId,lastEditorMemberId:member,version:(state.draft?.version??0)+1};id=state.draft.id;version=state.draft.version;}
-if(command.kind==='submit'){if(state.submissions.length&&!command.reason.trim())throw new CollectionServerError('INVALID_INPUT','reason');id='submission-'+(state.submissions.length+1);const submission={...clone(state.draft),id,unitId:command.unitId,revision:state.submissions.length+1,submittedBy:member,receiptAt:now,receiptDate:'2026-10-15',dueSnapshot:state.request.dueDate,initiallyLate:false,correctionReason:command.reason,previousSubmissionId:state.unit.currentSubmissionId,reviewMode:state.request.reviewMode,requestKey:key};state.submissions.push(submission);state.unit={...state.unit,version:state.unit.version+1,currentSubmissionId:id,effectiveSubmissionId:state.request.reviewMode==='none'?id:state.unit.effectiveSubmissionId};if(command.correctionRequestId){const supplement=state.supplements.find(value=>value.id===command.correctionRequestId);if(supplement){supplement.fulfilledSubmissionId=id;supplement.fulfilledAt=now;}}version=submission.revision;}
+if(command.kind==='submit'){if(state.submissions.length&&!command.reason.trim())throw new CollectionServerError('INVALID_INPUT','reason');id='submission-'+(state.submissions.length+1);const submission={text:state.draft.text,number:state.draft.number,files:clone(state.draft.files??[]),id,unitId:command.unitId,revision:state.submissions.length+1,submittedBy:member,receiptAt:now,receiptDate:'2026-10-15',dueSnapshot:state.request.dueDate,initiallyLate:false,correctionReason:command.reason,previousSubmissionId:state.unit.currentSubmissionId,reviewMode:state.request.reviewMode,requestKey:key};state.submissions.push(submission);state.unit={...state.unit,version:state.unit.version+1,currentSubmissionId:id,effectiveSubmissionId:state.request.reviewMode==='none'?id:state.unit.effectiveSubmissionId};if(command.correctionRequestId){const supplement=state.supplements.find(value=>value.id===command.correctionRequestId);if(supplement){supplement.fulfilledSubmissionId=id;supplement.fulfilledAt=now;}}version=submission.revision;}
 if(command.kind==='review'){if(command.expectedVersion!==state.unit.version||command.submissionId!==state.unit.currentSubmissionId)throw new CollectionServerError('CONFLICT','version');id='review-'+(state.reviews.length+1);state.reviews.push({id,unitId:command.unitId,submissionId:command.submissionId,reviewerMemberId:member,decision:command.decision,note:command.note,recordedAt:now});state.unit.version++;if(command.decision==='changes_requested')state.supplements.push({id:'supplement-1',unitId:command.unitId,submissionId:command.submissionId,dueDate:command.dueDate,fulfilledSubmissionId:null,fulfilledAt:null});else state.unit.effectiveSubmissionId=command.submissionId;id=state.unit.id;version=state.unit.version;}
 if(command.kind==='open_correction'){if(command.expectedVersion!==state.unit.version)throw new CollectionServerError('CONFLICT','version');state.unit.correctionUntil=command.dueDate;state.unit.correctionReason=command.reason;state.unit.version++;id=state.unit.id;version=state.unit.version;}
 if(command.kind==='withdraw'){if(command.expectedVersion!==state.unit.version||command.submissionId!==state.unit.currentSubmissionId)throw new CollectionServerError('CONFLICT','version');state.unit.withdrawnSubmissionIds.push(command.submissionId);state.withdrawals.push({id:'withdrawal-'+(state.withdrawals.length+1),unitId:command.unitId,submissionId:command.submissionId,actorMemberId:member,reason:command.reason,recordedAt:now});for(const item of state.supplements)if(item.fulfilledSubmissionId===command.submissionId){item.fulfilledSubmissionId=null;item.fulfilledAt=null;}state.unit.currentSubmissionId=state.request.reviewMode==='required'?state.unit.effectiveSubmissionId:null;if(state.request.reviewMode==='none')state.unit.effectiveSubmissionId=null;state.unit.version++;id=state.unit.id;version=state.unit.version;}
 window.applied++;const receipt={requestId:'request-1',resourceId:id,resourceVersion:version,recordedAt:now,requestKey:key};receipts.set(key,receipt);if(window.mode==='draft-after-receipt'&&command.kind==='save_draft'){window.mode='normal';state.draft={...state.draft,version:state.draft.version+1,text:'기존 메모',files:[{id:'receipt-race-file',name:'접수 후 다른 교사의 파일.pdf',extension:'pdf',bytes:23,sha256:'d'.repeat(64)}]};}if(window.mode==='unknown'||window.mode==='unknown-always'){if(window.mode==='unknown')window.mode='normal';throw new CollectionServerError('RESULT_UNKNOWN','secret-trace')}return clone(receipt)},
-async prepareUpload(member,parent,file,filePolicy,key){window.uploadCalls.push(clone({kind:'prepare',member,parent,policy:filePolicy,key}));if(window.fileMode==='prepare-delay')await wait();let found=[...uploads.values()].find(value=>value.key===key);if(!found){const id='file-'+(uploads.size+1);found={key,parent,file:{id,name:file.name,extension:file.name.split('.').at(-1).toLowerCase(),bytes:file.size,sha256:'a'.repeat(64)},blob:file,state:'awaiting_upload'};uploads.set(id,found)}return{fileId:found.file.id,bucket:'private',path:found.file.id,expiresAt:'2099-01-01T00:00:00Z',state:found.state}},
+async prepareUpload(member,parent,file,filePolicy,key){window.uploadCalls.push(clone({kind:'prepare',member,parent,policy:filePolicy,key}));if(window.fileMode==='prepare-delay')await wait();let found=[...uploads.values()].find(value=>value.key===key);if(!found){const id='file-'+(uploads.size+1),digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer()),sha256=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');found={key,parent,file:{id,name:file.name,extension:file.name.split('.').at(-1).toLowerCase(),bytes:file.size,sha256},blob:file,state:'awaiting_upload'};uploads.set(id,found)}return{fileId:found.file.id,bucket:'private',path:found.file.id,expiresAt:'2099-01-01T00:00:00Z',state:found.state}},
 async upload(member,intent,file){window.uploadCalls.push({kind:'upload',id:intent.fileId});uploads.get(intent.fileId).blob=file},
 async completeUpload(member,id,key,extension){window.uploadCalls.push({kind:'complete',id,key,extension});if(extension!==uploads.get(id).file.extension)throw Error('검사 형식 불일치');if(window.fileMode==='reject')throw new CollectionServerError('FILE_FAILED','private-trace');const entry=uploads.get(id);entry.state=window.fileMode==='pending'?'pending_verification':'ready';if(window.fileMode==='unknown'){window.fileMode='ready';throw new CollectionServerError('RESULT_UNKNOWN','private-trace')}return{fileId:id,state:entry.state,file:entry.state==='ready'?clone(entry.file):null}},
 async fileStatus(member,id){const entry=uploads.get(id);if(window.fileMode==='ready')entry.state='ready';return{fileId:id,state:entry.state,file:entry.state==='ready'?clone(entry.file):null}},
 async download(member,parent,file){window.downloadParent=clone(parent);if(window.delayDownload)await wait();return uploads.get(file.id).blob}
 };
-function App(){const[visible,setVisible]=useState(true),[actor,setActor]=useState(0),[locked,setLocked]=useState(false),[revision,setRevision]=useState(0);window.refresh=()=>setRevision(value=>value+1);window.setVisible=setVisible;window.setActor=value=>{memory.clear();memory.activate(recoveryScope(members[value]));pending.clear();setActor(value)};return <><output data-lock>{String(locked)}</output><EditDraftsProvider store={memory}><PendingRequestsProvider store={pending}>{visible&&<CollectionServerPanel server={server} operations={['closed','archived'].includes(window.initial)?{get:async()=>({requestId:'request-1',version:2,phase:window.operationPhase,dueDate:'2026-10-31',canManage:true,totals:{total:1,missing:1,submitted:0,accepted:0,changesRequested:0},units:[]} )}:undefined} member={members[actor]} members={members} date="2026-10-15" revision={revision} onNavigationLockChange={setLocked}/>}</PendingRequestsProvider></EditDraftsProvider></>}
+const lifecycleOperations={
+ async get(member){const unit=state.unit,current=unit?.currentSubmissionId,review=state.reviews.find(r=>r.submissionId===current),status=!current?'missing':unit.effectiveSubmissionId===current?'accepted':review?.decision==='changes_requested'?'changes_requested':'submitted';return {requestId:'request-1',version:window.operationVersion,phase:window.operationPhase,dueDate:state.request.dueDate,canManage:member===state.request.managerMemberId,totals:{total:1,missing:Number(status==='missing'),submitted:Number(status==='submitted'),accepted:Number(status==='accepted'),changesRequested:Number(status==='changes_requested')},units:member===state.request.managerMemberId?[{id:unit.id,label:unit.label,responsibleMemberId:unit.responsibleMemberId,version:unit.version,state:status}]:[]}},
+ async mutate(member,command,key){if(member!==state.request.managerMemberId||command.kind!=='close'||command.expectedVersion!==window.operationVersion)throw Error('예상하지 않은 수합 운영 명령');window.operationCalls.push(clone({member,command,key}));window.operationPhase='closed';window.operationVersion++;return {requestKey:key,requestId:'request-1',version:window.operationVersion,recordedAt:now}}
+};
+function App(){const[visible,setVisible]=useState(true),[actor,setActor]=useState(0),[locked,setLocked]=useState(false),[revision,setRevision]=useState(0);window.refresh=()=>setRevision(value=>value+1);window.setVisible=setVisible;window.setActor=value=>{memory.clear();memory.activate(recoveryScope(members[value]));pending.clear();setActor(value)};return <><output data-lock>{String(locked)}</output><EditDraftsProvider store={memory}><PendingRequestsProvider store={pending}>{visible&&<CollectionServerPanel server={server} operations={window.initial==='lifecycle'?lifecycleOperations:['closed','archived'].includes(window.initial)?{get:async()=>({requestId:'request-1',version:2,phase:window.operationPhase,dueDate:'2026-10-31',canManage:true,totals:{total:1,missing:1,submitted:0,accepted:0,changesRequested:0},units:[]} )}:undefined} member={members[actor]} members={members} date="2026-10-15" revision={revision} onNavigationLockChange={setLocked}/>}</PendingRequestsProvider></EditDraftsProvider></>}
 createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
 `, resolveDir: fileURLToPath(new URL('../../', import.meta.url)), loader: 'tsx' }, bundle: true, write: false, format: 'iife', jsx: 'automatic', loader: { '.css': 'text' }, define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"development"' }, logLevel: 'silent' })
 const browser = await launchBrowser(), context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true }), page = await context.newPage()
@@ -60,11 +65,97 @@ async function reset(initial = '') {
   await page.goto('http://127.0.0.1:5179/collections'); await page.evaluate(value => { window.initial = value }, initial)
   await page.addScriptTag({ content: bundle.outputFiles[0].text }); await page.getByRole('heading', { name: '문서 수합', exact: true }).waitFor(); await settle()
 }
-async function test(name, action, initial = '') { await reset(initial); try { await action() } catch (error) { console.error('실패 화면:', await page.locator('body').innerText()); throw error } results.push(name); console.log('  ✓ ' + name) }
+async function test(name, action, initial = '') { if(process.env.COLLECTION_TEST_FILTER&&!name.includes(process.env.COLLECTION_TEST_FILTER))return;await reset(initial); try { await action() } catch (error) { console.error('실패 화면:', await page.locator('body').innerText()); throw error } results.push(name); console.log('  ✓ ' + name) }
 async function createInput() { await page.getByRole('button', { name: '새 수합 만들기' }).click(); await page.getByLabel('수합 제목', { exact: true }).fill('학급 운영계획'); await page.getByLabel('제출 기한', { exact: true }).fill('2026-10-31'); await page.getByRole('checkbox', { name: '담당교사', exact: true }).check() }
 async function openRequest() { await page.getByRole('button', { name: /서버 수합/ }).click(); await page.getByRole('region', { name: '수합 상세', exact: true }).waitFor() }
 async function remount() { await page.evaluate(() => window.setVisible(false)); await settle(); await page.evaluate(() => window.setVisible(true)); await page.getByRole('heading', { name: '문서 수합', exact: true }).waitFor(); await settle() }
+function unzipStored(bytes) {
+  const entries=[];let offset=0
+  while(offset+30<=bytes.length&&bytes.readUInt32LE(offset)===0x04034b50){
+    assert.equal(bytes.readUInt16LE(offset+8),0)
+    const size=bytes.readUInt32LE(offset+18),names=bytes.readUInt16LE(offset+26),extra=bytes.readUInt16LE(offset+28),start=offset+30+names+extra
+    entries.push({name:bytes.subarray(offset+30,offset+30+names).toString('utf8'),bytes:bytes.subarray(start,start+size)});offset=start+size
+  }
+  assert.equal(bytes.readUInt32LE(offset),0x02014b50);assert.equal(bytes.readUInt16LE(bytes.length-12),entries.length)
+  return entries
+}
 try {
+
+  await test('담당자와 일반 교사가 HWPX·XLSX 양식부터 마감 후 보완·재제출·완료본 ZIP까지 같은 수합을 끝낸다',async()=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const waitIdle=()=>page.waitForFunction(()=>document.querySelector('[data-lock]')?.textContent==='false')
+    const targetTitle='학급 운영 자료 연속 수합'
+    const templates=[file('학급 운영계획 양식.hwpx'),file('학급 예산 양식.xlsx')]
+    const firstFiles=[file('일반교사 운영계획.hwpx'),file('일반교사 예산 초안.xlsx')]
+    const corrected=file('일반교사 예산 보완.xlsx')
+    const actor=async value=>{await waitIdle();await page.evaluate(value=>window.setActor(value),value);await page.getByRole('button',{name:new RegExp(targetTitle)}).click();await page.getByRole('region',{name:'수합 상세',exact:true}).waitFor();await waitIdle()}
+    await button('새 수합 만들기').click()
+    await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles(templates)
+    await page.getByLabel('수합 제목',{exact:true}).fill(targetTitle)
+    await page.getByLabel('제출 기한',{exact:true}).fill('2026-10-31')
+    await page.getByLabel('안내 내용',{exact:true}).fill('운영계획과 예산을 양식에 맞춰 작성해 주세요.')
+    await page.getByRole('checkbox',{name:'일반교사',exact:true}).check()
+    await page.getByText('제출 후 검토 · 검토 없이 완료',{exact:true}).click()
+    await page.getByLabel('제출 후 검토',{exact:true}).selectOption('member-0')
+    assert.equal(await page.evaluate(()=>window.calls.length+window.uploadCalls.length),0)
+    await button('수합 초안 저장').click();await button('대상 교사에게 공개').waitFor();await waitIdle()
+    assert.deepEqual(await page.evaluate(()=>window.state.request.fileCollection.templates.map(f=>f.extension)),['hwpx','xlsx'])
+    assert.equal(await page.evaluate(()=>window.state.request.status),'draft')
+    assert.equal(await page.evaluate(()=>window.state.request.managerMemberId),'member-0')
+    await button('대상 교사에게 공개').click()
+    assert.equal(await page.evaluate(()=>window.calls.some(c=>c.command.kind==='publish')),false)
+    await button('대상·양식 확인 후 공개').click();await waitIdle()
+    await actor(1)
+    assert.equal(await page.evaluate(()=>window.members[1].role),'teacher')
+    assert.equal(await page.getByText('제출 파일 모아 받기',{exact:true}).count(),0)
+    for(const template of templates){const downloading=page.waitForEvent('download');await button(template.name+' 다운로드').click();assert.deepEqual(readFileSync(await(await downloading).path()),template.buffer)}
+    await button('내 제출 파일 작성').click()
+    for(const incoming of firstFiles){await page.getByLabel('제출 파일 선택',{exact:true}).setInputFiles(incoming);await button(incoming.name+' 제거').waitFor()}
+    await button('제출 초안 저장').click();await button('저장한 파일 최종 제출').waitFor()
+    assert.equal(await page.evaluate(()=>window.state.submissions.length),0)
+    await button('저장한 파일 최종 제출').click();await waitIdle()
+    const first=await page.evaluate(()=>structuredClone(window.state.submissions[0]))
+    assert.equal(first.submittedBy,'member-1');assert.equal(first.revision,1)
+    await actor(0)
+    await page.getByText('수합 운영 · 마감과 대상 알림',{exact:true}).click()
+    await button('접수 마감').click();await page.getByLabel('변경 사유 또는 알림 내용',{exact:true}).fill('최초 제출 접수 후 보완만 진행합니다.')
+    await page.getByLabel('변경 내용과 대상을 확인했습니다',{exact:true}).check();await button('확인한 운영 변경 적용').click();await waitIdle()
+    assert.equal(await page.evaluate(()=>window.operationPhase),'closed')
+    await button('제출물 검토').click();await page.getByLabel('검토 의견',{exact:true}).fill('예산 산출 근거만 보완해 주세요.')
+    await page.getByLabel('보완 기한',{exact:true}).fill('2026-10-20');await button('보완 요청').click();await waitIdle()
+    assert.equal(await page.evaluate(()=>window.state.supplements[0].submissionId),first.id)
+    await actor(1);await button('내 제출 파일 작성').click()
+    assert.equal(await button(firstFiles[0].name+' 제거').count(),1)
+    await button(firstFiles[1].name+' 제거').click()
+    await page.getByLabel('제출 파일 선택',{exact:true}).setInputFiles(corrected);await button(corrected.name+' 제거').waitFor()
+    await page.getByLabel('재제출 사유',{exact:true}).fill('예산 산출 근거를 보완했습니다.')
+    await page.getByLabel('응답할 보완 요청',{exact:true}).selectOption('supplement-1')
+    await button('제출 초안 저장').click();await button('저장한 파일 다시 제출').waitFor()
+    assert.equal(await page.evaluate(()=>window.state.submissions.length),1)
+    await page.evaluate(()=>{window.mode='unknown'})
+    await button('저장한 파일 다시 제출').click();await button('이전 요청 그대로 다시 확인').waitFor()
+    assert.equal(await page.evaluate(()=>window.state.submissions.length),2)
+    await button('이전 요청 그대로 다시 확인').click();await waitIdle()
+    const recovered=await page.evaluate(()=>({calls:window.calls.filter(c=>c.command.kind==='submit'),state:structuredClone(window.state)}))
+    assert.equal(recovered.calls.length,3);assert.deepEqual(recovered.calls[1],recovered.calls[2])
+    assert.deepEqual(recovered.state.submissions[0],first)
+    assert.equal(recovered.state.supplements[0].fulfilledSubmissionId,recovered.state.submissions[1].id)
+    assert.equal(recovered.state.unit.effectiveSubmissionId,null)
+    await actor(0);await button('제출물 검토').click();await page.getByLabel('검토 의견',{exact:true}).fill('보완된 예산 근거를 확인했습니다.')
+    await button('검토 완료').click();await waitIdle()
+    assert.equal(await page.evaluate(()=>window.state.unit.effectiveSubmissionId),recovered.state.submissions[1].id)
+    await page.getByText('제출 파일 모아 받기',{exact:true}).click();await button('최신 현황으로 묶음 준비').click();await button('ZIP 내려받기').waitFor()
+    const downloading=page.waitForEvent('download');await button('ZIP 내려받기').click();const downloaded=await downloading
+    assert.equal(await downloaded.failure(),null)
+    const entries=unzipStored(readFileSync(await downloaded.path())),csv=entries.find(e=>e.name.endsWith('제출현황.csv')).bytes.toString('utf8')
+    assert.equal(entries.length,3);assert.match(csv,/일반교사/);assert.match(csv,/v2/);assert.match(csv,/검토 완료/)
+    for(const expected of [firstFiles[0],corrected]){const entry=entries.find(e=>e.name.endsWith(expected.name));assert.ok(entry);assert.deepEqual(entry.bytes,expected.buffer);assert.ok(csv.includes(entry.name))}
+    assert.equal(entries.some(e=>e.name.endsWith(firstFiles[1].name)),false)
+    assert.deepEqual(await page.evaluate(()=>window.state.submissions[0]),first)
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command.kind==='publish').length),1)
+    assert.equal(await page.evaluate(()=>window.pendingCount()),0)
+    if(output)await page.screenshot({path:join(output,'mixed-documents-completed-zip.png'),fullPage:true})
+  },'lifecycle')
 
   await test('마감 후 유효한 보완 대상만 파일 저장과 지정 보완 제출을 하고 유실은 같은 번호로 복구한다',async()=>{
     await page.evaluate(()=>{window.state.supplements.push({id:'supplement-1',unitId:'unit-1',submissionId:'previous',dueDate:'2026-10-15',fulfilledSubmissionId:null,fulfilledAt:null})})

@@ -44,9 +44,10 @@ async function darkSmall(){await page.setViewportSize({width:320,height:820});aw
 function contrast(a,b){const luminance=color=>{const values=color.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4});return .2126*values[0]+.7152*values[1]+.0722*values[2]};const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
 try{
  await check('업무 시작 카드는 입력만 채우고 기존 입력을 덮거나 유료 요청·저장을 실행하지 않는다','entries',async()=>{
-  const entries=page.getByLabel('업무 시작',{exact:true});await entries.waitFor();assert.equal(await entries.getByRole('button').count(),4)
+  const entries=page.getByLabel('업무 시작',{exact:true});await entries.waitFor();assert.equal(await entries.getByRole('button').count(),5)
   await button('시간표 바꾸기').click();assert.equal(await field('질문 또는 부탁할 일').inputValue(),'시간표 교환 요청 준비해줘');assert.equal(await page.locator('.assistant-starters button').first().isDisabled(),true);assert.equal(await page.evaluate(()=>window.calls.length),0)
   await field('질문 또는 부탁할 일').fill('');await button('메시지 쓰기').click();assert.equal(await field('질문 또는 부탁할 일').inputValue(),'메시지 초안 작성해줘');assert.equal(await page.evaluate(()=>window.calls.length),0)
+  await field('질문 또는 부탁할 일').fill('');await button('인수인계 정리').click();assert.equal(await field('질문 또는 부탁할 일').inputValue(),'인수인계 매뉴얼 준비해줘');assert.equal(await page.evaluate(()=>window.calls.length),0)
   await field('질문 또는 부탁할 일').fill('');await capture('assistant-entry-actions');await page.setViewportSize({width:320,height:800});await fits()
  })
  await check('넓고 좁은 화면 모두 대화·입력 뒤에 도구를 두며 자동 호출하지 않는다','assistant',async()=>{

@@ -95,7 +95,8 @@ const assistant: any = {
     if (w.aiPending) return { state: 'pending', requestKey: key, reason: 'provider_unknown' }
     const contextHash = /contextHash=([a-f0-9]{64})/.exec(input.prompt)![1]
     const proposal = w.aiMode === 'move' ? { kind: 'move', lesson: 'l0', reason: '상담한 수업 이동', target: span('02') } : { kind: 'substitute', lesson: 'l0', teacher: 't1', reason: '상담한 대강 요청' }
-    const result = { state: 'completed', requestKey: key, thread: { exchanges: [{ requestKey: key, prompt: input.prompt, intent: input.intent, segments: [{ text: JSON.stringify({ contextHash, summary: '현재 수업을 확인한 제안입니다.', questions: [], proposal }), citations: [] }] }] } }
+    const questions = copy(w.aiQuestions ?? [])
+    const result = { state: 'completed', requestKey: key, thread: { exchanges: [{ requestKey: key, prompt: input.prompt, intent: input.intent, segments: [{ text: JSON.stringify({ contextHash, summary: '현재 수업을 확인한 제안입니다.', questions, proposal: questions.length ? null : proposal }), citations: [] }] }] } }
     if (w.holdAI) await new Promise(resolve => w.releaseAI = resolve)
     return result
   },

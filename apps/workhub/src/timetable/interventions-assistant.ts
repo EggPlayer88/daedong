@@ -4,8 +4,37 @@ import type { ExchangeInput, OperationsView } from './operations-contracts'
 import { parseExchangeInput } from './operations-server'
 import type { InterventionInput, InterventionsView } from './interventions-contracts'
 import { interventionHash, interventionInput } from './interventions-domain'
+import { timetableLocalDate } from './operations-calendar'
 
 export type OperationsAiProposal = InterventionInput | ExchangeInput
+export const OPERATIONS_AI_INPUT_CHARS = 900
+export interface OperationsAiClarification { questions: string[]; fingerprint: string; lessonId: string }
+export interface OperationsAiDraft { prompt: string; reply: string; clarification: OperationsAiClarification | null }
+export function operationsAiDraft(value: unknown): OperationsAiDraft {
+  const empty = { prompt: '', reply: '', clarification: null }
+  try {
+    // 이전 판의 문자열 초안도 같은 탭·소속 보관함에서 계속 읽는다.
+    if (typeof value === 'string') return { ...empty, prompt: text(value, OPERATIONS_AI_INPUT_CHARS, false) }
+    exact(value, ['prompt', 'reply', 'clarification'])
+    const prompt = text(value.prompt, OPERATIONS_AI_INPUT_CHARS, false), reply = text(value.reply, OPERATIONS_AI_INPUT_CHARS, false)
+    if (value.clarification === null) return { prompt, reply, clarification: null }
+    exact(value.clarification, ['questions', 'fingerprint', 'lessonId'])
+    const c = value.clarification
+    if (!Array.isArray(c.questions) || !c.questions.length || c.questions.length > 10 || typeof c.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(c.fingerprint)) return empty
+    return { prompt, reply, clarification: { questions: c.questions.map(q => text(q, 500, true)), fingerprint: c.fingerprint, lessonId: text(c.lessonId, 200, true) } }
+  } catch { return empty }
+}
+export function continueOperationsAiPrompt(prompt: string, questions: string[], reply: string): string {
+  text(prompt, OPERATIONS_AI_INPUT_CHARS, true); text(reply, OPERATIONS_AI_INPUT_CHARS, true)
+  if (!questions.length || questions.length > 10) throw new ServiceError('INVALID_INPUT')
+  const combined = `${prompt}\n\n확인 질문: ${questions.map(q => text(q, 500, true)).join(' / ')}\n추가 답변: ${reply.trim()}`
+  if (Array.from(combined).length > OPERATIONS_AI_INPUT_CHARS) {
+    const error = new ServiceError('INVALID_INPUT')
+    error.message = '처음 요청과 추가 답변을 합쳐 900자 이내로 적어 주세요. 입력은 그대로 보관했습니다.'
+    throw error
+  }
+  return combined
+}
 export interface OperationsAiRequest {
   input: AssistantInput; fingerprint: string; selectedLessonId: string
   source: InterventionsView; exchanges: OperationsView | null
@@ -18,7 +47,7 @@ export async function operationsAiFingerprint(source: InterventionsView, exchang
   return interventionHash([data, other])
 }
 export async function buildOperationsAiRequest(source: InterventionsView, exchanges: OperationsView | null, lessonId: string, prompt: string): Promise<OperationsAiRequest> {
-  text(prompt, 900, true)
+  text(prompt, OPERATIONS_AI_INPUT_CHARS, true)
   const selected = source.lessons.find(row => row.id === lessonId)
   if (!selected) throw new ServiceError('INVALID_INPUT')
   const exchangeLessons = new Map(exchanges?.lessons.map(row => [row.id, row]) ?? [])
@@ -41,7 +70,7 @@ export async function buildOperationsAiRequest(source: InterventionsView, exchan
   const fingerprint = await operationsAiFingerprint(source, exchanges)
   let targetLimit = 4
   const context = () => ({
-    lesson: 'l0', zone: source.timeZone, range: [source.from, source.until],
+    lesson: 'l0', zone: source.timeZone, asOf: source.asOf, referenceDate: timetableLocalDate(source.asOf, source.timeZone), range: [source.from, source.until],
     lessons: lessons.map((row, index) => [`l${index}`, row.label.slice(0, 60), row.state, row.time.startsAt, row.time.endsAt, row.groupNames.slice(0, 3).map(name => name.slice(0, 32)), index === 0 ? (exchanges?.lessons.find(item => item.id === row.id)?.allowedTargets ?? []).slice(0, targetLimit) : []]),
     teachers: teachers.map((row, index) => [`t${index}`, row.name.slice(0, 40)]),
     closures: closures.map((row, index) => [`c${index}`, row.date, row.lessonIds.length]),
@@ -51,6 +80,7 @@ export async function buildOperationsAiRequest(source: InterventionsView, exchan
     '선택한 l0의 이동(move), 교환(swap), 대강(substitute), 휴강(cancel), 보강(makeup), 휴업취소(reopen) 중 필요한 입력을 제안하세요. 학교 전체의 가능 여부나 동의를 추정하지 마세요. 최종 충돌·권한 검사는 서버가 합니다.',
     '정확한 대상·시각·종류가 불명확하면 questions를 적고 proposal은 null입니다. 제공한 별칭만 쓰고 다른 사람의 ID를 만들지 마세요. 시각은 UTC ISO .000Z로 쓰세요. 개인정보를 이유에 덧붙이지 마세요.',
     '수업·교사·허용 시간은 조회 목록 일부입니다. 목록에 없는 후보는 가능한 것으로 단정하지 말고 질문으로 확인하세요.',
+    '상대 날짜는 referenceDate와 학교 시간대 기준입니다. 조회 기간을 오늘로 여기지 마세요. 확인 질문 뒤 추가 답변은 앞 요청에 이어서 해석하고, 정해지지 않은 날짜·교시는 다시 물으세요.',
     'text에는 JSON 하나만: {contextHash,summary,questions:[],proposal:null|객체}. contextHash는 아래 값을 그대로, citations는 빈 배열.',
     'proposal 형식: {kind:"cancel",lesson:"l0",reason} / {kind:"substitute",lesson:"l0",teacher:"t0",reason} / {kind:"makeup"|"move",lesson:"l0",target:{startsAt,endsAt},reason} / {kind:"swap",lesson:"l0",otherLesson:"l1",reason} / {kind:"reopen",closure:"c0",reason}. 자동 전송·수업 변경은 하지 않습니다.',
     `contextHash=${fingerprint}`, JSON.stringify(context()), `요청: ${prompt}`,

@@ -3,6 +3,7 @@ import { assistantRequestEnding } from './request-expression'
 
 // 대화는 작업의 입구만 고른다. 실제 대상·판·권한·승인은 각 업무의 현재 서버 응답으로 확인한다.
 export const specialistWorkflows = {
+  handoverManual: { page: 'documents', title: '인수인계 매뉴얼', aliases: ['인수인계 매뉴얼', '인계 매뉴얼', '인수인계 문서'], steps: ['업무·일정·처리 순서 정리', '참고 문서·미결 사항·연락처 확인', '비공개 초안 저장 후 공유 여부 선택'] },
   timetableView: { page: 'timetable', title: '날짜별 시간표', aliases: ['날짜별 시간표', '오늘 시간표'], steps: ['날짜와 교사·학급 선택', '확정 수업과 변경 이력 확인', '필요한 수업 선택'] },
   timetableExchange: { page: 'timetable', title: '교환 요청·승인', aliases: ['시간표 교환', '시간표 교환 요청', '수업 교환', '시간표 교환 승인', '시간표 교체', '수업 교체'], steps: ['변경할 수업 선택', '후보·충돌 확인', '당사자 동의·담당자 승인'] },
   timetableSubstitute: { page: 'timetable', title: '대강 요청', aliases: ['대강 요청', '수업 대강'], steps: ['대상 수업과 담당 교사 선택', '겹치는 수업·영향 확인', '당사자 동의와 별도 승인'] },
@@ -32,6 +33,8 @@ export function specialistStarters(profile: string): readonly string[] | undefin
 // 부정·인용·복합 명령은 상위 분류기에서 먼저 제외한다. 모호한 설명을 부분 일치로 실행하지 않는다.
 export function parseSpecialistCommand(text: string): SpecialistCommand | null {
   const ending = `(?:열어|보여|준비해|시작해)\\s*${assistantRequestEnding}`
+  if (new RegExp(`^(?:인수인계\\s*(?:매뉴얼|문서)|인계\\s*매뉴얼)(?:을|를)?\\s*(?:만들어|작성해)\\s*${assistantRequestEnding}$`).test(text))
+    return { kind: 'specialist', task: 'handoverManual' }
   // 자연스러운 변경 부탁도 선택 화면만 연다. 수업·교사·시각은 추정하거나 확정하지 않는다.
   if (new RegExp(`^(?:내\\s*)?(?:시간표|수업)(?:을|를)?\\s*(?:바꿔|(?:교체|교환)(?:를|을)?\\s*(?:해|도와))\\s*${assistantRequestEnding}$`).test(text))
     return { kind: 'specialist', task: 'timetableExchange' }

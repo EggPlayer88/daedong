@@ -158,6 +158,28 @@ await test('학교 바뀐 응답과 다른 학교 봉투는 노출하지 않음'
   await rejects(() => g.server.execute(member.id, command(), key), 'CANCELLED')
 })
 function aiResult(req, value) { return { state: 'completed', requestKey: key, thread: { exchanges: [{ requestKey: key, prompt: req.input.prompt, intent: req.input.intent, segments: [{ text: JSON.stringify(value), citations: [] }] }] } } }
+await test('시간표 상담 추가 답변은 원요청과 확인 질문을 보존하며 기존 900자 한도를 유지', () => {
+  const questions = ['어느 날짜와 교시로 옮길까요?']
+  const continued = api.continueOperationsAiPrompt('출장 때문에 이 국어 수업을 옮기고 싶어요.', questions, '  다음 주 수요일 3교시요.  ')
+  assert.equal(continued, '출장 때문에 이 국어 수업을 옮기고 싶어요.\n\n확인 질문: 어느 날짜와 교시로 옮길까요?\n추가 답변: 다음 주 수요일 3교시요.')
+  assert.deepEqual(questions, ['어느 날짜와 교시로 옮길까요?'])
+  assert.throws(() => api.continueOperationsAiPrompt('요'.repeat(900), questions, '다음 주'), error => error.code === 'INVALID_INPUT')
+  assert.throws(() => api.continueOperationsAiPrompt('수업 이동', questions, '   '), error => error.code === 'INVALID_INPUT')
+})
+await test('상담 이어쓰기 초안은 이전 문자열과 호환하고 깨진 복구 값은 사용하지 않음', () => {
+  assert.deepEqual(api.operationsAiDraft('원래 상담 입력'), { prompt: '원래 상담 입력', reply: '', clarification: null })
+  const draft = { prompt: '이 수업을 옮겨줘', reply: '수요일 3교시', clarification: { questions: ['언제로 옮길까요?'], fingerprint: 'a'.repeat(64), lessonId: 'l1' } }
+  assert.deepEqual(api.operationsAiDraft(draft), draft)
+  for (const malformed of [null, [], { ...draft, clarification: { ...draft.clarification, questions: '질문' } }, { ...draft, reply: '가'.repeat(901) }]) assert.deepEqual(api.operationsAiDraft(malformed), { prompt: '', reply: '', clarification: null })
+})
+await test('상대 날짜의 기준은 조회 첫날 대신 학교 시간대의 실제 조회 시각', async () => {
+  const data = source(); data.asOf = '2026-10-20T16:10:00.000Z'
+  const req = await api.buildOperationsAiRequest(data, null, 'l1', '내일 수업을 다른 날로 옮겨줘')
+  const context = JSON.parse(req.input.prompt.split('\n').find(line => line.startsWith('{"lesson":')))
+  assert.equal(context.referenceDate, '2026-10-21'); assert.equal(context.asOf, data.asOf)
+  assert.deepEqual(context.range, ['2026-10-20', '2026-10-27']); assert.equal(context.zone, 'Asia/Seoul')
+  assert.equal(req.input.quality, 'quick'); assert.equal(req.input.reviewOf, null); assert(Array.from(req.input.prompt).length <= 4000)
+})
 await test('AI 교환 맥락은 목록 뒤에 있는 상호 허용 시각 후보를 먼저 담고 원본은 보존', async () => {
   const data = source()
   const candidate = lesson({ id: 'matching', label: '교환 후보 수학', time: nextSpan, allowedTargets: [span], canRequest: false })

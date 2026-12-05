@@ -4,10 +4,10 @@ const m = await loadBrowserModule(`export * from '../apps/workhub/src/assistant/
 let passed = 0, failed = 0
 function test(name, run) { try { run(); passed++; console.log('  ✓ ' + name) } catch (e) { failed++; console.error('  ✗ ' + name, e) } }
 const parse = text => m.parseWorkspaceCommand(text, '2026-11-11')
-test('12개 전문 업무는 기존 세 모듈의 입구만 고르고 저장 명령·교사·학생을 만들지 않는다', () => {
-  assert.equal(Object.keys(m.specialistWorkflows).length, 12)
+test('13개 전문 업무는 기존 네 모듈의 입구만 고르고 저장 명령·교사·학생을 만들지 않는다', () => {
+  assert.equal(Object.keys(m.specialistWorkflows).length, 13)
   for (const [task, workflow] of Object.entries(m.specialistWorkflows)) {
-    assert(['timetable', 'students', 'schoolAdmin'].includes(workflow.page))
+    assert(['timetable', 'students', 'schoolAdmin', 'documents'].includes(workflow.page))
     for (const alias of workflow.aliases) {
       const command = parse(alias + ' 준비해줘')
       assert.deepEqual(command, { kind: 'specialist', task })
@@ -40,6 +40,14 @@ test('시간표 변경의 평소 말투는 무료 선택 화면으로만 연결�
   for (const text of ['시간표 바꾸지 마', '“시간표 바꿔줘”', '내일 비가 오면 시간표 바꿔줘', '시간표 바꿔줘 그리고 메시지 보내줘', '시간표 바꿔줘라고 쓴 문서를 찾아줘'])
     assert.notEqual(parse(text)?.kind, 'specialist', text)
 })
+test('인수인계 매뉴얼은 무료 작성 화면으로 연결하고 실제 인계와 구분한다', () => {
+  for (const text of ['인수인계 매뉴얼 준비해줘', '인계 매뉴얼 만들어 주세요', '인수인계 문서를 작성해 주실 수 있나요?'])
+    assert.deepEqual(parse(text), {kind:'specialist',task:'handoverManual'}, text)
+  assert.deepEqual(parse('업무 인계 준비해줘'), {kind:'specialist',task:'schoolTransition'})
+  for (const text of ['인수인계 매뉴얼 만들지 마', '“인수인계 매뉴얼 만들어줘”', '자료가 오면 인수인계 매뉴얼 만들어줘', '인수인계 매뉴얼 공유해줘'])
+    assert.notEqual(parse(text)?.task, 'handoverManual', text)
+})
+
 test('기존 메뉴·수업 검색의 원문과 검색 종류를 유지한다', () => {
   assert.deepEqual(parse('시간표 열어줘'), {kind:'navigate',page:'timetable'})
   assert.deepEqual(parse('학생 기록 열어줘'), {kind:'navigate',page:'students'})

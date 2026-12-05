@@ -286,5 +286,12 @@ test('처리 기록이 있는 단계는 다음 선택에서 건너뛰되 단순 
   const all={...first,outcomes:{...first.outcomes,'step-2':{kind:'recorded',results:[timetable]}}}
   assert.equal(next({...all,selectedId:undefined}),undefined)
 })
+test('매뉴얼 저장 접수는 문서 결과로 남고 실제 담당 인계 결과로 섞이지 않는다',()=>{
+  const value=saved({kind:'specialist',task:'handoverManual'}), bound=origin(value)
+  const document={...base,kind:'document',action:'create',documentId:'manual',documentVersion:1}
+  const done=record(value,bound,document,scope,date)
+  assert.equal(done.outcomes['step-1'].results[0].documentId,'manual')
+  assert.equal(record(value,bound,{...base,kind:'transition',action:'accept',recordId:'handover',recordVersion:2,state:'accepted'},scope,date),value)
+})
 console.log(`업무 접수 결과 연결: ${passed} 통과, ${failed} 실패`)
 if(failed)process.exit(1)

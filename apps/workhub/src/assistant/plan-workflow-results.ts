@@ -27,6 +27,7 @@ function matchesStep(step: WorkspacePlanStep, result: WorkflowResult): boolean {
     intervention: 'timetable', transition: 'schoolAdmin', document: 'documents', guided: 'documents',
     cooperation: 'cooperation', calendar: 'calendar', calendar_batch: 'calendar', teaching: 'students', school_data: 'students', publication: 'timetable', record_export: 'students', school_configuration: 'schoolAdmin', relations: 'students', knowledge: 'knowledge', execution: 'timetable' } as const)[result.kind]
   if (command.kind === 'specialist') return command.task === 'timetableExchange' && result.kind === 'timetable' ||
+    command.task === 'handoverManual' && result.kind === 'document' ||
     command.task === 'timetableSubstitute' && result.kind === 'intervention' || command.task === 'schoolTransition' && result.kind === 'transition' ||
     command.task === 'timetablePublish' && result.kind === 'publication' || command.task === 'timetablePrepare' && ['school_data', 'school_configuration', 'relations'].includes(result.kind) ||
     command.task === 'timetableView' && result.kind === 'execution' || command.task === 'schoolSettings' && result.kind === 'school_configuration' ||
