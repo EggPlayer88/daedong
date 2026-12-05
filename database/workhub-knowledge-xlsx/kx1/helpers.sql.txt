@@ -1,0 +1,58 @@
+CREATE FUNCTION workhub_private.kx1_activation_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+ IF NEW.school_id IS DISTINCT FROM OLD.school_id OR NEW.approved_by_user_id IS DISTINCT FROM OLD.approved_by_user_id
+  OR NEW.approval_ref IS DISTINCT FROM OLD.approval_ref OR NEW.deployment_ref IS DISTINCT FROM OLD.deployment_ref
+  OR NEW.approved_at IS DISTINCT FROM OLD.approved_at OR NOT OLD.active OR NEW.active
+  OR OLD.stopped_at IS NOT NULL OR NEW.stopped_at IS NULL OR NEW.stopped_by_user_id IS NULL OR NEW.stop_ref IS NULL THEN
+  RAISE EXCEPTION 'KX1: 승인 기록은 바꿀 수 없으며 중지만 기록할 수 있습니다.';
+ END IF;
+ RETURN NEW;
+END $$;
+
+CREATE FUNCTION workhub_private.kx1_ready(p_school text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+ SELECT workhub_private.p4_installed() AND workhub_private.p4_ready(p_school,'knowledge_import')
+  AND EXISTS(SELECT 1 FROM workhub_private.kx1_school_activations WHERE school_id=p_school AND active)
+$$;
+
+-- 질문형 양식과 공유하는 p4_file_name / p4_file_claim_ok는 수정하지 않는다.
+CREATE FUNCTION workhub_private.kx1_file_claim_ok(p jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+ SELECT workhub_private.p4_file_claim_ok(p) OR (
+  workhub_private.p2_exact(p,ARRAY['name','bytes','sha256'])
+  AND lower(p->>'name') LIKE '%.xlsx'
+  AND workhub_private.p4_file_name(to_jsonb(left(p->>'name',-5)||'.hwpx'))
+  AND workhub_private.p2_int(p->'bytes',1,20971520) AND workhub_private.p4_sha(p->'sha256')
+ )
+$$;
+
+CREATE FUNCTION workhub_private.kx1_result_ok(p jsonb, f workhub.knowledge_files) RETURNS boolean
+LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $$
+DECLARE e jsonb:=p->'extraction'; b jsonb; v_n integer; k text; omitted bigint:=0;
+BEGIN
+ IF NOT workhub_private.p2_exact(p,ARRAY['fileId','fileVersion','name','extraction']) OR octet_length(p::text)>2097152
+  OR p->'fileId' IS DISTINCT FROM to_jsonb(f.id) OR p->'fileVersion' IS DISTINCT FROM to_jsonb(f.version)
+  OR p->'name' IS DISTINCT FROM to_jsonb(f.name) OR lower(f.name) NOT LIKE '%.xlsx'
+  OR NOT workhub_private.p2_exact(e,ARRAY['profile','fileSha256','extractionSha256','blocks','omittedObjects','omissions','cachedFormulas'])
+  OR e->>'profile' IS DISTINCT FROM 'xlsx_text_v1' OR e->'fileSha256' IS DISTINCT FROM to_jsonb(f.sha256)
+  OR NOT workhub_private.p4_sha(e->'extractionSha256') OR NOT workhub_private.p2_int(e->'omittedObjects',0,2147483647)
+  OR NOT workhub_private.p2_int(e->'cachedFormulas',0,2147483647)
+  OR NOT workhub_private.p2_exact(e->'omissions',ARRAY['hiddenSheets','hiddenRows','hiddenColumns','mergedRanges','uncachedFormulas','objects','unsupportedCells'])
+  OR jsonb_typeof(e->'blocks') IS DISTINCT FROM 'array' THEN RETURN false; END IF;
+ FOREACH k IN ARRAY ARRAY['hiddenSheets','hiddenRows','hiddenColumns','mergedRanges','uncachedFormulas','objects','unsupportedCells'] LOOP
+  IF NOT workhub_private.p2_int(e->'omissions'->k,0,2147483647) THEN RETURN false; END IF;
+  omitted:=omitted+(e->'omissions'->>k)::bigint;
+ END LOOP;
+ IF omitted<>(e->>'omittedObjects')::bigint THEN RETURN false; END IF;
+ v_n:=jsonb_array_length(e->'blocks');
+ IF v_n NOT BETWEEN 1 AND 1500 THEN RETURN false; END IF;
+ FOR b IN SELECT v FROM jsonb_array_elements(e->'blocks') v LOOP
+  IF NOT workhub_private.p2_exact(b,ARRAY['id','locator','text']) OR NOT workhub_private.p4_text(b->'id',120,true)
+   OR (b->>'id') !~ '^sheet[0-9]{4,}:r[0-9]{7}$'
+   OR NOT workhub_private.p4_text(b->'locator',200,true) OR NOT workhub_private.p4_text(b->'text',100000,true) THEN RETURN false; END IF;
+ END LOOP;
+ IF (SELECT count(DISTINCT v->>'id') FROM jsonb_array_elements(e->'blocks') v)<>v_n
+  OR (SELECT sum(length(v->>'text')) FROM jsonb_array_elements(e->'blocks') v)+2*(v_n-1)>100000 THEN RETURN false; END IF;
+ RETURN e->>'extractionSha256'=encode(sha256(convert_to(workhub_private.p2_canonical(e->'blocks'),'UTF8')),'hex');
+END $$;

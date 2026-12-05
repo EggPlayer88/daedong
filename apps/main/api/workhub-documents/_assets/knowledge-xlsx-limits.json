@@ -1,0 +1,9 @@
+{
+  "profile": "xlsx_text_v1",
+  "maxFileBytes": 20971520,
+  "maxCharacters": 100000,
+  "maxBlocks": 1500,
+  "maxResponseBytes": 2097152,
+  "timeoutSeconds": 20,
+  "omissionKeys": ["hiddenSheets", "hiddenRows", "hiddenColumns", "mergedRanges", "uncachedFormulas", "objects", "unsupportedCells"]
+}

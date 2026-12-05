@@ -1,0 +1,9 @@
+-- 읽기 전용. 설치 직전·직후 F1~F4가 같아야 한다. 실제 AI 사용·자료 편집과 겹치면 해당 변경을 따로 대조한다.
+WITH checks(no,item,status,value) AS (
+ SELECT 'KR1-00-01','P6 근거 수집 함수',CASE WHEN to_regprocedure('workhub_private.p6_sources(workhub_private.actor_context,workhub.assistant_requests)') IS NOT NULL THEN 'ok' ELSE 'FAIL' END,'P6-02'
+ UNION ALL SELECT 'KR1-00-02','KR1 설치 여부','info',CASE WHEN to_regclass('workhub_private.kr1_installs') IS NULL THEN '미설치' ELSE '설치됨 · KR1-02 확인' END
+ UNION ALL SELECT 'F1','학교 자료·불변 판·문서 원문','compare',md5(coalesce(string_agg(v,chr(10) ORDER BY v),'')) FROM (SELECT to_jsonb(t)::text v FROM workhub.knowledge_sources t UNION ALL SELECT to_jsonb(t)::text FROM workhub.knowledge_source_revisions t UNION ALL SELECT to_jsonb(t)::text FROM workhub.document_versions t) x
+ UNION ALL SELECT 'F2','기존 AI 요청·근거·답변','compare',md5(coalesce(string_agg(v,chr(10) ORDER BY v),'')) FROM (SELECT to_jsonb(t)::text v FROM workhub.assistant_requests t UNION ALL SELECT to_jsonb(t)::text FROM workhub.assistant_request_sources t UNION ALL SELECT to_jsonb(t)::text FROM workhub.assistant_exchanges t) x
+ UNION ALL SELECT 'F3','기존 AI 모델·예산·키·정산','compare',md5(coalesce(string_agg(v,chr(10) ORDER BY v),'')) FROM (SELECT to_jsonb(t)::text v FROM workhub.assistant_policies t UNION ALL SELECT to_jsonb(t)::text FROM workhub.ai_school_policies t UNION ALL SELECT to_jsonb(t)::text FROM workhub.ai_school_controls t UNION ALL SELECT to_jsonb(t)::text FROM workhub.ai_credentials t UNION ALL SELECT to_jsonb(t)::text FROM workhub.ai_gateway_requests t) x
+ UNION ALL SELECT 'F4','기존 소속·역할·활성화','compare',md5(coalesce(string_agg(v,chr(10) ORDER BY v),'')) FROM (SELECT to_jsonb(t)::text v FROM workhub.memberships t UNION ALL SELECT to_jsonb(t)::text FROM workhub.membership_roles t UNION ALL SELECT to_jsonb(t)::text FROM workhub.module_activations t) x
+) SELECT * FROM checks ORDER BY no;
