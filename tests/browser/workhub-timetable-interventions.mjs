@@ -81,8 +81,8 @@ try {
   })
   await test('학교·계정 전환은 이전 입력과 비동기 응답을 새 소속에 노출하지 않음', async () => {
     await label('변경 사유').fill('원담당자의 보존 입력'); await page.evaluate(() => window.switchMember('teacher-b'))
-    await label('변경 사유').waitFor(); await page.waitForFunction(() => document.querySelector('textarea[placeholder]')?.value === ''); assert.equal(await label('변경 사유').inputValue(), '')
-    await page.evaluate(() => window.switchMember('teacher-a')); await page.waitForFunction(() => document.querySelector('textarea[placeholder]')?.value === '원담당자의 보존 입력')
+    await label('변경 사유').waitFor(); await page.waitForFunction(() => document.querySelector('[aria-label="변경 사유"]')?.value === ''); assert.equal(await label('변경 사유').inputValue(), '')
+    await page.evaluate(() => window.switchMember('teacher-a')); await page.waitForFunction(() => document.querySelector('[aria-label="변경 사유"]')?.value === '원담당자의 보존 입력')
   })
   await test('조회 실패 입력은 명시 확인 후 버릴 수 있고 결과 미상 때는 폐기 금지', async () => {
     await label('변경 사유').fill('보존할 입력'); await page.evaluate(() => { window.failGet = true; window.refresh() })

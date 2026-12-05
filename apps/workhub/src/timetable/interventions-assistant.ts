@@ -21,7 +21,22 @@ export async function buildOperationsAiRequest(source: InterventionsView, exchan
   text(prompt, 900, true)
   const selected = source.lessons.find(row => row.id === lessonId)
   if (!selected) throw new ServiceError('INVALID_INPUT')
-  const lessons = [selected, ...source.lessons.filter(row => row.id !== lessonId).slice(0, 5)]
+  const exchangeLessons = new Map(exchanges?.lessons.map(row => [row.id, row]) ?? [])
+  const own = exchangeLessons.get(lessonId)
+  const sameRange = exchanges?.from === source.from && exchanges.until === source.until && exchanges.timeZone === source.timeZone
+  const matching = sameRange && exchanges?.canRequest && own?.canRequest && own.version === selected.version && canonical(own.time) === canonical(selected.time) && own.state === 'scheduled'
+    ? source.lessons.filter(row => {
+      const other = exchangeLessons.get(row.id)
+      return row.id !== lessonId && row.state === 'scheduled' && other?.state === 'scheduled' && other.version === row.version && canonical(other.time) === canonical(row.time)
+        && canonical(other.time) !== canonical(own.time)
+        && Date.parse(other.time.startsAt) > Date.parse(source.asOf) && Date.parse(own.time.startsAt) > Date.parse(source.asOf)
+        && Date.parse(other.time.endsAt) - Date.parse(other.time.startsAt) === Date.parse(own.time.endsAt) - Date.parse(own.time.startsAt)
+        && own.allowedTargets.some(target => canonical(target) === canonical(other.time))
+        && other.allowedTargets.some(target => canonical(target) === canonical(own.time))
+    }).sort((a, b) => a.time.startsAt.localeCompare(b.time.startsAt) || a.id.localeCompare(b.id)) : []
+  // 조회 순서의 앞부분 대신 상호 허용 시각이 맞는 후보부터 보낸다. 충돌 없는 확정안은 아니다.
+  const preferred = new Set(matching.map(row => row.id))
+  const lessons = [selected, ...matching.slice(0, 3), ...source.lessons.filter(row => row.id !== lessonId && !preferred.has(row.id)).slice(0, 5 - Math.min(matching.length, 3))]
   const teachers = source.teachers.slice(0, 12), closures = source.closures.filter(row => row.lessonIds.includes(lessonId) && !row.reopened).slice(0, 3)
   const fingerprint = await operationsAiFingerprint(source, exchanges)
   let targetLimit = 4
@@ -81,10 +96,11 @@ export function parseOperationsAiAnswer(result: AskResult, request: OperationsAi
       const base = { kind: p.kind, lessonId, expectedVersion: source.version, reason: p.reason }
       if (p.kind === 'swap' || p.kind === 'move') {
         const own = request.exchanges?.lessons.find(row => row.id === lessonId)
-        if (!own?.canRequest || !request.exchanges?.canRequest || own.version !== source.version) throw new Error()
+        if (!own?.canRequest || !request.exchanges?.canRequest || own.version !== source.version || own.state !== 'scheduled' || source.state !== 'scheduled' || canonical(own.time) !== canonical(source.time) || request.exchanges.from !== request.source.from || request.exchanges.until !== request.source.until || request.exchanges.timeZone !== request.source.timeZone) throw new Error()
         if (p.kind === 'swap') {
           const otherId = decode(p.otherLesson, 'l', request.lessons), other = request.exchanges.lessons.find(row => row.id === otherId)
-          if (!other || !own.allowedTargets.some(row => canonical(row) === canonical(other.time)) || !other.allowedTargets.some(row => canonical(row) === canonical(own.time))) throw new Error()
+          const sourceOther = request.source.lessons.find(row => row.id === otherId)
+          if (!other || !sourceOther || other.version !== sourceOther.version || canonical(other.time) !== canonical(sourceOther.time) || other.state !== 'scheduled' || sourceOther.state !== 'scheduled' || !own.allowedTargets.some(row => canonical(row) === canonical(other.time)) || !other.allowedTargets.some(row => canonical(row) === canonical(own.time))) throw new Error()
           proposal = parseExchangeInput({ ...base, otherLessonId: other.id, otherExpectedVersion: other.version })
         } else {
           proposal = parseExchangeInput({ ...base, target: p.target })

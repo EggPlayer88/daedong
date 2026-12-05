@@ -33,6 +33,13 @@ test('공개·승인·삭제를 직접 지시해도 전문 검토 없이 실행�
   assert.equal(m.specialistWorkflow('__proto__'), undefined)
   assert.equal(m.specialistWorkflow(null), undefined)
 })
+
+test('시간표 변경의 평소 말투는 무료 선택 화면으로만 연결한다', () => {
+  for (const text of ['시간표 바꿔줘', '내 수업을 바꿔 주세요', '시간표 교체 도와줘', '수업 교환을 도와주실 수 있나요?', '시간표 교체 준비해 주실 수 있을까요?'])
+    assert.deepEqual(parse(text), { kind: 'specialist', task: 'timetableExchange' }, text)
+  for (const text of ['시간표 바꾸지 마', '“시간표 바꿔줘”', '내일 비가 오면 시간표 바꿔줘', '시간표 바꿔줘 그리고 메시지 보내줘', '시간표 바꿔줘라고 쓴 문서를 찾아줘'])
+    assert.notEqual(parse(text)?.kind, 'specialist', text)
+})
 test('기존 메뉴·수업 검색의 원문과 검색 종류를 유지한다', () => {
   assert.deepEqual(parse('시간표 열어줘'), {kind:'navigate',page:'timetable'})
   assert.deepEqual(parse('학생 기록 열어줘'), {kind:'navigate',page:'students'})

@@ -11,6 +11,42 @@ async function start(scenario='',presentation='page'){await page.goto('http://12
 async function test(name,run,scenario='',presentation='page'){await start(scenario,presentation);try{await run()}catch(error){console.error(await page.locator('body').innerText());console.error(await page.evaluate(()=>({scenario:window.scenario,calls:window.calls,pending:window.pending.count(),active:window.document.activeElement?.id,fields:[...window.document.querySelectorAll('form[aria-label="문서 초안 작성"] input, form[aria-label="문서 초안 작성"] textarea')].map(field=>({id:field.id,value:field.value,valid:field.validity.valid}))})));throw error}count++;console.log('  ✓ '+name)}
 async function compose(){await page.getByRole('button',{name:'새 문서 작성'}).click();await page.getByLabel('문서 제목',{exact:true}).fill('내 행사 안내');await page.getByLabel('문서 본문',{exact:true}).fill('기록할 본문')}
 try{
+ await test('인수인계 매뉴얼의 여섯 항목을 작성해 비공개 초안으로 저장하고 다시 열어 내려받는다',async()=>{
+  await page.getByRole('button',{name:'인수인계 매뉴얼',exact:true}).click();
+  const sections=['업무 개요','연간 일정','처리 순서','참고 문서','미결 사항','담당·연락'];
+  assert.equal(await page.getByLabel('문서 제목',{exact:true}).inputValue(),'인수인계 매뉴얼');
+  assert.equal(await page.getByLabel('문서 종류',{exact:true}).inputValue(),'general');
+  assert.equal(await page.getByLabel('공개 범위',{exact:true}).inputValue(),'private');
+  assert.deepEqual((await page.getByLabel('문서 본문',{exact:true}).inputValue()).split('\n').filter(Boolean),sections);
+  assert.equal(await page.evaluate(()=>window.calls.length+window.aiRequests.length),0);
+  const body=sections.map((section,index)=>`${section}\n합성 시험 메모 ${index+1}`).join('\n\n');
+  await page.getByLabel('문서 본문',{exact:true}).fill(body);
+  await page.getByRole('button',{name:'초안 저장',exact:true}).click();
+  await page.getByText(/문서 v1을 저장했습니다/).waitFor();
+  const command=await page.evaluate(()=>window.calls[0].command);
+  assert.equal(command.kind,'create');assert.equal(command.input.body,body);assert.equal(command.input.kind,'general');assert.equal(command.input.visibility,'private');assert.deepEqual(command.input.sources,[]);assert.equal(command.origin,null);
+  await page.evaluate(()=>window.unmount());await page.getByRole('heading',{name:'문서함',exact:true}).waitFor({state:'detached'});await page.evaluate(()=>window.remount());
+  await page.getByRole('button',{name:/인수인계 매뉴얼.*작성 중/}).click();
+  const selected=page.getByRole('region',{name:'선택한 문서'});await selected.waitFor();
+  for(const section of sections)assert((await selected.innerText()).includes(section));
+  for(let index=1;index<=6;index++)assert((await selected.innerText()).includes(`합성 시험 메모 ${index}`));
+  const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'본문 내려받기',exact:true}).click();
+  const file=await downloaded;assert.equal(file.suggestedFilename(),'인수인계 매뉴얼 v1.txt');
+  const chunks=[];for await(const chunk of await file.createReadStream())chunks.push(chunk);
+  assert(Buffer.concat(chunks).toString('utf8').includes(body));
+  assert.equal(await page.evaluate(()=>window.calls.length),1);assert.equal(await page.evaluate(()=>window.aiRequests.length),0);
+ });
+ await test('인수인계 매뉴얼은 작성 중인 입력을 덮지 않고 명시적 AI 요청에만 연결한다',async()=>{
+  await compose();assert.equal(await page.getByRole('button',{name:'인수인계 매뉴얼',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByLabel('문서 제목',{exact:true}).inputValue(),'내 행사 안내');assert.equal(await page.getByLabel('문서 본문',{exact:true}).inputValue(),'기록할 본문');
+  await page.getByRole('button',{name:'작성 닫기',exact:true}).click();await page.getByRole('button',{name:'입력 버리고 닫기',exact:true}).click();
+  await page.getByRole('button',{name:'인수인계 매뉴얼',exact:true}).click();
+  const body=(await page.getByLabel('문서 본문',{exact:true}).inputValue()).replace('업무 개요','업무 개요\n교사가 직접 적은 시험 업무');
+  await page.getByLabel('문서 본문',{exact:true}).fill(body);await page.getByRole('button',{name:'현재 입력으로 AI 초안 요청',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.calls.length),0);
+  const requests=await page.evaluate(()=>window.aiRequests);assert.equal(requests.length,1);assert.equal(requests[0].intent,'document_draft');assert(requests[0].details.includes(body));assert.match(requests[0].details,/이름·연락처·일정·규정·처리 결과를 추정하지 마세요/);assert.match(requests[0].details,/담당 변경·인계·수락이 완료됐다고 쓰지 마세요/);
+  await page.getByRole('button',{name:'문서 작성 계속하기',exact:true}).click();assert.equal(await page.getByLabel('문서 본문',{exact:true}).inputValue(),body);assert.equal(await page.getByLabel('공개 범위',{exact:true}).inputValue(),'private');
+ });
  await test('초기 초점이 늦어져도 제목 입력을 가로채지 않고 원래 문서 요청을 보존한다',async()=>{
   // 작업 큐가 늦어진 상황을 만들되 저장·입력 이벤트는 실제 브라우저 경로로 보낸다.
   await page.evaluate(()=>{

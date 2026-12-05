@@ -61,6 +61,15 @@ const schoolDay: any = {
       blockers: w.blocking ? [{ code: 'PENDING_REQUEST', message: '기존 교환 확인 필요' }] : [], preserved: { pastRecords: true, outsideTarget: true, existingChanges: w.blocking ? 'blocked' : 'retained' }, lostLessonCount: rows.length, lostSeconds: rows.length * 2700, changesActualSchedule: false }
   },
 }
+const assistant: any = {
+  readiness: async () => ({ available: true }),
+  ask: async (_member: string, input: any, key: string) => {
+    w.calls.push({ method: 'assistant.ask', key, input: copy(input) })
+    const contextHash = /contextHash=([a-f0-9]{64})/.exec(input.prompt)![1]
+    const answer = { contextHash, summary: '서버 검사 전 이동 제안입니다.', questions: [], proposal: { kind: 'move', lesson: 'l0', target: time(w.future, '01'), reason: '합성 상담에서 준비한 수업 이동' } }
+    return { state: 'completed', requestKey: key, thread: { exchanges: [{ requestKey: key, prompt: input.prompt, intent: input.intent, segments: [{ text: JSON.stringify(answer), citations: [] }] }] } }
+  },
+}
 w.seedRecordRecovery = () => {
   const row = { ...lesson('record-original', '복구할 지난 수업'), time: time(day(-2)) }
   w.lessons.push(row)
@@ -87,6 +96,6 @@ function Harness() {
   // 연결 화면처럼 모듈만 교체하며 같은 학교의 탭 초안과 원래 요청 저장소는 유지한다.
   w.leaveOperations = () => setEntry(null)
   w.openLesson = (lessonId: string) => setEntry({ key: ++w.entrySequence, lessonId })
-  return <EditDraftsProvider store={w.drafts}><PendingRequestsProvider store={w.pending}><style>{styles}</style>{entry ? <TimetableOperationsPanel key={entry.key} member={member} date={w.date} initialDate={w.future} initialLessonId={entry.lessonId} server={operations} extensions={extensions} interventions={interventions} schoolDayExecution={schoolDay} executionRecords={records} revision={revision} onNavigationLockChange={value => w.locked = value} /> : <p>합성 일정 화면</p>}</PendingRequestsProvider></EditDraftsProvider>
+  return <EditDraftsProvider store={w.drafts}><PendingRequestsProvider store={w.pending}><style>{styles}</style>{entry ? <TimetableOperationsPanel key={entry.key} member={member} date={w.date} initialDate={w.future} initialLessonId={entry.lessonId} server={operations} extensions={extensions} interventions={interventions} assistantServer={assistant} schoolDayExecution={schoolDay} executionRecords={records} revision={revision} onNavigationLockChange={value => w.locked = value} /> : <p>합성 일정 화면</p>}</PendingRequestsProvider></EditDraftsProvider>
 }
 createRoot(document.getElementById('root')!).render(<Harness />)

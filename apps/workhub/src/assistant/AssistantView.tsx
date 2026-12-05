@@ -23,6 +23,7 @@ import { WorkspaceOperationCard } from './WorkspaceOperationCard'
 import { specialistStarters } from './specialist-workflows'
 import { unavailableWorkspaceCommand } from './workspace-availability'
 import { parseWorkspaceCommand } from './workspace-commands'
+import { assistantEntryActions } from './entry-actions'
 export function AssistantView({ model }: { model: ReturnType<typeof useAssistantWorkspace> }) {
   const {
     addTask,
@@ -204,19 +205,13 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
       {recovery.request && !busy && (
         <section className="assistant-pending" aria-label="미확정 요청">
           <h3>기존 요청 결과 확인</h3>
-          <p>
-            요청 번호: <code>{recovery.request.key}</code>
-          </p>
           {pending?.kind === 'confirmTask' && (
             <p>
               개인 할 일: {pending.input.input.title} ·{' '}
               {pending.input.input.dueDate || '마감일 없음'}
             </p>
           )}
-          <p>
-            입력과 요청 번호를 보관했습니다. 결과가 확정될 때까지 새 요청이나 입력 버리기를 진행하지
-            않습니다.
-          </p>
+          <p>입력을 보관했습니다. 먼저 이전 요청이 처리됐는지 확인해 주세요.</p>
           <button
             type="button"
             disabled={
@@ -233,11 +228,6 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           </button>
           {pending?.kind === 'ask' && server.close && recovery.request.closeState !== 'closing' && (
             <>
-              <p>
-                요청 닫기는 AI를 새로 호출하지 않습니다. 이미 완료되었으면 원래 답변을 확인하고,
-                아직 시작하지 않았으면 늦은 실행도 막습니다. 이미 실행 중이면 결과 확인을
-                계속합니다.
-              </p>
               <button
                 type="button"
                 disabled={busy || !enabled}
@@ -247,6 +237,12 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               </button>
             </>
           )}
+          <details className="assistant-request-details">
+            <summary>요청 정보</summary>
+            <p>요청 번호: <code>{recovery.request.key}</code></p>
+            <p>결과 확인은 보관한 요청 번호를 사용합니다. 결과가 확정되기 전에는 새 요청을 만들거나 입력을 버리지 않습니다.</p>
+            {pending?.kind === 'ask' && server.close && <p>요청 닫기는 AI를 새로 호출하지 않습니다. 완료된 요청은 원래 답변을 확인하고, 시작 전인 요청은 실행을 막습니다. 이미 실행 중이면 결과 확인을 계속합니다.</p>}
+          </details>
           {!pending && (
             <p role="alert">
               기존 요청 형식을 확인할 수 없습니다. 원 요청을 유지한 채 관리자에게 확인해 주세요.
@@ -445,7 +441,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                           메시지 초안으로 사용
                         </button>
                         <span className="assistant-hint">
-                          메신저에서 받는 사람과 내용을 확인한 뒤 전송합니다.
+                          받는 사람을 확인한 뒤 전송
                         </span>
                       </div>
                     )}
@@ -617,14 +613,23 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           {!readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
             <div className="assistant-welcome">
               <h3>이렇게 시작해 보세요</h3>
-              <div className="assistant-starters" aria-label="대화 시작 예시">
+              {conversationProfile.id === 'general' && assistantEntryActions(workspaceActions).length > 0 ? (
+                <div className="assistant-entry-actions" aria-label="업무 시작">
+                  {assistantEntryActions(workspaceActions).map(({ page, label, prompt }) => (
+                    <button type="button" key={page} disabled={(!editable && !workspaceEditable) || Boolean(session.prompt.trim())}
+                      onClick={() => update({ ...latest.current, prompt })}>
+                      <WorkspaceIcon name={page} /><span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : <div className="assistant-starters" aria-label="대화 시작 예시">
                 {(workspaceActions?.specialist ? specialistStarters(conversationProfile.id) ?? conversationProfile.starterPrompts : conversationProfile.starterPrompts).filter(supportedPrompt).slice(0, 3).map((prompt) => (
                   <button type="button" key={prompt} disabled={(!editable && !workspaceEditable) || Boolean(session.prompt.trim())}
                     onClick={() => update({ ...latest.current, prompt })}>
                     {prompt}
                   </button>
                 ))}
-              </div>
+              </div>}
             </div>
           )}
           {draft && (
@@ -632,8 +637,6 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               <h3 id={`${uid}-task`}>개인 할 일 확인</h3>
               <p id={`${uid}-task-hint`} className="assistant-hint">
                 제목 {TASK_INPUT_LIMITS.titleChars}자 · 메모 {TASK_INPUT_LIMITS.notesChars}자까지
-                저장합니다. 앞뒤 공백도 글자 수에 포함하며, 내용 확인 때 공백을 정리합니다. 긴
-                제안은 자동으로 자르지 않습니다.
               </p>
               <label htmlFor={`${uid}-task-title`}>할 일 제목</label>
               <input
