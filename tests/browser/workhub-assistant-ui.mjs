@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {launchBrowser} from './launch-browser.mjs'
 
-const fixtures={assistant:'workhub-ai-school-policy',settings:'workhub-ai-school-policy',memory:'workhub-ai-memory',operations:'workhub-ai-operations'}
+const fixtures={assistant:'workhub-ai-school-policy',entries:'workhub-ai-school-policy',settings:'workhub-ai-school-policy',memory:'workhub-ai-memory',operations:'workhub-ai-operations'}
 const bundles=Object.fromEntries(Object.entries(fixtures).map(([name,file])=>[name,buildSync({entryPoints:[fileURLToPath(new URL(`./${file}-fixture.tsx`,import.meta.url))],bundle:true,write:false,format:'iife',jsx:'automatic',loader:{'.css':'text'},define:{'import.meta.env':JSON.stringify({MODE:'test',VITE_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',VITE_SUPABASE_ANON_KEY:'synthetic'}),'process.env.NODE_ENV':'"development"'},logLevel:'silent'}).outputFiles[0].text]))
 const font=readFileSync(new URL('../../apps/workhub/src/assets/fonts/PretendardVariable.woff2',import.meta.url)).toString('base64')
 const shellStyles=['workspace-shell.css','workspace-renewal.css','site-experience.css'].map(file=>readFileSync(new URL('../../apps/workhub/src/app/'+file,import.meta.url),'utf8')).join('\n')
@@ -17,7 +17,7 @@ await context.route('**/*',route=>{if(!route.request().url().startsWith('http://
 const button=name=>page.getByRole('button',{name,exact:true}),field=name=>page.getByLabel(name,{exact:true})
 async function start(view){
  await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:5189/assistant-ui/'+view)
- await page.evaluate(view=>{window.initialView=view;window.integrated=true},view)
+ await page.evaluate(view=>{window.initialView=view;window.integrated=true;window.entryActions=view==='entries'},view)
  await page.addScriptTag({content:bundles[view]});await page.evaluate(()=>document.fonts.ready)
  if(view==='settings')await button('API 키 교체').waitFor()
  else if(view==='operations')await page.locator('.school-ai-operation-list>li').last().waitFor()
@@ -43,6 +43,12 @@ async function answer(){
 async function darkSmall(){await page.setViewportSize({width:320,height:820});await page.addStyleTag({content:'html{--ui-surface:#171c28;--ui-surface-muted:#101521;--ui-text:#e9edf5;--ui-muted:#b7c3d6;--ui-line:#45506a;--ui-accent:#a4baff;--ui-accent-soft:#253658;--ui-on-accent:#102145;--ui-body-size:30px;--ui-small-size:26px;--ui-warning:#f0c475;--ui-warning-soft:#30271b}body{padding:8px}'});await fits()}
 function contrast(a,b){const luminance=color=>{const values=color.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4});return .2126*values[0]+.7152*values[1]+.0722*values[2]};const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
 try{
+ await check('업무 시작 카드는 입력만 채우고 기존 입력을 덮거나 유료 요청·저장을 실행하지 않는다','entries',async()=>{
+  const entries=page.getByLabel('업무 시작',{exact:true});await entries.waitFor();assert.equal(await entries.getByRole('button').count(),4)
+  await button('시간표 바꾸기').click();assert.equal(await field('질문 또는 부탁할 일').inputValue(),'시간표 교환 요청 준비해줘');assert.equal(await page.locator('.assistant-starters button').first().isDisabled(),true);assert.equal(await page.evaluate(()=>window.calls.length),0)
+  await field('질문 또는 부탁할 일').fill('');await button('메시지 쓰기').click();assert.equal(await field('질문 또는 부탁할 일').inputValue(),'메시지 초안 작성해줘');assert.equal(await page.evaluate(()=>window.calls.length),0)
+  await field('질문 또는 부탁할 일').fill('');await capture('assistant-entry-actions');await page.setViewportSize({width:320,height:800});await fits()
+ })
  await check('넓고 좁은 화면 모두 대화·입력 뒤에 도구를 두며 자동 호출하지 않는다','assistant',async()=>{
   const compose=page.locator('.assistant-compose'),tools=page.getByRole('complementary',{name:'AI 대화 도구'})
   await capture('00-assistant-start');const a=await compose.boundingBox(),b=await tools.boundingBox();assert(b.y>=a.y+a.height);assert.equal(await page.getByRole('group',{name:'비서의 자료 범위'}).isVisible(),false);await page.getByText('자료 범위 변경',{exact:true}).click();assert.equal(await page.getByRole('group',{name:'비서의 자료 범위'}).isVisible(),true)
@@ -70,7 +76,10 @@ try{
  await check('작은 화면·두 배 글씨에서도 인용·입력·요청 복구가 넘치거나 접혀 숨지 않는다','assistant',async()=>{
   await answer();await darkSmall();await button('인용 원문 보기').focus();assert.equal(await button('인용 원문 보기').evaluate(el=>document.activeElement===el),true)
   await field('질문 또는 부탁할 일').fill('두 번째 질문');await page.evaluate(()=>window.aiMissing=true);await button('AI에게 요청').click();await button('새 호출 없이 요청 닫기').waitFor();await fits()
-  assert.equal(await page.getByRole('region',{name:'미확정 요청',exact:true}).isVisible(),true);assert.equal(await field('질문 또는 부탁할 일').inputValue(),'두 번째 질문');await capture('02-assistant-small-dark')
+  const pending=page.getByRole('region',{name:'미확정 요청',exact:true});assert.equal(await pending.isVisible(),true);assert.equal(await field('질문 또는 부탁할 일').inputValue(),'두 번째 질문')
+  const requestInfo=pending.locator('details');assert.equal(await requestInfo.getAttribute('open'),null);assert.equal(await requestInfo.locator('code').isVisible(),false)
+  assert.equal(await button('같은 요청으로 결과 확인').isVisible(),true);assert.equal(await button('새 호출 없이 요청 닫기').isVisible(),true)
+  const calls=await page.evaluate(()=>window.calls.length);await requestInfo.locator('summary').click();assert.equal(await requestInfo.locator('code').isVisible(),true);assert.equal(await page.evaluate(()=>window.calls.length),calls);await requestInfo.locator('summary').click();await fits();await capture('02-assistant-small-dark')
  })
  await check('기억 검색·상태·선택을 정리해도 확인 전 질문 사용이나 저장은 하지 않는다','memory',async()=>{
   await button('나의 AI 기억').click();await field('기억 선택: 답변 방식').waitFor();await field('기억 찾기').fill('답변');await page.getByText(/검색 결과 1개/).waitFor()

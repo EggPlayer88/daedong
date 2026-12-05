@@ -1,0 +1,32 @@
+-- XF1-01: 수합 XLSX 전용 요청형 검사. 기존 HWPX 함수·원본·파일·권한을 보존한다.
+-- 운영 적용/학교 활성화는 별도 승인 후. 이 파일은 활성화·정책·회원·Storage 자료를 쓰지 않는다.
+BEGIN;
+DO $$ DECLARE r record; actual text;
+BEGIN
+ IF current_user<>'postgres' THEN RAISE EXCEPTION 'XF1: postgres 역할로 실행해 주세요.'; END IF;
+ IF to_regclass('workhub_private.xf1_installs') IS NOT NULL THEN RAISE EXCEPTION 'XF1: 이미 설치되어 있습니다. XF1-02로 확인해 주세요.'; END IF;
+ IF NOT workhub_private.c_r1s_ok() OR to_regclass('workhub_private.nt1_installs') IS NULL THEN RAISE EXCEPTION 'XF1: R1S·S1·S2·S3·NT1 선행 설치가 필요합니다.'; END IF;
+ FOR r IN SELECT * FROM (VALUES
+__GUARDS__
+ ) expected(signature,hash) LOOP
+  SELECT md5(replace(prosrc,E'\r\n',E'\n')) INTO actual FROM pg_proc WHERE oid=to_regprocedure(r.signature) AND proowner='postgres'::regrole AND proconfig=ARRAY['search_path=""']::text[];
+  IF actual IS DISTINCT FROM r.hash THEN RAISE EXCEPTION 'XF1: 선행 함수 원문·소유자·설정 불일치: %',r.signature; END IF;
+ END LOOP;
+ IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='workhub_private' AND p.proname IN('c_require','c_file_problem','c_prepare') AND (has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('authenticated',p.oid,'EXECUTE') OR has_function_privilege('service_role',p.oid,'EXECUTE'))) THEN RAISE EXCEPTION 'XF1: 교체할 내부 함수의 실행 권한이 다릅니다.'; END IF;
+ IF EXISTS(SELECT 1 FROM (VALUES('workhub_private.c_require(workhub_private.actor_context,text)',true,'s'),('workhub_private.c_file_problem(workhub.file_objects,jsonb,jsonb)',false,'s'),('workhub_private.c_prepare(workhub_private.actor_context,jsonb,jsonb,text)',false,'v')) e(signature,sec,vol) JOIN pg_proc p ON p.oid=to_regprocedure(e.signature) JOIN pg_language l ON l.oid=p.prolang WHERE p.prosecdef IS DISTINCT FROM e.sec OR p.provolatile::text<>e.vol OR l.lanname<>'plpgsql') THEN RAISE EXCEPTION 'XF1: 교체할 내부 함수의 실행 속성이 다릅니다.'; END IF;
+ IF EXISTS(SELECT 1 FROM workhub.file_check_profiles WHERE profile='xlsx_structure_v1') OR EXISTS(SELECT 1 FROM pg_proc WHERE proname IN('xf1_effective','xf1_file_effective','xf1_readiness','xf1_claim','xf1_finish','workhub_collection_document_readiness','workhub_file_xlsx_claim','workhub_file_xlsx_finish')) THEN RAISE EXCEPTION 'XF1: 같은 이름의 프로필·함수가 이미 있습니다.'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM workhub.file_check_profiles WHERE profile='hwpx_basic_v1' AND extensions=ARRAY['hwpx']::text[] AND max_file_bytes=31457280 AND checks=ARRAY['size','sha256','hwpx']::text[]) THEN RAISE EXCEPTION 'XF1: HWPX 프로필이 확정본과 다릅니다.'; END IF;
+ FOR r IN SELECT * FROM (VALUES ('workhub.file_check_profiles','file_check_profiles_checks_check','26fb25a7e6f5f9b7b7eb015494373c63'),('workhub.file_basic_checks','file_basic_checks_reject_code_check','4a511444f88869214ea4ad850aae107d')) e(rel,name,hash) LOOP
+  SELECT md5(pg_get_constraintdef(oid)) INTO actual FROM pg_constraint WHERE conrelid=to_regclass(r.rel) AND conname=r.name AND contype='c' AND convalidated;
+  IF actual IS DISTINCT FROM r.hash THEN RAISE EXCEPTION 'XF1: 선행 제약 원문 불일치: %',r.name; END IF;
+ END LOOP;
+END $$;
+CREATE TABLE workhub_private.xf1_installs(batch text PRIMARY KEY CHECK(batch='XF1-01'),installed_at timestamptz NOT NULL DEFAULT clock_timestamp());
+ALTER TABLE workhub_private.xf1_installs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON workhub_private.xf1_installs FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER xf1_install_immutable BEFORE UPDATE OR DELETE ON workhub_private.xf1_installs FOR EACH ROW EXECUTE FUNCTION workhub_private.forbid_change();
+ALTER TABLE workhub.file_check_profiles DROP CONSTRAINT file_check_profiles_checks_check;
+ALTER TABLE workhub.file_check_profiles ADD CONSTRAINT file_check_profiles_checks_check CHECK(cardinality(checks)>0 AND checks <@ ARRAY['size','sha256','hwpx','xlsx']::text[]);
+ALTER TABLE workhub.file_basic_checks DROP CONSTRAINT file_basic_checks_reject_code_check;
+ALTER TABLE workhub.file_basic_checks ADD CONSTRAINT file_basic_checks_reject_code_check CHECK(reject_code IN('FILE_SIZE_LIMIT','FILE_SIZE_MISMATCH','FILE_HASH_MISMATCH','FILE_SIGNATURE_MISMATCH','FILE_STRUCTURE_LIMIT','FILE_STRUCTURE_INVALID','FILE_ENCRYPTED','FILE_STRUCTURE_UNSUPPORTED','FILE_HWPX_REQUIRED_PART','FILE_XLSX_REQUIRED_PART','FILE_ACTIVE_CONTENT'));
+INSERT INTO workhub.file_check_profiles(profile,label,description,extensions,max_file_bytes,checks) VALUES('xlsx_structure_v1','엑셀 구조 확인','원문 크기·SHA-256·XLSX ZIP 구조와 필수 OOXML 항목을 확인한다. 매크로·외부 연결·실행 콘텐츠는 거절한다. 악성코드 검사·계산식 실행·문서 내용 검증은 하지 않는다.',ARRAY['xlsx'],20971520,ARRAY['size','sha256','xlsx']);

@@ -1,0 +1,18 @@
+{
+  "workhub_private.c_require(workhub_private.actor_context,text)": "3011f8cc751a3793ff377c056cb93aca",
+  "workhub_private.c_file_problem(workhub.file_objects,jsonb,jsonb)": "6a3270f2dfddc1010313576a1dda9727",
+  "workhub_private.c_prepare(workhub_private.actor_context,jsonb,jsonb,text)": "d26f5611162451865ac8c7f636a87bd7",
+  "workhub_private.c_basic_effective(text,date)": "338489cfa9964ed0757fa167189e7949",
+  "workhub_private.c_basic_readiness(text,date)": "212a47a351c09f68a238a328236f4852",
+  "workhub_private.c_basic_claim(workhub_private.actor_context,text,text)": "a6f762ccae2e960096adccbb5dd46a73",
+  "workhub_private.c_basic_finish(workhub_private.actor_context,text,text,text,uuid,jsonb)": "d3ad6a4183073fcdaf6f919a588326d6",
+  "public.workhub_collection_basic_readiness(text)": "e2145fef2161bba77d40265978191400",
+  "public.workhub_file_basic_claim(uuid,text,text,text)": "6f6688a219fe4b686acc9a836430d25f",
+  "public.workhub_file_basic_finish(uuid,text,text,text,text,uuid,jsonb)": "85286924ac60d42c4563a21439d975c8",
+  "workhub_private.c_basic_member(uuid,text)": "c4213f5ed51d1f370b86ca2eb5ee497f",
+  "workhub_storage.object_readable(text)": "fd359ac4cb6ab4e41dd41eb2f860c800",
+  "workhub_storage.document_readable(text,uuid)": "626c7b65dca171d673cdea98db7e07a6",
+  "workhub_storage.knowledge_readable(text,uuid)": "8bc5e3e6ef6762573f8230127b0dd70d",
+  "workhub_private.nt1_message_notice()": "a3e41bea6d098b3ed4e2fa0fd37fe199",
+  "workhub_private.nt1_collection_notice()": "c25d0e77638311e9c4f830fb96ee56cc"
+}

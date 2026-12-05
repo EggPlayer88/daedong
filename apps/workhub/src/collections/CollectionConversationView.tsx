@@ -7,7 +7,7 @@ export function CollectionConversationView({ model }: { model: ReturnType<typeof
   const next = model.pending
     ? '원래 요청의 결과를 확인하세요'
     : model.session.upload
-      ? 'HWPX 확인을 마친 뒤 이어갑니다'
+      ? '파일 확인을 마친 뒤 이어갑니다'
       : model.publishReview
         ? '대상과 양식을 확인하고 공개하세요'
         : model.session.editor

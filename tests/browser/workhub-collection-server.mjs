@@ -14,7 +14,7 @@ import{createEditDrafts,EditDraftsProvider}from'./apps/workhub/src/app/edit-draf
 import{createPendingRequests,PendingRequestsProvider,recoveryScope}from'./apps/workhub/src/app/pending-requests';
 const clone=value=>structuredClone(value),memory=createEditDrafts(),pending=createPendingRequests();
 const members=['담당교사','검토교사','다른학교 교사','공동교사','관리교사'].map((name,index)=>({id:'member-'+index,userId:'user-'+index,schoolId:index===2?'school-other':'school',name,role:'calendar_manager',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]}));
-const policy={extensions:['hwpx'],maxFileBytes:1024*1024,maxFiles:3},state={request:null,unit:null,draft:null,submissions:[],reviews:[],supplements:[],withdrawals:[]},receipts=new Map(),uploads=new Map(),gates=[];
+const policy={extensions:window.initial==='xlsx'?['hwpx','xlsx']:['hwpx'],maxFileBytes:1024*1024,maxFiles:3},state={request:null,unit:null,draft:null,submissions:[],reviews:[],supplements:[],withdrawals:[]},receipts=new Map(),uploads=new Map(),gates=[];
 window.mode='normal';window.fileMode='ready';window.calls=[];window.uploadCalls=[];window.applied=0;window.release=()=>{while(gates.length)gates.shift()()};
 const wait=()=>new Promise(resolve=>gates.push(resolve));const now='2026-10-15T08:00:00Z';
 function seed(){state.request={id:'request-1',schoolId:'school',managerMemberId:'member-0',status:'published',version:2,publishedAt:now,title:'서버 수합',instructions:'안내',dueDate:'2026-10-31',reviewMode:'required',reviewerMemberId:'member-1',textLabel:'',textRequired:false,numberLabel:'',numberRequired:false,units:[{label:'담당교사',responsibleMemberId:'member-0',contributorMemberIds:[]}],fileCollection:{policy:{...policy,maxFiles:1},required:true,templates:[]}};state.unit={id:'unit-1',requestId:'request-1',schoolId:'school',label:'담당교사',responsibleMemberId:'member-0',members:[{id:'member-0',userId:'user-0',name:'담당교사'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''}}
@@ -37,9 +37,9 @@ if(command.kind==='review'){if(command.expectedVersion!==state.unit.version||com
 if(command.kind==='open_correction'){if(command.expectedVersion!==state.unit.version)throw new CollectionServerError('CONFLICT','version');state.unit.correctionUntil=command.dueDate;state.unit.correctionReason=command.reason;state.unit.version++;id=state.unit.id;version=state.unit.version;}
 if(command.kind==='withdraw'){if(command.expectedVersion!==state.unit.version||command.submissionId!==state.unit.currentSubmissionId)throw new CollectionServerError('CONFLICT','version');state.unit.withdrawnSubmissionIds.push(command.submissionId);state.withdrawals.push({id:'withdrawal-'+(state.withdrawals.length+1),unitId:command.unitId,submissionId:command.submissionId,actorMemberId:member,reason:command.reason,recordedAt:now});for(const item of state.supplements)if(item.fulfilledSubmissionId===command.submissionId){item.fulfilledSubmissionId=null;item.fulfilledAt=null;}state.unit.currentSubmissionId=state.request.reviewMode==='required'?state.unit.effectiveSubmissionId:null;if(state.request.reviewMode==='none')state.unit.effectiveSubmissionId=null;state.unit.version++;id=state.unit.id;version=state.unit.version;}
 window.applied++;const receipt={requestId:'request-1',resourceId:id,resourceVersion:version,recordedAt:now,requestKey:key};receipts.set(key,receipt);if(window.mode==='draft-after-receipt'&&command.kind==='save_draft'){window.mode='normal';state.draft={...state.draft,version:state.draft.version+1,text:'기존 메모',files:[{id:'receipt-race-file',name:'접수 후 다른 교사의 파일.pdf',extension:'pdf',bytes:23,sha256:'d'.repeat(64)}]};}if(window.mode==='unknown'||window.mode==='unknown-always'){if(window.mode==='unknown')window.mode='normal';throw new CollectionServerError('RESULT_UNKNOWN','secret-trace')}return clone(receipt)},
-async prepareUpload(member,parent,file,filePolicy,key){window.uploadCalls.push(clone({kind:'prepare',member,parent,policy:filePolicy,key}));if(window.fileMode==='prepare-delay')await wait();let found=[...uploads.values()].find(value=>value.key===key);if(!found){const id='file-'+(uploads.size+1);found={key,parent,file:{id,name:file.name,extension:'hwpx',bytes:file.size,sha256:'a'.repeat(64)},blob:file,state:'awaiting_upload'};uploads.set(id,found)}return{fileId:found.file.id,bucket:'private',path:found.file.id,expiresAt:'2099-01-01T00:00:00Z',state:found.state}},
+async prepareUpload(member,parent,file,filePolicy,key){window.uploadCalls.push(clone({kind:'prepare',member,parent,policy:filePolicy,key}));if(window.fileMode==='prepare-delay')await wait();let found=[...uploads.values()].find(value=>value.key===key);if(!found){const id='file-'+(uploads.size+1);found={key,parent,file:{id,name:file.name,extension:file.name.split('.').at(-1).toLowerCase(),bytes:file.size,sha256:'a'.repeat(64)},blob:file,state:'awaiting_upload'};uploads.set(id,found)}return{fileId:found.file.id,bucket:'private',path:found.file.id,expiresAt:'2099-01-01T00:00:00Z',state:found.state}},
 async upload(member,intent,file){window.uploadCalls.push({kind:'upload',id:intent.fileId});uploads.get(intent.fileId).blob=file},
-async completeUpload(member,id,key){window.uploadCalls.push({kind:'complete',id,key});if(window.fileMode==='reject')throw new CollectionServerError('FILE_FAILED','private-trace');const entry=uploads.get(id);entry.state=window.fileMode==='pending'?'pending_verification':'ready';if(window.fileMode==='unknown'){window.fileMode='ready';throw new CollectionServerError('RESULT_UNKNOWN','private-trace')}return{fileId:id,state:entry.state,file:entry.state==='ready'?clone(entry.file):null}},
+async completeUpload(member,id,key,extension){window.uploadCalls.push({kind:'complete',id,key,extension});if(extension!==uploads.get(id).file.extension)throw Error('검사 형식 불일치');if(window.fileMode==='reject')throw new CollectionServerError('FILE_FAILED','private-trace');const entry=uploads.get(id);entry.state=window.fileMode==='pending'?'pending_verification':'ready';if(window.fileMode==='unknown'){window.fileMode='ready';throw new CollectionServerError('RESULT_UNKNOWN','private-trace')}return{fileId:id,state:entry.state,file:entry.state==='ready'?clone(entry.file):null}},
 async fileStatus(member,id){const entry=uploads.get(id);if(window.fileMode==='ready')entry.state='ready';return{fileId:id,state:entry.state,file:entry.state==='ready'?clone(entry.file):null}},
 async download(member,parent,file){window.downloadParent=clone(parent);if(window.delayDownload)await wait();return uploads.get(file.id).blob}
 };
@@ -54,7 +54,7 @@ await context.route('**/*', route => {
   if (!route.request().url().startsWith('http://127.0.0.1:5179/')) { external.push(route.request().url()); return route.abort() }
   return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div></body></html>' })
 })
-const file = name => ({ name, mimeType: 'application/hwp+zip', buffer: Buffer.from('PK\x03\x04\n' + name + '\n%%EOF') })
+const file = name => ({ name, mimeType: name.endsWith('.xlsx')?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/hwp+zip', buffer: Buffer.from('PK\x03\x04\n' + name + '\n%%EOF') })
 async function settle() { await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))) }
 async function reset(initial = '') {
   await page.goto('http://127.0.0.1:5179/collections'); await page.evaluate(value => { window.initial = value }, initial)
@@ -254,6 +254,24 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
     if (output) await page.screenshot({ path: join(output, 'connected-collection-mobile.png'), fullPage: true })
   })
+  await test('XLSX 양식과 제출본은 기존 공개·제출·다운로드 흐름을 그대로 사용하고 원본을 바꾸지 않는다', async () => {
+    await createInput();const picker=page.getByLabel('양식 파일 선택',{exact:true});assert.equal(await picker.getAttribute('accept'),'.hwpx,.xlsx')
+    await picker.setInputFiles(file('주간 계획.xlsx'))
+    if(output)await page.screenshot({path:join(output,'xlsx-collection-create.png'),fullPage:true})
+    await page.getByRole('button',{name:'수합 초안 저장',exact:true}).click();await page.getByRole('button',{name:'대상 교사에게 공개',exact:true}).waitFor()
+    assert.equal(await page.evaluate(()=>window.state.request.fileCollection.templates[0].extension),'xlsx')
+    await page.getByRole('button',{name:'대상 교사에게 공개',exact:true}).click();await page.getByRole('button',{name:'대상·양식 확인 후 공개',exact:true}).click();await page.getByRole('button',{name:'내 제출 파일 작성',exact:true}).click()
+    await page.getByLabel('제출 파일 선택',{exact:true}).setInputFiles(file('담당교사 작성본.xlsx'));await page.getByRole('button',{name:'담당교사 작성본.xlsx 제거',exact:true}).waitFor()
+    await page.getByRole('button',{name:'제출 초안 저장',exact:true}).click();await page.getByRole('button',{name:'저장한 파일 최종 제출',exact:true}).click()
+    const download=page.waitForEvent('download');await page.getByRole('button',{name:'담당교사 작성본.xlsx 다운로드',exact:true}).click();assert.deepEqual(readFileSync(await(await download).path()),file('담당교사 작성본.xlsx').buffer)
+    assert.equal(await page.evaluate(()=>window.uploadCalls.filter(x=>x.kind==='complete').every(x=>x.extension==='xlsx')),true)
+  }, 'xlsx')
+  await test('구형 XLS를 고르면 다시 저장할 형식을 안내하고 제목·기한·교사 선택은 보존한다', async () => {
+    await createInput();await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({name:'주간 계획.xls',mimeType:'application/vnd.ms-excel',buffer:Buffer.from('legacy')})
+    await page.getByText('이 엑셀 파일을 Excel에서 .xlsx 형식으로 다시 저장한 뒤 선택해 주세요.',{exact:true}).waitFor()
+    assert.equal(await page.getByLabel('수합 제목',{exact:true}).inputValue(),'학급 운영계획');assert.equal(await page.getByRole('checkbox',{name:'담당교사',exact:true}).isChecked(),true)
+    assert.equal(await page.evaluate(()=>window.calls.length+window.uploadCalls.length),0)
+  }, 'xlsx')
   await test('파일 확인 대기는 저장·제출을 막고 확정된 대기는 첨부 선택을 취소할 수 있다', async () => {
     await openRequest(); await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.evaluate(() => { window.fileMode = 'pending' })
     await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(file('확인중.hwpx')); await page.getByRole('button', { name: '첨부 선택 취소' }).waitFor()

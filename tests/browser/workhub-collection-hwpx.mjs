@@ -15,9 +15,9 @@ import{EditDraftsProvider,createEditDrafts}from'./apps/workhub/src/app/edit-draf
 import{PendingRequestsProvider,createPendingRequests}from'./apps/workhub/src/app/pending-requests';
 const clone=value=>structuredClone(value),now='2026-10-15T08:00:00Z';
 const members=['담당교사','검토교사'].map((name,index)=>({id:'member-'+index,userId:'user-'+index,schoolId:'school',name,role:'calendar_manager',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]}));
-const policy={extensions:window.scenario==='policy-missing'?['pdf']:['pdf','hwpx'],maxFileBytes:1024,maxFiles:3};
+const policy={extensions:window.scenario==='policy-missing'?['pdf']:window.scenario==='xlsx-school'?['hwpx','xlsx']:['pdf','hwpx'],maxFileBytes:1024,maxFiles:3};
 const oldFile={id:'old-pdf',name:'기존 양식.pdf',extension:'pdf',bytes:10,sha256:'a'.repeat(64)};
-const request={id:'request-1',schoolId:'school',managerMemberId:'member-0',title:'기존 수합',instructions:'기존 안내',dueDate:'2026-10-31',reviewMode:'none',reviewerMemberId:'',textLabel:'',textRequired:false,numberLabel:'',numberRequired:false,units:[{label:'담당교사',responsibleMemberId:'member-0',contributorMemberIds:[]}],fileCollection:{policy:window.scenario==='old-only'?{...policy,extensions:['pdf']}:policy,required:true,templates:[oldFile]},status:['answer','generated','generated-wrong','closed'].includes(window.scenario)?'published':'draft',version:1,publishedAt:['answer','generated','generated-wrong','closed'].includes(window.scenario)?now:null};
+const request={id:'request-1',schoolId:'school',managerMemberId:'member-0',title:'기존 수합',instructions:'기존 안내',dueDate:'2026-10-31',reviewMode:'none',reviewerMemberId:'',textLabel:'',textRequired:false,numberLabel:'',numberRequired:false,units:[{label:'담당교사',responsibleMemberId:'member-0',contributorMemberIds:[]}],fileCollection:{policy:window.scenario==='old-only'?{...policy,extensions:['pdf']}:window.scenario==='xlsx-school'?{...policy,extensions:['hwpx']}:policy,required:true,templates:[oldFile]},status:['answer','generated','generated-wrong','closed'].includes(window.scenario)?'published':'draft',version:1,publishedAt:['answer','generated','generated-wrong','closed'].includes(window.scenario)?now:null};
 const unit={id:'unit-1',requestId:'request-1',schoolId:'school',label:'담당교사',responsibleMemberId:'member-0',members:[{id:'member-0',userId:'user-0',name:'담당교사'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''};
 const drafts={id:'draft-1',unitId:'unit-1',version:1,lastEditorMemberId:'member-0',text:'기존 메모',number:null,files:[{...oldFile,id:'old-answer',name:'기존 작성본.pdf'}]};
 let latestFile;window.calls=[];window.prepares=[];window.downloads=[];window.completes=[];window.fileMode='ready';
@@ -42,7 +42,7 @@ async function openEditor() { await page.getByRole('button', { name: /기존 수
 const hwpx = { name: '새 양식.hwpx', mimeType: 'application/hwp+zip', buffer: Buffer.from('PK synthetic UI upload') }
 try {
   await test('연결 전에는 HWPX 준비 안내를 표시하고 새 수합을 열지 않는다', async () => {
-    await page.getByText('HWPX 전용 수합 연결을 준비 중입니다.', { exact: true }).waitFor()
+    await page.getByText('파일 확인 기능이 아직 연결되지 않았습니다.', { exact: true }).waitFor()
     assert.equal(await page.getByRole('button', { name: '새 수합 만들기', exact: true }).count(), 0)
     assert.doesNotMatch(await page.locator('body').innerText(), /악성코드 검사 완료|바이러스 검사 완료/)
   }, 'missing')
@@ -57,11 +57,18 @@ try {
   await test('선택기 제한을 우회한 PDF·빈 파일·용량 초과는 업로드 예약 전에 막는다', async () => {
     await openEditor(); const picker = page.getByLabel('양식 파일 선택', { exact: true }); assert.equal(await picker.getAttribute('accept'), '.hwpx')
     await picker.setInputFiles({ name: '잘못된 양식.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') })
-    await page.getByText('HWPX 파일만 새로 올릴 수 있습니다. 한글에서 HWPX 형식으로 저장해 주세요.', { exact: true }).waitFor()
+    await page.getByText('HWPX 파일을 선택해 주세요.', { exact: true }).waitFor()
     await picker.setInputFiles({ ...hwpx, buffer: Buffer.alloc(0) }); await page.getByText('파일 크기가 허용 범위를 벗어났습니다.', { exact: true }).waitFor()
     await picker.setInputFiles({ ...hwpx, buffer: Buffer.alloc(1025) }); assert.equal(await page.evaluate(() => window.prepares.length), 0)
     assert.equal(await page.getByRole('region', { name: '서버 파일 확인', exact: true }).count(), 0)
   })
+  await test('학교에서 Excel을 허용해도 HWPX만 받는 기존 수합은 거절 안내와 선택 형식이 일치한다', async () => {
+    await openEditor(); const picker=page.getByLabel('양식 파일 선택',{exact:true})
+    assert.equal(await picker.getAttribute('accept'),'.hwpx')
+    await picker.setInputFiles({...hwpx,name:'허용하지 않은 양식.xlsx'})
+    await page.getByText('HWPX 파일을 선택해 주세요.',{exact:true}).waitFor()
+    assert.equal(await page.evaluate(()=>window.prepares.length),0)
+  }, 'xlsx-school')
   await test('HWPX 새 첨부를 저장해도 기존 PDF 양식·파일 규칙을 바꾸지 않는다', async () => {
     await openEditor(); await page.getByLabel('양식 파일 선택', { exact: true }).setInputFiles(hwpx)
     await page.getByRole('button', { name: '새 양식.hwpx 제거', exact: true }).waitFor(); await page.getByRole('button', { name: '수합 초안 변경 저장', exact: true }).click()
@@ -84,7 +91,7 @@ try {
   })
   await test('기존 PDF 전용 수합은 새 업로드 안내만 표시하고 기존 다운로드는 유지한다', async () => {
     await openEditor(); assert.equal(await page.getByLabel('양식 파일 선택', { exact: true }).count(), 0)
-    await page.getByText(/이 수합의 파일 규칙에는 HWPX가 포함되어 있지 않습니다/).waitFor()
+    await page.getByText(/현재 올릴 수 있는 형식이 없습니다/).waitFor()
     assert.equal(await page.getByRole('button', { name: '기존 양식.pdf 다운로드', exact: true }).isEnabled(), true)
     assert.equal(await page.evaluate(() => window.prepares.length), 0)
   }, 'old-only')
@@ -124,7 +131,7 @@ try {
     assert.equal(await page.evaluate(()=>window.calls.length),0)
   },'closed')
   await test('학교 규칙에 HWPX가 없으면 새 수합을 막되 기존 목록은 표시한다', async () => {
-    await page.getByText('HWPX 수합 규칙을 먼저 연결해야 새 수합을 만들 수 있습니다. 기존 기록은 확인할 수 있습니다.', { exact: true }).waitFor()
+    await page.getByText('파일 수합 규칙을 먼저 연결해야 새 수합을 만들 수 있습니다. 기존 기록은 확인할 수 있습니다.', { exact: true }).waitFor()
     assert.equal(await page.getByRole('button', { name: '새 수합 만들기', exact: true }).isDisabled(), true)
     assert.equal(await page.getByRole('button', { name: /기존 수합/ }).count(), 1)
   }, 'policy-missing')

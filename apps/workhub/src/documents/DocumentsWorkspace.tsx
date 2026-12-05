@@ -12,6 +12,7 @@ import { createDocumentsService, type DocumentsService } from './adapter'
 import { blankDocument, documentAiDraft, documentAiRequest, documentCommand, documentInput, documentKindLabels, documentPlainText, documentReceipt, DOCUMENT_KINDS, type DocumentAiDraft, type DocumentAiRequest, type DocumentCommand, type DocumentInput, type LibraryDocument } from './contracts'
 import { DocumentReviewTools } from './DocumentReviewTools'
 import { readSavedDocument } from './document-review'
+import { HANDOVER_MANUAL_BODY } from './handover-manual'
 import { GuidedWorkspace } from './GuidedWorkspace'
 import { DocumentPaneSection } from './DocumentPaneSection'
 import type { GeneratedDocument } from './guided-contracts'
@@ -161,10 +162,10 @@ function DocumentsWorkspaceScope({ presentation = 'page', connection, member, da
       }
     }
   }
-  function begin(document: LibraryDocument | null, copy = false) {
+  function begin(document: LibraryDocument | null, copy = false, manual = false) {
     if (locked || dirty) return
     focusEditor.current = true
-    setInput(document ? { ...inputOf(document), title: copy ? `${document.title} (사본)` : document.title, visibility: copy ? 'private' : document.visibility } : blankDocument(date)); setOriginal(copy ? null : document); setOrigin(copy && document ? { documentId: document.id, version: document.version } : document?.origin ?? null)
+    setInput(document ? { ...inputOf(document), title: copy ? `${document.title} (사본)` : document.title, visibility: copy ? 'private' : document.visibility } : { ...blankDocument(date), ...(manual ? { title: '인수인계 매뉴얼', kind: 'general' as const, body: HANDOVER_MANUAL_BODY } : {}) }); setOriginal(copy ? null : document); setOrigin(copy && document ? { documentId: document.id, version: document.version } : document?.origin ?? null)
     setEditing(true); setFolded(false); setDiscard(false); setConflict(null); setError(''); setBeforeAi(null); setComposeId(undefined); setBeforeAiComposeId(undefined)
   }
   function close() {
@@ -224,7 +225,7 @@ function DocumentsWorkspaceScope({ presentation = 'page', connection, member, da
     } finally { writing.current = false; if (alive.current) setBusy(false) }
   }
   return <section className="documents-workspace document-library-ui" aria-labelledby={`${id}-heading`}><style>{documentStyles}</style><style>{libraryStyles}</style>
-    <header className="documents-header ws-page-intro"><div><h2 id={`${id}-heading`} tabIndex={-1} ref={heading}>문서함</h2></div><div className="documents-actions"><button type="button" className="documents-primary" disabled={!enabled || denied || locked || dirty || loading || Boolean(loadError)} onClick={() => begin(null)}>새 문서 작성</button>{legacyPlanHref && <a href={legacyPlanHref} target="_blank" rel="noopener noreferrer">기존 평가계획서 작성 · 새 탭</a>}</div></header>
+    <header className="documents-header ws-page-intro"><div><h2 id={`${id}-heading`} tabIndex={-1} ref={heading}>문서함</h2></div><div className="documents-actions"><button type="button" className="documents-primary" disabled={!enabled || denied || locked || dirty || loading || Boolean(loadError)} onClick={() => begin(null)}>새 문서 작성</button><button type="button" disabled={!enabled || denied || locked || dirty || loading || Boolean(loadError)} onClick={() => begin(null, false, true)}>인수인계 매뉴얼</button>{legacyPlanHref && <a href={legacyPlanHref} target="_blank" rel="noopener noreferrer">기존 평가계획서 작성 · 새 탭</a>}</div></header>
     {notice && <div className="documents-status" role="status">{notice}</div>}{error && <div className="documents-status" role="alert">{error}</div>}
     {requested && requested.token === externalToken && openRequest && <section className="documents-status" aria-label="선택한 문서 열기 대기"><p role={requested.phase === 'failed' ? 'alert' : 'status'}>{requested.message ?? (requested.phase === 'loading' ? '선택한 문서와 저장판을 확인하고 있습니다…' : pending ? '이전 저장 결과를 먼저 확인해 주세요. 원래 입력과 요청 번호를 유지하고 있습니다.' : dirty ? '작성 중인 입력이 있습니다. 현재 탭에 입력을 보관하고 선택한 문서를 열 수 있습니다.' : '선택한 문서를 열 준비를 확인하고 있습니다.')}</p>{requested.phase !== 'loading' && <button type="button" disabled={locked || Boolean(conflict) || loading || Boolean(loadError) || denied || !enabled} onClick={() => void open(openRequest, openRequest.version, requested.token, true)}>{dirty ? '입력 보관하고 선택한 문서 열기' : '선택한 문서 다시 열기'}</button>}</section>}
     {pending && <section className="documents-status" aria-label="문서 저장 결과 확인"><h3>이전 저장 결과를 먼저 확인해 주세요</h3><p>입력과 요청 번호는 현재 탭에 보관했습니다. 서버 준비를 확인하지 못하면 기존 접수증만 조회합니다.</p><div className="documents-actions"><button type="button" disabled={busy || !enabled || denied} onClick={() => void perform(pending.command, pending.key, true)}>같은 문서 요청 다시 확인</button><button type="button" disabled={busy} onClick={() => setFolded(value => !value)}>{folded ? '보관한 문서 입력 보기' : '입력 접고 문서함 보기'}</button></div></section>}

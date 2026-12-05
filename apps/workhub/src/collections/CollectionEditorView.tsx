@@ -3,7 +3,7 @@ import { collectionStateLabel } from './presentation'
 import { CollectionOperations } from './CollectionOperations'
 import { type FilePolicy, type FileReference } from '../files/contracts'
 import { formatFileBytes } from '../files/FileControls'
-import { hwpxCollectionPolicy } from '../files/hwpx-basic-policy'
+import { collectionDocumentPolicy, collectionFileAccept, collectionFileLabel, COLLECTION_XLSX_MAX_BYTES } from '../files/collection-document-policy'
 import { type CollectionCommand, type CollectionFileParent } from './contracts'
 import { CollectionUnitsEditor } from './CollectionUnitsEditor'
 import { AnswerInputComparison, CollectionInputComparison } from './CollectionInputComparison'
@@ -202,12 +202,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
     if (!originalPolicy) return null
     let filePolicy: FilePolicy
     try {
-      filePolicy = hwpxCollectionPolicy(originalPolicy)
+      filePolicy = collectionDocumentPolicy(originalPolicy, readiness?.policy)
     } catch {
       return (
         <p className="cs-warning">
-          이 수합의 파일 규칙에는 HWPX가 포함되어 있지 않습니다. 담당자가 규칙을 변경한 뒤 새 파일을
-          올릴 수 있습니다. 기존 파일은 그대로 내려받을 수 있습니다.
+          현재 올릴 수 있는 형식이 없습니다. 담당자에게 파일 규칙 확인을 요청해 주세요. 기존 파일은 내려받을 수 있습니다.
         </p>
       )
     }
@@ -224,7 +223,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
             (parent.kind === 'draft' && !canWriteSubmission(parent.unitId)) ||
             files.length >= filePolicy.maxFiles
           }
-          accept=".hwpx"
+          accept={collectionFileAccept(filePolicy)}
           onChange={(event) => {
             const file = event.target.files?.[0]
             event.target.value = ''
@@ -232,11 +231,12 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           }}
         />
         <small id={descriptionId}>
-          HWPX · 파일당 {formatFileBytes(filePolicy.maxFileBytes)} · 첨부 {files.length}/
+          {collectionFileLabel(filePolicy)} · 파일당 {formatFileBytes(filePolicy.maxFileBytes)} · 첨부 {files.length}/
           {filePolicy.maxFiles}개
+          {filePolicy.extensions.includes('xlsx') && filePolicy.maxFileBytes > COLLECTION_XLSX_MAX_BYTES && ` · Excel은 ${formatFileBytes(COLLECTION_XLSX_MAX_BYTES)}까지`}
           {files.length >= filePolicy.maxFiles
             ? ' · 다른 파일을 올리려면 기존 첨부 선택을 먼저 제거해 주세요.'
-            : ' · 한글에서 HWPX 형식으로 저장한 파일을 선택하세요.'}
+            : ''}
         </small>
       </label>
     )
@@ -304,7 +304,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
       )}
       {readiness?.available && !parked && !newCollectionPolicy && (
         <p className="cs-warning">
-          HWPX 수합 규칙을 먼저 연결해야 새 수합을 만들 수 있습니다. 기존 기록은 확인할 수 있습니다.
+          파일 수합 규칙을 먼저 연결해야 새 수합을 만들 수 있습니다. 기존 기록은 확인할 수 있습니다.
         </p>
       )}
       {busy && <p role="status">{busy}</p>}
@@ -395,7 +395,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
       {!loading && !readiness?.available && (
         <section className="cs-empty">
           <h3>문서 수합 연결 준비가 필요합니다</h3>
-          <p>HWPX 전용 수합 연결을 준비 중입니다.</p>
+
           <p>
             {!readiness
               ? '현재 연결을 확인하지 못해 원인을 확정할 수 없습니다.'
@@ -404,7 +404,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 : readiness?.reason === 'storage_missing'
                   ? '문서 수합용 파일 저장소 연결이 아직 준비되지 않았습니다.'
                   : readiness?.reason === 'verification_missing'
-                    ? 'HWPX 파일의 기본 확인 기능이 아직 연결되지 않았습니다.'
+                    ? '파일 확인 기능이 아직 연결되지 않았습니다.'
                     : '학교의 파일 허용 정책을 먼저 설정해야 합니다.'}
           </p>
           <p>
@@ -553,7 +553,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               <p>
                 {session.upload.rejected
                   ? '이 파일은 사용할 수 없습니다.'
-                  : 'HWPX 기본 형식과 업로드 완료 여부를 확인하고 있습니다. 완료되면 양식이나 제출 파일로 저장할 수 있습니다.'}
+                  : '파일을 확인하고 있습니다. 완료되면 이어서 저장합니다.'}
               </p>
               {session.upload.rejected ? (
                 <button
@@ -731,13 +731,13 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     {session.editor!.staged !== undefined ? (
                       <>
                         <label className="cs-file-picker cs-template-picker">
-                          <span className="cs-template-prompt">HWPX 양식 선택</span>
+                          <span className="cs-template-prompt">양식 파일 선택</span>
                           <input
                             className="cs-sr-only"
                             type="file"
                             aria-label="양식 파일 선택"
                             aria-describedby={`${pickerId}-staged-rule`}
-                            accept=".hwpx"
+                            accept={collectionFileAccept(collectionDocumentPolicy(session.editor!.input.fileCollection!.policy, readiness?.policy))}
                             multiple
                             onChange={(event) => {
                               const files = Array.from(event.target.files ?? [])
@@ -746,11 +746,12 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                             }}
                           />
                           <small id={`${pickerId}-staged-rule`}>
-                            HWPX · 파일당{' '}
+                            {collectionFileLabel(collectionDocumentPolicy(session.editor!.input.fileCollection!.policy, readiness?.policy))} · 파일당{' '}
                             {formatFileBytes(
                               session.editor!.input.fileCollection!.policy.maxFileBytes,
                             )}{' '}
                             · 최대 {session.editor!.input.fileCollection!.policy.maxFiles}개
+                            {session.editor!.input.fileCollection!.policy.extensions.includes('xlsx') && session.editor!.input.fileCollection!.policy.maxFileBytes > COLLECTION_XLSX_MAX_BYTES && ` · Excel은 ${formatFileBytes(COLLECTION_XLSX_MAX_BYTES)}까지`}
                           </small>
                         </label>
                         <ul className="cs-files" aria-label="선택한 양식">
@@ -1601,10 +1602,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     문서함에서 만든 HWPX 첨부
                   </button>
                 )}
-                {session.answer!.input.files?.some((file) => file.extension !== 'hwpx') && (
+                {readiness?.available && session.answer!.input.files?.some((file) => !readiness.policy?.extensions.includes(file.extension)) && (
                   <p className="cs-warning">
-                    이 초안에는 HWPX가 아닌 기존 파일이 있습니다. 새로 저장하거나 제출하려면 해당
-                    첨부 선택을 빼고 HWPX 파일로 바꿔 주세요. 과거 제출본은 그대로 보존됩니다.
+                    현재 규칙에 맞지 않는 첨부가 있습니다. 새로 저장하거나 제출하려면 허용된 형식으로 바꿔 주세요. 과거 제출본은 보존됩니다.
                   </p>
                 )}
                 {filesView(session.answer!.input.files ?? [], undefined, (id) =>

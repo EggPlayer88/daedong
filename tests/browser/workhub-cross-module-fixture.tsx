@@ -61,7 +61,7 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
  if(name==='workhub_task_list')return tasks.listTasks(member.id).filter(t=>t.id!==w.cross.createdTaskId)
  if(name==='workhub_task_get'){const task=tasks.listTasks(member.id).find(t=>t.id===args.p_task_id);if(!task)throw new ContractError('FORBIDDEN','합성 원본을 읽을 수 없습니다');return task}
  if(name==='workhub_home_overview')return envelope(member,'home.v1',{asOf:now(),items:member.id===primary.id?[{id:'home-message',kind:'message',title:'확인할 원본 메시지',dueDate:null,sourceId:'home-thread',priority:'normal',label:'안 읽은 메시지 1개'}]:[],counts:{collection:0,supplement:0,message:member.id===primary.id?1:0,student_followup:0,cooperation:0},unavailable:[]})
- if(name==='workhub_collection_basic_readiness'||name==='workhub_collection_list'){
+ if(name==='workhub_collection_document_readiness'||name==='workhub_collection_basic_readiness'||name==='workhub_collection_list'){
   if(name==='workhub_collection_list' && w.cross.denyCollectionList)throw new ContractError('FORBIDDEN','합성 수합 목록 접근 거절')
   const policy={extensions:['hwpx'],maxFileBytes:1048576,maxFiles:3}
   const ready=w.cross.collectionUnavailable?{available:false,reason:'storage_missing',policy:null}:{available:true,reason:'ready',policy}

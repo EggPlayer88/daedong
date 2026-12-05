@@ -33,7 +33,7 @@ function setup(options = {}) {
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 const waitUntil = async fn => { for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 1)) }; throw Error('요청 시작 대기 실패') }
 
-await test('준비 여부·파일 정책을 실제 RPC 응답에서 읽음', async () => { const s = setup(); assert.deepEqual(await s.server.readiness('member'), { available: true, reason: 'ready', policy }); assert.deepEqual(s.calls[0], { name: 'workhub_collection_basic_readiness', args: { p_member_id: 'member' } }) })
+await test('준비 여부·파일 정책을 실제 RPC 응답에서 읽음', async () => { const s = setup(); assert.deepEqual(await s.server.readiness('member'), { available: true, reason: 'ready', policy }); assert.deepEqual(s.calls[0], { name: 'workhub_collection_document_readiness', args: { p_member_id: 'member' } }) })
 await test('검증 미준비는 사용 가능으로 바꾸지 않음', async () => { const s = setup(); s.respond(async () => envelope({ available: false, reason: 'verification_missing', policy })); assert.equal((await s.server.readiness('member')).available, false) })
 await test('모순된 준비 응답 거부', async () => { const s = setup(); s.respond(async () => envelope({ available: true, reason: 'verification_missing', policy })); await fails(() => s.server.readiness('member'), 'INVALID_RESPONSE') })
 await test('없는 RPC와 네트워크 실패는 DB 부재로 단정하지 않음', async () => { const s = setup(); s.respond(async () => { throw new ContractError('QUERY_FAILED', 'PGRST202') }); await fails(() => s.server.readiness('member'), 'QUERY_FAILED') })
@@ -101,11 +101,11 @@ await test('모든 비동기 경계는 소속 없음·잘못된 입력도 동기
 })
 
 await test('기본 확인 준비는 새 RPC만 쓰며 기존 다중 형식 ready를 허용하지 않음', async () => {
-  const s = setup(); await s.server.readiness('member'); assert.equal(s.calls[0].name, 'workhub_collection_basic_readiness')
+  const s = setup(); await s.server.readiness('member'); assert.equal(s.calls[0].name, 'workhub_collection_document_readiness')
   s.respond(async () => envelope({ available: true, reason: 'ready', policy: { ...policy, extensions: ['hwpx','pdf'] } }))
   await fails(() => s.server.readiness('member'), 'INVALID_RESPONSE')
   s.respond(async () => { throw Error('missing new RPC') }); await fails(() => s.server.readiness('member'), 'QUERY_FAILED')
-  assert.ok(s.calls.every(call => call.name === 'workhub_collection_basic_readiness'))
+  assert.ok(s.calls.every(call => call.name === 'workhub_collection_document_readiness'))
 })
 await test('기본 확인 준비가 안 되면 파일 정책을 만들거나 기존 검사기로 우회하지 않음', async () => {
   const s = setup(); s.respond(async () => envelope({ available: false, reason: 'verification_missing', policy: null }))
@@ -125,7 +125,7 @@ await test('완료 후 기본 확인은 기존 파일과 요청 번호 및 실�
   const checks = [], s = setup({ basicCheck: { check: async (...args) => { checks.push(args); return envelope({ fileId: 'file', state: 'ready', file: ref }) } } })
   s.respond(async () => envelope({ fileId: 'file', state: 'pending_verification', file: null }))
   const result = await s.server.completeUpload('member', 'file', 'complete-key'); assert.deepEqual(result.file, ref)
-  assert.deepEqual(checks, [[{ memberId: 'member', fileId: 'file', requestKey: 'complete-key' }, 'user']])
+  assert.deepEqual(checks, [[{ memberId: 'member', fileId: 'file', requestKey: 'complete-key' }, 'user', 'hwpx']])
 })
 await test('이미 확정된 파일과 업로드 대기는 기본 확인 API를 호출하지 않음', async () => {
   let count = 0; const s = setup({ basicCheck: { check: async () => { count++; throw Error('unexpected check') } } })
@@ -163,6 +163,32 @@ await test('기본 확인 전환 뒤에도 기존 PDF 다운로드 권한 및 �
   const old = new File(['%PDF-1.7\nold'], '과거.pdf', { type: 'application/pdf' }), previous = { ...ref, name: old.name, extension: 'pdf', bytes: old.size, sha256: await fileHash(old) }
   const s = setup(); s.respond(async () => envelope({ file: previous, bucket: intent.bucket, path: intent.path })); s.download(async () => old)
   assert.equal(await s.server.download('member', parent, previous), old); assert.equal(s.calls.length, 2)
+})
+await test('XF1 함수 미설치만 기존 HWPX로 돌아가고 권한·통신 실패는 우회하지 않는다', async () => {
+  const s = setup(); s.respond(async name => {
+    if (name === 'workhub_collection_document_readiness') throw Object.assign(new ContractError('QUERY_FAILED', '미설치'), {rpcCode:'PGRST202'})
+    assert.equal(name, 'workhub_collection_basic_readiness'); return envelope({available:true,reason:'ready',policy})
+  })
+  assert.deepEqual((await s.server.readiness('member')).policy,policy)
+  assert.deepEqual(s.calls.map(x=>x.name), ['workhub_collection_document_readiness','workhub_collection_basic_readiness'])
+  for(const code of ['FORBIDDEN','QUERY_FAILED']) {
+    const closed=setup();closed.respond(async()=>{throw new ContractError(code,'실패')})
+    await fails(()=>closed.server.readiness('member'),code);assert.equal(closed.calls.length,1)
+  }
+})
+await test('XF1이 허용한 HWPX·XLSX만 노출하고 XLSX 완료는 원래 파일·번호로 전용 검사를 호출한다', async () => {
+  const checks=[],s=setup({basicCheck:{check:async(...args)=>{checks.push(args);return envelope({fileId:'file',state:'pending_verification',file:null})}}})
+  const both={...policy,extensions:['hwpx','xlsx']};s.respond(async()=>envelope({available:true,reason:'ready',policy:both}))
+  assert.deepEqual((await s.server.readiness('member')).policy,both)
+  s.respond(async()=>envelope({fileId:'file',state:'pending_verification',file:null}))
+  for(let i=0;i<2;i++)await s.server.completeUpload('member','file','complete-key','xlsx')
+  assert.deepEqual(checks,Array(2).fill([{memberId:'member',fileId:'file',requestKey:'complete-key'},'user','xlsx']))
+})
+await test('예약한 XLSX를 HWPX로 바꾸어 검사하지 않고 구형 XLS는 예약하지 않는다', async () => {
+  const s=setup(),xlsx=new File(['PK\x03\x04\nexcel'],'교사.xlsx'),both={...policy,extensions:['hwpx','xlsx']}
+  s.respond(async()=>envelope(intent));await s.server.prepareUpload('member',parent,xlsx,both,'prepare-key')
+  await fails(()=>s.server.completeUpload('member','file','complete-key','hwpx'),'INVALID_INPUT')
+  const count=s.calls.length;await fails(()=>s.server.prepareUpload('member',parent,new File(['legacy'],'교사.xls'),both,'prepare-xls'),'FILE_FAILED');assert.equal(s.calls.length,count)
 })
 console.log(`\n문서 수합 서버 연결: ${passed}개 통과, ${failed}개 실패`)
 if (failed) process.exitCode = 1

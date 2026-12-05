@@ -16,6 +16,10 @@
       "includeFiles": "api/collections/**",
       "maxDuration": 60
     },
+    "api/collections/check-xlsx.py": {
+      "includeFiles": "api/collections/**",
+      "maxDuration": 60
+    },
     "api/messages/check-hwpx.py": {
       "includeFiles": "{api/messages/**,api/collections/**}",
       "maxDuration": 60

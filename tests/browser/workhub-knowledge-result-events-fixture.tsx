@@ -39,6 +39,7 @@ const connection:any={
    else{if(!row||row.version!==command.expectedVersion||command.kind==='update'&&row.status!=='draft')return reject('knowledge.v1','CONFLICT');row.version++;if(command.kind==='update')Object.assign(row,copy(command.input));else row.status=command.kind==='publish'?'published':'retired';qa.writes++}
    const receipt={id:row!.id,version:row!.version,requestKey:key,recordedAt:stamp};receipts.set(key,copy(receipt));return respond(envelope('knowledge.v1',receipt),'mutate')
   }
+  if(name==='workhub_knowledge_document_readiness')return respond(envelope('knowledge-import.v1',{available:qa.available,extensions:['hwpx']}),'ready')
   if(name==='workhub_knowledge_import_readiness')return respond(envelope('knowledge-import.v1',{available:qa.available}),'ready')
   if(name==='workhub_knowledge_file_prepare'||name==='workhub_knowledge_file_prepare_get'){
    const key=args.p_request_key

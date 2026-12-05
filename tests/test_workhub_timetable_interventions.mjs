@@ -158,6 +158,39 @@ await test('학교 바뀐 응답과 다른 학교 봉투는 노출하지 않음'
   await rejects(() => g.server.execute(member.id, command(), key), 'CANCELLED')
 })
 function aiResult(req, value) { return { state: 'completed', requestKey: key, thread: { exchanges: [{ requestKey: key, prompt: req.input.prompt, intent: req.input.intent, segments: [{ text: JSON.stringify(value), citations: [] }] }] } } }
+await test('AI 교환 맥락은 목록 뒤에 있는 상호 허용 시각 후보를 먼저 담고 원본은 보존', async () => {
+  const data = source()
+  const candidate = lesson({ id: 'matching', label: '교환 후보 수학', time: nextSpan, allowedTargets: [span], canRequest: false })
+  data.lessons.push(...Array.from({ length: 9 }, (_, i) => lesson({ id: 'unrelated-' + i, allowedTargets: [] })), candidate)
+  const exchanges = { ...structuredClone(data), canRequest: true, canPublish: false, drafts: [], publications: [] }
+  const before = structuredClone(data)
+  const req = await api.buildOperationsAiRequest(data, exchanges, 'l1', '이 수업을 교환할 방법을 알려줘')
+  assert.deepEqual(req.lessons.slice(0, 2), ['l1', 'matching']); assert(req.lessons.length <= 6)
+  const answer = api.parseOperationsAiAnswer(aiResult(req, { contextHash: req.fingerprint, summary: '후보 검토', questions: [], proposal: { kind: 'swap', lesson: 'l0', otherLesson: 'l1', reason: '교내 연수' } }), req, key)
+  assert.equal(answer.proposal.otherLessonId, 'matching'); assert.deepEqual(data, before)
+  assert.equal(req.input.quality, 'quick'); assert(req.input.prompt.includes('최종 충돌·권한 검사는 서버'))
+})
+await test('한쪽만 허용하거나 다른 판·기간·상태인 수업은 우선 교환 후보로 올리지 않음', async () => {
+  for (const fault of ['oneWay', 'version', 'range', 'cancelled']) {
+    const data = source()
+    data.lessons.push(...Array.from({ length: 6 }, (_, i) => lesson({ id: 'near-' + i, allowedTargets: [] })), lesson({ id: 'late', time: nextSpan, allowedTargets: [span] }))
+    const exchanges = { ...structuredClone(data), canRequest: true, canPublish: false, drafts: [], publications: [] }
+    if (fault === 'oneWay') exchanges.lessons.at(-1).allowedTargets = []
+    if (fault === 'version') exchanges.lessons.at(-1).version++
+    if (fault === 'range') exchanges.until = '2026-11-01'
+    if (fault === 'cancelled') exchanges.lessons.at(-1).state = 'cancelled'
+    const req = await api.buildOperationsAiRequest(data, exchanges, 'l1', '수업 교환 검토')
+    assert(!req.lessons.includes('late'), fault)
+  }
+})
+await test('AI 응답도 서로 다른 수업판을 교환 입력으로 이어 붙이지 않음', async () => {
+  const data = source(); data.lessons.push(lesson({ id: 'other', time: nextSpan, allowedTargets: [span] }))
+  const exchanges = { ...structuredClone(data), canRequest: true, canPublish: false, drafts: [], publications: [] }
+  exchanges.lessons[1].version++
+  const req = await api.buildOperationsAiRequest(data, exchanges, 'l1', '수업 교환 검토')
+  const result = api.parseOperationsAiAnswer(aiResult(req, { contextHash: req.fingerprint, summary: '검토', questions: [], proposal: { kind: 'swap', lesson: 'l0', otherLesson: 'l1', reason: '사유' } }), req, key)
+  assert.equal(result.proposal, null)
+})
 await test('긴 학교 목록은 후보 수를 줄여 기존 비서 4000자 한도를 유지', async () => {
   const data = source()
   data.lessons = Array.from({ length: 30 }, (_, i) => lesson({ id: i ? 'lesson-' + i : 'l1', label: '긴 수업 이름'.repeat(20), groupNames: Array.from({ length: 20 }, () => '학급'.repeat(20)) }))

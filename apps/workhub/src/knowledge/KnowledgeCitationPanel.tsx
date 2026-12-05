@@ -67,6 +67,6 @@ function CitationScope({ connection, member, date, revision, request, onAskAssis
     </> : null}
     {!loading && handoffError?.key === readKey && <p role="alert">{handoffError.message}</p>}
     {!loading && <button type="button" disabled={handing} onClick={() => setReload(value => value + 1)}>원문 다시 확인</button>}
-    <p className="knowledge-muted">원본 번호와 판이 일치하는 자료만 표시합니다. 과거 판 조회가 준비되지 않았거나 권한이 없으면 최신 판으로 대신 표시하지 않습니다. HWPX 원본은 해당 판에 연결된 파일만 내려받습니다.</p>
+    <p className="knowledge-muted">원본 번호와 판이 일치하는 자료만 표시합니다. 과거 판 조회가 준비되지 않았거나 권한이 없으면 최신 판으로 대신 표시하지 않습니다. 원본 파일은 해당 판에 연결된 파일만 내려받습니다.</p>
   </section>
 }

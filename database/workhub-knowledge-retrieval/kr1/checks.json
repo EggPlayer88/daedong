@@ -1,0 +1,9 @@
+{
+  "postcheck": "INT-18",
+  "baseline": "INT-17 + KR1-01 + XF1-01",
+  "rows": 18,
+  "source": "database/workhub-knowledge-retrieval/kr1/INT-18_자료발췌_엑셀수합포함_통합점검.sql",
+  "bytes": 671251,
+  "sha256": "3fe278b340424ba3f8628d666dd4085528cf4fe154aa7e86a7658086ffdc5b98",
+  "deltaObjects": 29
+}

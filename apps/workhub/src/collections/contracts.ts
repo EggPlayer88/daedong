@@ -33,7 +33,7 @@ export interface CollectionServer {
   mutate(memberId: string, command: CollectionCommand, requestKey: string): Promise<CollectionReceipt>
   prepareUpload(memberId: string, parent: CollectionFileParent, file: File, policy: FilePolicy, requestKey: string): Promise<CollectionUpload>
   upload(memberId: string, intent: CollectionUpload, file: File): Promise<void>
-  completeUpload(memberId: string, fileId: string, requestKey: string): Promise<CollectionFileStatus>
+  completeUpload(memberId: string, fileId: string, requestKey: string, extension?: 'hwpx' | 'xlsx'): Promise<CollectionFileStatus>
   fileStatus(memberId: string, fileId: string): Promise<CollectionFileStatus>
   download(memberId: string, parent: CollectionFileParent, file: FileReference): Promise<Blob>
 }

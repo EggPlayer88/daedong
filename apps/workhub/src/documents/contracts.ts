@@ -1,6 +1,7 @@
 import type { Membership } from '../contracts'
 import { ASSISTANT_LIMITS, assistantReference, type StudentContext } from '../assistant/contracts'
 import { exact, identifier, isoDate, object, ServiceError, text, version } from '../services/service-values'
+import { HANDOVER_MANUAL_AI_GUIDANCE, isHandoverManualBody } from './handover-manual'
 
 export const DOCUMENT_CONTRACT = 'documents.v1'
 export const DOCUMENT_KINDS = ['parent_letter', 'event_plan', 'event_report', 'rubric', 'general', 'student_record'] as const
@@ -94,10 +95,11 @@ export function documentPlainText(document: DocumentInput): string {
 }
 export function documentAiRequest(input: DocumentInput, original: LibraryDocument | null): DocumentAiRequest {
   const title = input.title || documentKindLabels[input.kind]
-  let details = `문서 종류: ${documentKindLabels[input.kind]}\n기준일: ${input.basisDate}\n아래는 교사가 작성 중인 입력입니다. 연결된 문서 근거와 달라진 부분은 아직 저장되지 않았을 수 있습니다.\n${input.body}`
+  const guidance = input.kind === 'general' && isHandoverManualBody(input.body) ? `\n\n${HANDOVER_MANUAL_AI_GUIDANCE}` : ''
+  let details = `문서 종류: ${documentKindLabels[input.kind]}\n기준일: ${input.basisDate}\n아래는 교사가 작성 중인 입력입니다. 연결된 문서 근거와 달라진 부분은 아직 저장되지 않았을 수 있습니다.\n${input.body}${guidance}`
   if (Array.from(title + '\n' + details).length > ASSISTANT_LIMITS.promptChars - 200) {
     if (!original || original.body !== input.body || original.title !== input.title || original.basisDate !== input.basisDate || original.kind !== input.kind) throw new ServiceError('INVALID_INPUT')
-    details = `저장한 문서 v${original.version}의 내용을 근거로 초안을 다듬어 주세요. 원문에 없는 사실과 날짜는 추정하지 마세요. 기준일: ${input.basisDate}`
+    details = `저장한 문서 v${original.version}의 내용을 근거로 초안을 다듬어 주세요. 원문에 없는 사실과 날짜는 추정하지 마세요. 기준일: ${input.basisDate}${guidance}`
   }
   return { intent: input.studentContext ? 'student_record_draft' : 'document_draft', studentContext: input.studentContext, ...(original ? { sourceId: original.id, sourceVersion: original.version } : {}), title, details }
 }

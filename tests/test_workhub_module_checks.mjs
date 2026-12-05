@@ -70,7 +70,7 @@ await test('수합의 DB·저장소·검사·정책 미준비 응답을 각각 �
   for(const reason of ['database_missing','storage_missing','verification_missing','policy_missing']){
     const f=fixture(()=>collection({available:false,reason,policy:null}))
     assert.equal((await f.run('collections',signal())).code,reason.toUpperCase())
-    assert.deepEqual(f.state.calls.map(call=>call.name),['workhub_collection_basic_readiness'])
+    assert.deepEqual(f.state.calls.map(call=>call.name),['workhub_collection_document_readiness'])
   }
 })
 await test('메시지의 DB·정책 미준비와 중지 응답을 실제 파서에서 구분한다',async()=>{

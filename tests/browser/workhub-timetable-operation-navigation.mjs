@@ -24,6 +24,24 @@ async function publication() {
   await button('적용 전 변경 영향 확인').click(); await page.getByLabel('적용 기간과 변경 수업을 확인했으며, 학교 시간표로 확정합니다.', { exact: true }).check()
 }
 try {
+await check('공통 AI 진입은 상담만 펼치고 선택·명시 호출·확인 뒤 기존 교환 입력으로 연결한다', async () => {
+  await button('교환·변경 요청').click(); await button('AI로 수업 변경 준비').click()
+  await page.getByLabel('도움받을 내용', { exact: true }).waitFor({ state: 'visible' })
+  assert.equal(await page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Claude와 수업 변경 상담하기$/ }) }).count(), 1)
+  assert.equal(await button('Claude에게 변경 상담').isDisabled(), true)
+  await page.getByLabel('대상 수업', { exact: true }).selectOption('scheduled')
+  await page.getByLabel('도움받을 내용', { exact: true }).fill('이 수업을 다음 교시로 옮겨줘')
+  assert.equal(await page.evaluate(() => window.calls.filter(row => row.method === 'assistant.ask').length), 0)
+  await button('Claude에게 변경 상담').click(); await page.getByRole('region', { name: 'AI 수업 변경 제안', exact: true }).waitFor()
+  assert.equal(await button('확인한 제안을 입력에 채우기').isDisabled(), true)
+  await page.getByLabel('AI 제안을 입력란에 채우고 서버에서 변경 영향을 확인하겠습니다.', { exact: true }).check()
+  await button('확인한 제안을 입력에 채우기').click()
+  await page.getByText('확인한 제안을 입력에 채웠습니다. 서버에서 변경 전후를 다시 확인한 뒤 직접 보내 주세요.', { exact: true }).waitFor()
+  assert.equal(await page.getByLabel('요청할 변경 종류', { exact: true }).inputValue(), 'move')
+  assert.equal(await page.getByLabel('변경 요청 사유', { exact: true }).inputValue(), '합성 상담에서 준비한 수업 이동')
+  assert.equal(await button('AI로 수업 변경 준비').isDisabled(), true)
+  assert.equal(await page.evaluate(() => window.writes), 0)
+})
 await check('공유 시간표의 선택 수업에서 대강·휴강을 정확한 원수업으로 열고 자동 전송하지 않는다', async () => {
   await selectLesson('선택 국어'); await button('대강 요청 작성').click(); await page.getByLabel('처리할 일', { exact: true }).waitFor()
   assert.equal(await page.getByLabel('처리할 일', { exact: true }).inputValue(), 'substitute'); assert.equal(await page.getByLabel('대상 수업', { exact: true }).inputValue(), 'scheduled')

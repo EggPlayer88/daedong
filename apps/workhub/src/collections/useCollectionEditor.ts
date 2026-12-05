@@ -6,7 +6,7 @@ import { activeAt } from '../domain'
 import { useEditDraft } from '../app/edit-drafts'
 import { recoveryScope, usePendingRequest } from '../app/pending-requests'
 import { FileError, type FilePolicy, type FileReference } from '../files/contracts'
-import { hwpxCollectionPolicy } from '../files/hwpx-basic-policy'
+import { collectionDocumentPolicy, collectionUploadPolicy, collectionFileTypeMessage } from '../files/collection-document-policy'
 import { validateFileMetadata } from '../files/validation'
 import { requestBlobDownload } from '../files/download'
 import { collectionDownloadFailure } from './download-feedback'
@@ -31,6 +31,7 @@ import {
 import { formatCollectionRecordedTime } from './submission-summary'
 import { collectionSubmissionGuidance } from './submission-guidance'
 import { stageTemplates } from './template-staging'
+import { COLLECTION_TEXT_LIMITS } from './text-limits'
 import {
   blank,
   isCurrentCollectionComposeRequest,
@@ -167,7 +168,7 @@ export function useCollectionEditor({
   let newCollectionPolicy: FilePolicy | undefined
   if (policy) {
     try {
-      newCollectionPolicy = hwpxCollectionPolicy(policy)
+      newCollectionPolicy = collectionDocumentPolicy(policy, policy)
     } catch {
       /* 기존 기록은 표시하고 새 파일 선택만 닫는다. */
     }
@@ -770,7 +771,7 @@ export function useCollectionEditor({
       const status =
         job.phase === 'status'
           ? await server.fileStatus(member.id, job.intent!.fileId)
-          : await server.completeUpload(member.id, job.intent!.fileId, job.completeKey)
+          : await server.completeUpload(member.id, job.intent!.fileId, job.completeKey, /\.xlsx$/i.test(job.file.name) ? 'xlsx' : 'hwpx')
       if (!stillHere(epoch)) return
       if (status.state === 'ready' && status.file) {
         const current = sessionRef.current,
@@ -866,15 +867,17 @@ export function useCollectionEditor({
       (blocked && !stagedId) ||
       (parent.kind === 'draft' && !canWriteSubmission(parent.unitId))
     ) return
-    let checkedPolicy: FilePolicy
+    let checkedPolicy: FilePolicy | undefined
     try {
-      checkedPolicy = hwpxCollectionPolicy(filePolicy)
+      checkedPolicy = collectionUploadPolicy(collectionDocumentPolicy(filePolicy, readiness?.policy), file.name)
       validateFileMetadata(file, checkedPolicy)
     } catch (failure) {
       pauseTemplateSave()
       setError(
         failure instanceof FileError && failure.code === 'FILE_TYPE_UNSUPPORTED'
-          ? 'HWPX 파일만 새로 올릴 수 있습니다. 한글에서 HWPX 형식으로 저장해 주세요.'
+          ? checkedPolicy
+            ? collectionFileTypeMessage(file.name, checkedPolicy)
+            : '현재 올릴 수 있는 형식이 없습니다. 담당자에게 파일 규칙 확인을 요청해 주세요.'
           : failureMessage(failure),
       )
       return
@@ -919,10 +922,14 @@ export function useCollectionEditor({
       const staged = stageTemplates(
         editor.staged ?? [],
         files,
-        editor.input.fileCollection.policy,
+        collectionDocumentPolicy(editor.input.fileCollection.policy, readiness?.policy),
         editor.input.fileCollection.templates.length,
       )
-      setSession({ ...current, editor: { ...editor, staged } })
+      // 새 초안의 첫 양식 이름만 제목 후보로 채운다. 직접 쓴 제목·기존 초안은 바꾸지 않는다.
+      const candidate = files[0].name.replace(/\.(?:hwpx|xlsx)$/i, '').normalize('NFC').trim()
+      const title = !editor.original && !editor.input.title.trim() && !editor.staged?.length && !editor.input.fileCollection.templates.length && files.length === 1 && candidate.length <= COLLECTION_TEXT_LIMITS.title
+        ? candidate : editor.input.title
+      setSession({ ...current, editor: { ...editor, input: { ...editor.input, title }, staged } })
       setError('')
       setNotice('')
     } catch (failure) {

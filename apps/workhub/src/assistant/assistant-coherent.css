@@ -10,6 +10,16 @@
 .assistant-workspace .assistant-tools .assistant-command-examples>button{text-align:left}
 .assistant-workspace .assistant-starters{gap:8px}
 .assistant-workspace .assistant-starters>button{padding:12px;border-radius:12px}
+.assistant-workspace .assistant-request-details{margin-top:12px;padding-top:8px;border-top:1px solid var(--ui-line,#e3e7ed);font-size:var(--ui-small-size,13px)}
+.assistant-workspace .assistant-request-details>summary{min-height:44px;display:list-item;padding:10px 0;cursor:pointer;color:var(--ui-muted,#626d7c)}
+.assistant-workspace .assistant-request-details p{max-width:65ch;line-height:1.6}
+.assistant-workspace .assistant-pending>p{max-width:54ch;line-height:1.6}
+.assistant-workspace .assistant-entry-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.assistant-workspace .assistant-entry-actions>button{display:flex;align-items:center;gap:12px;text-align:left;min-height:60px;padding:14px;border:1px solid var(--ui-line,#e3e7ed);border-radius:16px;background:var(--ui-surface,#fff);color:var(--ui-text,#172033);font:inherit;overflow-wrap:anywhere}
+.assistant-workspace .assistant-entry-actions .ws-tossface{font-size:24px;flex-shrink:0}
+.assistant-workspace .assistant-entry-actions>button:not(:disabled):hover{background:var(--ui-accent-soft,#edf3ff);border-color:var(--ui-accent,#315ec3)}
+.assistant-workspace .assistant-entry-actions>button:focus-visible{outline:2px solid var(--ui-accent,#315ec3);outline-offset:3px}
+@media(max-width:360px){.assistant-workspace .assistant-entry-actions{grid-template-columns:minmax(0,1fr)}}
 @container assistant (max-width:540px){
  .assistant-workspace .assistant-tools .assistant-command-examples{grid-template-columns:minmax(0,1fr)}
  .assistant-workspace .assistant-tools{gap:2px 16px}

@@ -117,7 +117,7 @@ try{
 await check('R0 일정·업무는 보이고 미연결 추가 항목은 0건으로 오인하지 않는다',async()=>{await page.getByText('수합·메시지·학생 후속 업무를 불러오지 못했습니다',{exact:true}).waitFor();await page.getByText('함께 여는 월요일 · 교직원 협의',{exact:true}).waitFor();assert.equal(await page.getByText('지금 확인할 추가 업무가 없습니다.',{exact:true}).count(),0);await screenshot('pilot-home-1280.png')})
 await check('모든 새 모듈의 조회 실패가 메뉴·가용한 일정에 영향을 주지 않는다', async () => {
   for (const [title, rpc] of [
-    ['자료 수합', 'workhub_collection_basic_readiness'], ['문서함', 'workhub_document_list'],
+    ['자료 수합', 'workhub_collection_document_readiness'], ['문서함', 'workhub_document_list'],
     ['협업 요청', 'workhub_cooperation_catalog'], ['AI 비서', 'workhub_assistant_readiness'],
     ['학교 자료', 'workhub_knowledge_list'], ['메시지와 알림', 'workhub_messaging_readiness'],
     ['학교 관리', 'workhub_school_admin_snapshot'], ['수업과 학생', 'workhub_teaching_catalog'],

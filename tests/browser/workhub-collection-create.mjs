@@ -41,6 +41,13 @@ async function saved(count = 1) {
 }
 async function retryFile() { await button('같은 파일 상태 다시 확인').click() }
 try {
+  await test('첫 양식 이름은 빈 제목만 채우고 직접 쓴 제목·기한·교사 선택을 유지한다', async () => {
+    const title=page.getByLabel('수합 제목',{exact:true});await title.fill('')
+    await page.getByLabel('제출 기한',{exact:true}).fill('2026-10-31')
+    await picker().setInputFiles(hwpx('학년 운영계획.hwpx'));assert.equal(await title.inputValue(),'학년 운영계획')
+    assert.equal(await page.evaluate(()=>window.calls.length+window.fileCalls.length),0);assert.equal(await page.getByRole('checkbox',{name:'김담당',exact:true}).isChecked(),true)
+    await title.fill('교사가 정한 제목');await picker().setInputFiles(hwpx('추가 자료.hwpx'));assert.equal(await title.inputValue(),'교사가 정한 제목');assert.equal(await page.getByLabel('제출 기한',{exact:true}).inputValue(),'2026-10-31')
+  })
   await test('검토 기본값을 펼치기 전부터 알리고 검토자 선택 뒤 현재 값으로 바꾼다', async () => {
     const summary=page.getByText('제출 후 검토 · 검토 없이 완료',{exact:true})
     await summary.waitFor(); await summary.click()

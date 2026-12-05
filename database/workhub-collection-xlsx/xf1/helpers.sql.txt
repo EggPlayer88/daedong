@@ -1,0 +1,33 @@
+-- 기존 HWPX 준비 상태가 유효할 때만 별도 승인된 XLSX 형식을 더한다.
+-- HWPX basicProfile은 그대로 유지하여 기존 claim/finish와 진행 중 임대를 보존한다.
+CREATE FUNCTION workhub_private.xf1_effective(p_school text,p_date date) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE eff jsonb; original jsonb; a workhub.basic_profile_activations; maximum bigint;
+BEGIN
+ eff:=workhub_private.c_basic_effective(p_school,p_date);
+ IF eff IS NULL THEN RETURN NULL; END IF;
+ SELECT * INTO a FROM workhub.basic_profile_activations WHERE school_id=p_school AND profile='xlsx_structure_v1' AND state='active' AND workhub_private.c_basic_principal_ok(service_principal_id,p_school);
+ IF a.id IS NULL THEN RETURN eff; END IF;
+ original:=workhub_private.c_effective(p_school,p_date);
+ IF NOT ((original->'file'->'extensions')?'xlsx') THEN RETURN eff; END IF;
+ SELECT max_file_bytes INTO maximum FROM workhub.file_check_profiles WHERE profile=a.profile;
+ RETURN eff||jsonb_build_object('file',(eff->'file')||jsonb_build_object('extensions',jsonb_build_array('hwpx','xlsx')),
+  'xlsxProfile',a.profile,'xlsxActivationId',a.id,'xlsxPrincipalId',a.service_principal_id);
+END $$;
+CREATE FUNCTION workhub_private.xf1_file_effective(p_school text,p_date date) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE eff jsonb:=workhub_private.xf1_effective(p_school,p_date);
+BEGIN
+ IF eff->>'xlsxProfile' IS NULL THEN RETURN NULL; END IF;
+ RETURN eff||jsonb_build_object('file',(eff->'file')||jsonb_build_object('maxFileBytes',least((eff->'file'->>'maxFileBytes')::bigint,(SELECT max_file_bytes FROM workhub.file_check_profiles WHERE profile='xlsx_structure_v1'))),
+  'basicProfile',eff->>'xlsxProfile','basicActivationId',eff->>'xlsxActivationId','basicPrincipalId',eff->>'xlsxPrincipalId');
+END $$;
+CREATE FUNCTION workhub_private.xf1_readiness(p_school text,p_today date) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE ready jsonb:=workhub_private.c_basic_readiness(p_school,p_today); eff jsonb;
+BEGIN
+ IF NOT (ready->>'available')::boolean THEN RETURN ready; END IF;
+ eff:=workhub_private.xf1_effective(p_school,p_today);
+ IF eff IS NULL THEN RETURN jsonb_build_object('available',false,'reason','policy_missing','policy',NULL); END IF;
+ RETURN jsonb_build_object('available',true,'reason','ready','policy',eff->'file');
+END $$;

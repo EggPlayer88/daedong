@@ -1,9 +1,10 @@
 import type { PageId } from '../modules'
+import { assistantRequestEnding } from './request-expression'
 
 // 대화는 작업의 입구만 고른다. 실제 대상·판·권한·승인은 각 업무의 현재 서버 응답으로 확인한다.
 export const specialistWorkflows = {
   timetableView: { page: 'timetable', title: '날짜별 시간표', aliases: ['날짜별 시간표', '오늘 시간표'], steps: ['날짜와 교사·학급 선택', '확정 수업과 변경 이력 확인', '필요한 수업 선택'] },
-  timetableExchange: { page: 'timetable', title: '교환 요청·승인', aliases: ['시간표 교환', '시간표 교환 요청', '수업 교환', '시간표 교환 승인'], steps: ['대상 수업과 요청 선택', '영향·당사자 동의 확인', '권한에 맞는 요청·승인'] },
+  timetableExchange: { page: 'timetable', title: '교환 요청·승인', aliases: ['시간표 교환', '시간표 교환 요청', '수업 교환', '시간표 교환 승인', '시간표 교체', '수업 교체'], steps: ['변경할 수업 선택', '후보·충돌 확인', '당사자 동의·담당자 승인'] },
   timetableSubstitute: { page: 'timetable', title: '대강 요청', aliases: ['대강 요청', '수업 대강'], steps: ['대상 수업과 담당 교사 선택', '겹치는 수업·영향 확인', '당사자 동의와 별도 승인'] },
   timetablePublish: { page: 'timetable', title: '시간표 확정·공개', aliases: ['시간표 확정', '시간표 공개'], steps: ['편성안과 적용 기간 선택', '변경되는 수업·충돌 비교', '검토한 판으로 공개 확인'] },
   timetablePrepare: { page: 'timetable', title: '시간표 편성 준비', aliases: ['시간표 준비', '시간표 편성 준비'], steps: ['대상 학기 선택', '공간·학급·수업·시수 점검', '기준판 확인'] },
@@ -30,7 +31,10 @@ export function specialistStarters(profile: string): readonly string[] | undefin
 
 // 부정·인용·복합 명령은 상위 분류기에서 먼저 제외한다. 모호한 설명을 부분 일치로 실행하지 않는다.
 export function parseSpecialistCommand(text: string): SpecialistCommand | null {
-  const ending = '(?:열어|보여|준비해|시작해)\\s*(?:줘|주세요|줄래|줄래요|주실래요|주시겠어요|주십시오)'
+  const ending = `(?:열어|보여|준비해|시작해)\\s*${assistantRequestEnding}`
+  // 자연스러운 변경 부탁도 선택 화면만 연다. 수업·교사·시각은 추정하거나 확정하지 않는다.
+  if (new RegExp(`^(?:내\\s*)?(?:시간표|수업)(?:을|를)?\\s*(?:바꿔|(?:교체|교환)(?:를|을)?\\s*(?:해|도와))\\s*${assistantRequestEnding}$`).test(text))
+    return { kind: 'specialist', task: 'timetableExchange' }
   for (const [task, workflow] of Object.entries(specialistWorkflows)) {
     for (const alias of workflow.aliases) {
       const label = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s*')

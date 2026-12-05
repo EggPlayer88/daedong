@@ -1,6 +1,7 @@
 """T3 격리 PostgreSQL 17 회귀. 운영 DSN을 받지 않으며 localhost 새 클러스터만 사용한다."""
 from pathlib import Path
 import os,sys,json,subprocess,time,datetime,concurrent.futures
+from fixture_calendar import intervention_window,prepare_fixture_calendar
 ROOT=Path(__file__).resolve().parents[4]
 os.environ['P9_TEST_PORT']=os.environ.get('T3_TEST_PORT','55529')
 sys.path.insert(0,str(ROOT/'database/workhub-school-data/p9/test'))
@@ -14,13 +15,16 @@ def data(raw):
  assert isinstance(raw,dict) and 'data' in raw,raw
  return raw['data']
 def main():
+ subprocess.run([sys.executable,str(Path(__file__).with_name('test_fixture_calendar.py'))],check=True)
  exe='.exe' if os.name=='nt' else ''
  assert ' 17.' in subprocess.check_output([str(base.PG/('postgres'+exe)),'--version'],text=True)
  log=(base.WORK/'run.log').open('w',encoding='utf8');started=False
  try:
   base.run(base.PG/('initdb'+exe),'-D',base.DATA,'-U','supabase_admin','--encoding=UTF8','--no-locale','-A','trust',stdout=log,stderr=log)
   base.run(base.PG/('pg_ctl'+exe),'-D',base.DATA,'-l',base.WORK/'server.log','-o',f'-h 127.0.0.1 -p {base.PORT}','-w','start',stdout=log,stderr=log);started=True
-  base.setup();old.body()
+  base.setup()
+  prepare_fixture_calendar(q,old.TODAY)
+  old.body()
   check('선행 T2 실제 회귀 모두 통과',all(ok for _,ok in old.results))
   for path in ['database/workhub-school-data/p9/P9-01_교사연결_모델과함수.sql','database/workhub-school-data/p9/P9-02_담당교사후보_분리.sql','database/workhub-school-data/p10/P10-01_정정_모델과함수.sql','database/workhub-school-data/p10/P10-02_기존쓰기와시간표_보호.sql']:file(ROOT/path)
   check('P9 P10 결합 설치',True)
@@ -63,8 +67,8 @@ def tests():
  check('승인자 1계정은 비활성',data(rpc('readiness'))['reason']=='approvers_missing')
  q('update workhub.timetable_intervention_policies set allowed_member_ids=%s',(allowed,))
  # T2의 56일 공개 구간과 합성 운영 수업을 분리한다(월요일로 당겨도 겹치지 않음).
- anchor=old.TODAY+datetime.timedelta(days=70);anchor-=datetime.timedelta(days=anchor.weekday())
- f=anchor.isoformat();u=(anchor+datetime.timedelta(days=28)).isoformat()
+ anchor,until=intervention_window(old.TODAY)
+ f=anchor.isoformat();u=until.isoformat()
  template=q("select to_jsonb(l) from workhub.timetable_lessons l where l.school_id=%s and l.teacher_ids=array['m-21'] and l.state='scheduled' order by l.starts_at desc limit 1",(school,))[0][0]
  publication=q('select to_jsonb(p) from workhub.timetable_publications p where id=%s',(template['publication_id'],))[0][0]
  publication.update(id='t3-fixture-publication',preview_id='t3-fixture-publication-preview',from_date=f,until_date=u,request_key='t3-fixture-publication-key',excluded_days=[])

@@ -50,7 +50,7 @@ check('공백뿐인 필수 글과 누락한 필수 숫자는 작성 단계에 �
 check('필수 파일을 지운 상태의 저장본도 제출 준비 완료로 안내하지 않는다', () => {
   const result = guidance({ ...options(), input: { ...input(), files: [] }, saved: { ...draft(), files: [] } })
   assert.equal(result.savedCurrent, true); assert.equal(result.canSubmit, false); assert.equal(result.stage, 'write')
-  assert.match(result.message, /HWPX 파일을 첨부/)
+  assert.match(result.message, /제출할 파일을 첨부/)
 })
 check('선택 응답은 빈칸을 허용하고 files 누락과 빈 배열을 같은 내용으로 비교한다', () => {
   const result = guidance({ ...options(), textRequired: false, numberRequired: false, requiredFiles: false, input: { text: '', number: null }, saved: { ...draft(), text: '', number: null, files: [] } })
