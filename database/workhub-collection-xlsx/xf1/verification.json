@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-05",
+  "environment": "new localhost PostgreSQL 17 + synthetic Supabase/Storage",
+  "productionApplied": false,
+  "paidAiCalls": 0,
+  "xf1Cases": 51,
+  "baselineCases": 94,
+  "totalPassed": 145,
+  "failed": 0,
+  "appSqlResponseCases": 5,
+  "sql": {
+    "XF1-00_전후점검.sql": "62cc4e8ada565593bd9b9b9ebedcf772ad1ee025ab5e0be545dc6215c5578fab",
+    "XF1-01_엑셀검사_비활성설치.sql": "dea0e6aa420b72f03b5e4b6ec2df4b7b87320befea7004e72adb29debafd5aee",
+    "XF1-02_사후점검.sql": "8716c73215b41cd5c23b88966b4cc4c16b4ecdc18a328451c6b50c959ff627dc",
+    "XF1-03_학교활성화_양식.sql": "19b76aeed76949d133def7fe29495de2e5a1efb45ba9f9881210a21a848e8fdc",
+    "XF1-04_공통정책확장_검토양식.sql": "064fc54c36d4e29c23c34b1fba955aa5314f65e9613ac68df43f356ea9c1995e",
+    "XF1-80_학교중지_양식.sql": "b6eaa43d63166d3b72fda16270dcbafc33a9c21fa4ae06b48185dffdf8d79011"
+  },
+  "limits": {
+    "xlsxBytes": 20971520,
+    "hwpxBytesUnchanged": 31457280
+  },
+  "note": "서버 XLSX 검사·실제 SQL RPC를 결합. Storage HTTP만 합성 원본으로 대체."
+}

@@ -1,16 +1,20 @@
 import { CollectionServerError } from './contracts'
 import type { LegacySession } from '../connection/contracts'
 import { HWPX_BASIC_TIMEOUT_MS } from '../files/hwpx-basic-policy'
+import xlsxLimits from '../../../main/api/collections/_assets/xlsx-structure.json'
 export interface BasicFileCheckInput { memberId: string; fileId: string; requestKey: string }
-export interface BasicFileCheckPort { check(input: BasicFileCheckInput, expectedUserId: string): Promise<unknown> }
+export interface BasicFileCheckPort { check(input: BasicFileCheckInput, expectedUserId: string, extension?: 'hwpx' | 'xlsx'): Promise<unknown> }
 const RESPONSE_LIMIT = 16 * 1024
 const unknown = () => new CollectionServerError('RESULT_UNKNOWN', '파일 확인 결과를 받지 못했습니다. 같은 파일로 다시 확인해 주세요.')
 const cancelled = () => new CollectionServerError('CANCELLED', '로그인 계정이 바뀌어 이전 파일 확인을 취소했습니다.')
 // 파일 본문·Storage 경로·서버 키를 받지 않는다. 원문은 서버가 DB에서 발급받은 경로로 읽는다.
 export function createBasicFileCheck(options: { getSession(): Promise<LegacySession | null>; fetch?: typeof fetch; timeoutMs?: number }): BasicFileCheckPort {
-  const send = options.fetch ?? globalThis.fetch, timeout = options.timeoutMs ?? HWPX_BASIC_TIMEOUT_MS
-  if (!Number.isFinite(timeout) || timeout < 1 || timeout > 60000) throw new CollectionServerError('INVALID_INPUT', '파일 확인 설정을 확인해 주세요.')
-  return { async check(input, expectedUserId) {
+  const send = options.fetch ?? globalThis.fetch
+  if (options.timeoutMs !== undefined && (!Number.isFinite(options.timeoutMs) || options.timeoutMs < 1 || options.timeoutMs > 60000)) throw new CollectionServerError('INVALID_INPUT', '파일 확인 설정을 확인해 주세요.')
+  return { async check(input, expectedUserId, extension = 'hwpx') {
+    if (extension !== 'hwpx' && extension !== 'xlsx') throw new CollectionServerError('INVALID_INPUT', '지원하는 문서 형식을 확인해 주세요.')
+    const endpoint = extension === 'xlsx' ? '/api/collections/check-xlsx' : '/api/collections/check-hwpx'
+    const timeout = options.timeoutMs ?? (extension === 'xlsx' ? xlsxLimits.checkTimeoutMs : HWPX_BASIC_TIMEOUT_MS)
     // 첫 await 전 원문을 고정한다. 호출자가 입력을 바꾸어도 다른 파일·요청 번호를 보내지 않는다.
     const body = JSON.stringify({ memberId: input.memberId, fileId: input.fileId, requestKey: input.requestKey })
     const controller = new AbortController()
@@ -27,7 +31,7 @@ export function createBasicFileCheck(options: { getSession(): Promise<LegacySess
     async function execute() {
       try {
         const session = await sameSession()
-        const response = await send('/api/collections/check-hwpx', { method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
+        const response = await send(endpoint, { method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body })
         guard()
         // 실패 응답도 이전 계정에 속한 결과이므로 현재 로그인부터 확인한다.

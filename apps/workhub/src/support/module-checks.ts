@@ -7,7 +7,7 @@ export const checkModules = [
   { id: 'calendar', label: '학교 일정', rpc: 'workhub_calendar_list', page: 'calendar' },
   { id: 'tasks', label: '내 업무', rpc: 'workhub_task_list', page: 'tasks' },
   { id: 'school', label: '학교 관리', rpc: 'workhub_school_admin_readiness', page: 'schoolAdmin' },
-  { id: 'collections', label: '자료 수합', rpc: 'workhub_collection_basic_readiness', page: 'collections' },
+  { id: 'collections', label: '자료 수합', rpc: 'workhub_collection_document_readiness', page: 'collections' },
   { id: 'messaging', label: '메시지와 알림', rpc: 'workhub_messaging_readiness', page: 'messages' },
   { id: 'cooperation', label: '협업 요청', rpc: 'workhub_cooperation_catalog', page: 'cooperation' },
   { id: 'knowledge', label: '학교 자료', rpc: 'workhub_knowledge_list', page: 'knowledge' },

@@ -71,4 +71,13 @@ await test('다운로드 직전 재확인 취소는 준비된 ZIP을 무효화�
 await test('알 수 없는 서버 오류를 원문 없이 고정 오류로 바꾼다',async()=>{const f=fixture({detail:async()=>{throw new Error('비밀 서버 경로')}});await assert.rejects(prepareCollectionExport(f.options),value=>value.code==='INVALID_RESPONSE'&&!value.message.includes('비밀'))})
 await test('승인 기록이 없는 완료 포인터나 철회된 현재 포인터는 거부한다',()=>{const f=fixture(),s=f.addSubmission(f.unit);f.unit.effectiveSubmissionId=s.id;assert.throws(()=>collectionExportPlan(f.data,member,date,'effective'),hasCode('INVALID_RESPONSE'));f.unit.effectiveSubmissionId=null;f.unit.withdrawnSubmissionIds=[s.id];f.data.withdrawals=[{id:'withdraw',unitId:f.unit.id,submissionId:s.id,actorMemberId:f.unit.responsibleMemberId,reason:'철회',recordedAt:'2026-10-15T03:00:00Z'}];assert.throws(()=>collectionExportPlan(f.data,member,date,'current'),hasCode('INVALID_RESPONSE'))})
 await test('공동 담당자와 배열 정렬만 달라지면 계획은 그대로다',()=>{const f=fixture();f.data.request.units[0].contributorMemberIds=['co-b','co-a'];f.unit.members.push({id:'co-a',userId:'user-co-a',name:'공동 가'},{id:'co-b',userId:'user-co-b',name:'공동 나'});const plan=collectionExportPlan(f.data,member,date,'current');f.unit.members.reverse();f.data.request.units[0].contributorMemberIds.reverse();assert.deepEqual(collectionExportPlan(f.data,member,date,'current'),plan)})
+await test('HWPX와 XLSX를 함께 수합한 ZIP은 각각의 이름·원본 바이트·현황표 해시를 보존한다',async()=>{
+ const f=fixture();f.data.request.fileCollection.policy.extensions=['hwpx','xlsx']
+ for(const [index,extension] of ['hwpx','xlsx'].entries()){
+  const bytes=Buffer.from('PK\x03\x04 원본 '+extension),ref={id:'mixed-'+extension,name:'제출 원본.'+extension,extension,bytes:bytes.length,sha256:hash(bytes)}
+  f.payloads.set(ref.id,new Blob([bytes]));f.addSubmission(index===0?f.unit:f.second,{accepted:true,files:[ref]})
+ }
+ const batch=await prepareCollectionExport(f.options),zipped=await entries(batch.zip);assert.equal(zipped.length,3)
+ for(const extension of ['hwpx','xlsx']){const entry=zipped.find(x=>x.name.endsWith('.'+extension));assert(entry);const ref=batch.plan.jobs.find(x=>x.file.extension===extension).file;assert.equal(hash(entry.bytes),ref.sha256);assert(batch.plan.csv.includes(ref.name));assert(batch.plan.csv.includes(ref.sha256))}
+})
 console.log('\n'+passed+' passed, '+failed+' failed');if(failed)process.exitCode=1

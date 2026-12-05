@@ -1,0 +1,12 @@
+{
+  "profile": "xlsx_structure_v1",
+  "maxFileBytes": 20971520,
+  "checkTimeoutMs": 55000,
+  "inspection": {
+    "max_archive_entries": 4096,
+    "max_entry_bytes": 33554432,
+    "max_expanded_bytes": 134217728,
+    "max_compression_ratio": 100,
+    "max_xml_bytes": 16777216
+  }
+}

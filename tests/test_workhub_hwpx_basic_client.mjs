@@ -118,5 +118,10 @@ await test('전송 실패 후 재시도에서도 파일과 요청 번호를 새�
 await test('잘못된 시간 설정은 API 요청 전에 거부한다', async () => {
   for (const timeoutMs of [0, -1, Infinity, NaN, 60001]) assert.throws(() => createBasicFileCheck({ timeoutMs, getSession: async () => session('user') }), error => error.code === 'INVALID_INPUT')
 })
+await test('XLSX는 고정 전용 API로 보내며 임의 형식·URL과 파일 본문은 받지 않는다', async () => {
+  const calls=[], checker=createBasicFileCheck({getSession:async()=>session('user'),fetch:async(url,init)=>{calls.push({url,body:JSON.parse(init.body)});return json(body)}})
+  await checker.check(input,'user','xlsx');assert.deepEqual(calls,[{url:'/api/collections/check-xlsx',body:input}])
+  await fails(()=>checker.check(input,'user','xls'),'INVALID_INPUT');assert.equal(calls.length,1)
+})
 console.log(`\nHWPX 기본 확인 API 클라이언트: ${passed}개 통과, ${failed}개 실패`)
 if (failed) process.exitCode = 1

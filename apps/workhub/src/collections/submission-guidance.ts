@@ -41,7 +41,7 @@ export function collectionSubmissionGuidance(options: CollectionSubmissionGuidan
   if (!input || (input.number !== null && (typeof input.number !== 'number' || !Number.isFinite(input.number)))) writing.push(`${clean(options.numberLabel) || '숫자 응답'} 항목에 올바른 숫자를 입력해 주세요.`)
   else if (options.numberRequired && input.number === null) writing.push(`${clean(options.numberLabel) || '필수 숫자 응답'} 항목을 입력해 주세요. 0도 응답값입니다.`)
   if (!filesValid(input?.files)) writing.push('첨부 파일 정보를 다시 확인해 주세요.')
-  else if (options.requiredFiles && !input?.files?.length) writing.push('제출할 HWPX 파일을 첨부해 주세요.')
+  else if (options.requiredFiles && !input?.files?.length) writing.push('제출할 파일을 첨부해 주세요.')
   const reasons = [...writing]
   if (!savedCurrent) reasons.push(saved ? '변경한 내용을 초안에 저장해 주세요.' : '작성한 내용을 먼저 초안에 저장해 주세요.')
   if (!options.responsible) reasons.push('공동 작성자는 초안까지 저장할 수 있습니다. 최종 제출은 책임 교사가 진행해 주세요.')
