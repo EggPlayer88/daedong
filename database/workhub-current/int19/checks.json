@@ -1,0 +1,9 @@
+{
+  "postcheck": "INT-19",
+  "baseline": "INT-18 + KX1-01",
+  "rows": 18,
+  "source": "database/workhub-current/int19/INT-19_학교자료엑셀포함_통합점검.sql",
+  "bytes": 675206,
+  "sha256": "d1b9c1973b07a0cf5cb55172117241b1e4f86be2e1d3f602ae24dc2d0f17a578",
+  "deltaObjects": 38
+}

@@ -3,9 +3,8 @@
   "environment": "new localhost PostgreSQL 17 + synthetic Supabase/Storage",
   "productionApplied": false,
   "paidAiCalls": 0,
-  "xf1Cases": 51,
-  "baselineCases": 94,
-  "totalPassed": 145,
+  "xf1Cases": 55,
+  "totalPassed": 359,
   "failed": 0,
   "appSqlResponseCases": 5,
   "sql": {
@@ -20,5 +19,18 @@
     "xlsxBytes": 20971520,
     "hwpxBytesUnchanged": 31457280
   },
-  "note": "서버 XLSX 검사·실제 SQL RPC를 결합. Storage HTTP만 합성 원본으로 대체."
+  "note": "서버 XLSX 검사·실제 SQL RPC를 결합. Storage HTTP만 합성 원본으로 대체. 최신 55건은 INT-19 전체 359건 안에서 실행했으며 이전 standalone 145건과 합산하지 않음.",
+  "standalone": {
+    "xf1Cases": 51,
+    "baselineCases": 94,
+    "totalPassed": 145,
+    "failed": 0
+  },
+  "verificationScope": "INT-19 complete chain",
+  "integration": {
+    "postcheck": "INT-19",
+    "totalPassed": 359,
+    "failed": 0,
+    "log": "dist/dec15-readiness/int19-full-chain-final.log"
+  }
 }
