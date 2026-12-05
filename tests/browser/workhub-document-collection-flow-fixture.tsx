@@ -86,7 +86,7 @@ const connection:any={getIdentity:async()=>copy(identity),loadContext:async()=>c
   const result=copy(a);if(flow.changedAccess)result.artifact.sha256='f'.repeat(64);return env(m,'guided.v1',result)
  }
  if(name==='workhub_template_operation_get'){const r=receipts.get('render:'+m.id+':'+args.p_operation.requestKey);return r?env(m,'guided.v1',r):deny(m,'guided.v1')}
- if(name==='workhub_collection_basic_readiness')return collection(m,{available:true,reason:'ready',policy})
+ if(name==='workhub_collection_document_readiness'||name==='workhub_collection_basic_readiness')return collection(m,{available:true,reason:'ready',policy})
  if(name==='workhub_collection_list')return collection(m,{items:workflows.listCollections(m.id).reverse(),nextCursor:null})
  if(name==='workhub_collection_get')return collection(m,detail(m,args.p_request_id))
  if(name==='workhub_collection_draft_get')return collection(m,workflows.getDraft(m.id,args.p_unit_id))

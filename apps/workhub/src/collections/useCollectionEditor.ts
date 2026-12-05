@@ -867,7 +867,7 @@ export function useCollectionEditor({
       (blocked && !stagedId) ||
       (parent.kind === 'draft' && !canWriteSubmission(parent.unitId))
     ) return
-    let checkedPolicy: FilePolicy
+    let checkedPolicy: FilePolicy | undefined
     try {
       checkedPolicy = collectionUploadPolicy(collectionDocumentPolicy(filePolicy, readiness?.policy), file.name)
       validateFileMetadata(file, checkedPolicy)
@@ -875,7 +875,9 @@ export function useCollectionEditor({
       pauseTemplateSave()
       setError(
         failure instanceof FileError && failure.code === 'FILE_TYPE_UNSUPPORTED'
-          ? collectionFileTypeMessage(file.name, readiness?.policy ?? filePolicy)
+          ? checkedPolicy
+            ? collectionFileTypeMessage(file.name, checkedPolicy)
+            : '현재 올릴 수 있는 형식이 없습니다. 담당자에게 파일 규칙 확인을 요청해 주세요.'
           : failureMessage(failure),
       )
       return

@@ -38,7 +38,7 @@ const connection: any = {
   getIdentity: async () => ({ userId: member.userId, approved: true }),
   rpcVerified: async (name: string, args: any) => {
     qa.calls.push({ name, args: structuredClone(args) })
-    if (name === 'workhub_collection_basic_readiness') return envelope({ available: true, reason: 'ready', policy })
+    if (name === 'workhub_collection_document_readiness' || name === 'workhub_collection_basic_readiness') return envelope({ available: true, reason: 'ready', policy })
     if (name === 'workhub_collection_list') return envelope({ items: [structuredClone(state.request)], nextCursor: null })
     if (name === 'workhub_collection_get') return qa.denyDetail ? rejection('FORBIDDEN') : envelope(structuredClone(state))
     if (name === 'workhub_collection_draft_get') return envelope(null)

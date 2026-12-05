@@ -39,7 +39,7 @@ const services:any = {
       if(w.workflow.unknown==='message'){w.workflow.unknown='';throw Error('합성 응답 유실')}
       return ok(me(receipt))
     }
-    if(name==='workhub_collection_basic_readiness')return ok(ce({available:true,reason:'ready',policy:{extensions:['hwpx'],maxFileBytes:1024,maxFiles:3}}))
+    if(name==='workhub_collection_document_readiness'||name==='workhub_collection_basic_readiness')return ok(ce({available:true,reason:'ready',policy:{extensions:['hwpx'],maxFileBytes:1024,maxFiles:3}}))
     if(name==='workhub_collection_list')return ok(ce({items:requests,nextCursor:null}))
     if(name==='workhub_collection_get'){
       const request=requests.find(r=>r.id===args.p_request_id)
