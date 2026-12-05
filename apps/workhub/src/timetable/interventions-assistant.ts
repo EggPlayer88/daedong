@@ -1,5 +1,5 @@
 import { freshAssistantInput, ASSISTANT_LIMITS, type AssistantInput, type AskResult } from '../assistant/contracts'
-import { canonical, exact, ServiceError, text } from '../services/service-values'
+import { canonical, exact, isoDate, object, ServiceError, text } from '../services/service-values'
 import type { ExchangeInput, OperationsView } from './operations-contracts'
 import { parseExchangeInput } from './operations-server'
 import type { InterventionInput, InterventionsView } from './interventions-contracts'
@@ -8,7 +8,7 @@ import { timetableLocalDate } from './operations-calendar'
 
 export type OperationsAiProposal = InterventionInput | ExchangeInput
 export const OPERATIONS_AI_INPUT_CHARS = 900
-export interface OperationsAiClarification { questions: string[]; fingerprint: string; lessonId: string }
+export interface OperationsAiClarification { questions: string[]; fingerprint: string; lessonId: string; referenceDate: string | null }
 export interface OperationsAiDraft { prompt: string; reply: string; clarification: OperationsAiClarification | null }
 export function operationsAiDraft(value: unknown): OperationsAiDraft {
   const empty = { prompt: '', reply: '', clarification: null }
@@ -18,10 +18,13 @@ export function operationsAiDraft(value: unknown): OperationsAiDraft {
     exact(value, ['prompt', 'reply', 'clarification'])
     const prompt = text(value.prompt, OPERATIONS_AI_INPUT_CHARS, false), reply = text(value.reply, OPERATIONS_AI_INPUT_CHARS, false)
     if (value.clarification === null) return { prompt, reply, clarification: null }
-    exact(value.clarification, ['questions', 'fingerprint', 'lessonId'])
     const c = value.clarification
+    if (!object(c)) return empty
+    exact(c, Object.hasOwn(c, 'referenceDate') ? ['questions', 'fingerprint', 'lessonId', 'referenceDate'] : ['questions', 'fingerprint', 'lessonId'])
     if (!Array.isArray(c.questions) || !c.questions.length || c.questions.length > 10 || typeof c.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(c.fingerprint)) return empty
-    return { prompt, reply, clarification: { questions: c.questions.map(q => text(q, 500, true)), fingerprint: c.fingerprint, lessonId: text(c.lessonId, 200, true) } }
+    // 기준일을 저장하지 않은 이전 초안은 입력만 보존하고 이어쓰기 전에 다시 확인한다.
+    const referenceDate = c.referenceDate === undefined || c.referenceDate === null ? null : isoDate(c.referenceDate)
+    return { prompt, reply, clarification: { questions: c.questions.map(q => text(q, 500, true)), fingerprint: c.fingerprint, lessonId: text(c.lessonId, 200, true), referenceDate } }
   } catch { return empty }
 }
 export function continueOperationsAiPrompt(prompt: string, questions: string[], reply: string): string {

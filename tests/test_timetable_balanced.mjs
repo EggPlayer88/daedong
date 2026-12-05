@@ -112,7 +112,8 @@ await check('공동교사·수강집단 충돌과 공간 용량은 품질 모드
 })
 
 await check('다른 과목의 실제 배치가 다른 세 후보를 품질 상한 안에서 반환한다', async () => {
-  const b = oneLesson(3), { request, result } = await solve(b, null, { maxSeconds: 2, maxCandidates: 3 })
+  // 후보의 정확성을 확인하는 기능 검사이므로 OR-Tools 초기 로딩을 포함한 공통 시간 여유를 사용한다.
+  const b = oneLesson(3), { request, result } = await solve(b, null, { maxCandidates: 3 })
   assert.equal(result.candidates.length, 3)
   assert.equal(new Set(result.candidates.map(c => m.actualTimetableFingerprint(b, c.placements))).size, 3)
   for (const c of result.candidates) {

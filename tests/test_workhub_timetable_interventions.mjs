@@ -168,9 +168,22 @@ await test('시간표 상담 추가 답변은 원요청과 확인 질문을 보�
 })
 await test('상담 이어쓰기 초안은 이전 문자열과 호환하고 깨진 복구 값은 사용하지 않음', () => {
   assert.deepEqual(api.operationsAiDraft('원래 상담 입력'), { prompt: '원래 상담 입력', reply: '', clarification: null })
-  const draft = { prompt: '이 수업을 옮겨줘', reply: '수요일 3교시', clarification: { questions: ['언제로 옮길까요?'], fingerprint: 'a'.repeat(64), lessonId: 'l1' } }
+  const draft = { prompt: '이 수업을 옮겨줘', reply: '수요일 3교시', clarification: { questions: ['언제로 옮길까요?'], fingerprint: 'a'.repeat(64), lessonId: 'l1', referenceDate: '2026-10-20' } }
   assert.deepEqual(api.operationsAiDraft(draft), draft)
-  for (const malformed of [null, [], { ...draft, clarification: { ...draft.clarification, questions: '질문' } }, { ...draft, reply: '가'.repeat(901) }]) assert.deepEqual(api.operationsAiDraft(malformed), { prompt: '', reply: '', clarification: null })
+  for (const malformed of [null, [], { ...draft, clarification: { ...draft.clarification, questions: '질문' } }, { ...draft, clarification: { ...draft.clarification, referenceDate: '2026-02-30' } }, { ...draft, reply: '가'.repeat(901) }]) assert.deepEqual(api.operationsAiDraft(malformed), { prompt: '', reply: '', clarification: null })
+  const legacy = structuredClone(draft); delete legacy.clarification.referenceDate
+  assert.deepEqual(api.operationsAiDraft(legacy), { ...draft, clarification: { ...draft.clarification, referenceDate: null } })
+  assert.deepEqual(api.operationsAiDraft(api.operationsAiDraft(legacy)), api.operationsAiDraft(legacy))
+})
+await test('자정을 넘긴 같은 수업판은 fingerprint를 유지하되 상담 기준일은 달라진다', async () => {
+  const before = source(), after = source(); before.asOf = '2026-10-20T14:59:00.000Z'; after.asOf = '2026-10-20T15:01:00.000Z'
+  assert.equal(await api.operationsAiFingerprint(before, null), await api.operationsAiFingerprint(after, null))
+  const dates = []
+  for (const data of [before, after]) {
+    const req = await api.buildOperationsAiRequest(data, null, 'l1', '내일 수업을 옮겨줘')
+    dates.push(JSON.parse(req.input.prompt.split('\n').find(line => line.startsWith('{"lesson":'))).referenceDate)
+  }
+  assert.deepEqual(dates, ['2026-10-20', '2026-10-21'])
 })
 await test('상대 날짜의 기준은 조회 첫날 대신 학교 시간대의 실제 조회 시각', async () => {
   const data = source(); data.asOf = '2026-10-20T16:10:00.000Z'

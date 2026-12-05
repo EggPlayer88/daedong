@@ -6,6 +6,7 @@ import { useEditDraft } from '../app/edit-drafts'
 import { canonical, ServiceError } from '../services/service-values'
 import type { InterventionsView } from './interventions-contracts'
 import type { OperationsView } from './operations-contracts'
+import { timetableLocalDate } from './operations-calendar'
 import { buildOperationsAiRequest, continueOperationsAiPrompt, operationsAiDraft, operationsAiFingerprint, OPERATIONS_AI_INPUT_CHARS, parseOperationsAiAnswer, type OperationsAiClarification, type OperationsAiDraft, type OperationsAiProposal, type OperationsAiRequest } from './interventions-assistant'
 
 export function InterventionAssistantPanel({ member, server, source, exchanges = null, selectedLessonId, disabled, draftFingerprint, openToken, onProposal, onLockChange }: {
@@ -56,7 +57,7 @@ export function InterventionAssistantPanel({ member, server, source, exchanges =
       if (epoch !== life.current) return
       if (snapshot !== canonical(current.current) || latest.disabled || latest.selectedLessonId !== request.selectedLessonId || fingerprint !== request.fingerprint) { setNotice('요청 뒤 수업이나 교사 기준이 바뀌었습니다. 이전 답변을 현재 입력에 적용하지 않았습니다.'); return }
       setAnswer(received); setBasis(fingerprint); setConfirmed(false); setReply('')
-      setClarification(received.questions.length ? { questions: received.questions, fingerprint: fingerprint!, lessonId: request.selectedLessonId } : null)
+      setClarification(received.questions.length ? { questions: received.questions, fingerprint: fingerprint!, lessonId: request.selectedLessonId, referenceDate: timetableLocalDate(request.source.asOf, request.source.timeZone) } : null)
     } catch (e) {
       if (epoch !== life.current) return
       setError(e instanceof Error ? e.message : 'AI 결과를 확인하지 못했습니다.')
@@ -71,6 +72,7 @@ export function InterventionAssistantPanel({ member, server, source, exchanges =
     try {
       let nextPrompt = prompt
       if (clarification) {
+        if (clarification.referenceDate !== timetableLocalDate(source.asOf, source.timeZone)) throw new Error('처음 상담의 기준 날짜가 바뀌었거나 확인되지 않습니다. 입력은 보관했습니다. 날짜를 직접 적어 처음 요청을 수정한 뒤 새로 상담해 주세요.')
         const fingerprint = await operationsAiFingerprint(source, exchanges)
         if (epoch !== life.current) return
         if (clarification.lessonId !== selectedLessonId || clarification.fingerprint !== fingerprint) throw new Error('수업 기준이 바뀌었습니다. 추가 답변은 보관했으니 처음 요청을 확인해 다시 상담해 주세요.')

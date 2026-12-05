@@ -9,7 +9,7 @@ import { interventionHash } from '../../apps/workhub/src/timetable/interventions
 import { createEditDrafts, EditDraftsProvider } from '../../apps/workhub/src/app/edit-drafts'
 import { createPendingRequests, PendingRequestsProvider, recoveryScope } from '../../apps/workhub/src/app/pending-requests'
 import styles from '../../apps/workhub/src/style.css?inline'
-const w: any = window, copy = (value: any) => structuredClone(value), stamp = () => new Date().toISOString()
+const w: any = window, copy = (value: any) => structuredClone(value), stamp = () => w.asOf ?? new Date().toISOString()
 w.date = new Date().toISOString().slice(0, 10)
 w.future = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
 w.until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
