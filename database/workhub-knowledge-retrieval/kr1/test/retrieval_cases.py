@@ -84,6 +84,61 @@ def guard_tests(install):
    cur.execute("SELECT to_regprocedure('workhub_private.kr1_knowledge_excerpt(text,text,text,text)') IS NOT NULL")
    H.check('KR1 CRLF 선행 원문도 동일 가드로 설치',cur.fetchone()[0]);cur.execute('ROLLBACK')
  H.check('KR1 CRLF 시험 뒤 기존 원문 복구',q('SELECT pg_get_functiondef(%s::regprocedure)',(SIGNATURE,))[0][0]==original)
+ windows_installer_tests(install)
+
+
+def windows_installer_tests(install):
+ # SQL Editor가 실행문 전체를 CRLF로 바꾸는 경우는 선행 함수의 줄바꿈과 별개다.
+ compatible=(HERE/'KR1-01L_windows_호환설치.sql').read_text('utf-8')
+ def transaction_body(sql):
+  sql=re.sub(r'^BEGIN;\n','',sql,count=1,flags=re.M)
+  return re.sub(r'^COMMIT;\n','',sql,count=1,flags=re.M)
+ original_body=transaction_body(install)
+ compatible_body=transaction_body(compatible)
+ signatures=[SIGNATURE,'workhub_private.kr1_knowledge_excerpt(text,text,text,text)',
+  'workhub_private.p6_clean(text)','workhub_private.p6_body(text,text)','workhub_private.p6_label(text,integer,text)']
+ catalog="""SELECT p.oid::regprocedure::text,pg_get_functiondef(p.oid),p.proowner::regrole::text,
+ p.proacl::text,p.proconfig,p.prosecdef,p.provolatile,
+ ARRAY(SELECT has_function_privilege(r,p.oid,'EXECUTE') FROM unnest(ARRAY['anon','authenticated','service_role']) r)
+ FROM pg_proc p WHERE p.oid=ANY(SELECT to_regprocedure(s) FROM unnest(%s::text[]) s)
+ ORDER BY 1"""
+ with H.connect(db=I.DB) as connection:
+  with connection.cursor() as cur:
+   cur.execute('BEGIN');cur.execute('SELECT pg_get_functiondef(%s::regprocedure)',(SIGNATURE,));original=cur.fetchone()[0]
+   cur.execute('SAVEPOINT old_installer')
+   try:
+    cur.execute(original_body.replace('\n','\r\n'));raise AssertionError('원본 CRLF 설치 오류 미재현')
+   except H.psycopg2.Error as error:
+    H.check('KR1 원본 실행문 전체 CRLF 치환 위치 오류 재현','KR1: 지정 자료 교체 위치 불일치' in str(error))
+   cur.execute('ROLLBACK TO old_installer')
+   cur.execute("SELECT to_regclass('workhub_private.kr1_installs'),to_regprocedure('workhub_private.kr1_knowledge_excerpt(text,text,text,text)')")
+   H.check('KR1 원본 CRLF 실패는 새 객체 전체 롤백',cur.fetchone()==(None,None))
+   cur.execute('SELECT pg_get_functiondef(%s::regprocedure)',(SIGNATURE,))
+   H.check('KR1 원본 CRLF 실패는 기존 함수 원문 보존',cur.fetchone()[0]==original)
+   cur.execute(original_body);cur.execute(catalog,(signatures,));expected=cur.fetchall()
+   H.check('KR1 LF 기준 설치 내부 API 실행 차단',len(expected)==5 and all(row[-1]==[False,False,False] for row in expected))
+   cur.execute('ROLLBACK')
+   for previous_label,previous_crlf in [('LF',False),('CRLF',True)]:
+    for installer_label,installer_crlf in [('LF',False),('CRLF',True)]:
+     label=previous_label+' 선행·'+installer_label+' 실행문'
+     cur.execute('BEGIN')
+     if previous_crlf:cur.execute(original.replace('\n','\r\n'))
+     cur.execute(compatible_body.replace('\n','\r\n') if installer_crlf else compatible_body)
+     cur.execute(catalog,(signatures,))
+     H.check('KR1 Windows 호환 '+label+' 원문·권한 동일',cur.fetchall()==expected)
+     cur.execute("SELECT batch FROM workhub_private.kr1_installs")
+     H.check('KR1 Windows 호환 '+label+' 기존 설치 단계 유지',cur.fetchall()==[('KR1-01',)])
+     cur.execute('ROLLBACK')
+   # 호환 실행문도 원문 보호 가드를 완화하지 않는다.
+   cur.execute('BEGIN');cur.execute(original.replace('BEGIN','BEGIN\n -- KR1 호환 가드 훼손 주입',1));cur.execute('SAVEPOINT compat_guard')
+   try:
+    cur.execute(compatible_body.replace('\n','\r\n'));raise AssertionError('호환 설치가 훼손 원문을 허용함')
+   except H.psycopg2.Error as error:
+    H.check('KR1 Windows 호환 원문 훼손 설치 거절','KR1: 선행 함수 원문/소유자/검색 경로 불일치' in str(error))
+   cur.execute('ROLLBACK TO compat_guard')
+   cur.execute("SELECT to_regclass('workhub_private.kr1_installs'),to_regprocedure('workhub_private.kr1_knowledge_excerpt(text,text,text,text)')")
+   H.check('KR1 Windows 호환 가드 거절 후 새 객체 없음',cur.fetchone()==(None,None));cur.execute('ROLLBACK')
+ H.check('KR1 Windows 호환 시험 뒤 기존 원문 복구',q('SELECT pg_get_functiondef(%s::regprocedure)',(SIGNATURE,))[0][0]==original)
 
 
 def helper_tests():
