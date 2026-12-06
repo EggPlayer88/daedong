@@ -252,11 +252,11 @@ jobs:
           WORKHUB_DEPLOYMENT_PG_BIN: ${{ runner.temp }}/workhub-pg17/node_modules/@embedded-postgres/linux-x64/native/bin
           WORKHUB_DEPLOYMENT_TEST_PORT: '55679'
         run: python database/workhub-neis/n1/build_checks.py
-      - name: 알림·시간표·자료 발췌·엑셀 수합과 학교 자료 전체 점검
+      - name: 기본표 적용일 전환·과거 기록 보존과 기존 전체 SQL 점검
         env:
           WORKHUB_DEPLOYMENT_PG_BIN: ${{ runner.temp }}/workhub-pg17/node_modules/@embedded-postgres/linux-x64/native/bin
           WORKHUB_DEPLOYMENT_TEST_PORT: '55847'
-        run: python database/workhub-current/int19/build_checks.py
+        run: python database/workhub-teacher-roster/tr3/build_checks.py
       - name: 실제 시간표 가져오기 SQL·원자성·앱 응답
         env:
           P9_PG_BIN: ${{ runner.temp }}/workhub-pg17/node_modules/@embedded-postgres/linux-x64/native/bin
