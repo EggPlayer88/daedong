@@ -23,6 +23,7 @@ export type Snapshot = {
 export type Intent =
   | { kind: 'save'; expectedRevision: number; plan: Plan }
   | { kind: 'publish'; expectedRevision: number; planId: string; version: number }
+  | { kind: 'transition'; expectedRevision: number; previousPlanId: string; previousVersion: number; planId: string; version: number; effectiveFrom: string }
   | { kind: 'link'; expectedRevision: number; teacherId: string; memberId: string; from: string; until: string }
 export type Preview = { id: string; hash: string; expiresAt: string; intent: Intent; findings: Finding[]; summary: { teachers: number; lessons: number; courses: number; homerooms: number } }
 export type Command = { previewId: string; hash: string; intent: Intent }
@@ -82,6 +83,12 @@ export function intent(v: unknown): Intent {
     const x = v as Record<string, unknown>, expectedRevision = integer(x.expectedRevision)
     if (x.kind === 'save') { exact(x, ['kind', 'expectedRevision', 'plan']); return { kind: 'save', expectedRevision, plan: plan(x.plan) } }
     if (x.kind === 'publish') { exact(x, ['kind', 'expectedRevision', 'planId', 'version']); return { kind: 'publish', expectedRevision, planId: identifier(x.planId), version: integer(x.version, 1) } }
+    if (x.kind === 'transition') {
+      exact(x, ['kind', 'expectedRevision', 'previousPlanId', 'previousVersion', 'planId', 'version', 'effectiveFrom'])
+      const previousPlanId = identifier(x.previousPlanId), planId = identifier(x.planId)
+      if (previousPlanId === planId) bad()
+      return { kind: 'transition', expectedRevision, previousPlanId, previousVersion: integer(x.previousVersion, 1), planId, version: integer(x.version, 1), effectiveFrom: isoDate(x.effectiveFrom) }
+    }
     if (x.kind === 'link') { exact(x, ['kind', 'expectedRevision', 'teacherId', 'memberId', 'from', 'until']); return { kind: 'link', expectedRevision, teacherId: identifier(x.teacherId), memberId: identifier(x.memberId), ...dateRange(x.from, x.until) } }
     return bad()
   })
@@ -109,7 +116,7 @@ export function command(v: unknown): Command {
 }
 export function receipt(v: unknown, c: Command, key: string): Receipt {
   exact(v, ['requestKey', 'revision', 'kind', 'targetId'])
-  if (v.requestKey !== key || v.kind !== c.intent.kind || integer(v.revision, 1) !== c.intent.expectedRevision + 1 || v.targetId !== (c.intent.kind === 'save' ? c.intent.plan.id : c.intent.kind === 'publish' ? c.intent.planId : c.intent.teacherId)) bad()
+  if (v.requestKey !== key || v.kind !== c.intent.kind || integer(v.revision, 1) !== c.intent.expectedRevision + 1 || v.targetId !== (c.intent.kind === 'save' ? c.intent.plan.id : c.intent.kind === 'link' ? c.intent.teacherId : c.intent.planId)) bad()
   return { requestKey: key, revision: v.revision as number, kind: c.intent.kind, targetId: identifier(v.targetId) }
 }
 export function closeResult(v: unknown, c: Command, key: string): CloseResult {

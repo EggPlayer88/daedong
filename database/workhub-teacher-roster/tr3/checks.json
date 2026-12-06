@@ -1,0 +1,9 @@
+{
+  "postcheck": "INT-20",
+  "baseline": "INT-19 + TR3-01",
+  "rows": 18,
+  "source": "database/workhub-teacher-roster/tr3/INT-20_기본표적용일전환포함_통합점검.sql",
+  "bytes": 681302,
+  "sha256": "994bb4b483a79c59baec619b6457be7ae65199f7bfa02eb0f964ef3e92ceb2e4",
+  "deltaObjects": 49
+}
