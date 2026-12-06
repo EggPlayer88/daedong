@@ -9,7 +9,9 @@ page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.m
 await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<html lang="ko"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div></html>' }))
 const button = name => page.getByRole('button', { name, exact: true }), label = name => page.getByLabel(name, { exact: true })
 let count = 0
-async function boot() { await page.goto('http://127.0.0.1:5187/interventions'); await page.addScriptTag({ content: bundle }); await label('대강 교사').locator('option[value="teacher-b"]').waitFor({ state: 'attached' }) }
+async function boot() { await page.goto('http://127.0.0.1:5187/interventions'); await page.clock.setFixedTime(new Date()); await page.addScriptTag({ content: bundle }); await label('대강 교사').locator('option[value="teacher-b"]').waitFor({ state: 'attached' }) }
+// 응답 시각만 바꾸면 실제 현재 시각과 어긋나 미래 응답 검증에 걸린다. 합성 서버·앱 시계를 함께 옮긴다.
+async function setSchoolClock(time) { await page.clock.setFixedTime(new Date(await page.evaluate(() => window.date) + `T${time}.000Z`)) }
 async function compose() { await label('대강 교사').selectOption('teacher-b'); await label('변경 사유').fill('교내 연수로 대강 요청'); await button('변경 영향 확인').click(); await page.getByRole('region', { name: '수업 변경 확인' }).waitFor() }
 async function submit() { await label('대상 수업과 영향받는 교사를 확인했습니다.').check(); await button('동의 요청 보내기').click() }
 async function act(name) { await button(name).click(); await label('이 요청의 처리 내용을 확인했습니다.').check(); await button('확인한 처리 반영').click(); await page.waitForFunction(() => window.pending.count() === 0) }
@@ -120,21 +122,21 @@ try {
     assert.equal(await page.evaluate(() => window.writes), 0)
   })
   await test('학교 자정을 넘어 재진입한 추가 답변은 원래 날짜를 바꾸어 유료 요청하지 않음', async () => {
-    await page.evaluate(() => { window.asOf = window.date + 'T14:59:00.000Z'; window.refresh(); window.aiQuestions = ['몇 교시로 옮길까요?'] })
+    await setSchoolClock('14:59:00'); await page.evaluate(() => { window.refresh(); window.aiQuestions = ['몇 교시로 옮길까요?'] })
     await page.waitForFunction(() => window.calls.filter(c => c.name.endsWith('_get')).length >= 2)
     await page.getByText('Claude와 수업 변경 상담하기', { exact: true }).click(); await label('도움받을 내용').fill('내일 수업을 옮겨줘'); await button('Claude에게 변경 상담').click()
     await label('추가 답변').fill('3교시로 옮겨 주세요')
-    await page.evaluate(() => { window.root.unmount(); window.asOf = window.date + 'T15:01:00.000Z'; window.mount() })
+    await page.evaluate(() => window.root.unmount()); await setSchoolClock('15:01:00'); await page.evaluate(() => window.mount())
     await label('대강 교사').locator('option[value="teacher-b"]').waitFor({ state: 'attached' }); await label('추가 답변').waitFor({ state: 'visible' })
     await button('답변 이어서 상담').click(); await page.getByRole('alert').filter({ hasText: '기준 날짜' }).waitFor()
     assert.equal(await label('도움받을 내용').inputValue(), '내일 수업을 옮겨줘'); assert.equal(await label('추가 답변').inputValue(), '3교시로 옮겨 주세요')
     assert.equal(await page.evaluate(() => window.aiCalls.length), 1); assert.equal(await page.evaluate(() => window.writes), 0)
   })
   await test('자정 뒤에 도착한 추가 질문도 응답 도착일 대신 원요청 기준일로 이어쓰기를 막음', async () => {
-    await page.evaluate(() => { window.asOf = window.date + 'T14:59:00.000Z'; window.refresh(); window.aiQuestions = ['몇 교시인가요?']; window.holdAI = true })
+    await setSchoolClock('14:59:00'); await page.evaluate(() => { window.refresh(); window.aiQuestions = ['몇 교시인가요?']; window.holdAI = true })
     await page.waitForFunction(() => window.calls.filter(c => c.name.endsWith('_get')).length >= 2)
     await ask(); await page.waitForFunction(() => typeof window.releaseAI === 'function')
-    await page.evaluate(() => { window.asOf = window.date + 'T15:01:00.000Z'; window.refresh() })
+    await setSchoolClock('15:01:00'); await page.evaluate(() => window.refresh())
     await page.waitForFunction(() => window.calls.filter(c => c.name.endsWith('_get')).length >= 3)
     await page.evaluate(() => window.releaseAI()); await label('추가 답변').fill('3교시요')
     await button('답변 이어서 상담').click(); await page.getByRole('alert').filter({ hasText: '기준 날짜' }).waitFor()
