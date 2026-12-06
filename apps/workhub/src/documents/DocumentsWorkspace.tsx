@@ -21,6 +21,7 @@ import type { GuidedSetupAiRequest, GuidedSetupAiSuggestion } from './guided-set
 import documentStyles from './documents.css?inline'
 
 export interface DocumentsWorkspaceProps {
+  initialDraft?: 'handoverManual'
   presentation?: 'page' | 'assistant'
   connection: SupabaseConnection; member: Membership; date: string; revision?: number
   onNavigationLockChange?: (locked: boolean) => void
@@ -55,12 +56,14 @@ export function DocumentsWorkspace(props: DocumentsWorkspaceProps) {
   return <DocumentsRouter key={scope} {...props} openRequest={binding.current.scope === scope ? props.openRequest : undefined} />
 }
 function DocumentsRouter(props: DocumentsWorkspaceProps) {
+  const [initialDraftConsumed, setInitialDraftConsumed] = useState(false)
+  const consumeInitialDraft = useCallback(() => setInitialDraftConsumed(true), [])
   const route = useEditDraft<{tab:'library'|'guided'; aiId?:string; guidedId?:string;setupId?:string}>(props.member, 'documents-route')
   const libraryRecovery = usePendingRequest(props.member, 'documents'), guidedRecovery = usePendingRequest(props.member, 'guidedDocuments')
   const seenAi = useRef(route.initial?.aiId), consumedSuggestion = useRef(route.initial?.guidedId), consumedSetup = useRef(route.initial?.setupId)
   const [opened, setOpened] = useState<string | null>(null)
   const target = openToken(props.openRequest) === opened ? undefined : props.openRequest
-  const [tab, setTab] = useState<'library' | 'guided'>(() => guidedRecovery.request ? 'guided' : libraryRecovery.request ? 'library' : props.guidedSetupAiSuggestion && props.guidedSetupAiSuggestion.requestId !== consumedSetup.current ? 'guided' : props.guidedAiSuggestion && props.guidedAiSuggestion.requestId !== consumedSuggestion.current ? 'guided' : props.aiDraft && props.aiDraft.requestId !== seenAi.current ? 'library' : route.initial?.tab ?? 'library'), [locked, setLocked] = useState(false)
+  const [tab, setTab] = useState<'library' | 'guided'>(() => guidedRecovery.request ? 'guided' : libraryRecovery.request || props.initialDraft ? 'library' : props.guidedSetupAiSuggestion && props.guidedSetupAiSuggestion.requestId !== consumedSetup.current ? 'guided' : props.guidedAiSuggestion && props.guidedAiSuggestion.requestId !== consumedSuggestion.current ? 'guided' : props.aiDraft && props.aiDraft.requestId !== seenAi.current ? 'library' : route.initial?.tab ?? 'library'), [locked, setLocked] = useState(false)
   const onLock = useCallback((value: boolean) => { setLocked(value); props.onNavigationLockChange?.(value) }, [props.onNavigationLockChange])
   const recovering = Boolean(libraryRecovery.request || guidedRecovery.request)
   useEffect(() => { if (props.aiDraft && !locked && !recovering && seenAi.current !== props.aiDraft.requestId) { seenAi.current = props.aiDraft.requestId; setTab('library') } }, [props.aiDraft, locked, recovering])
@@ -68,11 +71,12 @@ function DocumentsRouter(props: DocumentsWorkspaceProps) {
   useEffect(() => { if (props.guidedSetupAiSuggestion && !locked && !recovering && consumedSetup.current !== props.guidedSetupAiSuggestion.requestId) { consumedSetup.current = props.guidedSetupAiSuggestion.requestId; setTab('guided') } }, [props.guidedSetupAiSuggestion, locked, recovering])
   // AI 도움 요청 뒤에도 원래 문서 작업으로 돌아온다. 탭 기억은 미저장 입력 경고에 포함하지 않는다.
   useEffect(() => { route.save({tab,aiId:seenAi.current,guidedId:consumedSuggestion.current,setupId:consumedSetup.current},false) }, [tab, props.aiDraft, props.guidedAiSuggestion, props.guidedSetupAiSuggestion, route])
-  return <div className={`documents-workspace document-library-ui${props.presentation === 'assistant' ? ' documents-assistant-pane' : ''}`}><style>{documentStyles}</style><style>{libraryStyles}</style><div className="documents-tabs" aria-label="문서 작업 선택"><button type="button" aria-pressed={tab === 'library'} disabled={locked && tab !== 'library'} onClick={() => setTab('library')}>내 문서함</button><button type="button" aria-pressed={tab === 'guided'} disabled={locked && tab !== 'guided'} onClick={() => setTab('guided')}>질문형 수합 양식</button></div>{tab === 'guided' && target && <section className="documents-status" aria-label="선택한 문서 열기 대기"><p>선택한 문서가 있습니다. 작성 중인 양식은 먼저 입력을 보관하고 접어 주세요. 처리 결과를 모르는 요청은 원래 요청 번호로 확인한 뒤 열 수 있습니다.</p><button type="button" disabled={locked || recovering} onClick={() => setTab('library')}>선택한 문서 열기</button></section>}{tab === 'library' ? <DocumentsWorkspaceScope {...props} openRequest={target} onOpenRequestHandled={setOpened} onNavigationLockChange={onLock} /> : <GuidedWorkspace presentation={props.presentation} connection={props.connection} member={props.member} date={props.date} revision={props.revision} onNavigationLockChange={onLock} onRequestAi={props.onRequestAi} onRequestGuidedSetupAi={props.onRequestGuidedSetupAi} setupAiSuggestion={props.guidedSetupAiSuggestion} onOpenFileCollections={props.onOpenFileCollections} onRequestGuidedAi={props.onRequestGuidedAi} aiSuggestion={props.guidedAiSuggestion} onOpenCollection={props.onOpenCollection} onUseGenerated={props.onUseGenerated} onWorkflowResult={props.onWorkflowResult} />}</div>
+  return <div className={`documents-workspace document-library-ui${props.presentation === 'assistant' ? ' documents-assistant-pane' : ''}`}><style>{documentStyles}</style><style>{libraryStyles}</style><div className="documents-tabs" aria-label="문서 작업 선택"><button type="button" aria-pressed={tab === 'library'} disabled={locked && tab !== 'library'} onClick={() => setTab('library')}>내 문서함</button><button type="button" aria-pressed={tab === 'guided'} disabled={locked && tab !== 'guided'} onClick={() => setTab('guided')}>질문형 수합 양식</button></div>{tab === 'guided' && target && <section className="documents-status" aria-label="선택한 문서 열기 대기"><p>선택한 문서가 있습니다. 작성 중인 양식은 먼저 입력을 보관하고 접어 주세요. 처리 결과를 모르는 요청은 원래 요청 번호로 확인한 뒤 열 수 있습니다.</p><button type="button" disabled={locked || recovering} onClick={() => setTab('library')}>선택한 문서 열기</button></section>}{tab === 'library' ? <DocumentsWorkspaceScope {...props} initialDraft={initialDraftConsumed ? undefined : props.initialDraft} onInitialDraftHandled={consumeInitialDraft} openRequest={target} onOpenRequestHandled={setOpened} onNavigationLockChange={onLock} /> : <GuidedWorkspace presentation={props.presentation} connection={props.connection} member={props.member} date={props.date} revision={props.revision} onNavigationLockChange={onLock} onRequestAi={props.onRequestAi} onRequestGuidedSetupAi={props.onRequestGuidedSetupAi} setupAiSuggestion={props.guidedSetupAiSuggestion} onOpenFileCollections={props.onOpenFileCollections} onRequestGuidedAi={props.onRequestGuidedAi} aiSuggestion={props.guidedAiSuggestion} onOpenCollection={props.onOpenCollection} onUseGenerated={props.onUseGenerated} onWorkflowResult={props.onWorkflowResult} />}</div>
 }
-function DocumentsWorkspaceScope({ presentation = 'page', connection, member, date, revision = 0, onNavigationLockChange, onWorkflowResult, onRequestAi, legacyPlanHref, aiDraft, openRequest, onOpenRequestHandled, service: supplied }: DocumentsWorkspaceProps & { onOpenRequestHandled: (token: string) => void }) {
+function DocumentsWorkspaceScope({ presentation = 'page', initialDraft, connection, member, date, revision = 0, onNavigationLockChange, onWorkflowResult, onRequestAi, legacyPlanHref, aiDraft, openRequest, onOpenRequestHandled, onInitialDraftHandled, service: supplied }: DocumentsWorkspaceProps & { onOpenRequestHandled: (token: string) => void; onInitialDraftHandled: () => void }) {
   const service = useMemo(() => supplied ?? createDocumentsService(connection), [connection, supplied]), id = useId(), memory = useEditDraft<Memory>(member, 'document-editor'), recovery = usePendingRequest(member, 'documents')
   const [saved] = useState(() => memory.initial)
+  const initialDraftHandled = useRef(Boolean(saved || recovery.request || aiDraft || openRequest))
   const [restored] = useState(() => { try { return recovery.request ? documentCommand(recovery.request.command) : null } catch { return null } })
   const [input, setInput] = useState(saved?.input ?? (restored && 'input' in restored ? restored.input : blankDocument(date))), [original, setOriginal] = useState<LibraryDocument | null>(saved?.original ?? null), [origin, setOrigin] = useState<LibraryDocument['origin']>(saved?.origin ?? (restored?.kind === 'create' ? restored.origin : null))
   const [editing, setEditing] = useState(saved?.editing ?? Boolean(restored && 'input' in restored)), [pending, setPending] = useState<Pending | null>(() => {
@@ -119,6 +123,15 @@ function DocumentsWorkspaceScope({ presentation = 'page', connection, member, da
     finally { if (alive.current && current === generation.current) setLoading(false) }
   }
   useEffect(() => { if (!enabled) { setDenied(true); return }; void load(); return () => { generation.current++ } }, [service, enabled, search, archived, refresh, revision])
+  // 대화는 빈 입력만 준비한다. 기존 입력·미확정 요청은 우선 복구하고, 저장·유료 호출은 하지 않는다.
+  useEffect(() => {
+    if (initialDraft !== 'handoverManual') return
+    if (initialDraftHandled.current) { onInitialDraftHandled(); return }
+    if (loading || loadError || !enabled || denied) return
+    initialDraftHandled.current = true
+    onInitialDraftHandled()
+    if (!dirty && !locked && !conflict && !openRequest && !aiDraft) begin(null, false, true)
+  }, [initialDraft, loading, loadError, enabled, denied, dirty, locked, conflict, openRequest, aiDraft, onInitialDraftHandled])
   useEffect(() => {
     if (!aiDraft || seenAi.current === aiDraft.requestId) return
     try { const checked = documentAiDraft(aiDraft, member); seenAi.current = checked.requestId; setProposal(checked) } catch { setError('AI 초안의 현재 학교와 근거 정보를 확인하지 못했습니다.') }

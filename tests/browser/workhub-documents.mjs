@@ -47,6 +47,15 @@ try{
   const requests=await page.evaluate(()=>window.aiRequests);assert.equal(requests.length,1);assert.equal(requests[0].intent,'document_draft');assert(requests[0].details.includes(body));assert.match(requests[0].details,/이름·연락처·일정·규정·처리 결과를 추정하지 마세요/);assert.match(requests[0].details,/담당 변경·인계·수락이 완료됐다고 쓰지 마세요/);
   await page.getByRole('button',{name:'문서 작성 계속하기',exact:true}).click();assert.equal(await page.getByLabel('문서 본문',{exact:true}).inputValue(),body);assert.equal(await page.getByLabel('공개 범위',{exact:true}).inputValue(),'private');
  });
+ await test('대화에서 연 매뉴얼은 응답 유실 후에도 원래 입력과 요청을 복구하고 새 초안을 만들지 않는다',async()=>{
+  await page.getByLabel('문서 본문',{exact:true}).waitFor();await page.getByLabel('문서 본문',{exact:true}).fill('업무 개요\n복구할 인수인계 내용')
+  await page.getByRole('button',{name:'초안 저장',exact:true}).click();await page.getByRole('button',{name:'같은 문서 요청 다시 확인',exact:true}).waitFor()
+  const first=await page.evaluate(()=>window.calls[0]);assert.equal(first.command.input.visibility,'private')
+  await page.evaluate(()=>window.unmount());await page.getByRole('heading',{name:'문서함',exact:true}).waitFor({state:'detached'});await page.evaluate(()=>window.remount())
+  await page.getByRole('button',{name:'같은 문서 요청 다시 확인',exact:true}).click();await page.getByText(/문서 v1을 저장했습니다/).waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.calls),[first,first]);assert.equal(await page.evaluate(()=>window.receipts.size),1)
+  assert.equal(await page.getByLabel('문서 본문',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.aiRequests.length),0)
+ },'manual-unknown')
  await test('초기 초점이 늦어져도 제목 입력을 가로채지 않고 원래 문서 요청을 보존한다',async()=>{
   // 작업 큐가 늦어진 상황을 만들되 저장·입력 이벤트는 실제 브라우저 경로로 보낸다.
   await page.evaluate(()=>{

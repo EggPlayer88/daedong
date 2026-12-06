@@ -19,5 +19,7 @@ export function assistantEntryActions(actions?: AssistantWorkspaceActions): Assi
     entries.push({ page: 'messages', label: '메시지 쓰기', prompt: '메시지 초안 작성해줘' })
   if (actions.availablePages.includes('knowledge') && actions.availableSearchKinds?.includes('knowledge'))
     entries.push({ page: 'knowledge', label: '학교 규정 찾기', prompt: '학교 자료에서 복무 찾아줘' })
+  if (actions.specialist && actions.availablePages.includes('documents'))
+    entries.push({ page: 'documents', label: '인수인계 정리', prompt: '인수인계 매뉴얼 준비해줘' })
   return entries
 }

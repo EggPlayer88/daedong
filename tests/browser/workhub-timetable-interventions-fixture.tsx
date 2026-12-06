@@ -9,7 +9,7 @@ import { interventionHash } from '../../apps/workhub/src/timetable/interventions
 import { createEditDrafts, EditDraftsProvider } from '../../apps/workhub/src/app/edit-drafts'
 import { createPendingRequests, PendingRequestsProvider, recoveryScope } from '../../apps/workhub/src/app/pending-requests'
 import styles from '../../apps/workhub/src/style.css?inline'
-const w: any = window, copy = (value: any) => structuredClone(value), stamp = () => new Date().toISOString()
+const w: any = window, copy = (value: any) => structuredClone(value), stamp = () => w.asOf ?? new Date().toISOString()
 w.date = new Date().toISOString().slice(0, 10)
 w.future = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
 w.until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
@@ -95,7 +95,8 @@ const assistant: any = {
     if (w.aiPending) return { state: 'pending', requestKey: key, reason: 'provider_unknown' }
     const contextHash = /contextHash=([a-f0-9]{64})/.exec(input.prompt)![1]
     const proposal = w.aiMode === 'move' ? { kind: 'move', lesson: 'l0', reason: '상담한 수업 이동', target: span('02') } : { kind: 'substitute', lesson: 'l0', teacher: 't1', reason: '상담한 대강 요청' }
-    const result = { state: 'completed', requestKey: key, thread: { exchanges: [{ requestKey: key, prompt: input.prompt, intent: input.intent, segments: [{ text: JSON.stringify({ contextHash, summary: '현재 수업을 확인한 제안입니다.', questions: [], proposal }), citations: [] }] }] } }
+    const questions = copy(w.aiQuestions ?? [])
+    const result = { state: 'completed', requestKey: key, thread: { exchanges: [{ requestKey: key, prompt: input.prompt, intent: input.intent, segments: [{ text: JSON.stringify({ contextHash, summary: '현재 수업을 확인한 제안입니다.', questions, proposal: questions.length ? null : proposal }), citations: [] }] }] } }
     if (w.holdAI) await new Promise(resolve => w.releaseAI = resolve)
     return result
   },
