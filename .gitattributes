@@ -20,3 +20,8 @@ database/workhub-teacher-pilot/tp1/*.json text eol=lf
 
 database/workhub-notifications/nt1/*.sql text eol=lf
 database/workhub-notifications/nt1/*.json text eol=lf
+
+# 적용일 전환 설치·점검 파일은 Windows 전달본과 CI에서 같은 해시를 사용한다.
+database/workhub-teacher-roster/tr3/*.sql text eol=lf
+database/workhub-teacher-roster/tr3/*.sql.inc text eol=lf
+database/workhub-teacher-roster/tr3/*.json text eol=lf
