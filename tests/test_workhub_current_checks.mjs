@@ -7,7 +7,7 @@ import { currentChecks, currentCheckSources, exportCurrentChecks } from '../scri
 
 const temporary = mkdtempSync(join(tmpdir(), 'workhub-current-checks-test-'))
 const fixtures = join(temporary, 'source')
-const manifestPath = 'database/workhub-current/int11/sql-package.json'
+const manifestPath = 'database/workhub-current/int20/sql-package.json'
 let passed = 0
 function test(name, fn) { fn(); passed++; console.log('  ✓ ' + name) }
 try {
@@ -23,20 +23,29 @@ try {
   }
   const setManifest = value => writeFileSync(join(fixtures, manifestPath), JSON.stringify(value))
   restore()
-  test('현재 점검 묶음에는 INT-11·AF1·AF2·SP1의 점검 원문만 포함한다', () => {
+  test('현재 점검 묶음에는 TR3 설치 후 INT-20·TR3-02 원문만 포함한다', () => {
     const result = exportCurrentChecks(temporary, fixtures)
     assert.equal(result.executedSql, false)
-    assert.equal(result.postcheck, 'INT-11')
+    assert.equal(result.postcheck, 'INT-20')
+    assert.deepEqual(result.files.map(entry => entry.file), ['INT-20_기본표적용일전환포함_통합점검.sql', 'TR3-02_사후점검.sql'])
     assert.deepEqual(readdirSync(result.output).sort(), [...files.map(entry => entry.file), 'README.txt', 'SHA256SUMS'].sort())
     for (const entry of files) assert.deepEqual(readFileSync(join(result.output, entry.file)), entry.bytes)
     const readme = readFileSync(join(result.output, 'README.txt'), 'utf8')
-    assert.match(readme, /48단계/)
-    assert.match(readme, /INT-10·OP1-02는 AF1 이전/)
+    assert.match(readme, /INT-11~INT-19는 과거 설치 기준/)
+    assert.match(readme, /TR3 미설치 DB의 사전 점검으로 이 묶음을 사용하지 않습니다/)
     assert.match(readme, /현재 정책 활성화 성공을 증명하지 않습니다/)
   })
-  test('과거 INT-10 기준을 현재 기준으로 내보내지 않는다', () => {
-    setManifest({ ...manifest, postcheck: 'INT-10' })
-    assert.throws(() => currentChecks(fixtures), /기준/); restore()
+  test('과거 INT-11·INT-19 기준을 현재 기준으로 내보내지 않는다', () => {
+    for (const postcheck of ['INT-11', 'INT-19']) {
+      setManifest({ ...manifest, postcheck })
+      assert.throws(() => currentChecks(fixtures), /기준/); restore()
+    }
+  })
+  test('과거 점검 목록과 잘못된 행 수를 허용하지 않는다', () => {
+    setManifest({ ...manifest, version: 2 })
+    assert.throws(() => currentChecks(fixtures), /버전/); restore()
+    setManifest({ ...manifest, files: manifest.files.map((entry, index) => index ? entry : { ...entry, rows: 19 }) })
+    assert.throws(() => currentChecks(fixtures), /행 기록/); restore()
   })
   test('SQL 변조·누락은 폴더 생성 전에 거절한다', () => {
     const before = readdirSync(temporary)
@@ -47,7 +56,7 @@ try {
     assert.throws(() => currentChecks(fixtures), /기록/); restore()
   })
   test('같은 길이 SQL 변조도 해시로 거절한다', () => {
-    writeFileSync(join(fixtures, currentCheckSources[0]), Buffer.from(files[0].bytes.toString('utf8').replace('INT-11', 'INT-10')))
+    writeFileSync(join(fixtures, currentCheckSources[0]), Buffer.from(files[0].bytes.toString('utf8').replace('INT-20', 'INT-19')))
     assert.throws(() => currentChecks(fixtures), /내용/); restore()
   })
   test('설치 파일 추가·경로 변경·중복 기록은 허용하지 않는다', () => {

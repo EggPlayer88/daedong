@@ -1,0 +1,22 @@
+{
+  "version": 3,
+  "encoding": "UTF-8, LF",
+  "postcheck": "INT-20",
+  "baseline": "INT-19 + TR3-01",
+  "files": [
+    {
+      "file": "INT-20_기본표적용일전환포함_통합점검.sql",
+      "source": "database/workhub-teacher-roster/tr3/INT-20_기본표적용일전환포함_통합점검.sql",
+      "bytes": 681302,
+      "sha256": "994bb4b483a79c59baec619b6457be7ae65199f7bfa02eb0f964ef3e92ceb2e4",
+      "rows": 18
+    },
+    {
+      "file": "TR3-02_사후점검.sql",
+      "source": "database/workhub-teacher-roster/tr3/TR3-02_사후점검.sql",
+      "bytes": 7187,
+      "sha256": "d3cbe71eacf84e41bbf675b5fbca7273ca863656cd1de6bfc9157f2fecd87b16",
+      "rows": 8
+    }
+  ]
+}
