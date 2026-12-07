@@ -84,21 +84,21 @@ export function SchoolAdministration({ connection, member, date, revision = 0, o
       {participationOpen && <Suspense fallback={<p role="status">참여 설정을 여는 중…</p>}><ParticipantAdministration key={`${member.schoolId}:${member.userId}:${member.id}`} connection={connection} member={member} /></Suspense>}
     </details>
   </>
-  return <section className={assistant ? 'school-administration-conversation' : undefined} aria-label={assistant ? '대화에서 학교 관리' : undefined}>
-    {assistant && <><style>{styles}</style><header className="school-administration-conversation__header">
+  return <section className={assistant ? 'school-administration-conversation' : 'school-administration-page'} aria-label={assistant ? '대화에서 학교 관리' : '학교 관리'}>
+    <style>{styles}</style>
+    {assistant && <><header className="school-administration-conversation__header">
       <label>학교 관리 업무<select aria-label="학교 관리 업무" disabled={locked} value={tab} onChange={event => setTab(event.target.value as SchoolAdministrationSection)}>{sections.map(section => <option key={section.id} value={section.id}>{section.label}</option>)}</select></label>
       <p>{current.process}</p>
     </header></>}
-    {!assistant && tools}
-    {!assistant && <div className="button-row" role="group" aria-label="학교 관리 구분">{sections.map(section => <button key={section.id} type="button" disabled={locked} aria-pressed={tab === section.id} onClick={() => setTab(section.id)}>{section.label}</button>)}</div>}
-    <div className={assistant ? 'school-administration-conversation__work' : undefined}>
+    {!assistant && <div className="school-administration-page__navigation" role="group" aria-label="학교 관리 구분">{sections.map(section => <button key={section.id} type="button" disabled={locked} aria-pressed={tab === section.id} onClick={() => setTab(section.id)}>{section.label}</button>)}</div>}
+    <div className={assistant ? 'school-administration-conversation__work' : 'school-administration-page__work'}>
       {tab === 'teachers' ? <Suspense fallback={<p role="status">교사 명부를 여는 중…</p>}><TeacherRosterPanel connection={connection} member={member} date={date} onNavigationLockChange={setSettingsLocked} onUpdated={onUpdated} /></Suspense> :
         tab === 'neis' ? <Suspense fallback={<p role="status">나이스 자료를 여는 중…</p>}><NeisWorkspace connection={connection} member={member} date={date} onNavigationLockChange={setSettingsLocked} onUpdated={onUpdated} /></Suspense> :
-          tab === 'settings' ? <SchoolAdminPanel onWorkflowResult={onWorkflowResult} connection={connection} member={member} date={date} revision={revision} onNavigationLockChange={setSettingsLocked} onUpdated={onUpdated} /> :
+          tab === 'settings' ? <SchoolAdminPanel embeddedHeader={!assistant} onWorkflowResult={onWorkflowResult} connection={connection} member={member} date={date} revision={revision} onNavigationLockChange={setSettingsLocked} onUpdated={onUpdated} /> :
             tab === 'roster' ? <SchoolRosterPanel connection={connection} member={member} date={date} onNavigationLockChange={setSettingsLocked} onUpdated={onUpdated} /> :
               tab === 'ai' ? <Suspense fallback={<p role="status">학교 AI 설정을 여는 중…</p>}><SchoolAiSettingsPanel connection={connection} member={member} revision={revision} onNavigationLockChange={setAiLocked} /></Suspense> :
                 <SchoolTransitions presentation={presentation} openRequest={transitionOpen} connection={connection} member={member} revision={revision} onNavigationLockChange={setTransitionsLocked} onWorkflowResult={onWorkflowResult} />}
     </div>
-    {assistant && <details className="school-administration-conversation__tools"><summary>준비 현황·참여 범위</summary>{tools}</details>}
+    {assistant ? <details className="school-administration-conversation__tools"><summary>준비 현황·참여 범위</summary>{tools}</details> : <aside className="school-administration-page__tools" aria-label="학교 준비와 참여 설정">{tools}</aside>}
   </section>
 }

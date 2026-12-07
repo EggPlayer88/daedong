@@ -41,7 +41,8 @@ try {
   await test('조회 실패와 일부 미확인을 빈 업무로 표시하지 않고 재조회로 회복한다', async () => {
     await state('failed'); await panel().getByRole('alert').waitFor()
     assert.equal(await panel().locator('.home-overview-empty-state').count(), 0)
-    assert.match(await panel().innerText(), /0건으로 판단하지 않습니다/)
+    assert.match(await panel().innerText(), /업무를 불러오지 못했어요/)
+    assert.equal(await panel().locator('.home-overview-counts,.home-overview-empty').count(), 0, '조회 실패를 0건이나 빈 목록으로 표시하지 않습니다')
     await page.evaluate(() => { window.state.mode = 'partial' })
     await panel().getByRole('button', { name: '추가 업무 다시 확인', exact: true }).click()
     await panel().getByText('일부 연결 항목은 확인 중입니다. 확인되지 않은 항목은 건수에 포함하지 않았습니다.', { exact: true }).waitFor()

@@ -64,7 +64,7 @@ await test('작성 중 입력과 결과 미상 요청은 인용 열기가 덮어
 await test('320px 원문과 질문·복귀 버튼은 화면 안에 있고 키보드로 접근한다',async()=>{await page.setViewportSize({width:320,height:740});await page.evaluate(()=>window.qa.open());await citation().getByText('인용한 7판의 확인된 원문',{exact:true}).waitFor();await citation().getByRole('button',{name:'이 자료로 질문',exact:true}).focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>window.qa.asks.length===1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);if(process.env.WORKHUB_QA_OUTPUT){mkdirSync(process.env.WORKHUB_QA_OUTPUT,{recursive:true});await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'knowledge-citation-320.png'),fullPage:true})}})
 await test('이전 판 목록에서 과거 원문과 같은 판 HWPX 접근을 열고 최신 근거로 재사용하지 않는다',async()=>{
  await page.evaluate(()=>{window.qa.revisions=[window.qa.source,{...window.qa.source,version:2,title:'예전 학교 규정',body:'오래된 정확한 2판'}]})
- await page.getByRole('button',{name:'이전 판 보기',exact:true}).click()
+ await page.getByText('자료 더보기',{exact:true}).click();await page.getByRole('button',{name:'이전 판 보기',exact:true}).click()
  const history=page.getByRole('region',{name:'학교 자료 이전 판',exact:true})
  await history.getByRole('button',{name:'2판 · 예전 학교 규정',exact:true}).click()
  const original=history.getByRole('region',{name:'선택한 판 원문',exact:true})
@@ -77,7 +77,7 @@ await test('이전 판 목록에서 과거 원문과 같은 판 HWPX 접근을 �
 })
 await test('50판 뒤 이력도 중복 없이 넘기고 오류가 나면 이전 본문을 숨긴다',async()=>{
  await page.evaluate(()=>{window.qa.source.version=60;window.qa.revisions=Array.from({length:60},(_,n)=>({...window.qa.source,version:60-n,title:'규정 '+(60-n),body:'과거 '+(60-n)+'판 본문'}))})
- await page.getByRole('button',{name:'이전 판 보기',exact:true}).click()
+ await page.getByText('자료 더보기',{exact:true}).click();await page.getByRole('button',{name:'이전 판 보기',exact:true}).click()
  const history=page.getByRole('region',{name:'학교 자료 이전 판',exact:true})
  await history.getByRole('button',{name:'11판 · 규정 11',exact:true}).waitFor()
  await history.getByRole('button',{name:'더 오래된 판',exact:true}).click()

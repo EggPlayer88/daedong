@@ -9,6 +9,14 @@
 .messaging-workspace .messaging-tabs button[aria-pressed=true]{background:var(--ui-accent-soft,#edf3ff);color:var(--ui-accent,#3264c8)}
 .messaging-workspace .messaging-grid{grid-template-columns:minmax(240px,.85fr) minmax(0,1.7fr);gap:var(--ui-workspace-gap,18px)}
 .messaging-workspace .messaging-list{gap:0}
+.messaging-list-tools{display:grid;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--ui-line,#e3e7ed)}
+.messaging-workspace .messaging-list-search{display:flex;align-items:flex-end;gap:8px;flex-wrap:nowrap}
+.messaging-workspace .messaging-list-search>label{min-width:0;flex:1}
+.messaging-workspace .messaging-list-search>button{flex-shrink:0}
+.messaging-list-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;font-size:var(--ui-small-size,13px)}
+.messaging-list-controls>.messaging-check{min-height:44px;min-width:0;margin:0}
+.messaging-list-controls input{accent-color:var(--ui-accent,#3264c8)}
+.messaging-workspace .messaging-list-controls>button{border-color:transparent;background:transparent;color:var(--ui-muted,#626d7c);padding-inline:8px}
 .messaging-workspace .messaging-list li+li{border-top:1px solid var(--ui-line,#e3e7ed)}
 .messaging-workspace .messaging-list li>button{border-color:transparent;border-radius:10px;padding:14px 12px;gap:5px;margin:3px 0}
 .messaging-workspace .messaging-list li>button[aria-current=true]{background:var(--ui-accent-soft,#edf3ff);border-color:var(--ui-line,#e3e7ed)}

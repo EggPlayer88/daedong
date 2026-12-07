@@ -114,7 +114,7 @@ async function screenshot(name){await page.evaluate(()=>document.fonts.ready);if
 // 메뉴 도착은 셸의 제목으로 확인한다. 하위 학교 관리 모듈의 같은 제목과 혼동하지 않는다.
 async function check(name,fn){await boot();try{await fn()}catch(error){console.error('실패 화면:',await page.locator('.workhub-connected').innerText(),'pageErrors:',errors);throw error}passed.push(name);console.log('  ✓ '+name)}
 try{
-await check('R0 일정·업무는 보이고 미연결 추가 항목은 0건으로 오인하지 않는다',async()=>{await page.getByText('수합·메시지·학생 후속 업무를 불러오지 못했습니다',{exact:true}).waitFor();await page.getByText('함께 여는 월요일 · 교직원 협의',{exact:true}).waitFor();assert.equal(await page.getByText('지금 확인할 추가 업무가 없습니다.',{exact:true}).count(),0);await screenshot('pilot-home-1280.png')})
+await check('R0 일정·업무는 보이고 미연결 추가 항목은 0건으로 오인하지 않는다',async()=>{const overview=page.getByRole('region',{name:'확인할 학교 업무',exact:true});await overview.getByRole('alert').getByText('업무를 불러오지 못했어요',{exact:true}).waitFor();assert.equal(await overview.getByRole('button',{name:'추가 업무 다시 확인',exact:true}).isEnabled(),true);await page.getByText('함께 여는 월요일 · 교직원 협의',{exact:true}).waitFor();assert.equal(await overview.getByText('지금 표시할 추가 업무가 없습니다.',{exact:true}).count(),0);assert.equal(await overview.getByLabel('종류별 전체 업무 건수',{exact:true}).count(),0);await screenshot('pilot-home-1280.png')})
 await check('모든 새 모듈의 조회 실패가 메뉴·가용한 일정에 영향을 주지 않는다', async () => {
   for (const [title, rpc] of [
     ['자료 수합', 'workhub_collection_document_readiness'], ['문서함', 'workhub_document_list'],

@@ -20,7 +20,7 @@ async function createSource(title = '첫 번째 학교 자료') {
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).waitFor()
 }
 const article = title => page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
-async function sourceAction(title, action) { await article(title).getByRole('button', { name: action === 'publish' ? '게시 검토' : '게시 종료', exact: true }).click(); await field('확인 근거 또는 사유').fill('목록에 옮기지 않을 게시 판단 사유'); await button('확인한 변경 적용').click() }
+async function sourceAction(title, action) { if (action === 'retire') await article(title).getByText('자료 더보기', { exact: true }).click(); await article(title).getByRole('button', { name: action === 'publish' ? '게시 검토' : '게시 종료', exact: true }).click(); await field('확인 근거 또는 사유').fill('목록에 옮기지 않을 게시 판단 사유'); await button('확인한 변경 적용').click() }
 async function sourceSaved() { await button('자료 초안 등록').and(page.locator(':enabled')).waitFor() }
 async function test(name, run) {
   try {

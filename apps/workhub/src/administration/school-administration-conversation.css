@@ -11,4 +11,17 @@
 .school-administration-conversation .transitions-records{grid-template-columns:1fr}
 .school-administration-conversation .transitions-intro{font-size:.85rem;line-height:1.6}
 @media(max-width:640px){.school-administration-conversation__header{display:block}.school-administration-conversation__header label,.school-administration-conversation__header select{width:100%}.school-administration-conversation__header p{margin:.65rem 0 0}.school-administration-conversation .transitions-start,.school-administration-conversation .transitions-handover-grid,.school-administration-conversation .transitions-date-grid{grid-template-columns:1fr}.school-administration-conversation .school-transitions{padding:.65rem}}
+.school-administration-page{min-width:0;color:var(--ui-text,#172333)}
+.school-administration-page__navigation{display:flex;align-items:stretch;flex-wrap:wrap;gap:6px;padding:5px;margin-bottom:20px;border-radius:13px;background:var(--ui-surface-muted,#f4f6f8)}
+.school-administration-page__navigation button{flex:1 1 auto;min-width:0;min-height:44px;border:0;border-radius:9px;padding:10px 13px;background:transparent;color:var(--ui-muted,#627181);font:inherit;font-size:.875rem;font-weight:550;line-height:1.4;overflow-wrap:anywhere;cursor:pointer}
+.school-administration-page__navigation button[aria-pressed=true]{background:var(--ui-surface,#fff);color:var(--ui-text,#172333);box-shadow:0 1px 5px #17233312;font-weight:650}
+.school-administration-page__navigation button:disabled{opacity:.5;cursor:default}
+.school-administration-page :is(button,summary):focus-visible{outline:3px solid var(--ui-accent,#315ed3);outline-offset:3px}
+.school-administration-page__work{min-width:0}
+.school-administration-page__work>.school-admin{max-width:none;margin:0;padding:0}
+.school-administration-page__tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:28px;padding-top:18px;border-top:1px solid var(--ui-line,#e2e7ed)}
+.school-administration-page__tools>details{min-width:0;margin:0;font-size:.875rem;color:var(--ui-muted,#627181)}
+.school-administration-page__tools>details>summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:550}
+.school-administration-page__tools:has(>details[open]){grid-template-columns:minmax(0,1fr)}
+@media(max-width:700px){.school-administration-page__navigation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.school-administration-page__navigation button{padding:10px 8px;text-align:left}.school-administration-page__tools{grid-template-columns:minmax(0,1fr);gap:0}}
 

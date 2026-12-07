@@ -19,6 +19,22 @@ async function check(name, run, initialLessonId) { await start(initialLessonId);
 const weekly = () => page.getByRole('region', { name: '주간 시간표', exact: true })
 const detail = () => page.getByRole('region', { name: '선택한 수업', exact: true })
 try {
+await check('대상·날짜·보기 선택과 첫 수업이 첫 화면에 보이고 필터를 접어도 조회 상태는 유지한다', async () => {
+  await page.getByText('교사·학급·날짜 선택', { exact: true }).click()
+  const first = weekly().getByRole('button', { name: /내 국어 수업/ })
+  assert.ok((await first.boundingBox()).y < 440)
+  assert.equal(await page.getByRole('button', { name: '이전 주', exact: true }).isVisible(), true)
+  assert.equal(await page.getByRole('button', { name: '하루 목록', exact: true }).isVisible(), true)
+  assert.equal(await page.getByText('불러온 기간 2026-10-19 ~ 2026-11-01', { exact: true }).isVisible(), false)
+  assert.equal(await page.evaluate(() => window.filters.length + window.rangeCalls.length), 0)
+  if (process.env.WORKHUB_QA_OUTPUT) { mkdirSync(process.env.WORKHUB_QA_OUTPUT, { recursive: true }); await page.screenshot({ path: join(process.env.WORKHUB_QA_OUTPUT, 'timetable-refined-desktop.png'), fullPage: true }) }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.ttboard-days').getByRole('button', { name: /내 국어 수업/ }).waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
+  assert.ok((await page.locator('.ttboard-days').getByRole('button', { name: /내 국어 수업/ }).boundingBox()).y < 520)
+  assert.equal(await page.evaluate(() => window.filters.length + window.rangeCalls.length), 0)
+  if (process.env.WORKHUB_QA_OUTPUT) await page.screenshot({ path: join(process.env.WORKHUB_QA_OUTPUT, 'timetable-refined-mobile.png'), fullPage: true })
+})
 await check('교사 72명에서 이름으로 좁혀도 검색만으로 시간표·선택·서버 호출이 바뀌지 않는다', async () => {
   await page.getByLabel('교사 찾기', { exact: true }).fill('선생님 67'); assert.equal(await page.getByLabel('교사로 보기', { exact: true }).locator('option').count(), 3); assert.equal(await page.getByLabel('교사로 보기', { exact: true }).inputValue(), 'teacher-a'); await weekly().getByRole('button', { name: /내 국어 수업/ }).waitFor(); assert.equal(await page.evaluate(() => window.filters.length + window.rangeCalls.length), 0)
   await page.getByLabel('교사로 보기', { exact: true }).selectOption('teacher-67'); await weekly().getByRole('button', { name: /교과 수업 67/ }).waitFor(); await page.getByLabel('교사 찾기', { exact: true }).fill('없는 이름'); assert.equal(await page.getByLabel('교사로 보기', { exact: true }).inputValue(), 'teacher-67'); await page.getByText('다른 교사 검색 결과 0명 · 선택은 유지됩니다.', { exact: true }).waitFor(); assert.equal(await page.evaluate(() => window.filters.length), 1)

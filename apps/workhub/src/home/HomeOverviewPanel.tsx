@@ -36,10 +36,10 @@ function HomeOverviewScope({ connection, member, revision, onOpen, onOpenList, l
   const shownItems = data ? (expanded ? data.items : collapsedItems) : []
   return <section className={`home-overview${empty ? ' home-overview-empty-state' : ''}`} aria-label="확인할 학교 업무" aria-busy={loading}>
     <style>{styles}</style>
-    <header className="home-overview-heading"><h2><span className="home-heading-icon"><WorkspaceIcon name="collections" /></span>확인할 일</h2><span className="home-overview-context">내게 온 업무</span></header>
+    <header className="home-overview-heading"><h2><span className="home-heading-icon"><WorkspaceIcon name="collections" /></span>확인할 일</h2></header>
     {failed ? <div className="home-overview-failure" role="alert">
-      <p>수합·메시지·학생 후속 업무를 불러오지 못했습니다</p>
-      <p>일정과 내 업무는 각각 확인할 수 있습니다. 다른 항목을 0건으로 판단하지 않습니다.</p>
+      <p>업무를 불러오지 못했어요</p>
+      <p>일정과 내 업무는 계속 확인할 수 있습니다.</p>
       <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>추가 업무 다시 확인</button>
     </div> : !data ? <p className="home-overview-empty" role="status">내게 연결된 업무를 확인 중…</p> : <>
       {!empty && <div className="home-overview-counts" aria-label="종류별 전체 업무 건수">{counts.filter(row => row.count !== 0).map(row => <div key={row.kind}>

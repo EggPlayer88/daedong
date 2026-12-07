@@ -691,10 +691,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   </label>
                 </section>
                 <div className="cs-compose-columns">
-                  <section className="cs-compose-section">
-                    <h4>
-                      제출 대상 <small>{session.editor!.input.units.length}부 선택</small>
-                    </h4>
+                  <section className="cs-compose-section cs-target-section">
+                    <div className="cs-section-heading">
+                      <h4>제출 대상</h4>
+                      <span className="cs-section-count">{session.editor!.input.units.length}부 선택</span>
+                    </div>
                     {session.editor!.input.units.length > 0 && <ul className="cs-target-summary" aria-label="선택한 제출 대상">
                       {session.editor!.input.units.map((unit, index) => <li key={index}>{unit.label || `제출 단위 ${index + 1}`}</li>)}
                     </ul>}
@@ -723,9 +724,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     <h4>
                       나눠 줄 양식 <small>선택</small>
                     </h4>
-                    <p className="cs-muted">
+                    <p className="cs-muted cs-template-note">
                       {session.editor!.staged !== undefined
-                        ? '선택한 양식은 초안 저장과 함께 확인합니다.'
+                        ? '초안 저장 시 파일을 검사합니다.'
                         : '양식을 선택하고 검사 완료 후 초안 변경을 저장하세요.'}
                     </p>
                     {session.editor!.staged !== undefined ? (

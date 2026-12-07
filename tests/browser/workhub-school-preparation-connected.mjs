@@ -53,6 +53,22 @@ async function test(name, run) {
   }
 }
 try {
+  await test('학교 관리의 제목·업무 메뉴를 먼저 표시하고 준비 도구는 현재 화면 뒤에서 연다', async () => {
+    const heading = page.getByRole('heading', { name: '학교 관리', exact: true, level: 1 })
+    const navigation = page.getByRole('group', { name: '학교 관리 구분', exact: true })
+    const tools = page.getByRole('complementary', { name: '학교 준비와 참여 설정', exact: true })
+    assert.equal(await heading.count(), 1)
+    assert.ok((await heading.boundingBox()).y < (await navigation.boundingBox()).y)
+    assert.ok((await button('구성 수정').boundingBox()).y < (await tools.boundingBox()).y)
+    assert.equal(await page.evaluate(() => window.calls.some(call => call.name === 'workhub_timetable_target_get')), false)
+    const output = process.env.WORKHUB_QA_OUTPUT
+    if (output) { await mkdir(output, { recursive: true }); await page.screenshot({ path: join(output, 'school-management-refined-desktop.png'), fullPage: true }) }
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
+    assert.equal(await navigation.getByRole('button', { name: '학교 구성·교사 담당', exact: true }).getAttribute('aria-pressed'), 'true')
+    if (output) await page.screenshot({ path: join(output, 'school-management-refined-mobile.png'), fullPage: true })
+    await page.setViewportSize({ width: 1360, height: 1000 })
+  })
   await test('학교 관리 첫 진입에는 안내용 조회를 하지 않고 펼친 뒤에만 자료를 읽음', async () => {
     assert.equal(await page.locator('.school-preparation').count(), 0)
     assert.equal(await page.evaluate(() => window.calls.some(call => call.name === 'workhub_timetable_target_get')), false)

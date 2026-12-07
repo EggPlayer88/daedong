@@ -13,7 +13,7 @@ const source = `
  import{WorkspaceShell}from'./apps/workhub/src/app/WorkspaceShell';
  import theme from './apps/workhub/src/style.css?inline';import preview from './apps/workhub/src/preview/preview.css?inline';
  import workflows from './apps/workhub/src/workflows/workflows.css?inline';import students from './apps/workhub/src/students/students.css?inline';
- function Connected(){const[page,setPage]=useState('home');return <WorkspaceShell page={page} onNavigate={setPage} mode="connected" schoolName="가상 연결 학교" memberName="가상 교사" contextControls={<label>학교 선택<select defaultValue="one"><option value="one">가상 연결 학교</option></select></label>} quickActions={<button className="ws-search-trigger">업무 찾기</button>}><main><h1>{{home:'오늘',tasks:'내 업무',calendar:'학교 일정',timetable:'시간표',documents:'문서함'}[page]??page}</h1></main></WorkspaceShell>}
+ function Connected(){const[page,setPage]=useState('home');return <WorkspaceShell page={page} onNavigate={setPage} mode="connected" contextControlsInline={!new URL(location.href).searchParams.has('single')} schoolName="가상 연결 학교" memberName="가상 교사" contextControls={<label>학교 선택<select defaultValue="one"><option value="one">가상 연결 학교</option></select></label>} quickActions={<button className="ws-search-trigger">업무 찾기</button>}><main><h1>{{home:'오늘',tasks:'내 업무',calendar:'학교 일정',timetable:'시간표',documents:'문서함'}[page]??page}</h1></main></WorkspaceShell>}
  const params=new URL(location.href).searchParams, host=document.getElementById('root');
  const root=params.has('shadow')?host.attachShadow({mode:'open'}):host;window.qaRoot=root;
  createRoot(root).render(<><style>{theme}{preview}{workflows}{students}</style>{params.has('connected')?<Connected/>:<PreviewApp persistence={createDemoPersistence(localStorage)}/>}</>);
@@ -106,6 +106,16 @@ try {
    assert.equal(await sheet().getByRole('button',{name:'화면 설정',exact:true}).count(),1);await fits()
    await sheet().getByRole('button',{name:'시간표',exact:true}).click();await page.locator('.ws-content[data-page="timetable"]').waitFor();assert.equal(await sheet().count(),0)
    await focusIs(page.getByRole('heading',{level:1,exact:true,name:'시간표'}))
+  })
+  await scoped('한 학교의 선택기는 더보기 안에만 두고 기존 다학교 인라인 기본값은 보존한다', async () => {
+   await page.setViewportSize({width:1200,height:900});await page.goto('http://127.0.0.1:5176/?connected=1&single=1'+(shadow?'&shadow=1':''));await page.getByRole('heading',{name:'오늘',level:1,exact:true}).waitFor()
+   assert.equal(await page.getByRole('combobox',{name:'학교 선택',exact:true}).count(),0)
+   await more().click();const picker=sheet().getByRole('combobox',{name:'학교 선택',exact:true});await picker.waitFor()
+   assert.equal(await picker.inputValue(),'one');assert.equal(await picker.isEnabled(),true)
+   assert.equal(await sheet().getByRole('region',{name:'계정과 설정',exact:true}).count(),1)
+   await page.keyboard.press('Escape');await focusIs(more())
+   await page.goto('http://127.0.0.1:5176/?connected=1'+(shadow?'&shadow=1':''));await page.getByRole('combobox',{name:'학교 선택',exact:true}).waitFor()
+   assert.equal(await page.locator('.ws-school-context').getByRole('combobox',{name:'학교 선택',exact:true}).count(),1)
   })
   await context.close()
  }

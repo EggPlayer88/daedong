@@ -70,6 +70,11 @@ try {
     assert.deepEqual(await page.evaluate(() => window.cross.writes), [])
   })
   await check('간결한 수업 표시에서도 전체 접근성 이름·선택·상세를 보존하고 반복 정보를 다시 펼칠 수 있다', async () => {
+    await page.getByRole('heading', { name: '학교가 확정한 수업', exact: true }).waitFor()
+    assert.equal(await page.locator('.ttboard-current-target > p').innerText(), '내 시간표')
+    assert(await page.locator('.ttboard-current-target').evaluate(target =>
+      parseFloat(getComputedStyle(target.querySelector('p')).fontSize) > parseFloat(getComputedStyle(target.querySelector('h3')).fontSize)), '전체 화면에서도 조회 대상이 보조 안내보다 먼저 보인다')
+    assert.equal(await page.getByRole('button', { name: '이전 주', exact: true }).isVisible(), true)
     const week = page.getByRole('region', { name: '주간 시간표', exact: true })
     const first = week.getByRole('button', { name: /국어/ }).first()
     const name = await first.getAttribute('aria-label')
@@ -95,6 +100,12 @@ try {
     await help.getByRole('button',{name:'AI 답변 받고 필요한 부분 정밀 검토하기',exact:true}).click()
     await help.getByRole('button',{name:'AI 비서 열기',exact:true}).click()
     await ai().getByRole('heading',{name:'AI 비서',level:1,exact:true}).waitFor()
+    // 질문 입력을 먼저 만나되 분야·자료 범위·요청 종류의 기존 조작은 유지한다.
+    assert(await ai().getByLabel('질문 또는 부탁할 일',{exact:true}).evaluate(input => {
+      const focus = input.closest('form').querySelector('.assistant-focus-control select')
+      return Boolean(input.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING)
+    }), '키보드 순서도 질문 입력 다음에 대화 분야를 만난다')
+    await screenshot('03a-ai-ready')
     await ai().getByText('자료 범위 변경',{exact:true}).click()
     const mode=ai().getByRole('button',{name:'학교 업무 안내',exact:true})
     await mode.waitFor()

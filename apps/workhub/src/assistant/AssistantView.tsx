@@ -181,7 +181,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         </div>
       )}
       <div className="assistant-thread-heading">
-        <h3>
+        <h3 className={!readError && !session.thread ? 'assistant-greeting' : undefined}>
           {readError ? '대화 연결을 다시 확인해 주세요' : (session.thread?.title ?? '무엇을 도와드릴까요?')}
         </h3>
         <button
@@ -481,46 +481,6 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               ask()
             }}
           >
-            <div className="assistant-compose-heading">
-              <div className="assistant-focus-control">
-                <label htmlFor={`${uid}-focus`}>대화 분야</label>
-                <select
-                  id={`${uid}-focus`}
-                  disabled={!canChangeConversationFocus}
-                  value={conversationFocus}
-                  onChange={(event) => setConversationFocus(event.target.value as typeof conversationFocus)}
-                >
-                  <option value="auto">{conversationFocus === 'auto' ? `자동 · ${conversationProfile.label}` : '자동'}</option>
-                  {visibleProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
-                </select>
-              </div>
-            </div>
-            <details className="assistant-request-settings">
-              <summary>요청 설정 <span>{intentLabels[session.intent]}</span><span className="assistant-compose-model"> · {calendarFollowup ? '일정' : draftFollowup ? '초안' : session.intent === 'student_record_draft' ? ASSISTANT_ROUTING.models.review.label : ASSISTANT_ROUTING.models.quick.label}</span></summary>
-              <div className="assistant-intent-row">
-                <label htmlFor={`${uid}-intent`}>요청 종류</label>
-                <select
-                  id={`${uid}-intent`}
-                  disabled={!editable || Boolean(draft) || continuing}
-                  value={session.intent}
-                  onChange={(event) => changeIntent(event.target.value as AssistantIntent)}
-                >
-                  {Object.entries(intentLabels)
-                    .filter(([key]) => key !== 'guided_collection' || model.canUseGuidedDraft(session.contextId))
-                    .filter(
-                      ([key]) =>
-                        session.mode === 'personal' ||
-                        (key !== 'personal_assistant' && key !== 'student_record_draft'),
-                    )
-                    .map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {label}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <p className="assistant-hint">대화 분야는 답변의 관점을 정합니다. 사용할 자료 범위는 위에서 직접 선택합니다.</p>
-            </details>
             {(session.references.length > 0 || session.studentContext) && (
               <div className="assistant-context">
                 <p>
@@ -582,6 +542,48 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 않습니다.
               </p>
             )}
+            <div className="assistant-compose-options">
+              <div className="assistant-compose-heading">
+                <div className="assistant-focus-control">
+                  <label htmlFor={`${uid}-focus`}>대화 분야</label>
+                  <select
+                    id={`${uid}-focus`}
+                    disabled={!canChangeConversationFocus}
+                    value={conversationFocus}
+                    onChange={(event) => setConversationFocus(event.target.value as typeof conversationFocus)}
+                  >
+                    <option value="auto">{conversationFocus === 'auto' ? `자동 · ${conversationProfile.label}` : '자동'}</option>
+                    {visibleProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
+                  </select>
+                </div>
+              </div>
+              <details className="assistant-request-settings">
+                <summary>요청 설정 <span>{intentLabels[session.intent]}</span><span className="assistant-compose-model"> · {calendarFollowup ? '일정' : draftFollowup ? '초안' : session.intent === 'student_record_draft' ? ASSISTANT_ROUTING.models.review.label : ASSISTANT_ROUTING.models.quick.label}</span></summary>
+                <div className="assistant-intent-row">
+                  <label htmlFor={`${uid}-intent`}>요청 종류</label>
+                  <select
+                    id={`${uid}-intent`}
+                    disabled={!editable || Boolean(draft) || continuing}
+                    value={session.intent}
+                    onChange={(event) => changeIntent(event.target.value as AssistantIntent)}
+                  >
+                    {Object.entries(intentLabels)
+                      .filter(([key]) => key !== 'guided_collection' || model.canUseGuidedDraft(session.contextId))
+                      .filter(
+                        ([key]) =>
+                          session.mode === 'personal' ||
+                          (key !== 'personal_assistant' && key !== 'student_record_draft'),
+                      )
+                      .map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <p className="assistant-hint">분야는 답변의 관점, 자료 범위는 참고할 내용을 정합니다.</p>
+              </details>
+            </div>
             <div className="assistant-actions">
               {canContinueDraft && <button type="button" className="assistant-primary" disabled={!workspaceEditable} onClick={startDraftFollowup}>
                 {workspaceCommand?.kind === 'messageDraft' ? '수신자 이어서 선택' : '기한·대상 이어서 입력'}
