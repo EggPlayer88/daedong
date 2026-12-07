@@ -112,6 +112,17 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
   const assistant = model.presentation === 'assistant'
   const replyAtConversation = Boolean(draft.thread && tab === 'messages' && (!assistant || openedId || showThreadList))
   const selectedPeople = draft.thread ? draft.thread.participants.filter(person => person.memberId !== member.id) : draft.recipients
+  const listFilters = (
+    <div className="messaging-list-controls">
+      <label className="messaging-check">
+        <input type="checkbox" checked={unreadOnly} onChange={(event) => setUnreadOnly(event.target.checked)} />
+        읽지 않은 항목만
+      </label>
+      <button type="button" disabled={busy || loadingThreads || loadingInbox} onClick={() => setRefresh((value) => value + 1)}>
+        새로고침
+      </button>
+    </div>
+  )
   const composer = composing ? (
             <form
               hidden={folded || Boolean(preview) || (assistant && Boolean(pending))}
@@ -487,28 +498,12 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
             />
           )}
           {assistant && tab === 'messages' && !composing && !pending && !delivered && !composeRequest && !openedId && <button type="button" className="messaging-primary" onClick={() => start()}>메시지 작성</button>}
-          {(!assistant || tab === 'inbox' || showThreadList) && <div className="messaging-filters">
-            <label className="messaging-check">
-              <input
-                type="checkbox"
-                checked={unreadOnly}
-                onChange={(event) => setUnreadOnly(event.target.checked)}
-              />
-              읽지 않은 항목만
-            </label>
-            <button
-              type="button"
-              disabled={busy || loadingThreads || loadingInbox}
-              onClick={() => setRefresh((value) => value + 1)}
-            >
-              새로고침
-            </button>
-          </div>}
           {(!assistant || openedId || tab === 'inbox' || showThreadList) && (tab === 'messages' ? (
             <div className="messaging-grid">
               {(!assistant || showThreadList) && <section className="messaging-panel" aria-label="대화 목록">
+                <div className="messaging-list-tools">
                 <form
-                  className="messaging-filters"
+                  className="messaging-filters messaging-list-search"
                   onSubmit={(event) => {
                     event.preventDefault()
                     setSearch(query)
@@ -527,6 +522,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   </label>
                   <button type="submit">검색</button>
                 </form>
+                {listFilters}
+                </div>
                 {threadError && <p role="alert">{threadError}</p>}
                 {loadingThreads && <p role="status">대화를 불러오는 중…</p>}
                 <ul className="messaging-list">
@@ -702,6 +699,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
             </div>
           ) : (
             <section className="messaging-panel messaging-inbox" aria-label="내 업무 알림">
+              {listFilters}
               <p className="messaging-muted messaging-inbox-guidance">
                 알림을 읽거나 원본을 열어도 협업 수락·완료 확인, 업무 완료, 수합 제출, 승인 상태가
                 바뀌지는 않습니다. 협업의 현재 담당자와 처리 상태는 원본에서 확인해 주세요.

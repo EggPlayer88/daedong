@@ -7,6 +7,28 @@
 .timetable-operations .ttboard-week[data-compact=true] button.ttboard-lesson,.ws-shell .timetable-operations .ttboard-week[data-compact=true] button.ttboard-lesson{min-height:56px;padding:9px 8px;margin:0 0 3px}
 .ttboard-week[data-compact=true] .ttboard-lesson strong{line-height:1.35;margin:0 0 5px}
 .ttboard-week .ttboard-cross-day{color:var(--ui-warning,var(--text));font-weight:650}
-.ttboard-week[data-compact=true] th:first-child{width:88px;white-space:nowrap}
+.ttboard-week[data-compact=true] th:first-child{width:88px;white-space:normal}
 .ws-shell[data-text-size=large] .ttboard-week[data-compact=true] th:first-child{width:110px}
 @media(max-width:650px){.ttboard-display-tools{gap:8px}.ttboard-display-tools .ttboard-range{font-size:12px}}
+
+/* 대상·날짜·보기 방식을 한 줄에 두고 조회 범위 설명은 필터 안에서 확인한다. */
+.ttboard .ttboard-main-heading{display:flex;align-items:center;gap:16px;margin-bottom:14px;min-width:0}
+.ttboard .ttboard-current-target{flex:1 1 170px;min-width:0}
+.ttboard .ttboard-main-heading .ttboard-current-target h3{font-size:.75rem;font-weight:500;color:var(--ui-muted,var(--text-muted,#667080));margin:0 0 4px}
+.ttboard .ttboard-main-heading .ttboard-current-target p{font-size:1.25rem;font-weight:700;line-height:1.35;letter-spacing:-.025em;margin:0;overflow-wrap:anywhere}
+.ttboard .ttboard-main-heading .ttboard-navigation{flex:0 1 auto;gap:6px;margin:0;min-width:0}
+.ttboard .ttboard-main-heading .ttboard-navigation strong{font-size:.8125rem;font-weight:650;line-height:1.4;min-width:0;overflow-wrap:anywhere}
+.ttboard .ttboard-main-heading .ttboard-navigation button{font-size:.8125rem;padding:8px 10px}
+.ttboard .ttboard-main-heading .ttboard-mode{flex:0 0 auto;gap:2px;padding:3px;border-radius:12px;background:var(--ui-surface-muted,var(--surface-subtle,#f4f6f8))}
+.ttboard .ttboard-main-heading .ttboard-mode button{font-size:.8125rem;border-color:transparent;background:transparent;padding:8px 10px}
+.ttboard .ttboard-main-heading .ttboard-mode button[aria-pressed=true]{background:var(--ui-surface,var(--surface,#fff));color:var(--ui-text,var(--text,#172333));box-shadow:0 1px 4px #13243b12}
+.ttboard .ttboard-toolbar{display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:0 0 12px}
+.ttboard .ttboard-toolbar>.ttboard-filters{border:0;margin:0;min-width:0}
+.ttboard .ttboard-toolbar>.ttboard-filters[open]{flex-basis:100%;padding:0 0 12px;border-bottom:1px solid var(--ui-line,var(--border,#e2e7ed))}
+.ttboard .ttboard-filters>summary{font-size:.8125rem;font-weight:550;padding:8px 11px;border-radius:9px;background:var(--ui-surface-muted,var(--surface-subtle,#f4f6f8))}
+.timetable-operations .ttboard .ttboard-density-toggle{font-size:.8125rem;padding:8px 11px;min-height:40px;margin-left:auto;border-color:transparent;color:var(--ui-muted,var(--text-muted,#667080));background:transparent}
+.timetable-operations .ttboard .ttboard-density-toggle[aria-pressed=true]{color:var(--ui-accent,var(--accent,#315ed3));background:var(--ui-accent-soft,var(--accent-soft,#edf2ff))}
+.ttboard .ttboard-week caption{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:1050px){.ttboard .ttboard-current-target{flex-basis:calc(100% - 180px)}.ttboard .ttboard-main-heading .ttboard-navigation{order:2;flex:1 1 100%}.ttboard .ttboard-main-heading .ttboard-mode{margin-left:auto}}
+@media(max-width:650px){.ttboard .ttboard-main-heading{gap:12px}.ttboard .ttboard-current-target{flex:1 1 120px}.ttboard .ttboard-main-heading .ttboard-current-target p{font-size:1.1rem}.ttboard .ttboard-main-heading .ttboard-navigation{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:5px}.ttboard .ttboard-main-heading .ttboard-navigation strong{order:0;font-size:.75rem}.ttboard .ttboard-main-heading .ttboard-navigation button{padding:8px 7px}.ttboard .ttboard-main-heading .ttboard-mode{max-width:100%}.ttboard .ttboard-toolbar>.ttboard-filters:not([open]){width:auto;max-width:100%}.ttboard .ttboard-density-toggle{margin-left:0}}
+@media(max-width:380px){.ttboard .ttboard-main-heading .ttboard-navigation{grid-template-columns:repeat(3,minmax(0,1fr))}.ttboard .ttboard-main-heading .ttboard-navigation strong{grid-column:1/-1;grid-row:1;text-align:center;padding:4px 0}}

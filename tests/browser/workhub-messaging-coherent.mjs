@@ -37,7 +37,7 @@ async function capture(name) { if (output) { mkdirSync(output, { recursive: true
 async function fits() { assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true) }
 try {
   await test('목록과 상세의 참여자·원본 정보를 열어도 읽음 명령을 보내지 않는다', async () => {
-    await page.getByRole('region', { name: '대화 목록' }).getByRole('button', { name: /학년 협의회 준비/ }).click()
+    const list = page.getByRole('region', { name: '대화 목록' }); assert.equal(await list.getByRole('searchbox').count(), 1); assert.equal(await list.getByLabel('읽지 않은 항목만', { exact: true }).count(), 1); assert.equal(await list.getByRole('button', { name: '새로고침', exact: true }).count(), 1); await list.getByRole('button', { name: /학년 협의회 준비/ }).click()
     const detail = page.getByRole('region', { name: '선택한 대화' })
     await detail.getByText('자료 확인했습니다. 학급별 준비 사항을 정리해서 공유하겠습니다.', { exact: true }).waitFor()
     assert.equal(await detail.getByText(/대화 번호:/).isVisible(), false)

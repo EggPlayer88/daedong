@@ -21,3 +21,15 @@
 .school-admin .setup-field input[readonly] { background:#f1f5f9; }
 .school-admin-summary-groups { overflow-wrap:anywhere; }
 @media(max-width:600px) { .school-admin-list li { align-items:flex-start; flex-direction:column; } .school-admin-tabs { flex-wrap:wrap; } .school-admin-tabs button { flex:1; padding:.7rem .4rem; } .school-admin-actions { align-items:stretch; } .school-admin-actions button { flex:1; } }
+.school-admin .school-admin-context{padding:0 0 .75rem;gap:.6rem 1rem}
+.school-admin .school-admin-context>label{display:flex;align-items:center;gap:.6rem;margin:0;font-size:.875rem;font-weight:600}
+.school-admin .school-admin-context select{width:auto;max-width:100%}
+.school-admin .school-admin-asof{margin-left:auto;color:var(--setup-muted,#667080);font-size:.8125rem;font-variant-numeric:tabular-nums}
+@media(max-width:480px){.school-admin .school-admin-asof{flex-basis:100%;margin-left:0}.school-admin .school-admin-context>label{max-width:100%}}
+.school-admin.school-records-ui .school-admin-overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:12px 24px;padding:0 0 18px;border:0;border-bottom:1px solid var(--setup-line);border-radius:0;margin:18px 0}
+.school-admin.school-records-ui .school-admin-overview>div{display:block;background:transparent;border:0;border-radius:0;padding:0;min-width:0}
+.school-admin.school-records-ui .school-admin-overview>div:last-child{grid-column:1/-1}
+.school-admin.school-records-ui .school-admin-overview dt{font-size:.8125rem;color:var(--setup-muted);margin-bottom:4px}
+.school-admin.school-records-ui .school-admin-overview dd{margin:0;font-weight:600;font-size:.9375rem}
+.school-admin .setup-section>header{flex-wrap:wrap}
+@media(max-width:600px){.school-admin .setup-section>header>h2{flex-basis:100%}.school-admin .setup-section>header>.school-admin-actions{width:100%}.school-admin.school-records-ui .school-admin-overview{grid-template-columns:minmax(0,1fr);gap:12px}.school-admin.school-records-ui .school-admin-overview>div:last-child{grid-column:auto}}

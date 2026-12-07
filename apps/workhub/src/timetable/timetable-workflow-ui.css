@@ -89,3 +89,17 @@
 @media(prefers-reduced-motion:reduce) {
   .timetable-workflow-ui * { scroll-behavior:auto; }
 }
+
+.timetable-workflow-ui .timetable-exchange-heading{margin-bottom:18px}
+.timetable-workflow-ui .timetable-exchange-heading h2{margin:0 0 5px}
+.timetable-workflow-ui .timetable-exchange-heading p{font-size:.875rem;margin:0}
+.timetable-workflow-ui .tt-exchange-overview{border:0;border-radius:0;padding:0;background:transparent;margin:0 0 24px}
+.timetable-workflow-ui .tt-exchange-overview .tt-workflow-title{align-items:center;margin-bottom:12px}
+.timetable-workflow-ui .tt-exchange-overview .tt-workflow-title>strong{font-size:1rem}
+.timetable-workflow-ui .tt-exchange-overview .timetable-exchange-inbox-summary{margin:0;gap:10px}
+.timetable-workflow-ui .tt-exchange-overview .timetable-exchange-inbox-summary button{padding:14px 16px;background:var(--surface-soft);border-color:transparent;min-height:68px}
+.timetable-workflow-ui .tt-exchange-overview .timetable-exchange-inbox-summary button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);box-shadow:none}
+.timetable-workflow-ui .tt-exchange-overview .timetable-exchange-inbox-summary strong{font-size:1.5rem}
+.timetable-workflow-ui .timetable-exchange-list{padding-top:20px;border-top:1px solid var(--border);border-right:0;border-left:0;border-bottom:0;border-radius:0;background:transparent}
+.timetable-workflow-ui .timetable-exchange-period{font-size:.8125rem;margin:0 0 14px}
+@media(max-width:600px){.timetable-workflow-ui .tt-exchange-overview .tt-workflow-title{align-items:stretch}.timetable-workflow-ui .tt-exchange-overview .timetable-exchange-inbox-summary button{padding:12px 10px;min-height:76px}.timetable-workflow-ui .timetable-exchange-list{padding:16px 0}}

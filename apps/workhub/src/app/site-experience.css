@@ -1,5 +1,5 @@
 /* 업무의 밀도는 유지하고, 탐색·작업·보조 정보가 서로 경쟁하지 않게 한다. */
-.ws-shell{--ui-bg:#f6f7f9;--ui-text:#202a3b;--ui-muted:#606e82;--ui-line:#e7ebf0;--ui-accent:#2765db;--ui-accent-soft:#eaf1ff;--ui-radius:16px;--ui-control-radius:11px;--ui-card-shadow:0 2px 8px #25375404;--ui-workspace-gap:18px;line-height:1.6}
+.ws-shell{--ui-bg:#f7f8fa;--ui-text:#202735;--ui-muted:#626e7d;--ui-line:#e5e9ef;--ui-accent:#2765db;--ui-accent-soft:#edf3ff;--ui-body-size:16px;--ui-small-size:14px;--ui-radius:16px;--ui-control-radius:11px;--ui-card-shadow:0 2px 8px #25375404;--ui-workspace-gap:20px;line-height:1.6;font-variant-numeric:tabular-nums}
 .ws-shell[data-density=compact]{--ui-workspace-gap:12px}
 .ws-shell[data-theme=warm]{--ui-bg:#f6f4ef;--ui-text:#35332f;--ui-muted:#716d64;--ui-line:#e5e1d8;--ui-accent:#345f9e;--ui-accent-soft:#ebf0f8}
 .ws-shell[data-theme=dark]{--ui-bg:#141a24;--ui-text:#e7edf6;--ui-muted:#acb8c8;--ui-line:#394655;--ui-accent:#9abfff;--ui-accent-soft:#283c5e;--ui-card-shadow:none}
@@ -22,7 +22,7 @@
 .ws-shell .ws-header-messages{display:flex;align-items:center;justify-content:center;gap:7px;width:auto;padding:7px 11px;font-size:var(--ui-small-size);font-weight:600;white-space:nowrap}
 .ws-shell .ws-header-messages-label{line-height:1.4}
 .ws-shell .ws-related{padding:0 clamp(20px,3vw,44px);gap:22px}.ws-shell .ws-related-label{display:none}.ws-shell .ws-related button{min-height:48px;padding:10px 2px;font-size:14px}
-.ws-shell .ws-content>.main-content{max-width:1456px;margin-inline:auto;padding:26px clamp(20px,3vw,36px) 36px}
+.ws-shell .ws-content>.main-content{max-width:1456px;margin-inline:auto;padding:30px clamp(20px,3vw,36px) 40px}
 .ws-shell .ws-content>.main-content:has(>.messaging-workspace){position:relative}
 @media(min-width:721px){
  .ws-shell .main-content:has(>.messaging-workspace)>.page-header{padding-right:160px}
@@ -30,7 +30,7 @@
  .ws-shell .main-content>.messaging-workspace>.messaging-header>button{position:absolute;right:clamp(20px,3vw,36px);top:46px}
 }
 .ws-shell :is(.page-header,.wf-page-heading,.students-header,.ws-page-intro){margin-bottom:20px;gap:14px;align-items:center}
-.ws-shell :is(.page-header h1,.wf-page-heading h2,.students-header h1){font-size:28px;font-weight:750;line-height:1.4;letter-spacing:-.045em}
+.ws-shell :is(.page-header h1,.wf-page-heading h2,.students-header h1){font-size:30px;font-weight:750;line-height:1.35;letter-spacing:-.045em;text-wrap:balance}
 .ws-shell :is(.page-header,.wf-page-heading,.students-header,.ws-page-intro)>div>p:not(.eyebrow):not(.wf-eyebrow){font-size:var(--ui-small-size);line-height:1.6;max-width:64ch}
 .ws-shell :is(.primary,.task-primary,.wf-primary){padding:10px 17px;font-weight:650;box-shadow:0 2px 3px #183f7c0a;border-radius:var(--ui-control-radius)}
 .ws-shell :is(.secondary,.task-secondary){border-color:var(--ui-line);background:var(--ui-surface);padding:9px 15px;font-weight:550}
@@ -49,6 +49,10 @@
 .ws-shell :is(.error-box,.task-error,.wf-error,.students-error,.assistant-error,.messaging-error){border-left-width:3px}
 .ws-shell .ws-sheet-body{gap:16px}.ws-shell .ws-sheet-location{background:transparent;padding:0 0 12px;margin:0;border-bottom:1px solid var(--ui-line)}
 .ws-shell .ws-sheet-menus{gap:24px}.ws-shell .ws-site-utilities{padding-top:18px;border-bottom:0;border-top:1px solid var(--ui-line)}
+.ws-shell .ws-sheet-settings{display:grid;gap:14px;padding-top:20px;border-top:1px solid var(--ui-line);min-width:0}
+.ws-shell .ws-sheet-settings>.ws-group-label{margin:0 0 0 12px;color:var(--ui-muted);font-size:var(--ui-small-size);font-weight:550}
+.ws-shell .ws-sheet-settings :is(.ws-sheet-utilities,.ws-site-utilities,.ws-sheet-context){padding-top:0;border:0}
+.ws-shell .ws-sheet-settings>.ws-info-button{justify-self:start}
 .ws-shell .ws-info-button{border:0;background:transparent;text-align:left;padding:8px 12px;color:var(--ui-muted);font-size:12px;min-height:44px;border-radius:10px;cursor:pointer}
 .ws-shell .ws-info-button:hover{background:var(--ui-surface-muted);color:var(--ui-text)}
 .ws-shell .ws-service-dialog{inset:0;margin:auto;width:min(600px,calc(100% - 32px));max-height:85dvh;padding:0;border:1px solid var(--ui-line);border-radius:22px;background:var(--ui-surface);color:var(--ui-text);box-shadow:0 24px 80px #10182826;overflow:auto}
@@ -57,8 +61,14 @@
 .ws-service-body{padding:24px;display:grid;gap:24px}.ws-service-body h3{margin:0 0 8px;font-size:16px}.ws-service-body p{margin:0;font-size:var(--ui-small-size);color:var(--ui-muted)}
 .ws-service-body summary{min-height:44px;align-content:center;cursor:pointer;font-size:var(--ui-small-size)}.ws-service-body pre{font-family:inherit;font-size:12px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
 .ws-shell .ws-service-body .connected-diagnostics{margin:0;color:var(--ui-muted);font:inherit}
+/* 전체 AI 화면은 대화 영역 자체가 중심이며 중첩 외곽 패널을 만들지 않는다. */
+.ws-shell .ws-ai-full{background:transparent;border:0;box-shadow:none;width:min(920px,calc(100% - 64px));margin:24px auto}
+.ws-shell .ws-ai-full .ws-ai-heading{position:static;padding:0 0 16px;background:transparent;border:0}
+.ws-shell .ws-ai-full .ws-ai-body{padding:0}
+.ws-shell .ws-ai-full .assistant-workspace{background:transparent}
 @media(min-width:721px) and (max-width:1100px){.ws-shell .ws-frame{grid-template-columns:184px minmax(0,1fr)}.ws-shell .ws-sidebar{padding-inline:10px}.ws-shell .ws-menu-button{padding-inline:10px;font-size:14px}.ws-shell .ws-brand strong{font-size:18px}.ws-shell .ws-search-trigger{width:180px}}
 @media(max-width:720px){
+ .ws-shell .ws-ai-full{width:calc(100% - 32px);margin:20px 16px}
  .ws-shell .ws-frame{display:block}.ws-shell .ws-sidebar{padding:14px 18px;border-right:0}.ws-shell .ws-brand strong{font-size:16px}.ws-shell .ws-brand-mark .ws-tossface{font-size:25px}.ws-shell .ws-school{padding:0;font-size:12px}.ws-shell .ws-school-dot{display:none}
  .ws-shell .ws-context{padding:10px 16px;min-height:0}.ws-shell .ws-header-actions{gap:6px}.ws-shell .ws-search-trigger{width:100%}.ws-shell .ws-content>.main-content{padding:24px 16px 28px}
  .ws-shell .ws-header-messages-label{display:none}.ws-shell .ws-header-messages{width:44px;padding:6px}

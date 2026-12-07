@@ -33,6 +33,10 @@
 .ws-shell .ui-home-main .count{display:grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:20px;background:var(--ui-surface-muted);color:var(--ui-muted);font-size:var(--ui-small-size);font-weight:650}
 .ws-shell .ui-home-main .home-calendar-heading .text-button{min-height:44px;padding:4px 0;font-size:var(--ui-small-size);color:var(--ui-muted);font-weight:500}
 .ws-shell .ui-home-main .home-calendar-heading .text-button svg{width:16px}
+.ws-shell .ui-home-main .home-calendar-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 14px}
+.ws-shell .ui-home-main .home-calendar-actions .home-register-action{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:7px 10px;background:var(--ui-accent-soft);border-color:transparent;color:var(--ui-accent);font-size:var(--ui-small-size);box-shadow:none}
+.ws-shell .ui-home-main .home-assistant-action{display:inline-flex;align-items:center;gap:8px;min-height:46px}
+.ws-shell .ui-home-main .home-assistant-action .ws-tossface{font-size:21px;width:23px;height:24px}
 .ws-shell .ui-home-main .event-list{display:grid;gap:0}
 .ws-shell .ui-home-main .home-event-card{padding:14px 0;align-items:center;gap:16px;min-height:78px;border:0;border-bottom:1px solid var(--ui-line);border-radius:0;background:transparent;box-shadow:none}
 .ws-shell .ui-home-main .home-event-card:last-child{border-bottom:0}
@@ -55,6 +59,13 @@
 .ws-shell .ui-home-main .home-upcoming .section-description{margin:0 0 8px;font-size:var(--ui-small-size)}
 .ws-shell .ui-home-main .home-upcoming .home-calendar-heading{margin-bottom:0}
 .ws-shell .ui-home-main .loading-state{min-height:0;padding:16px 0}
+.ws-shell .ui-home-main .home-dashboard-card .ttagenda-header{min-height:36px;align-items:center;margin:0 0 12px}
+.ws-shell .ui-home-main .home-dashboard-card .ttagenda-header h3{font-size:calc(var(--ui-body-size) + 4px);font-weight:700;letter-spacing:-.035em}
+.ws-shell .ui-home-main .home-dashboard-card .ttagenda ol{margin:0}
+.ws-shell .ui-home-main .home-dashboard-card .ttagenda li button{min-height:62px;padding:10px 0;line-height:1.5}
+.ws-shell .ui-home-main .home-dashboard-card .ttagenda li button span span{margin-top:3px;line-height:1.5}
+.ws-shell .ui-home-main .home-dashboard-card .personal-roster{margin:12px 0 0;border:0;border-top:1px solid var(--ui-line);border-radius:0;padding:0;background:transparent}
+.ws-shell .ui-home-main .home-dashboard-card .personal-roster>summary{min-height:44px;align-content:center;padding:6px 0;font-size:var(--ui-small-size);color:var(--ui-muted)}
 .ws-shell .ui-home-main .error-state{min-height:0;margin:10px 0;padding:22px 18px}
 .ws-shell .ui-home-main .error-state h2{font-size:calc(var(--ui-body-size) + 2px)}
 /* 개인 할 일의 상태·완료·복구 동작은 그대로 두고 카드 안의 반복 테두리를 줄인다. */
