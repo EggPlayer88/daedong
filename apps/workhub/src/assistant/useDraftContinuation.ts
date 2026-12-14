@@ -62,6 +62,17 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
     update({ ...current, prompt: followup.command.prompt, draftDialogue: undefined })
     feedback('', '이어서 입력을 닫았습니다. 원래 초안은 입력란에 남아 있습니다.')
   }
+  function chooseDueDate(answer: string) {
+    const current = latest.current
+    if (!editable || !current || !followup || current.draftDialogue !== followup || current.prompt.trim() ||
+        !actions?.findDraftPeople || flight.current || visibleMatches || followup.pendingNames?.length ||
+        followup.command.kind !== 'collectionDraft' || !followup.command.title || followup.dueDate) return
+    const fields = parseDraftReply(followup, answer)
+    if (fields.kind !== 'fields' || fields.query || !fields.dueDate) return
+    clearMatches()
+    update({ ...current, draftDialogue: { ...followup, dueDate: fields.dueDate } })
+    feedback('')
+  }
   async function reply() {
     const current = latest.current
     if (!editable || !current || !followup || !actions?.findDraftPeople || flight.current) return
@@ -167,5 +178,5 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
     opened(followup.command)
   }
   return { draftFollowup: followup, draftPeople: visibleMatches?.people, draftSearching: searching,
-    startDraftFollowup, selectDraftPerson, removeDraftPerson, cancelDraftFollowup, dismissDraftPeople, retryDraftName, openDraftForm, reply }
+    startDraftFollowup, selectDraftPerson, removeDraftPerson, cancelDraftFollowup, dismissDraftPeople, retryDraftName, openDraftForm, chooseDueDate, reply }
 }

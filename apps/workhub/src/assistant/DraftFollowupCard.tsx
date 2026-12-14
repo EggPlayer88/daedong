@@ -1,4 +1,4 @@
-import type { DraftFollowup, DraftPeople, DraftPerson } from './draft-followup'
+import { parseDraftReply, type DraftFollowup, type DraftPeople, type DraftPerson } from './draft-followup'
 
 interface Props {
   inConversation?: boolean
@@ -12,6 +12,7 @@ interface Props {
   onDismiss: () => void
   onRetry: () => void
   canRetry: boolean
+  onDueDate: (answer: string) => void
   onOpen: () => void
   onCancel: () => void
 }
@@ -22,7 +23,7 @@ function personLabel(person: DraftPerson) {
 
 export function DraftFollowupCard({
   inConversation = false,
-  draft, result, disabled, searching, pendingInput, onSelect, onRemove, onDismiss, onRetry, canRetry, onOpen, onCancel,
+  draft, result, disabled, searching, pendingInput, onSelect, onRemove, onDismiss, onRetry, canRetry, onDueDate, onOpen, onCancel,
 }: Props) {
   const { command, selected, dueDate } = draft
   const message = command.kind === 'messageDraft'
@@ -69,6 +70,16 @@ export function DraftFollowupCard({
       <button type="button" className="assistant-quiet" disabled={disabled} onClick={onDismiss}>이 이름 건너뛰기</button>
     </div>}
     {nextQuestion && <p role="status">{nextQuestion}</p>}
+    {nextQuestion && !message && !pendingName && !missingContent && !dueDate &&
+      <div className="assistant-time-choices" role="group" aria-label="제출 기한 선택">
+        {['오늘', '내일', '모레'].map(answer => {
+          const fields = parseDraftReply(draft, answer)
+          return fields.kind === 'fields' && fields.dueDate &&
+            <button type="button" key={answer} disabled={disabled || pendingInput} onClick={() => onDueDate(answer)}>
+              {answer}<small>{fields.dueDate.slice(5).replace('-', '/')}</small>
+            </button>
+        })}
+      </div>}
     <div className="assistant-actions">
       <button type="button" className="assistant-primary" disabled={disabled || pendingInput || Boolean(result) || searching || Boolean(pendingName) || missingContent}
         onClick={onOpen}>{inConversation ? '첨부·최종 검토로 계속' : '작성 화면에서 확인'}</button>

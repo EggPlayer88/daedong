@@ -614,7 +614,11 @@ export function useAssistantWorkspace({
     setWorkspaceResult(undefined)
     setWorkspaceActionNotice(undefined)
   }
-  function ask() {
+  function ask(calendarReply?: string) {
+    // 빠른 답은 지금 화면의 빈 일정 대화에만 유효하다. 다른 대화나 유료 요청으로 넘기지 않는다.
+    if (calendarReply !== undefined && (!calendarFollowup || !canSubmit || operation.current ||
+        latest.current.calendarDialogue?.command !== calendarFollowup || latest.current.prompt ||
+        latest.current.proposal || latest.current.draftDialogue)) return
     // 검토 중인 제안은 같은 판의 입력만 고친다. 해석 실패도 새 유료 요청이나 저장이 되지 않는다.
     if (latest.current.proposal) {
       if (!editable || operation.current || latest.current.taskReview) return
@@ -641,7 +645,7 @@ export function useAssistantWorkspace({
     let command = workspaceCommand
     if (latest.current.calendarDialogue && !calendarFollowup) return
     if (calendarFollowup && workspaceEditable && !operation.current) {
-      const turn = continueCalendar(calendarFollowup, latest.current.prompt, date)
+      const turn = continueCalendar(calendarFollowup, calendarReply ?? latest.current.prompt, date)
       if (turn.kind === 'cancel') { cancelCalendar(); return }
       if (turn.kind === 'clarify') { setError(turn.message); setNotice(''); return }
       command = turn.command
