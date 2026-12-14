@@ -107,3 +107,10 @@
 @media(max-width:480px){
  .ws-shell .timetable-operations .ttops-tabs .ttops-refresh{padding-inline:6px}
 }
+@media(max-width:380px){
+ .ws-shell.ws-participant .ws-content[data-page=timetable]>.participant-workspace{padding-top:10px}
+ .ws-shell.ws-participant .ws-content[data-page=timetable]>.participant-workspace>.page-header{margin-bottom:8px}
+ .ws-shell .participant-timetable-mode{margin-bottom:8px}
+ .ws-shell .participant-workspace .timetable-operations .ttops-navigation{margin-block:6px}
+ .ws-shell .participant-workspace .timetable-operations .ttops-tabs button{line-height:1.45;padding-block:6px;min-height:44px}
+}

@@ -42,3 +42,18 @@
 .ttboard .ttboard-days .ttboard-lesson>.ttboard-status{grid-column:1/-1;justify-self:start}
 .ttboard .ttboard-days .ttboard-lesson>:is(small,span,strong){min-width:0;overflow-wrap:anywhere;white-space:normal}
 .ttboard .ttboard-days button.ttboard-lesson>small,.ttboard .ttboard-days button.ttboard-lesson>.ttboard-lesson-teachers{max-width:10em;justify-self:end}
+/* 작은 휴대폰의 하루 목록도 수업 한 건은 하단 메뉴 위에서 볼 수 있게 한다. */
+@media(max-width:480px){
+ .ws-shell .timetable-operations .ttops-navigation{row-gap:3px;margin-block:8px}
+ .ws-shell .ttboard .ttboard-main-heading{margin-bottom:8px;gap:8px}
+ .ws-shell .ttboard .ttboard-main-heading .ttboard-current-target{flex-basis:90px}
+ .ws-shell .ttboard .ttboard-days h4{margin-block:10px}
+ .ws-shell .ttboard .ttboard-days ol{margin-top:0}
+ .ws-shell .ttboard .ttboard-days button.ttboard-lesson{padding:8px 10px;row-gap:2px}
+ .ws-shell .ttboard .ttboard-days button.ttboard-lesson small{margin:0}
+}
+@media(min-width:310px) and (max-width:380px){
+ .ws-shell[data-text-size=standard] .ttboard[data-view=day] .ttboard-main-heading .ttboard-navigation{grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px}
+ .ws-shell[data-text-size=standard] .ttboard[data-view=day] .ttboard-main-heading .ttboard-navigation strong{grid-column:auto;grid-row:auto;overflow-wrap:anywhere}
+ .ws-shell[data-text-size=standard] .ttboard .ttboard-main-heading .ttboard-navigation button{padding-inline:5px;min-width:44px}
+}
