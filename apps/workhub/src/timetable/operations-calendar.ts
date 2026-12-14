@@ -24,6 +24,19 @@ export function timetableWeekStart(date: string): string {
   timetableDateOffset(date, 0)
   return timetableDateOffset(date, -((new Date(date + 'T00:00:00.000Z').getUTCDay() + 6) % 7))
 }
+
+/** 홈의 두 자리만 시간 순으로 추린다. 시각이 지나도 실시 기록이나 원본 상태를 바꾸지 않는다. */
+export function homeLessonPreview(items: TimetableCalendarItem[], now: number) {
+  const upcoming = items.filter(item => item.state === 'scheduled' && Date.parse(item.endsAt) > now)
+  const cancelled = items.filter(item => item.state === 'cancelled').length
+  return {
+    visible: upcoming.length ? upcoming.slice(0, 2) : items.slice(-2),
+    current: upcoming.find(item => Date.parse(item.startsAt) <= now)?.id,
+    next: upcoming.find(item => Date.parse(item.startsAt) > now)?.id,
+    remaining: upcoming.length,
+    cancelled,
+  }
+}
 export function projectTimetableCalendar(view: OperationsView, memberId: string): TimetableCalendarItem[] {
   // 취소 회차도 원본 상태를 보존한다. 소비 화면이 숨길 수 있지만 예정 수업으로 되살리지 않는다.
   return view.lessons.filter(lesson => lesson.teachers.some(teacher => teacher.id === memberId)).map(lesson => ({

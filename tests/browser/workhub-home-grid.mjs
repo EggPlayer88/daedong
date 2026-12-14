@@ -23,8 +23,16 @@ async function check(name,action){await action();passed.push(name);console.log('
 async function screenshot(name){if(output)await page.screenshot({path:join(output,name+'.png'),fullPage:true})}
 async function boxes(){return page.locator('.home-dashboard-grid').evaluate(el=>['.home-priority','.home-timetable-section','.home-today','.home-work-column'].map(selector=>{const rect=el.querySelector(selector).getBoundingClientRect();return{x:rect.x,y:rect.y,w:rect.width,h:rect.height}}))}
 try{
- await page.goto('http://127.0.0.1:5187/home-grid');await page.addStyleTag({content:readFileSync(join(root,'apps/workhub/src/typography.css'),'utf8')+readFileSync(join(root,'apps/workhub/src/assets/fonts/tossface/tossface.css'),'utf8')});await page.addScriptTag({content:bundle.outputFiles[0].text});await page.getByRole('button',{name:/다음 주 수업 자료 제출/}).waitFor();await page.locator('.home-timetable-section .ttagenda li').nth(3).waitFor();await page.waitForFunction(()=>!document.querySelector('.task-loading,.loading-state'));await page.evaluate(async()=>{await document.fonts.load('24px Tossface','🏠📋💬');await document.fonts.ready})
- await check('확인할 일·오늘 수업·일정·내 할 일을 동등한 네 카드의 2×2로 배치한다',async()=>{const b=await boxes();assert(Math.abs(b[0].y-b[1].y)<2);assert(Math.abs(b[2].y-b[3].y)<2);assert(b[1].x>b[0].x+b[0].w);assert(b[2].y>=b[0].y+b[0].h);assert(Math.abs(b[0].w-b[1].w)<2);assert(Math.abs(b[2].w-b[3].w)<2);assert.equal(await page.locator('.home-dashboard-card').count(),4);assert.equal(await page.locator('.home-timetable-section .ttagenda li').count(),4);await screenshot('01-home-desktop')})
+ await page.goto('http://127.0.0.1:5187/home-grid');await page.addStyleTag({content:readFileSync(join(root,'apps/workhub/src/typography.css'),'utf8')+readFileSync(join(root,'apps/workhub/src/assets/fonts/tossface/tossface.css'),'utf8')});await page.addScriptTag({content:bundle.outputFiles[0].text});await page.getByRole('button',{name:/다음 주 수업 자료 제출/}).waitFor();await page.locator('.home-timetable-section .ttagenda li').nth(1).waitFor();await page.waitForFunction(()=>!document.querySelector('.task-loading,.loading-state'));await page.evaluate(async()=>{await document.fonts.load('24px Tossface','🏠📋💬');await document.fonts.ready})
+ await check('확인할 일·오늘 수업·일정·내 할 일을 동등한 네 카드의 2×2로 배치한다',async()=>{const b=await boxes();assert(Math.abs(b[0].y-b[1].y)<2);assert(Math.abs(b[2].y-b[3].y)<2);assert(b[1].x>b[0].x+b[0].w);assert(b[2].y>=b[0].y+b[0].h);assert(Math.abs(b[0].w-b[1].w)<2);assert(Math.abs(b[2].w-b[3].w)<2);assert.equal(await page.locator('.home-dashboard-card').count(),4);assert.equal(await page.locator('.home-timetable-section .ttagenda li').count(),2);await screenshot('01-home-desktop')})
+ await check('시간표에서 바로 펼쳐 마지막 수업까지 확인한 뒤 요약으로 돌아간다',async()=>{
+  const card=page.locator('.home-timetable-section')
+  await card.getByRole('button',{name:'오늘 4건 펼치기'}).click()
+  assert.equal(await card.locator('.ttagenda li').count(),4)
+  assert(await card.getByRole('button',{name:/자율활동/}).isVisible())
+  await card.getByRole('button',{name:'간단히 보기'}).click()
+  assert.equal(await card.locator('.ttagenda li').count(),2)
+ })
  await check('홈의 공통 네 영역과 급식 보조 영역은 제목을 중복하지 않고 나뉜다',async()=>{
   const overview=page.locator('[data-daily-presentation="home"]')
   assert.deepEqual(await overview.locator('[data-daily-slot]').evaluateAll(els=>els.map(el=>el.dataset.dailySlot)),['attention','lessons','calendar','tasks'])

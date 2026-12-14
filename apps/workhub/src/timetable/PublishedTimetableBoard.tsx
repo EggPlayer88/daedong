@@ -94,7 +94,7 @@ export function PublishedTimetableBoard({ view, memberId, date, initialDate, loc
     return <button type="button" key={lesson.id} aria-label={label} title={label} disabled={selectionLocked} className={'ttboard-lesson ' + (lesson.state === 'cancelled' ? 'ttboard-cancelled' : '')} aria-pressed={selectedId === lesson.id} aria-controls={selectedId === lesson.id ? id + '-detail' : undefined} onClick={event => { selectionButton.current = event.currentTarget; if (selectedId === lesson.id) { focusSelection.current = false; detailRef.current?.focus() } else { focusSelection.current = true; setSelectedId(lesson.id) } }}>
       <strong>{lesson.label}</strong><span>{lesson.groupNames.join(' · ')}</span>
       {(!compact || !teacher || lesson.teachers.length > 1) && <span className="ttboard-lesson-teachers">{names}</span>}
-      {!compact && <small>{time}</small>}
+      {!compact && <small>{mode === 'day' && position.date === position.endDate ? `${position.start}–${position.end}` : time}</small>}
       {compact && position.endDate !== position.date && <small className="ttboard-cross-day">{position.endDate} 종료</small>}
       {lesson.state !== 'scheduled' && <span className="ttboard-status">{lesson.state === 'performed' ? '진행 완료' : '취소'}</span>}
     </button>

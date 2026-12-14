@@ -24,6 +24,17 @@ const preview={previewId:'p',previewHash:'a'.repeat(64),createdAt:view.asOf,expi
 const recommendation={input,sourceAsOf:view.asOf,coverage:{from:input.from,until:input.until,complete:true},status:'candidates',explanations:[],candidates:[{id:'c',explanation:'두 수업만 교환합니다.',input:swap,preview}]}
 let n=0
 async function check(name,run){await run();n++;console.log('  ✓ '+name)}
+await check('홈 수업은 지금·다음을 먼저 표시하고 지난 시각과 취소·실시를 구분한다',()=>{
+ const items=['performed','scheduled','cancelled','scheduled','scheduled'].map((state,id)=>({state,id,startsAt:new Date(now+id*3600000).toISOString(),endsAt:new Date(now+id*3600000+2700000).toISOString()}))
+ const during=m.homeLessonPreview(items,now+3600000)
+ assert.deepEqual(during,{visible:[items[1],items[3]],current:1,next:3,remaining:3,cancelled:1})
+ const gap=m.homeLessonPreview(items,now+3600000+2700000)
+ assert.equal(gap.current,undefined);assert.equal(gap.next,3);assert.equal(gap.remaining,2)
+ const past=m.homeLessonPreview(items,now+86400000)
+ assert.equal(past.remaining,0);assert.equal(past.next,undefined);assert.equal(past.visible[1].state,'scheduled')
+ const allOff=m.homeLessonPreview([items[0],items[2]],now)
+ assert.equal(allOff.remaining,0);assert.equal(allOff.cancelled,1);assert.equal(allOff.current,undefined)
+})
 const invalid=fn=>assert.throws(fn,error=>error.code==='INVALID_RESPONSE')
 await check('학급·공간 참조는 원래 수업 판과 이름을 모두 대조한다',()=>assert.deepEqual(m.parseOperationReferences(refs,view),refs))
 for(const [name,modify] of [

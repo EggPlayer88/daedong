@@ -32,3 +32,13 @@
 @media(max-width:1050px){.ttboard .ttboard-current-target{flex-basis:calc(100% - 180px)}.ttboard .ttboard-main-heading .ttboard-navigation{order:2;flex:1 1 100%}.ttboard .ttboard-main-heading .ttboard-mode{margin-left:auto}}
 @media(max-width:650px){.ttboard .ttboard-main-heading{gap:12px}.ttboard .ttboard-current-target{flex:1 1 120px}.ttboard .ttboard-main-heading .ttboard-current-target p{font-size:1.1rem}.ttboard .ttboard-main-heading .ttboard-navigation{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:5px}.ttboard .ttboard-main-heading .ttboard-navigation strong{order:0;font-size:.75rem}.ttboard .ttboard-main-heading .ttboard-navigation button{padding:8px 7px}.ttboard .ttboard-main-heading .ttboard-mode{max-width:100%}.ttboard .ttboard-toolbar>.ttboard-filters:not([open]){width:auto;max-width:100%}.ttboard .ttboard-density-toggle{margin-left:0}}
 @media(max-width:380px){.ttboard .ttboard-main-heading .ttboard-navigation{grid-template-columns:repeat(3,minmax(0,1fr))}.ttboard .ttboard-main-heading .ttboard-navigation strong{grid-column:1/-1;grid-row:1;text-align:center;padding:4px 0}}
+
+/* 하루 목록은 날짜를 머리말에 두고 수업 시간과 학급을 먼저 읽는다. */
+.ttboard .ttboard-days button.ttboard-lesson{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:baseline;gap:3px 10px;min-height:54px;padding:10px 12px}
+.ttboard .ttboard-days .ttboard-lesson>strong{margin:0;font-size:var(--ui-body-size,15px)}
+.ttboard .ttboard-days .ttboard-lesson>small{grid-column:2;grid-row:1;font-size:var(--ui-small-size,13px);font-variant-numeric:tabular-nums}
+.ttboard .ttboard-days .ttboard-lesson>span{font-size:var(--ui-small-size,13px)}
+.ttboard .ttboard-days .ttboard-lesson>.ttboard-lesson-teachers{grid-column:2;grid-row:2;text-align:right}
+.ttboard .ttboard-days .ttboard-lesson>.ttboard-status{grid-column:1/-1;justify-self:start}
+.ttboard .ttboard-days .ttboard-lesson>:is(small,span,strong){min-width:0;overflow-wrap:anywhere;white-space:normal}
+.ttboard .ttboard-days button.ttboard-lesson>small,.ttboard .ttboard-days button.ttboard-lesson>.ttboard-lesson-teachers{max-width:10em;justify-self:end}

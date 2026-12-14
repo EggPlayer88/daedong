@@ -3,7 +3,7 @@ import type { Membership } from '../contracts'
 import type { SupabaseConnection } from '../connection/supabase-connection'
 import type { TimetableOperationsServer } from './operations-contracts'
 import { createTimetableOperationsServer } from './operations-server'
-import { projectTimetableCalendar, timetableDateOffset, type TimetableCalendarItem } from './operations-calendar'
+import { homeLessonPreview, projectTimetableCalendar, timetableDateOffset, type TimetableCalendarItem } from './operations-calendar'
 import { recoveryScope } from '../app/pending-requests'
 import { ServiceError } from '../services/service-values'
 import styles from './operations-agenda.css?inline'
@@ -11,14 +11,14 @@ import themeStyles from './timetable-theme.css?inline'
 import { BasicTimetableDay } from './BasicTimetableDay'
 import type { ReactNode } from 'react'
 
-interface SharedProps { member: Membership; date: string; revision?: number; title?: string; onOpen: (lessonId: string, date: string) => void }
+interface SharedProps { member: Membership; date: string; revision?: number; title?: string; home?: boolean; onOpen: (lessonId: string, date: string) => void }
 interface Props extends SharedProps { server: TimetableOperationsServer; emptyFallback?: ReactNode }
 export function TimetableAgendaWorkspace({ connection, showBasicFallback = false, ...props }: SharedProps & { connection: SupabaseConnection; showBasicFallback?: boolean }) {
   const server = useMemo(() => createTimetableOperationsServer(connection), [connection])
   return <TimetableAgendaPanel key={recoveryScope(props.member)} {...props} server={server} emptyFallback={showBasicFallback ? <BasicTimetableDay connection={connection} member={props.member} date={props.date} revision={props.revision} /> : undefined} />
 }
 type AgendaState = { status: 'ready'; items: TimetableCalendarItem[]; noPublication?: boolean } | { status: 'loading' | 'unavailable' | 'error'; message: string }
-export function TimetableAgendaPanel({ server, member, date, revision = 0, title = '내 수업', onOpen, emptyFallback }: Props) {
+export function TimetableAgendaPanel({ server, member, date, revision = 0, title = '내 수업', home, onOpen, emptyFallback }: Props) {
   const [loaded, setLoaded] = useState<{ key: string; state: AgendaState }>(), [retry, setRetry] = useState(0)
   const key = JSON.stringify([recoveryScope(member), date]), state = loaded?.key === key ? loaded.state : { status: 'loading' as const, message: '확정된 내 수업을 확인하고 있습니다.' }
   useEffect(() => {
@@ -36,14 +36,40 @@ export function TimetableAgendaPanel({ server, member, date, revision = 0, title
     })()
     return () => { cancelled = true }
   }, [server, member.id, key, date, revision, retry])
-  return <><TimetableAgendaContent title={title} date={date} state={state} onRetry={() => setRetry(value => value + 1)} onOpen={onOpen} />{state.status === 'ready' && state.noPublication && emptyFallback}</>
+  return <><TimetableAgendaContent key={key} home={home} title={title} date={date} state={state} onRetry={() => setRetry(value => value + 1)} onOpen={onOpen} />{state.status === 'ready' && state.noPublication && emptyFallback}</>
 }
-export function TimetableAgendaContent({ title, date, state, onRetry, onOpen }: { title: string; date: string; state: AgendaState; onRetry: () => void; onOpen: SharedProps['onOpen'] }) {
+export function TimetableAgendaContent({ title, date, state, onRetry, onOpen, home }: { title: string; date: string; state: AgendaState; onRetry: () => void; onOpen: SharedProps['onOpen']; home?: boolean }) {
   const id = useId()
-  return <section className={`ttagenda ttagenda-${state.status}${state.status === 'ready' && !state.items.length ? ' ttagenda-empty' : ''}`} aria-labelledby={id + '-title'}><style>{themeStyles + styles}</style><div className="ttagenda-header"><h3 id={id + '-title'}>{title}</h3><span>{date}</span></div>
+  const [expanded, setExpanded] = useState(false)
+  const [, tick] = useState(0)
+  const now = Date.now()
+  const items = state.status === 'ready' ? state.items : []
+  const preview = home && items.length ? homeLessonPreview(items, now) : null
+  // 수업 시작·종료 또는 탭 복귀 때만 표시를 갱신한다. 서버를 다시 조회하지 않는다.
+  const boundary = preview ? Math.min(...items.flatMap(item => [Date.parse(item.startsAt), Date.parse(item.endsAt)]).filter(at => at > now)) : Infinity
+  useEffect(() => {
+    if (!Number.isFinite(boundary)) return
+    const refresh = () => tick(n => n + 1)
+    const timer = window.setTimeout(refresh, Math.max(0, Math.min(boundary - Date.now(), 86400000)))
+    document.addEventListener('visibilitychange', refresh)
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', refresh) }
+  }, [boundary, now])
+  const visible = preview ? expanded ? items : preview.visible : items.slice(0, 5)
+  const canExpand = preview && items.length > preview.visible.length
+  return <section className={`ttagenda ttagenda-${state.status}${state.status === 'ready' && !state.items.length ? ' ttagenda-empty' : ''}`} aria-labelledby={id + '-title'}><style>{themeStyles + styles}</style><div className="ttagenda-header"><h3 id={id + '-title'}>{title}</h3>
+    {preview ? <span>{preview.remaining ? `남은 수업 ${preview.remaining}개` : '남은 수업 없음'}{preview.cancelled > 0 && ` · 취소 ${preview.cancelled}개`}</span> : <span>{date}</span>}</div>
     {state.status !== 'ready' ? <div><p role={state.status === 'error' ? 'alert' : 'status'}>{state.message}</p>{state.status === 'error' && <button type="button" onClick={onRetry}>내 수업 다시 확인</button>}</div> : <>
-      {!state.items.length ? <p>이 날짜에 확인된 내 수업이 없습니다.</p> : <ol>{state.items.slice(0, 5).map(item => <li key={item.id}><button type="button" onClick={() => onOpen(item.lessonId, item.startDate)}><time dateTime={item.startsAt}>{item.startTime}–{item.endTime}</time><span><strong>{item.title}</strong><span>{item.groupNames.join(' · ')}{item.location ? ' · ' + item.location : ''}</span></span><small>{item.state === 'cancelled' ? '취소' : item.state === 'performed' ? '진행 완료' : '예정'}</small></button></li>)}</ol>}
-      <button type="button" className="ttagenda-all" onClick={() => onOpen('', date)}>{state.items.length > 5 ? `내 수업 ${state.items.length}건 전체 보기` : '시간표 전체 보기'}</button>
+      {!items.length ? <p>이 날짜에 확인된 내 수업이 없습니다.</p> : <ol id={id + '-lessons'}>{visible.map(item => {
+        const badge = item.state === 'cancelled' ? '취소' : item.state === 'performed' ? '진행 완료' :
+          item.id === preview?.current ? '지금' : item.id === preview?.next ? '다음' : preview && Date.parse(item.endsAt) <= now ? '시간 지남' : '예정'
+        return <li key={item.id}><button type="button" onClick={() => onOpen(item.lessonId, item.startDate)}>
+          <time dateTime={item.startsAt}>{item.startTime}–{item.endTime}</time>
+          <span><strong>{item.title}</strong><span>{item.groupNames.join(' · ')}{item.location ? ' · ' + item.location : ''}</span></span>
+          <small className={item.id === preview?.current || item.id === preview?.next ? 'ttagenda-highlight' : undefined}>{badge}</small>
+        </button></li>
+      })}</ol>}
+      {canExpand && <button type="button" className="ttagenda-expand" aria-expanded={expanded} aria-controls={id + '-lessons'} onClick={() => setExpanded(!expanded)}>{expanded ? '간단히 보기' : `오늘 ${items.length}건 펼치기`}</button>}
+      <button type="button" className="ttagenda-all" onClick={() => onOpen('', date)}>{!home && items.length > 5 ? `내 수업 ${items.length}건 전체 보기` : '시간표 전체 보기'}</button>
     </>}
   </section>
 }
