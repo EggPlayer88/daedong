@@ -11,6 +11,37 @@ function open(port,clock=()=>1000000){const checkpoint=createTabCheckpoint(membe
 function activate(stores,who=scope){stores.pending.retainScopes([who]);stores.drafts.activate(who)}
 let passed=0,failed=0
 function test(name,run){try{run();passed++;console.log('  ✓ '+name)}catch(error){failed++;console.error('  ✗ '+name,error)}}
+test('같은 계정의 참여 범위에서 허용한 입력만 남기며 관리 화면·다른 승인판과 섞지 않는다',()=>{
+ const port=storage()
+ const participant=revision=>createTabCheckpoint(member.userId,port,()=>1000000,{
+   partition:'participant:'+revision,permits:(channel,slot)=>channel==='drafts'&&slot==='task-editor',
+ })
+ const a=participant(1)
+ a.write('drafts',scope,[
+   {slot:'task-editor',value:{title:'교사 입력'},warn:true},
+   {slot:'assistant',value:{text:'다른 화면 입력'},warn:true},
+ ])
+ a.write('pending',scope,[{slot:'task',value:request(),warn:true}])
+ assert.deepEqual(participant(1).read('drafts',scope).map(i=>i.slot),['task-editor'])
+ assert.deepEqual(a.read('pending',scope),[])
+ assert.deepEqual(participant(2).read('drafts',scope),[])
+ assert.equal(port.rows.size,0)
+ participant(2).write('drafts',scope,[{slot:'task-editor',value:{title:'다시 입력'},warn:true}])
+ assert.deepEqual(open(port).checkpoint.read('drafts',scope),[])
+ assert.equal(port.rows.size,0)
+})
+test('보관함을 다시 읽을 때도 참여 범위를 적용하고 다른 업무의 입력이 섞이면 복원하지 않는다',()=>{
+ const port=storage()
+ const checkpoint=createTabCheckpoint(member.userId,port,()=>1000000,{
+   partition:'participant',permits:(_channel,slot)=>slot==='task-editor',
+ })
+ checkpoint.write('drafts',scope,[{slot:'task-editor',value:{title:'교사 입력'},warn:true}])
+ const key=port.key(0),saved=JSON.parse(port.getItem(key))
+ saved.items[0].slot='assistant'
+ port.setItem(key,JSON.stringify(saved))
+ assert.deepEqual(checkpoint.read('drafts',scope),[])
+ assert.equal(port.rows.size,0)
+})
 test('새로고침 후 신원·소속 검증과 명시 복원 전에는 저장한 본문을 노출하지 않는다',()=>{
  const port=storage(),a=open(port);activate(a);a.drafts.bind(scope,'messaging-composer').save({draft:{body:'보관한 메시지'},composing:true,pending:null,folded:true});
  const b=open(port);assert.equal(b.drafts.restoreCount(scope),0);assert.equal(b.drafts.bind(scope,'messaging-composer').initial,undefined);activate(b);
