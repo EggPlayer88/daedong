@@ -122,7 +122,11 @@ try {
     const [call] = await page.evaluate(() => window.calls); assert.equal(call.command.mode, 'direct'); assert.equal(call.command.body, '확인 부탁드립니다.'); assert.deepEqual(call.command.recipients.map(r => r.memberId), ['kim']); assert.equal(await page.evaluate(() => window.pending.count()), 0)
   })
   await test('개별 일괄 전송과 단체 대화는 다른 공개 범위를 확인한다', async () => {
-    await compose(); await page.getByLabel('보내는 방식').selectOption('individual'); await page.getByLabel('이교사 · 연구부', { exact: true }).check(); await page.getByRole('button', { name: '받는 사람과 내용 확인' }).click(); assert.match(await page.getByRole('region', { name: '보내기 전 확인' }).innerText(), /각 교사와의 개별 대화/)
+    await compose()
+    const editor = page.locator('.messaging-recipient-editor')
+    assert.equal(await editor.evaluate(element => element.open), false)
+    await editor.locator('summary').first().click()
+    await page.getByLabel('보내는 방식').selectOption('individual'); await page.getByLabel('이교사 · 연구부', { exact: true }).check(); await page.getByRole('button', { name: '받는 사람과 내용 확인' }).click(); assert.match(await page.getByRole('region', { name: '보내기 전 확인' }).innerText(), /각 교사와의 개별 대화/)
     await page.getByRole('button', { name: '내용 수정', exact: true }).click(); await page.getByLabel('보내는 방식').selectOption('group'); await page.getByLabel('대화 제목', { exact: true }).fill('수업 협의'); await page.getByRole('button', { name: '받는 사람과 내용 확인' }).click(); assert.match(await page.getByRole('region', { name: '보내기 전 확인' }).innerText(), /참여자 이름과 답장이 서로에게/); assert.equal(await page.evaluate(() => window.calls.length), 0)
   })
   await test('응답 유실 후 접기·화면 재연결에도 원문과 원래 요청 번호를 보존한다', async () => {

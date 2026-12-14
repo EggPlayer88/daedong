@@ -25,16 +25,15 @@ function SentDeliveryContent({ record, disabled, hasDraft, onOpen, onDismiss }: 
   return <section className="messaging-panel messaging-deliveries" aria-label="최근 발송 결과">
     <div className="messaging-actions"><h3>최근 발송 결과</h3><button type="button" disabled={disabled} onClick={onDismiss}>결과 목록 접기</button></div>
     <p>{recordedAt} · {record.receipt.deliveries.length}개 대화에 접수됨{record.mode === 'individual' ? ' · 각자에게 개별 전송' : record.mode === 'group' ? ' · 함께 보는 단체 대화' : ''}</p>
-    <p className="messaging-muted">상대방의 읽음이나 업무 완료를 뜻하지 않습니다.</p>
     {hasDraft && <p className="messaging-muted">대화를 열면 작성 중인 입력을 접어 보관합니다. 돌아와서 계속 작성할 수 있습니다.</p>}
     {rows.length > 1 && <div className="messaging-filters"><label htmlFor={`${id}-filter`}>발송 결과에서 받는 사람 찾기<input id={`${id}-filter`} type="search" value={query} maxLength={200} onChange={event => setQuery(event.target.value)} /></label></div>}
     <ul className="messaging-delivery-list">{filtered.map(row => <li key={row.threadId}>
       {record.mode === 'group' && record.title && <strong>{record.title}</strong>}
       <ul>{row.people.map(person => <li key={person.memberId}><span>{recipientLabel(person, record.recipients)}</span></li>)}</ul>
       <details className="messaging-record-details"><summary>수신자·대화 정보</summary><ul>{row.people.map(person => <li key={person.memberId}>{person.name} · 소속 번호: {person.memberId}</li>)}</ul><p>대화 번호: {row.threadId}</p></details>
-      <button type="button" disabled={disabled} onClick={() => onOpen(row.threadId)} aria-label={`${row.people.map(person => recipientLabel(person, record.recipients)).join(', ')} ${hasDraft ? '입력 보관하고 대화 열기' : '대화 열기'}`}>{hasDraft ? '입력 보관하고 대화 열기' : '대화 열기'}</button>
+      <button className="messaging-open-delivery" type="button" disabled={disabled} onClick={() => onOpen(row.threadId)} aria-label={`${row.people.map(person => recipientLabel(person, record.recipients)).join(', ')} ${hasDraft ? '입력 보관하고 대화 열기' : '대화 열기'}`}>{hasDraft ? '입력 보관하고 대화 열기' : '대화 열기'}</button>
     </li>)}</ul>
     {!filtered.length && <p>이 발송 결과에는 검색한 받는 사람이 없습니다.</p>}
-    <details className="messaging-record-details"><summary>접수 정보</summary><p>요청 번호: {record.receipt.requestKey}</p><p>이 목록은 현재 탭의 가장 최근 발송 1건입니다. 이전 대화는 대화 목록에서 계속 확인할 수 있습니다.</p></details>
+    <details className="messaging-record-details"><summary>접수 정보</summary><p>요청 번호: {record.receipt.requestKey}</p><p>접수는 상대방의 읽음이나 업무 완료를 뜻하지 않습니다.</p><p>이 목록은 현재 탭의 가장 최근 발송 1건입니다. 이전 대화는 대화 목록에서 계속 확인할 수 있습니다.</p></details>
   </section>
 }
