@@ -25,6 +25,10 @@
 .messaging-thread-heading{display:grid;gap:6px;padding-bottom:14px;border-bottom:1px solid var(--ui-line,#e3e7ed);min-width:0}
 .messaging-thread-heading h3{font-size:calc(var(--ui-body-size,15px) + 3px);line-height:1.5;overflow-wrap:anywhere}
 .messaging-workspace .messaging-messages{gap:14px}
+.messaging-workspace .messaging-read-range{min-width:0;overflow-wrap:anywhere;font-size:var(--ui-small-size,13px)}
+.messaging-workspace .messaging-read-range>summary{min-height:44px;align-content:center;cursor:pointer;font-weight:600;color:var(--ui-accent,#3264c8)}
+.messaging-workspace .messaging-read-range[open]{flex-basis:100%}
+.messaging-workspace .messaging-read-range>p{margin:0 0 10px}
 .messaging-workspace .messaging-messages li{padding:14px 16px;border-radius:12px;gap:8px;background:var(--ui-surface-muted,#f0f2f5);border-color:transparent}
 .messaging-workspace .messaging-messages li[data-own=true]{background:var(--ui-accent-soft,#edf3ff);margin-left:24px}
 .messaging-workspace .messaging-status[role=alert]{background:var(--ui-warning-soft,#fff6e5);border-color:var(--ui-warning,#865d19);color:var(--ui-text,#20252e)}

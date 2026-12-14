@@ -683,6 +683,15 @@ export function useMessagingWorkspace({
   }
   const selectedSequence = messages.reduce((max, item) => Math.max(max, item.sequence), 0)
   const canRead = selected && selectedSequence > selected.readSequence
+  // 서버는 지정한 순번 이하 전체를 읽음 처리한다. 내가 쓴 글은 미읽음 수에 포함되지 않는다.
+  // 이전 쪽을 읽는 동안 새 글이 도착했다면 현재 화면보다 뒤의 미읽음 수는 추정하지 않는다.
+  const unreadOutsidePage = selected && messageCursor && messages.length > 0 &&
+    messages[0].sequence > selected.readSequence + 1
+    ? selected.unreadCount - messages.filter(item =>
+        item.sequence > selected.readSequence && item.senderMemberId !== member.id).length
+    : 0
+  const earlierUnread = unreadOutsidePage > 0 && selected?.latestSequence !== selectedSequence
+    ? 'unknown' : Math.max(0, unreadOutsidePage)
   const recipientPeers = mergePage(recipients.items, draft.recipients, (item) => item.memberId)
 
   return {
@@ -691,6 +700,7 @@ export function useMessagingWorkspace({
     busy,
     canOpenSource,
     canRead,
+    earlierUnread,
     checking,
     chooseRecipient,
     closeComposer,

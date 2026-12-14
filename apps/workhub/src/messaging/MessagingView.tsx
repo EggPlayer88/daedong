@@ -17,6 +17,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     busy,
     canOpenSource,
     canRead,
+    earlierUnread,
     checking,
     chooseRecipient,
     closeComposer,
@@ -110,6 +111,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     waitingOpen,
   } = model
   const assistant = model.presentation === 'assistant'
+  const readDisabled = locked || !canRead || loadingMessages || Boolean(messageError)
+  const markThroughOpened = () => {
+    if (selected && !readDisabled) mark({ kind: 'read_thread', threadId: selected.id, throughSequence: selectedSequence })
+  }
   const replyAtConversation = Boolean(draft.thread && tab === 'messages' && (!assistant || openedId || showThreadList))
   const selectedPeople = draft.thread ? draft.thread.participants.filter(person => person.memberId !== member.id) : draft.recipients
   const listFilters = (
@@ -648,19 +653,24 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                       >
                         답장
                       </button>
-                      <button
-                        type="button"
-                        disabled={locked || !canRead || loadingMessages || Boolean(messageError)}
-                        onClick={() =>
-                          mark({
-                            kind: 'read_thread',
-                            threadId: selected.id,
-                            throughSequence: selectedSequence,
-                          })
-                        }
-                      >
-                        화면에 연 메시지까지 읽음 표시
-                      </button>
+                      {earlierUnread === 0 ? (
+                        <button type="button" disabled={readDisabled} onClick={markThroughOpened}>
+                          화면에 연 메시지까지 읽음 표시
+                        </button>
+                      ) : (
+                        <details className="messaging-read-range" key={`${selected.id}-${selectedSequence}-${messages.length}`}>
+                          <summary>{earlierUnread === 'unknown' ? '이전 메시지 포함' : `이전 미읽음 ${earlierUnread}건 포함`} · 읽음 범위 확인</summary>
+                          <p>아직 불러오지 않은 이전 메시지도 함께 읽음으로 바뀝니다.</p>
+                          <div className="messaging-actions">
+                            <button type="button" disabled={readDisabled} onClick={() => void loadMessages(selected.id, true)}>
+                              이전 메시지 먼저 보기
+                            </button>
+                            <button type="button" disabled={readDisabled} onClick={markThroughOpened}>
+                              이전 메시지 포함해 읽음 표시
+                            </button>
+                          </div>
+                        </details>
+                      )}
                     </div>
                     {!selected.canSend && (
                       <p className="messaging-muted">현재 대화에 답장할 수 없습니다.</p>
