@@ -67,6 +67,42 @@ try {
     assert.equal(await page.getByLabel('수합 제목', { exact: true }).inputValue(), '대화 수합 시험'); assert.equal(await page.getByLabel('제출 기한', { exact: true }).inputValue(), '2026-11-20')
     assert.equal(await button('이어쓰기.hwpx 선택 취소').count(), 1); assert.deepEqual(await writeCalls(), [])
   })
+  for (const editing of ['담당자 초안', '교사 제출']) await test(`${editing} 원본 재조회 실패 시 입력을 숨긴 채 접고 복구 뒤에만 이어 쓴다`, async () => {
+    const manager = editing === '담당자 초안'
+    if (manager) {
+      await draft(); await button('양식 추가·초안 수정').click()
+      await page.getByLabel('수합 제목', { exact: true }).fill('다시 열 제목')
+    } else {
+      await published(); await button('내 제출 파일 작성').click()
+      await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(hwpx('다시 열 제출본.hwpx'))
+      await button('다시 열 제출본.hwpx 제거').waitFor()
+    }
+    const writes = await writeCalls(), uploads = await page.evaluate(() => window.uploads.length)
+    const form = page.getByRole('form', { name: manager ? '수합 초안 작성' : '제출 파일 작성', exact: true })
+    await page.evaluate(() => { window.denied = 'QUERY_FAILED'; window.refresh() })
+    await button('연결과 원본 다시 확인').waitFor()
+    assert.equal(await form.count(), 0)
+    await button('입력 보관하고 접기').click()
+    await button('보관한 입력과 요청 다시 열기').waitFor()
+    await page.waitForFunction(() => window.locked === false)
+    await page.evaluate(() => { window.denied = false })
+    await button('보관한 입력과 요청 다시 열기').click()
+    await form.waitFor()
+    if (manager) assert.equal(await form.getByLabel('수합 제목', { exact: true }).inputValue(), '다시 열 제목')
+    else await button('다시 열 제출본.hwpx 제거').waitFor()
+    assert.deepEqual(await writeCalls(), writes)
+    assert.equal(await page.evaluate(() => window.uploads.length), uploads)
+  })
+  await test('편집 중 원본 접근 권한이 거절되면 접기와 이어쓰기를 모두 제공하지 않는다', async () => {
+    await draft(); await button('양식 추가·초안 수정').click()
+    await page.getByLabel('수합 제목', { exact: true }).fill('보이면 안 되는 제목')
+    await page.evaluate(() => { window.denied = 'FORBIDDEN'; window.refresh() })
+    await button('연결과 원본 다시 확인').waitFor()
+    assert.equal(await page.getByLabel('수합 제목', { exact: true }).count(), 0)
+    assert.equal(await button('입력 보관하고 접기').count(), 0)
+    assert.equal(await button('보관한 입력과 요청 다시 열기').count(), 0)
+    assert.deepEqual(await writeCalls(), ['create'])
+  })
   await test('파일 검사 대기 중에는 새 대화 접기 버튼으로 파일 처리를 버리지 않는다', async () => {
     await published(); await button('내 제출 파일 작성').click(); await page.evaluate(() => { window.fileMode = 'pending' }); await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(hwpx('검사중.hwpx'))
     await button('같은 파일 상태 다시 확인').waitFor(); assert.equal(await button('입력 보관하고 접기').isDisabled(), true)

@@ -5,7 +5,7 @@ import { type FilePolicy, type FileReference } from '../files/contracts'
 import { formatFileBytes } from '../files/FileControls'
 import { collectionDocumentPolicy, collectionFileAccept, collectionFileLabel, COLLECTION_XLSX_MAX_BYTES } from '../files/collection-document-policy'
 import { type CollectionCommand, type CollectionFileParent } from './contracts'
-import { CollectionUnitsEditor } from './CollectionUnitsEditor'
+import { CollectionTargetPicker } from './CollectionUnitsEditor'
 import { AnswerInputComparison, CollectionInputComparison } from './CollectionInputComparison'
 import { CollectionSubmissionHistory } from './CollectionSubmissionHistory'
 import { CollectionServerExport } from './CollectionServerExport'
@@ -241,6 +241,18 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
       </label>
     )
   }
+  const parkAction = !parked && !pending && readiness?.available && (
+    <div className="cs-park-action">
+      <span>이 탭에만 보관</span>
+      <button type="button" disabled={Boolean(busy || session.upload || exportBusy || savingRequest || restoring)}
+        onClick={parkEditing}>입력 보관하고 접기</button>
+    </div>
+  )
+  const teacherName = (id: string) => {
+    const teacher = allowedMembers.find(person => person.id === id)
+    return teacher ? memberLabel(teacher) : '현재 명부에 없는 교사'
+  }
+  const publishCurrent = Boolean(publishReview && detail && same(publishReview, detail.request))
   return (
     <section ref={panelRef} className="collection-server collection-coherent" aria-label="서버 문서 수합">
       <style>{styles + composerStyles + coherentStyles}</style>
@@ -248,16 +260,16 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
         <div>
           <h2>{assistant ? '수합 작업' : '문서 수합'}</h2>
         </div>
-        {readiness?.available && !parked && (
+        {readiness?.available && !parked && (!assistant || !hasWork) && (
           <div className="cs-actions">
-            {(!assistant || !hasWork) && <button
+            <button
               type="button"
               disabled={!!busy || !!pending || loading || exportBusy}
               onClick={() => setReload((value) => value + 1)}
             >
               새로 확인
-            </button>}
-            <button
+            </button>
+            {!hasWork && <button
               type="button"
               className="cs-primary"
               data-cs-focus="create-button"
@@ -265,7 +277,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               onClick={() => startEditor()}
             >
               새 수합 만들기
-            </button>
+            </button>}
           </div>
         )}
       </header>
@@ -318,23 +330,15 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           {error}
         </p>
       )}
-      {assistant && !parked && !pending &&
-        (session.editor || session.answer || session.review || session.management) && (
-          <button type="button"
-            disabled={Boolean(busy || session.upload || exportBusy || savingRequest)}
-            onClick={parkEditing}>입력 보관하고 접기</button>
-        )}
+      {/* 원본 재조회가 일시 실패하면 입력을 드러내지 않고도 보관할 수 있게 한다.
+          접근 거절로 편집 세션이 삭제된 경우 이 버튼도 남지 않는다. */}
+      {(session.review || session.management ||
+        (readError && !detail && (session.answer || session.editor?.original))) && parkAction}
       {parked && (
-        <section className="cs-notice" aria-label="보관한 수합 작업">
-          <h3>작성 중인 수합 작업을 보관했습니다</h3>
-          <p>
-            {assistant ? '대화로 돌아갈 수 있습니다. 이 작업을 다시 열어 보관한 입력' : '업무실 안의 다른 메뉴를 이용할 수 있습니다. 자료 수합으로 돌아와 보관한 입력'}
-            {pending ? '과 기존 요청 번호로 결과를' : '을'} 다시 확인해 주세요.
-          </p>
-          <p>
-            같은 탭의 입력 복구를 지원하며 선택한 파일은 다시 골라야 합니다. 탭 닫기·로그아웃 후
-            복구는 보장하지 않습니다. 서버 저장은 아닙니다.
-          </p>
+        <section className="cs-notice cs-parked" aria-label="보관한 수합 작업">
+          <h3>{pending ? '처리 결과 확인 대기' : '이 탭에 입력 보관 중'}</h3>
+          <p>{pending ? '원래 요청 번호로 결과를 확인하세요.' : '접기만으로 서버에 저장되지는 않습니다.'}
+            {' '}새로고침하면 파일을 다시 골라야 합니다. 탭 닫기·로그아웃 시 입력이 사라질 수 있습니다.</p>
           <button type="button" disabled={!!busy || exportBusy} onClick={resumeEditing}>
             보관한 입력과 요청 다시 열기
           </button>
@@ -370,9 +374,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
       {!parked && hasWork && (pending || !readiness?.available) && (
         <section className="cs-warning" aria-label="수합 입력 임시 보관">
           <p>
-            지금 확인하기 어렵다면 입력과 기존 요청 번호를 이 탭에 보관하고 업무실 안의 다른 메뉴를
-            이용할 수 있습니다. 같은 탭의 입력 복구를 지원하며 선택한 파일은 다시 골라야 합니다.
-            탭 닫기·로그아웃 후 복구는 보장하지 않습니다. 서버 저장은 아닙니다.
+            입력과 요청 번호를 이 탭에만 보관합니다. 새로고침하면 파일은 다시 골라야 합니다.
           </p>
           <button type="button" disabled={!!busy || exportBusy} onClick={parkEditing}>
             입력 보관하고 다른 메뉴 이용
@@ -625,15 +627,17 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               aria-label="수합 초안 작성"
               onSubmit={saveEditor}
             >
-              <div className="cs-composer-heading wh-compose-heading">
-                <span className="cs-draft-badge">담당자 초안 · 공개 전</span>
+              <div className="cs-composer-heading cs-active-heading wh-compose-heading">
+                {/* 진입 시 제목에 초점을 둔 뒤 Tab으로 곧바로 첫 입력칸을 연다. */}
+                {parkAction}
                 <h3 tabIndex={-1} data-cs-focus="editor">
                   {session.editor!.original ? '수합 초안 수정' : '새 수합 초안'}
                 </h3>
+                <span className="cs-draft-badge">담당자 초안 · 공개 전</span>
               </div>
               <fieldset disabled={inputBlocked}>
                 <legend className="cs-sr-only">수합 내용</legend>
-                <section className="cs-compose-section">
+                <section className="cs-compose-section cs-compose-basics">
                   <h4>수합 내용</h4>
                   <div className="cs-basics">
                     <label>
@@ -691,35 +695,22 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   </label>
                 </section>
                 <div className="cs-compose-columns">
-                  <section className="cs-compose-section cs-target-section">
-                    <div className="cs-section-heading">
-                      <h4>제출 대상</h4>
-                      <span className="cs-section-count">{session.editor!.input.units.length}부 선택</span>
-                    </div>
-                    {session.editor!.input.units.length > 0 && <ul className="cs-target-summary" aria-label="선택한 제출 대상">
-                      {session.editor!.input.units.map((unit, index) => <li key={index}>{unit.label || `제출 단위 ${index + 1}`}</li>)}
-                    </ul>}
-                    {unitValidation && !unitValidation.valid && session.editor!.input.units.length > 0 &&
-                      <ul className="cs-target-errors" role="alert">{unitValidation.issues.map((issue, index) => <li key={index}>{issue.message}</li>)}</ul>}
-                    <ComposerOptions className="cs-target-picker" initialOpen={!session.editor!.input.units.length || !unitValidation?.valid}
-                      summary={session.editor!.input.units.length ? '제출 대상 변경' : '제출 대상 선택'}>
-                    <CollectionUnitsEditor
-                      units={session.editor!.input.units}
-                      members={allowedMembers}
-                      reviewerMemberId={session.editor!.input.reviewerMemberId}
-                      disabled={inputBlocked}
-                      onChange={(units) =>
-                        setSession({
-                          ...session,
-                          editor: {
-                            ...session.editor!,
-                            input: { ...session.editor!.input, units },
-                          },
-                        })
-                      }
-                    />
-                    </ComposerOptions>
-                  </section>
+                  <CollectionTargetPicker
+                    validation={unitValidation}
+                    units={session.editor!.input.units}
+                    members={allowedMembers}
+                    reviewerMemberId={session.editor!.input.reviewerMemberId}
+                    disabled={inputBlocked}
+                    onChange={(units) =>
+                      setSession({
+                        ...session,
+                        editor: {
+                          ...session.editor!,
+                          input: { ...session.editor!.input, units },
+                        },
+                      })
+                    }
+                  />
                   <section className="cs-compose-section">
                     <h4>
                       나눠 줄 양식 <small>선택</small>
@@ -1005,7 +996,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           )}
           {detail && !session.editor && (
             <section className="cs-card" aria-label="수합 상세">
-              <div className="cs-heading">
+              {!publishCurrent && <div className="cs-heading">
                 <div>
                   <h3 tabIndex={-1} data-cs-focus="detail">
                     {detail.request.title}
@@ -1035,8 +1026,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 >
                   목록으로
                 </button>
-              </div>
-              <p className="cs-instructions">{detail.request.instructions}</p>
+              </div>}
+              {!publishCurrent && <p className="cs-instructions">{detail.request.instructions}</p>}
               {incomingFile?.requestId === detail.request.id && (
                 <p className="cs-notice" role="status">
                   문서함에서 만든 {incomingFile.fileName} 파일이 있습니다. 내 제출 파일 작성을 열고
@@ -1069,7 +1060,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 />
                 </ConversationDetails>
               )}
-              {filesView(detail.request.fileCollection?.templates ?? [], {
+              {!publishCurrent && filesView(detail.request.fileCollection?.templates ?? [], {
                 kind: 'template',
                 requestId: detail.request.id,
                 version: detail.request.version,
@@ -1088,7 +1079,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   />
                   </ConversationDetails>
                 )}
-              {detail.request.status === 'draft' &&
+              {!publishReview && detail.request.status === 'draft' &&
                 detail.request.managerMemberId === member.id && (
                   <div className="cs-actions">
                     <button
@@ -1112,7 +1103,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       type="button"
                       className="cs-primary"
                       disabled={locked || !readiness?.available}
-                      onClick={() => setPublishReview(structuredClone(detail.request))}
+                      onClick={() => {
+                        focusNext('publish-check')
+                        setPublishReview(structuredClone(detail.request))
+                      }}
+                      data-cs-focus="publish-button"
                     >
                       대상 교사에게 공개
                     </button>
@@ -1128,23 +1123,33 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 </p>
               )}
               {publishReview && (
-                <section className="cs-card" aria-label="수합 공개 전 확인">
-                  <h4>대상과 양식을 확인해 주세요</h4>
-                  <p>
-                    {publishReview.title} · {publishReview.dueDate}까지 · {publishReview.version}판
-                  </p>
-                  <ul>
-                    {publishReview.units.map((unit, index) => (
-                      <li key={index}>{unit.label}</li>
-                    ))}
-                  </ul>
-                  <p>양식 {publishReview.fileCollection?.templates.length ?? 0}개</p>
-                  <ul>
-                    {publishReview.fileCollection?.templates.map((file) => (
-                      <li key={file.id}>{file.name}</li>
-                    ))}
-                  </ul>
-                  {!same(publishReview, detail.request) && (
+                <section className="cs-publish-review" aria-label="수합 공개 전 확인">
+                  <h3 data-cs-focus="publish-check" tabIndex={-1}>{publishReview.title}</h3>
+                  <p>{publishReview.dueDate}까지 · 공개 전 확인 · {publishReview.version}판</p>
+                  {publishReview.instructions && <p className="cs-instructions">{publishReview.instructions}</p>}
+                  <dl>
+                    <dt>제출 {publishReview.units.length}부</dt>
+                    <dd><ul>
+                      {publishReview.units.map((unit, index) => {
+                        const teacher = teacherName(unit.responsibleMemberId)
+                        return <li key={index}>{unit.label}
+                          {(teacher !== unit.label || unit.contributorMemberIds.length > 0) &&
+                            <span> · 책임 {teacher}</span>}
+                          {unit.contributorMemberIds.length > 0 &&
+                            <span> · 공동 작성 {unit.contributorMemberIds.map(teacherName).join(', ')}</span>}
+                        </li>
+                      })}
+                    </ul></dd>
+                    <dt>양식 {publishReview.fileCollection?.templates.length ?? 0}개</dt>
+                    <dd>{publishReview.fileCollection?.templates.length
+                      ? filesView(publishReview.fileCollection.templates, publishCurrent ? {
+                          kind: 'template', requestId: publishReview.id, version: publishReview.version,
+                        } : undefined)
+                      : '배포 양식 없음'}</dd>
+                    <dt>제출 후</dt><dd>{publishReview.reviewerMemberId
+                      ? `${teacherName(publishReview.reviewerMemberId)} 검토` : '검토 없이 완료'}</dd>
+                  </dl>
+                  {!publishCurrent && (
                     <p role="alert">
                       초안이 변경되었습니다. 확인을 닫고 최신 내용을 다시 확인해 주세요.
                     </p>
@@ -1153,7 +1158,10 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     <button
                       type="button"
                       disabled={Boolean(busy || pending)}
-                      onClick={() => setPublishReview(undefined)}
+                      onClick={() => {
+                        focusNext('publish-button')
+                        setPublishReview(undefined)
+                      }}
                     >
                       공개 취소
                     </button>
@@ -1167,7 +1175,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                           restoring ||
                           readError ||
                           !readiness?.available ||
-                          !same(publishReview, detail.request),
+                          !publishCurrent,
                       )}
                       onClick={() => {
                         const request = publishReview
@@ -1569,8 +1577,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   })
               }}
             >
-              <header className="wh-compose-heading">
-                <span className="wh-compose-eyebrow">제출 파일 작성</span>
+              <header className="cs-active-heading wh-compose-heading">
+                {parkAction}
                 <h3 tabIndex={-1} data-cs-focus="answer">
                   {selectedUnit!.label} · 제출 준비
                 </h3>
