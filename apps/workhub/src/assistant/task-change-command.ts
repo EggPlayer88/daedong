@@ -1,4 +1,5 @@
 import { draftDateWords, resolveDraftDate } from './draft-date'
+import { assistantRequestEnding, requestSoftener } from './request-expression'
 import { SEARCH_LIMITS } from '../search/limits'
 import { TASK_INPUT_LIMITS } from '../tasks/validation'
 import type { TaskStatus } from '../tasks/contracts'
@@ -17,6 +18,11 @@ type Clarification = { kind: 'clarify'; message: string }
 const clarify = (message: string): Clarification => ({ kind: 'clarify', message })
 const datePattern = new RegExp('^(?:' + draftDateWords.source + ')$', 'u')
 const taskPrefix = /^(?:내\s*)?(?:할\s*일|업무)\s+/
+const changePattern = (action: string) =>
+  new RegExp('^(.*?)\\s*' + requestSoftener + '(?:' + action + ')\\s*' + assistantRequestEnding + '$')
+const completed = changePattern('(?:완료(?:\\s*처리)?|완료로\\s*변경)해')
+const restarted = changePattern('(?:다시\\s*시작|재개)해')
+const updated = changePattern('바꿔|변경해|수정해')
 const statusValue = (text: string): TaskStatus | undefined => (Object.entries(taskStatusLabels) as [TaskStatus, string][])
   .find(([, label]) => label.replace(/\s/g, '') === text.replace(/\s/g, ''))?.[0]
 
@@ -27,9 +33,9 @@ export function resolveAssistantDueDate(token: string, basisDate: string): strin
 export function parseTaskChangeCommand(prompt: string, basisDate: string): TaskChangeCommand | Clarification | null {
   // 공통 분류기에서 인용·부정·설명·복합 요청을 먼저 제외한다. 이 함수는 대상을 조회할 의도만 만든다.
   const value = prompt.trim().replace(/[.!?。！？]+$/, '').trim()
-  const complete = value.match(/^(.*?)\s*(?:완료(?:\s*처리)?|완료로\s*변경)(?:해\s*(?:줘|주세요|주십시오|줄래요?|주시겠어요|주실래요)|해줘요)$/)
-  const restart = value.match(/^(.*?)\s*(?:다시\s*시작|재개)해\s*(?:줘|주세요|주십시오|줄래요?|주시겠어요|주실래요)$/)
-  const update = value.match(/^(.*?)\s*(?:바꿔|변경해|수정해)\s*(?:줘|주세요|주십시오|줄래요?|주시겠어요|주실래요)$/)
+  const complete = value.match(completed)
+  const restart = value.match(restarted)
+  const update = value.match(updated)
   if (!complete && !restart && !update) return null
   let rawTarget = '', change: TaskChange
   if (restart) {

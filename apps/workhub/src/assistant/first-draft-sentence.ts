@@ -2,7 +2,10 @@ import { validCollectionComposeText } from '../collections/compose-text'
 import { SEARCH_LIMITS } from '../search/limits'
 import type { DraftFirstTurn, DraftResult } from './draft-commands'
 import { draftDateWords, resolveDraftDate } from './draft-date'
-import { assistantRequestEnding, hasMultipleAssistantRequests } from './request-expression'
+import {
+  assistantRequestEnding, collectEnding, draftLabel, draftNoun, draftSupplement, embeddedDraftLabel,
+  hasMultipleAssistantRequests, messageNoun, requestSoftener,
+} from './request-expression'
 
 type Kind = 'messageDraft' | 'collectionDraft'
 interface Fields { content: string; people?: string; deadline?: string; instructions?: string }
@@ -11,15 +14,15 @@ const hint = (message: string): DraftResult => ({ kind: 'clarify', message })
 const personHint = '교사 이름을 적어 주세요. 여러 명은 쉼표로 구분한 뒤 후보에서 직접 선택할 수 있습니다.'
 const dateHint = '제출 기한을 하나의 날짜로 다시 적어 주세요. 예: 내일, 다음 주 금요일.'
 const singleRequest = '한 번에 초안 한 건을 요청해 주세요. 전송·저장·공개는 기존 작성 화면에서 확인합니다.'
-const action = new RegExp(String.raw`^(?<lead>[\s\S]*?)(?<kind>메시지|(?:자료\s*)?수합)(?:\s*초안)?(?:을|를|으로)?\s*(?:(?:하나|한\s*건)\s*)?(?:(?:만들어|작성해|써|준비해)\s*${assistantRequestEnding}|(?:만들고|작성하고|준비하고)\s*싶(?:어|어요|습니다))[.!?。！？]*$`)
-const collect = new RegExp(String.raw`^([\s\S]*?)\s*수합(?:해|\s*요청해|\s*받아)\s*${assistantRequestEnding}[.!?。！？]*$`)
-const labelled = /^(메시지|(?:자료\s*)?수합)\s*초안\s*[:：]([\s\S]*)$/
-const outsideCommand = /[;；]|(?:보내고|전송하고|공개하고|게시하고|저장하고|만들고(?!\s*싶)|작성하고(?!\s*싶)|하지\s*말고|말고|대신|제외하고|하지\s*마)|(?:다음|이어서|그리고)\s+.{1,40}(?:해줘|주세요)|(?:일정|메시지|수합)\s*초안\s*[:：]/
+const action = new RegExp(String.raw`^(?<lead>[\s\S]*?)(?<kind>${draftNoun})(?:\s*초안)?(?:을|를|으로)?\s*(?:(?:하나|한\s*건)\s*)?${requestSoftener}(?:(?:만들어|작성해|써|준비해)\s*${assistantRequestEnding}|(?:만들고|작성하고|준비하고)\s*싶(?:어|어요|습니다))[.!?。！？]*$`)
+const collect = new RegExp(String.raw`^([\s\S]*?)${requestSoftener}${collectEnding}[.!?。！？]*$`)
+const send = new RegExp(String.raw`^([\s\S]*?)${messageNoun}(?:을|를|로)?\s*${requestSoftener}보내\s*${assistantRequestEnding}[.!?。！？]*$`)
+const outsideCommand = /[;；]|(?:보내고|전송하고|공개하고|게시하고|저장하고|만들고(?!\s*싶)|작성하고(?!\s*싶)|하지\s*말고|말고|대신|제외하고|하지\s*마)|(?:다음|이어서|그리고)\s+.{1,40}(?:해줘|주세요)/
 const quotes = /“([^”]*)”|‘([^’]*)’|"([^"]*)"|'([^']*)'/g
 
 function namesFrom(raw: string): string[] | null {
   const parts = raw.trim().split(/\s*[,，、]\s*|\s+(?:및|그리고)\s+|(?:과|와|하고|랑)\s+/)
-  const names = parts.map(part => part.trim().replace(/\s*(?:선생님|교사|부장님)$/, '').trim())
+  const names = parts.map(part => part.trim().replace(/\s*(?:선생님|교사|부장님|쌤)$/, '').trim())
   if (names.some(name => !name || Array.from(name).length > SEARCH_LIMITS.queryChars ||
       !/^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u.test(name) ||
       /(?:전체|전원|모두|모든|아무나|누구나|제외|말고|담임들|선생님들|교사들|에게|한테|께)/.test(name))) return null
@@ -73,7 +76,7 @@ function readLabels(kind: Kind, raw: string, prompt: string, basisDate: string):
     seen.add(field)
     fields[field] = value
   }
-  if (/(?:메시지|수합|일정)\s*초안\s*[:：]/.test(fields.content + '\n' + (fields.instructions ?? ''))) return hint(singleRequest)
+  if (embeddedDraftLabel.test(fields.content + '\n' + (fields.instructions ?? ''))) return hint(singleRequest)
   return finish(kind, fields, prompt, basisDate)
 }
 
@@ -86,11 +89,11 @@ function objectTitle(text: string) {
 }
 
 export function parseFirstDraftSentence(text: string, prompt: string, basisDate: string): DraftResult | null {
-  const prefix = labelled.exec(text)
-  if (prefix) return readLabels(prefix[1] === '메시지' ? 'messageDraft' : 'collectionDraft', prefix[2], prompt, basisDate)
+  const prefix = draftLabel.exec(text)
+  if (prefix) return readLabels(prefix[1].endsWith('수합') ? 'collectionDraft' : 'messageDraft', prefix[2], prompt, basisDate)
   // 요청 뒤의 별도 문장도 명시한 대상/기한만 잇는다. 같은 필드를 덮어쓰거나 실행 명령을 섞지 않는다.
   const supplementalText = maskQuotes(text, true)
-  const supplementary = /[.!。！]\s*(?=(?:대상(?:자)?|제출\s*대상|수신자|받는\s*사람|제출\s*기한|기한|마감(?:일)?)\s*(?:은|는|[:：]))/.exec(supplementalText.masked)
+  const supplementary = draftSupplement.exec(supplementalText.masked)
   if (supplementary) {
     const initial = parseFirstDraftSentence(supplementalText.restore(supplementalText.masked.slice(0, supplementary.index)), prompt, basisDate)
     if (!initial || initial.kind === 'clarify') return initial
@@ -114,16 +117,18 @@ export function parseFirstDraftSentence(text: string, prompt: string, basisDate:
     }
     return { ...initial, firstTurn }
   }
-  const request = action.exec(text), short = !request && collect.exec(text)
-  if (!request && !short) return null
+  const request = action.exec(text)
+  const short = request ? null : collect.exec(text)
+  const sendRequest = request || short ? null : send.exec(text)
+  if (!request && !short && !sendRequest) return null
   if (hasMultipleAssistantRequests(text)) return hint(singleRequest)
-  const kind: Kind = request?.groups?.kind === '메시지' ? 'messageDraft' : 'collectionDraft'
-  const lead = (request?.groups?.lead ?? (short ? short[1] : '')).trim()
+  const kind: Kind = short || request?.groups?.kind.endsWith('수합') ? 'collectionDraft' : 'messageDraft'
+  const lead = (request?.groups?.lead ?? short?.[1] ?? sendRequest?.[1] ?? '').trim()
   // 인용 속 '까지', '에게' 등을 필드로 읽지 않는다. 자리 표시자는 사용자가 입력할 수 없는 제어 문자다.
   const { masked, restore, literals } = maskQuotes(lead, false)
   let rest = masked.trim()
   if (/["“”‘’']/.test(rest)) return hint('따옴표가 닫혔는지 확인해 주세요.')
-  if (outsideCommand.test(rest)) return hint(singleRequest)
+  if (outsideCommand.test(rest) || embeddedDraftLabel.test(rest)) return hint(singleRequest)
   // '공지 마감', '제출하지 않은 자료'는 본문이다. 작성 동사의 실행 부정 접속만 차단한다.
   if (/(?:만들|작성하|준비하|등록하|추가하)지\s*않고(?=\s|$)/.test(rest)) return hint(singleRequest)
   const fields: Fields = { content: '' }
@@ -161,6 +166,9 @@ export function parseFirstDraftSentence(text: string, prompt: string, basisDate:
     const beforeName = kind === 'collectionDraft' ? (objectFirst ? objectTitle(objectFirst[1]) : undefined) : objectFirst?.[1]
     rest = [beforeName, rest.slice(person[0].length).trim()].filter(Boolean).join(' ')
   }
+  // '보내 줘'는 이름과 인용 본문이 분명할 때만 초안으로 넘긴다. 수신자 선택과 전송은 기존 화면에서 한다.
+  if (sendRequest && (!person || !/^\x01\d+\x02\s*(?:이?라고|이?라는\s*내용으로)?$/.test(rest)))
+    return hint('받는 선생님 이름과 보낼 내용을 따옴표로 구분해 주세요. 초안을 확인한 뒤 직접 전송할 수 있어요.')
   // 명시한 필드가 없는 기존 문체·일반 AI 글쓰기 요청은 원래 분류기로 보낸다.
   const legacyContent = /이?라는\s*(?:내용|제목)으로$/.test(rest)
   if (lead && !person && fields.deadline === undefined && !short && !quotedInstructions &&

@@ -1,7 +1,7 @@
 import { parseWorkspaceCommand, validWorkspaceText, type WorkspaceCommand } from './workspace-commands'
 import { specialistWorkflow } from './specialist-workflows'
 import { workhubModules } from '../modules'
-import { assistantRequestEnding } from './request-expression'
+import { assistantRequestEnding, draftNoun } from './request-expression'
 
 // UI에서 한 번에 검토하는 업무 수다. 서버 일괄 실행이나 유료 호출 한도가 아니다.
 export const WORKSPACE_PLAN_MAX_STEPS = 4
@@ -22,7 +22,7 @@ export interface WorkspacePlan {
 export type WorkspacePlanResult = WorkspacePlan | { kind: 'clarify'; message: string } | null
 
 const quoteEnds: Readonly<Record<string, string>> = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`' }
-const dataPrefix = /^(?:(?:메시지|(?:자료\s*)?수합|일정)\s*초안|할\s*일\s*(?:추가|등록|작성)|(?:학교\s*자료(?:실)?|자료실|문서함?|자료\s*수합|수합|학교\s*일정|일정|내\s*업무|할\s*일|협업|메시지|메신저|수업|전체|자료)\s*(?:검색|찾기)|검색|찾기)\s*[:：]/
+const dataPrefix = new RegExp(String.raw`^(?:(?:${draftNoun}|일정)\s*초안|할\s*일\s*(?:추가|등록|작성)|(?:학교\s*자료(?:실)?|자료실|문서함?|자료\s*수합|수합|학교\s*일정|일정|내\s*업무|할\s*일|협업|메시지|메신저|수업|전체|자료)\s*(?:검색|찾기)|검색|찾기)\s*[:：]`)
 const badRequest = (message: string): Exclude<WorkspacePlanResult, WorkspacePlan | null> => ({ kind: 'clarify', message })
 const oneByOne = '각 업무에 1., 2.처럼 번호를 붙이고 줄을 나누어 완전한 요청으로 적어 주세요. 함께 검토한 뒤 하나씩 진행할게요.'
 const explicitRequest = /(?:줘|주세요|주십시오|줄래요?)[.!?。！？]*$/
@@ -30,7 +30,10 @@ const explicitRequest = /(?:줘|주세요|주십시오|줄래요?)[.!?。！？]
 function stepLabel(command: PlannedWorkspaceCommand): string {
   switch (command.kind) {
     case 'evaluation': return command.target === 'authoring' ? '평가계획서 작성 연결' : '평가계획서 제출 연결'
-    case 'daily': return command.view === 'meals' ? command.date + ' 급식' : command.view === 'notifications' ? '업무 알림' : '오늘 업무 요약'
+    case 'daily':
+      if (command.view === 'lessons') return command.date + ' 내 수업'
+      if (command.view === 'meals') return command.date + ' 급식'
+      return command.view === 'notifications' ? '업무 알림' : '오늘 업무 요약'
     case 'navigate': return (workhubModules.find(module => module.id === command.page)?.title ?? '업무') + ' 열기'
     case 'specialist': return specialistWorkflow(command.task)?.title ?? '업무 검토'
     case 'search': return '자료 찾기 · ' + command.query
