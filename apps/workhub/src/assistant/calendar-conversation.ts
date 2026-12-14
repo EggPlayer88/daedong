@@ -2,6 +2,7 @@ import {
   parseCalendarAudience, parseCalendarFields, parseWorkspaceCommand, validWorkspaceText, type WorkspaceCommand,
 } from './workspace-commands'
 import { parseDraftRevision, revisionDate } from './draft-revision'
+import { calendarDuration, endAfter } from './calendar-duration'
 
 export type CalendarWorkspaceCommand = Extract<WorkspaceCommand, { kind: 'calendar' }>
 export type CalendarContinuation =
@@ -91,6 +92,15 @@ function parseReply(text: string, date: string, draft: CalendarWorkspaceCommand)
   if (!raw) return clarify('입력할 값을 함께 적어 주세요.')
   if (/^(?:아니|다른\s*(?:일정|업무)|다음\s*주$|이번\s*주$)/.test(raw))
     return clarify('현재 일정의 제목, 날짜 또는 시각을 알려 주세요.')
+  if (!label && draft.startTime && !draft.endTime && /^(?:\d+\s*(?:분|시간)|[한두세네]\s*시간)/.test(raw)) {
+    const duration = calendarDuration(raw.replace(/(시간|반|동안)(?:이요|요)$/, '$1'), true)
+    if ('error' in duration) return clarify(duration.error)
+    if (duration.minutes && !duration.text) {
+      const endTime = endAfter(draft.startTime, duration.minutes)
+      if (!endTime) return clarify('다음 날까지 이어지는 일정은 일정 화면에서 작성해 주세요.')
+      return { kind: 'calendar', command: { ...draft, endTime } }
+    }
+  }
   const parsed = label?.[1] === '제목'
     ? { kind: 'calendar' as const, title: raw, date: null, startTime: null, endTime: null, allDay: false, prompt: text }
     : parseCalendarFields(text, raw, date)

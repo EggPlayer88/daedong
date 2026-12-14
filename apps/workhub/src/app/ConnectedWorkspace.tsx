@@ -296,7 +296,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const requested = resource.current
   const deliverySwitchBlocked = (kind: DeliveryKind) => Boolean(activeDelivery && activeDelivery.kind !== kind &&
     hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)))
-  function startDelivery(kind: DeliveryKind, request?: DeliveryWorkspace['request'], resume = false, task?: SpecialistTask, options?: { daily?: DailyCommand; inbox?: boolean; list?: boolean; evaluation?: EvaluationTarget; onResult?: WorkflowResultListener }) {
+  function startDelivery(kind: DeliveryKind, request?: DeliveryWorkspace['request'], resume = false, task?: SpecialistTask, options?: { daily?: DailyCommand; inbox?: boolean; list?: boolean; evaluation?: EvaluationTarget; onResult?: WorkflowResultListener; timetableHint?: DeliveryWorkspace['timetableHint'] }) {
     if (!member || !context || connectionUnavailable || navigationLocked || pendingRequests.count() ||
         !activeAt(member, context.basisDate) || !connectedPages.includes(kind === 'daily' ? options?.daily?.view === 'lessons' ? 'timetable' : 'home' : kind === 'evaluation' ? 'documents' : kind)) return false
     if (teacherPilot && kind === 'schoolAdmin' && task !== 'schoolTransition') return false
@@ -379,7 +379,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     },
     specialist(command, onResult) {
       const workflow = specialistWorkflow(command.task)
-      return Boolean(workflow && startDelivery(workflow.page, undefined, false, command.task, {onResult}))
+      return Boolean(workflow && startDelivery(workflow.page, undefined, false, command.task, {onResult, timetableHint: command.timetableHint}))
     },
     operations: createConnectedAssistantOperations(taskAdapter, adapter, (kind, preparing) => {
       if (!member || !context || connectionUnavailable || !activeAt(member, context.basisDate))
@@ -587,7 +587,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       initialOperationMode={task === 'timetableSubstitute' ? 'interventions' : task === 'timetableExchange' ? 'exchange' : undefined}
       initialPreparationStep={opened?.preparationStep ?? (task === 'timetablePrepare' ? 'target' : undefined)}
       initialIntent={opened?.intent} initialNotificationId={opened?.notificationId} initialRequestId={opened?.requestId}
-      initialLessonId={opened?.lessonId} initialDate={opened?.date}
+      initialLessonId={opened?.lessonId} initialDate={opened?.date ?? (inDelivery ? activeDelivery?.timetableHint?.date : undefined)}
       key={inDelivery ? `${resetKey}:${activeDelivery?.key}` : `${resetKey}:${opened?.key ?? ''}`}
       connection={connection} member={member} date={context.basisDate} revision={refreshEpoch}
       onNavigationLockChange={inDelivery ? setDeliveryLocked : setExtensionNavigationLocked}

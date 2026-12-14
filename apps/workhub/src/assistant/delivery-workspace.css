@@ -5,6 +5,8 @@
 .assistant-delivery-header span{font-size:.76rem;color:var(--muted)}
 .assistant-delivery-header h2{font-size:1.08rem;line-height:1.5;margin:4px 0 0;outline-offset:5px}
 .assistant-delivery-controls{display:flex;flex-wrap:wrap;gap:6px}
+.assistant-timetable-hint{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:12px 20px 4px;font-size:.9rem;line-height:1.6}
+.assistant-timetable-hint span{color:var(--muted)}
 .assistant-delivery-controls button{font:inherit;font-size:.8rem;min-height:40px;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface,#fff);color:var(--text);cursor:pointer}
 .assistant-delivery-controls button:disabled{opacity:.55;cursor:default}
 .assistant-delivery-work{padding:16px;min-width:0;overflow-wrap:anywhere}

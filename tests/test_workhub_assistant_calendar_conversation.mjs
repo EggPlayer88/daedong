@@ -50,6 +50,33 @@ test('제목, 날짜, 시작과 종료를 각각 받아도 먼저 입력한 값�
   assert.equal(calendarQuestion(draft), null)
 })
 
+test('시각과 소요 시간을 분리하고 제목에서 시간 단위를 남기지 않는다', () => {
+  for (const [when,from,to] of [
+    ['오후 1시부터 2시간','13:00','15:00'],['오후 1시부터 30분','13:00','13:30'],
+    ['오후 1시 30분부터 2시간','13:30','15:30'],['오후 1시30분부터2시간','13:30','15:30'],
+    ['오전 11시 반부터 1시간 30분 동안','11:30','13:00'],['13:10부터90분','13:10','14:40'],
+    ['14:00-15:00','14:00','15:00'],['오후 1시 30분','13:30',null],
+  ]) {
+    const draft = start('내일 ' + when + ' 회의 일정 잡아줘')
+    assert.deepEqual([draft.title,draft.startTime,draft.endTime],['회의',from,to],when)
+  }
+  assert.equal(start('내일 14:00~15:00 “2시간 연수” 일정 만들어줘').title,'“2시간 연수”')
+})
+test('시작을 이미 말한 경우 소요 시간만 받아 종료를 계산하고 모호한 답은 보류한다', () => {
+  const partial = start('내일 오후 1시 회의 일정 잡아줘')
+  for (const [reply,end] of [['두 시간 반','15:30'],['30분이요','13:30'],['오후 4시 30분','16:30']]) {
+    const draft = answer(partial,reply)
+    assert.deepEqual([draft.title,draft.startTime,draft.endTime],['회의','13:00',end])
+  }
+  for (const reply of ['0분','1시간 80분','2시간 30분 10분','11시간']) rejects(partial,reply)
+})
+test('종료 중복·다음 날·시작 미지정·분 중복은 임의의 시각으로 바꾸지 않는다', () => {
+  for (const when of ['오후 11시부터 1시간','오후 11시부터 2시간','23:30부터 30분','오후 1시부터 2시까지 2시간',
+    '2시간','종일 1시간','14:00 0시간','오후 1시부터 30분 30분','오후 1시 30분 30분','오후 1시부터 2시간 30분 30분']) {
+    assert.equal(parseWorkspaceCommand('내일 ' + when + ' 회의 일정 잡아줘',date)?.kind,'clarify',when)
+  }
+})
+
 test('종료만 먼저 말한 경우 뒤에 온 시각은 시작이다', () => {
   const draft = answer(start('내일 회의 일정 만들어줘'), '16:30까지')
   assert.match(calendarQuestion(draft), /시작/)

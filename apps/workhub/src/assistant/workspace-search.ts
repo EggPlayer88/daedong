@@ -2,11 +2,27 @@ import { createWorkspaceSearchLoader, type SearchSourceState } from '../search/W
 import { SEARCH_KINDS, type SearchItem, type SearchKind, type SearchSource } from '../search/contracts'
 import { SEARCH_LIMITS } from '../search/limits'
 import { filterSearchItems } from '../search/presentation'
+import type { AssistantWorkspaceActions } from './workspace-model'
+import type { WorkspaceCommand } from './workspace-commands'
 
 export interface AssistantSearchResult {
   items: SearchItem[]
   coverage: string[]
   hasMore: boolean
+}
+
+// 같은 학교 자료에 한해 완전한 빈 결과를 받은 경우만 한 번 더 찾는다.
+// 조회 실패·권한 거절·남은 쪽이 있는 응답에서는 다른 검색어로 바꾸지 않는다.
+export async function searchCommand(actions: Pick<AssistantWorkspaceActions, 'search'>,
+  command: Extract<WorkspaceCommand, { kind: 'search' | 'taskChange' }>, signal: AbortSignal) {
+  const { query } = command
+  const result = await actions.search(query, command.kind === 'taskChange' ? ['task'] : command.kinds, signal)
+  if (command.kind === 'search' && command.fallbackQuery && command.kinds.length === 1 && command.kinds[0] === 'knowledge' &&
+      !result.items.length && !result.hasMore && !signal.aborted) {
+    const next = await actions.search(command.fallbackQuery, command.kinds, signal)
+    if (next.items.length || next.hasMore) return { query: command.fallbackQuery, result: next }
+  }
+  return { query, result }
 }
 
 // 대화에서도 메뉴 검색과 같은 조회·응답 검사·권한 경로를 사용한다.

@@ -3,6 +3,7 @@ import { parseWorkspacePlanControl } from './plan-control'
 import { captureTaskPlanOrigin, recordTaskPlanReceipt } from './plan-task-receipts'
 import { recordedCalendarPlanTarget } from './plan-workflow-results'
 import { unavailableWorkspaceCommand } from './workspace-availability'
+import { searchCommand } from './workspace-search'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { recoveryScope, usePendingRequest } from '../app/pending-requests'
 import { useEditDraft } from '../app/edit-drafts'
@@ -557,9 +558,9 @@ export function useAssistantWorkspace({
     searchFlight.current?.abort()
     searchFlight.current = controller
     try {
-      const result = await workspaceActions.search(command.query, command.kind === 'taskChange' ? ['task'] : command.kinds, controller.signal)
+      const { query, result } = await searchCommand(workspaceActions, command, controller.signal)
       if (controller.signal.aborted || searchEpoch.current !== epoch || life.current !== lifecycle) return
-      setWorkspaceResult({ prompt, query: command.query, scope, result,
+      setWorkspaceResult({ prompt, query, scope, result,
         ...(command.kind === 'taskChange' ? { taskChange: command } : {}) })
       if (result.items.length) update({ ...latest.current, prompt: '' })
       else setNotice('일치하는 항목이 없습니다. 입력을 유지했으니 제목을 조금 바꾸어 다시 찾아보세요.')
