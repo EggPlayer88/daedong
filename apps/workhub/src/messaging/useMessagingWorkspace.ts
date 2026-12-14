@@ -138,6 +138,7 @@ export function useMessagingWorkspace({
     inboxGeneration = useRef(0)
   const serverGeneration = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null),
+    composerHeading = useRef<HTMLHeadingElement>(null),
     composerInput = useRef<HTMLTextAreaElement>(null),
     id = useId()
   const enabled = activeAt(member, date),
@@ -442,7 +443,8 @@ export function useMessagingWorkspace({
     setNotice('')
     setDiscardConfirm(false)
     setConflict(false)
-    setTimeout(() => composerInput.current?.focus(), 0)
+    // 새 메시지는 받는 사람부터, 참여자가 정해진 답장은 본문부터 시작한다.
+    setTimeout(() => (thread ? composerInput : composerHeading).current?.focus(), 0)
   }
   async function useAiDraft() {
     if (
@@ -554,9 +556,8 @@ export function useMessagingWorkspace({
         setDraft(blankMessageDraft())
         setComposing(false)
         memory.remove()
-        setNotice(
-          `메시지를 보냈습니다. ${result.deliveries.length}개 대화에 접수되었습니다. ${timeLabel(result.recordedAt)}`,
-        )
+        setNotice(confirmed ? '메시지를 보냈습니다.'
+          : `메시지를 보냈습니다. ${result.deliveries.length}개 대화에 접수되었습니다. ${timeLabel(result.recordedAt)}`)
       } else setNotice('읽음으로 표시했습니다. 업무 처리나 문서 제출 상태는 바뀌지 않습니다.')
       setRefresh((value) => value + 1)
       if (confirmed && (saved.command.kind === 'start' || saved.command.kind === 'reply')) {
@@ -710,6 +711,7 @@ export function useMessagingWorkspace({
     checkingDraftRecipients: offerInFlight.current,
     composeRequest: offeredDraft,
     dismissAiDraft: () => { if (offeredDraft) onComposeRequestConsumed?.(offeredDraft.id) },
+    composerHeading,
     composerInput,
     composing,
     conflict,

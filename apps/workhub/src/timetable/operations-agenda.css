@@ -13,3 +13,14 @@
 .ws-shell .ui-home-main :is(.ttagenda-empty,.ttagenda-unavailable,.ttagenda-loading) p{margin:4px 0}
 .ws-shell .ui-home-main .ttagenda-error [role="alert"]{color:var(--ui-danger,#b42332)}
 .ttagenda-basic li{display:grid;gap:5px;padding:12px 0;overflow-wrap:anywhere;min-width:0}.ttagenda-basic li>span{font-size:13px;color:var(--text-muted,#586575)}
+
+/* 첫 화면에서 수업 전체와 요약을 전환해도 일정·할 일은 그대로 둔다. */
+.ws-shell .ui-home-main .ttagenda .ttagenda-highlight{border-radius:8px;padding:2px 9px;background:var(--ui-accent-soft);font-weight:600;color:var(--ui-accent)}
+.ws-shell .ui-home-main .ttagenda .ttagenda-expand{min-height:44px;border:0;padding:6px 10px;margin:6px 14px 0 0;background:var(--ui-surface-muted);border-radius:10px;font-weight:600}
+.ws-shell .ui-home-main .ttagenda .ttagenda-header{margin-bottom:4px}
+.ws-shell .ui-home-main .ttagenda li button{padding-block:9px}
+.ws-shell .ui-home-main .ttagenda li button:hover{background:var(--ui-surface-muted)}
+@media(max-width:420px){
+ .ws-shell .ui-home-main .ttagenda li button{gap:8px}
+ .ws-shell .ui-home-main .ttagenda time{width:auto}
+}

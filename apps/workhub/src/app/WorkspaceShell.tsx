@@ -66,6 +66,9 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
   // 이용 가능 목록은 그대로 두고 자주 쓰는 화면만 바깥에 배치한다.
   const { primary, related, additional } = availableNavigation(modules, page, participant)
   const mobilePrimary = primary.filter(group => participant ? ['messages', 'timetable', 'tasks', 'calendar'].includes(group.home) : ['home', 'calendar', 'timetable', 'tasks'].includes(group.home))
+  const showMessages = modules.some(item => item.id === 'messages')
+  const hideToolbar = participant && mobile && !quickActions &&
+    (!showMessages || mobilePrimary.some(group => group.home === 'messages'))
   const sheetModules = mobile ? modules.filter(item => item.id !== 'assistant') : additional
   const currentGroupLabel = primary.find(group => group.active)?.label
   const secondaryPage = mobile
@@ -202,11 +205,11 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
         <div className="ws-member"><span className="ws-avatar" aria-hidden="true">{Array.from(name)[0]}</span><div><strong>{name}</strong><span>{mode === 'preview' ? '미리보기 계정' : '나의 학교 업무실'}</span></div></div>
       </aside>
       <div className="ws-workspace">
-        <header className="ws-context"><nav aria-label="현재 위치" className="ws-breadcrumb"><span>학교 업무</span><span aria-hidden="true">/</span>{!sitePage && currentGroupLabel && currentGroupLabel !== current?.title && <><span className="ws-breadcrumb-group">{currentGroupLabel}</span><span aria-hidden="true">/</span></>}<strong aria-current="page">{sitePage?.title ?? current?.title ?? '화면 확인'}</strong></nav><div className="ws-header-actions">{quickActions}{modules.some(item => item.id === 'messages') && <button type="button" className="ws-header-messages" aria-label="메시지와 알림" aria-current={page === 'messages' ? 'page' : undefined} disabled={locked} onClick={() => navigate('messages')}><WorkspaceIcon name="messages" /><span className="ws-header-messages-label">메시지</span></button>}{assistantAvailable && (onOpenAssistant || mode === 'preview') && <button className="ws-mobile-ai" type="button" aria-label="AI 비서 열기" aria-haspopup="dialog" aria-expanded={assistantOpen} onClick={event => openUtility('assistant', event.currentTarget)}><WorkspaceIcon name="assistant" /></button>}</div></header>
+        <header className="ws-context" hidden={hideToolbar}><nav aria-label="현재 위치" className="ws-breadcrumb"><span>학교 업무</span><span aria-hidden="true">/</span>{!sitePage && currentGroupLabel && currentGroupLabel !== current?.title && <><span className="ws-breadcrumb-group">{currentGroupLabel}</span><span aria-hidden="true">/</span></>}<strong aria-current="page">{sitePage?.title ?? current?.title ?? '화면 확인'}</strong></nav><div className="ws-header-actions">{quickActions}{showMessages && <button type="button" className="ws-header-messages" aria-label="메시지와 알림" aria-current={page === 'messages' ? 'page' : undefined} disabled={locked} onClick={() => navigate('messages')}><WorkspaceIcon name="messages" /><span className="ws-header-messages-label">메시지</span></button>}{assistantAvailable && (onOpenAssistant || mode === 'preview') && <button className="ws-mobile-ai" type="button" aria-label="AI 비서 열기" aria-haspopup="dialog" aria-expanded={assistantOpen} onClick={event => openUtility('assistant', event.currentTarget)}><WorkspaceIcon name="assistant" /></button>}</div></header>
         {!sitePage && related.length > 1 && <nav className="ws-related" aria-label="관련 업무 메뉴"><span className="ws-related-label">관련 업무</span>{related.map(module => <button type="button" key={module.id} aria-current={!sitePage && page === module.id ? 'page' : undefined} disabled={locked} onClick={() => navigate(module.id)}>{module.title}</button>)}</nav>}
         <div className="ws-stage"><div className="ws-stage-main">
         {notice && <div className="ws-notice">{notice}</div>}
-        {locked && <p className="ws-locked" role="status" id={lockId}><strong>이동하기 전에 현재 작업을 확인해 주세요</strong>작성한 내용을 저장하거나 편집을 마친 뒤 이동해 주세요. 처리 중인 요청이 있다면 먼저 결과를 확인해 주세요.</p>}
+        {locked && <p className="ws-locked" role="status" id={lockId}>저장·취소 또는 처리 결과 확인 후 이동할 수 있어요.</p>}
         <div id={contentId} ref={content} className="ws-content" data-page={sitePage?.key ?? page} tabIndex={-1}>{current || sitePage ? children : <main className="ws-unavailable"><p className="ws-state-kicker">이용 가능한 메뉴 확인</p><h1>이 화면은 아직 연결되지 않았습니다</h1><p>메뉴에서 현재 이용할 수 있는 화면을 선택해 주세요.</p></main>}</div>
         {tools && <div className="ws-tools">{tools}</div>}
         </div>{sidePanel}</div>

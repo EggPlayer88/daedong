@@ -53,3 +53,31 @@
 }
 @media(max-width:720px){.ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea{font-size:max(16px,var(--ui-body-size))}}
 @media(max-width:360px){.assistant-workspace .assistant-entry-actions{grid-template-columns:minmax(0,1fr)}}
+
+/* 좁은 옆자리에서도 입력과 실행을 한 화면에 둔다. 설정을 펼치면 전체 폭을 쓴다. */
+@container assistant (max-width:540px){
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-scope-bar{padding:0 0 4px;gap:0 8px;margin-bottom:10px}
+ .assistant-workspace .assistant-scope-current{flex:1 1 136px}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading{margin:0 0 8px}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-compose{padding:14px;gap:5px}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea{min-height:78px;padding:6px 0;line-height:1.55}
+ .assistant-workspace .assistant-compose-options{padding:2px 0;gap:0 8px;align-items:center}
+ .assistant-workspace .assistant-compose-options>.assistant-compose-heading{flex:1 1 148px}
+ .assistant-workspace .assistant-compose-options .assistant-focus-control>select{min-width:0;max-width:100%;width:100%;padding-inline:8px}
+ .assistant-workspace .assistant-focus-control>label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+ .assistant-workspace .assistant-compose-options .assistant-request-settings>summary{padding:10px 0}
+ .assistant-workspace .assistant-compose-options .assistant-request-settings>summary>span{margin-left:0}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-compose>.assistant-actions{padding-top:8px}
+ .assistant-workspace .assistant-entry-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .assistant-workspace .assistant-entry-actions>button{gap:7px;padding:8px 10px;min-height:48px}
+ .assistant-workspace .assistant-entry-actions .ws-tossface{font-size:21px}
+}
+.assistant-workspace .assistant-time-choices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.assistant-workspace .assistant-time-choices button{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:44px;max-width:100%;padding:8px 12px;border-radius:12px;background:var(--ui-accent-soft,#ebf2ff);color:var(--ui-accent,#2855af);border:1px solid transparent;font-size:var(--ui-small-size,14px);font-weight:600}
+.assistant-workspace .assistant-time-choices button small{font-size:inherit;font-variant-numeric:tabular-nums;font-weight:400}
+.assistant-workspace .assistant-time-choices button:enabled:hover{border-color:currentColor}
+@container assistant (max-width:360px){
+ .assistant-workspace .assistant-scope-prefix{display:none}
+ .assistant-workspace .assistant-scope-current{word-break:keep-all}
+ .assistant-workspace .assistant-entry-actions>button{word-break:keep-all}
+}

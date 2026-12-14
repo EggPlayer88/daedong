@@ -59,6 +59,41 @@ async function test(name, action, options) {
   results.push(name); console.log('  ✓ ' + name)
 }
 try {
+  await test('전달받은 개인 제출 대상만 바로 해제하고 마지막 대상을 지우면 명부를 펼친다', async () => {
+    await button('담당교사 선택 해제').click()
+    const target = page.getByRole('checkbox', { name: '시험교사', exact: true })
+    await target.check()
+    assert.equal(await page.getByLabel('수합 제목', { exact: true }).inputValue(), 'AI로 준비한 수합')
+    assert.equal(await page.getByLabel('제출 기한', { exact: true }).inputValue(), '2026-11-20')
+    assert.equal(await page.getByRole('checkbox', { name: '담당교사', exact: true }).isChecked(), false)
+    assert.deepEqual(await writes(), [])
+  }, { compose: true })
+  await test('수합 작성·공개 전 확인 화면은 넓은 화면과 모바일에서 파일과 대상을 함께 표시한다', async () => {
+    await input()
+    await page.getByLabel('수합 제목', { exact: true }).fill('2학기 학년별 교육활동 결과')
+    await page.getByLabel('안내 내용', { exact: true }).fill('학년별 주요 활동과 참여 인원을 적어 주세요.')
+    await page.getByRole('checkbox', { name: '시험교사', exact: true }).check()
+    await page.getByLabel('양식 파일 선택', { exact: true }).setInputFiles(hwpx('교육활동 결과 보고서.hwpx'))
+    async function checkScreen(stage) {
+      for (const width of [1366, 390, 320]) {
+        await page.setViewportSize({ width, height: 850 })
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
+        if (output && width > 320) {
+          mkdirSync(output, { recursive: true })
+          await page.screenshot({ path: join(output, `collection-${stage}-${width}.png`), fullPage: true })
+        }
+      }
+    }
+    await checkScreen('create')
+    assert.deepEqual(await writes(), [])
+    await button('수합 초안 저장').click(); await button('대상 교사에게 공개').click()
+    const publishCheck = page.getByRole('region', { name: '수합 공개 전 확인', exact: true })
+    assert.match(await publishCheck.innerText(), /제출 2부/)
+    assert.match(await publishCheck.innerText(), /교육활동 결과 보고서.hwpx/)
+    await checkScreen('preview')
+    assert.equal((await writes()).includes('publish'), false)
+    await page.setViewportSize({ width: 1080, height: 850 })
+  }, { presentation: 'page' })
   await test('AI 선택 초안을 중복 진입 없이 열고 대상 요약·필드·미저장 상태를 보존한다', async () => {
     await page.getByLabel('수합 제목', { exact: true }).waitFor()
     assert.equal(await page.getByLabel('수합 제목', { exact: true }).inputValue(), 'AI로 준비한 수합')

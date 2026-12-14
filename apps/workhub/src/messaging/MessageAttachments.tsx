@@ -90,9 +90,20 @@ export function MessageAttachments({ server, member, enabled, disabled, files, o
     void upload({ file, prepareKey: newMessageKey(), completeKey: newMessageKey(), policy: structuredClone(readiness.policy) })
   }
   const available = enabled && readiness?.available && readiness.policy
-  return <section className="messaging-attachments" aria-label="메시지 HWPX 첨부"><h4>HWPX 파일 첨부</h4>
+  return <section className="messaging-attachments" aria-label="메시지 HWPX 첨부"><h4 className="messaging-sr-only">HWPX 파일 첨부</h4>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {available ? <><label htmlFor={`${id}-file`}>첨부할 HWPX 파일<input id={`${id}-file`} type="file" accept=".hwpx" aria-describedby={`${id}-policy`} disabled={disabled || busy || Boolean(pending) || files.length >= readiness.policy!.maxFiles} onChange={event => { select(event.target.files?.[0]); event.currentTarget.value = '' }} /></label><p id={`${id}-policy`} className="messaging-muted">HWPX · 파일당 {(readiness.policy!.maxFileBytes / 1024 / 1024).toLocaleString()}MB 이하 · 최대 {readiness.policy!.maxFiles}개. 기본 형식만 확인합니다.</p></> : <p className="messaging-muted">메신저 전용 파일 보관 연결을 준비하고 있습니다. 파일 첨부 없이 메시지를 보낼 수 있습니다.</p>}
+    {available ? <div className="messaging-attachment-control">
+      <label htmlFor={`${id}-file`}>
+        <span aria-hidden="true">＋ HWPX 첨부</span>
+        <input id={`${id}-file`} type="file" accept=".hwpx" aria-label="첨부할 HWPX 파일" aria-describedby={`${id}-policy`}
+          disabled={disabled || busy || Boolean(pending) || files.length >= available.maxFiles}
+          onChange={event => { select(event.target.files?.[0]); event.currentTarget.value = '' }} />
+      </label>
+      <p id={`${id}-policy`} className="messaging-muted">
+        파일당 {(available.maxFileBytes / 1024 / 1024).toLocaleString()}MB 이하 · 최대 {available.maxFiles}개
+        <span>기본 형식만 확인합니다.</span>
+      </p>
+    </div> : <p className="messaging-muted">현재 파일 첨부 없이 메시지를 보낼 수 있습니다.</p>}
     {enabled && !available && <button type="button" disabled={busy} onClick={() => setAttempt(value => value + 1)}>첨부 연결 다시 확인</button>}
     {pending && <div className="messaging-status messaging-recovery"><p>{pending.file.name} 파일의 결과를 확인해야 합니다. 입력과 파일 원본은 현재 탭에만 보관됩니다. 연결 준비 전에는 이미 접수된 파일 상태만 조회합니다.</p><button type="button" disabled={busy || disabled} onClick={() => void upload(pending, true)}>{busy ? '파일 확인 중…' : '같은 파일 확인 계속하기'}</button></div>}
     {files.length > 0 && <ul>{files.map(file => <li key={file.id}><span>{file.name} · {file.bytes.toLocaleString()}바이트</span> <button type="button" disabled={disabled || busy || Boolean(pending)} onClick={() => onChange(files.filter(item => item.id !== file.id))} aria-label={`${file.name} 첨부에서 제외`}>제외</button></li>)}</ul>}

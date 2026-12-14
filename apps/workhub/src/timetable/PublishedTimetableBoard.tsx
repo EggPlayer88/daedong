@@ -94,12 +94,12 @@ export function PublishedTimetableBoard({ view, memberId, date, initialDate, loc
     return <button type="button" key={lesson.id} aria-label={label} title={label} disabled={selectionLocked} className={'ttboard-lesson ' + (lesson.state === 'cancelled' ? 'ttboard-cancelled' : '')} aria-pressed={selectedId === lesson.id} aria-controls={selectedId === lesson.id ? id + '-detail' : undefined} onClick={event => { selectionButton.current = event.currentTarget; if (selectedId === lesson.id) { focusSelection.current = false; detailRef.current?.focus() } else { focusSelection.current = true; setSelectedId(lesson.id) } }}>
       <strong>{lesson.label}</strong><span>{lesson.groupNames.join(' · ')}</span>
       {(!compact || !teacher || lesson.teachers.length > 1) && <span className="ttboard-lesson-teachers">{names}</span>}
-      {!compact && <small>{time}</small>}
+      {!compact && <small>{mode === 'day' && position.date === position.endDate ? `${position.start}–${position.end}` : time}</small>}
       {compact && position.endDate !== position.date && <small className="ttboard-cross-day">{position.endDate} 종료</small>}
       {lesson.state !== 'scheduled' && <span className="ttboard-status">{lesson.state === 'performed' ? '진행 완료' : '취소'}</span>}
     </button>
   }
-  return <section className="ttboard" aria-labelledby={id + '-title'}><style>{styles}{usabilityStyles}{densityStyles}</style>
+  return <section className="ttboard" data-view={mode} aria-labelledby={id + '-title'}><style>{styles}{usabilityStyles}{densityStyles}</style>
     <div className="ttboard-heading ttboard-main-heading"><div className="ttboard-current-target"><h3 ref={headingRef} tabIndex={-1} id={id + '-title'}>학교가 확정한 수업</h3><p>{group ? groupLabels.get(group) ?? '선택한 학급' : teacher === memberId ? '내 시간표' : teacher ? teacherLabels.get(teacher) ?? '선택한 교사' : '허용된 전체 수업'}</p></div>
       <div className="ttboard-navigation"><button type="button" className="secondary" disabled={locked} onClick={() => changeDate(timetableDateOffset(selectedDate, mode === 'week' ? -7 : -1))}>이전 {mode === 'week' ? '주' : '날'}</button><strong>{mode === 'week' ? weekStart + ' ~ ' + weekDays[6] : selectedDate}</strong><button type="button" className="secondary" disabled={locked} onClick={() => changeDate(timetableDateOffset(selectedDate, mode === 'week' ? 7 : 1))}>다음 {mode === 'week' ? '주' : '날'}</button><button type="button" className="secondary" disabled={locked} onClick={() => changeDate(date)}>오늘</button></div>
       <div className="ttboard-mode" aria-label="시간표 보기 방식"><button type="button" className="secondary" aria-pressed={mode === 'week'} onClick={() => chooseMode('week')}>주간표</button><button type="button" className="secondary" aria-pressed={mode === 'day'} onClick={() => chooseMode('day')}>하루 목록</button></div></div>

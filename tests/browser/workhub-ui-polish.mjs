@@ -55,6 +55,22 @@ async function fits() { assert(await page.evaluate(() => document.documentElemen
 async function check(name, action) { await action(); results.push(name); console.log('  ✓ ' + name) }
 try {
   await start()
+  await check('수업 7건인 노트북에서 일정과 할 일도 첫 화면에 보이고 원본 수업은 모두 펼칠 수 있다',async()=>{
+    await page.setViewportSize({width:1366,height:768})
+    const agenda=page.locator('.home-timetable-section .ttagenda')
+    const more=agenda.getByRole('button',{name:'오늘 7건 펼치기'})
+    await more.waitFor()
+    assert.equal(await agenda.locator('li').count(),2)
+    for(const selector of ['.home-today','.home-work-column']){
+      const heading=await page.locator(selector).getByRole('heading').first().boundingBox()
+      assert(heading && heading.y>0 && heading.y+heading.height<768)
+    }
+    await more.click()
+    assert.equal(await agenda.locator('li').count(),7)
+    await agenda.getByRole('button',{name:'간단히 보기'}).click()
+    assert.deepEqual(await page.evaluate(()=>window.cross.writes),[])
+    await page.setViewportSize({width:1440,height:900})
+  })
   await check('빈 T1 수업 배열을 공개 수업 없음으로 오인하지 않고 편성부터 열며 공개 조회로 돌아온다', async () => {
     await clickWorkspaceMenu(page, '시간표')
     await page.getByRole('region', { name: '주간 시간표', exact: true }).getByRole('button', { name: /국어/ }).first().waitFor()
@@ -132,9 +148,9 @@ try {
     await ai().getByRole('button',{name:'AI 비서 닫기',exact:true}).click()
     await page.getByRole('heading',{name:'학교가 확정한 수업',exact:true}).waitFor()
   })
-  await check('AI 입력과 요청 버튼은 900px 데스크톱·844px 휴대폰의 첫 화면에 있고 자동 호출하지 않는다', async () => {
+  await check('AI 입력과 요청 버튼은 900px 데스크톱·844px 및 680px 휴대폰의 첫 화면에 있고 자동 호출하지 않는다', async () => {
     await clickWorkspaceMenu(page, 'AI 비서')
-    for (const viewport of [{width:1440,height:900}, {width:390,height:844}]) {
+    for (const viewport of [{width:1440,height:900}, {width:390,height:844}, {width:320,height:680}]) {
       await page.setViewportSize(viewport)
       const send = ai().getByRole('button', { name: 'AI에게 요청', exact: true })
       await send.waitFor()
@@ -142,7 +158,7 @@ try {
       assert(box.y >= 0 && box.y + box.height <= viewport.height, `요청 버튼이 첫 화면을 벗어남: ${JSON.stringify(box)}`)
       assert(await ai().locator('.assistant-compose').evaluate(el => Boolean(el.compareDocumentPosition(el.closest('.assistant-workspace').querySelector('.assistant-budget-disclosure')) & Node.DOCUMENT_POSITION_FOLLOWING)))
       await ai().getByLabel('질문 또는 부탁할 일', { exact: true }).fill('자동으로 보내지 않는 보관 질문')
-      await screenshot(viewport.width > 720 ? '03-ai-desktop' : '04-ai-mobile')
+      await screenshot(viewport.width > 720 ? '03-ai-desktop' : '04-ai-mobile-' + viewport.width)
       await fits()
     }
     assert.deepEqual(await page.evaluate(() => window.cross.aiCalls), [])
@@ -168,6 +184,18 @@ try {
     assert.equal(await page.getByRole('button',{name:/AI 추천/}).count(),0)
     assert.equal(await page.getByRole('heading',{level:1}).count(),1)
     await screenshot('05-participant-timetable'); await fits()
+    for (const size of [{width:390,height:844}, {width:320,height:680}]) {
+      await page.setViewportSize(size)
+      await page.locator('.ws-context').waitFor({state:'hidden'})
+      assert(await nav().getByRole('button',{name:'메시지',exact:true}).isVisible())
+      const day=page.locator('.ttboard-days')
+      const first=await day.getByRole('button',{name:/국어 1회.*1학년 1반.*09:00/}).first().boundingBox()
+      const bottom=await nav().boundingBox()
+      assert(first && bottom && first.y>=0 && first.y+first.height < bottom.y, JSON.stringify({size,first,bottom}))
+      assert.equal(await day.locator('.ttboard-lesson').count(),7)
+      await fits()
+    }
+    await page.setViewportSize({width:1440,height:900})
   })
   await check('시험 교사 메시지 작성 중에는 새 셸의 다른 메뉴도 잠기고 취소 후에만 풀린다', async () => {
     await nav().getByRole('button',{name:'메시지',exact:true}).click()

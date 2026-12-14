@@ -1,5 +1,5 @@
 import { parseFirstDraftSentence } from './first-draft-sentence'
-import { assistantDataPrefix, assistantRequestEnding } from './request-expression'
+import { assistantDataPrefix, assistantRequestEnding, draftLabel, draftNoun, embeddedDraftLabel, messageNoun, requestSoftener } from './request-expression'
 import { validCollectionComposeText } from '../collections/compose-text'
 import { COLLECTION_TEXT_LIMITS } from '../collections/text-limits'
 
@@ -13,15 +13,14 @@ export type DraftResult = DirectDraftCommand | { kind: 'clarify'; message: strin
 const clarify = (message: string): DraftResult => ({ kind: 'clarify', message })
 const oneDraft = '초안 한 건의 내용만 적어 주세요. 대상 선택과 발송·공개는 원래 화면에서 확인해 주세요.'
 const collectionHint = '수합 제목을 첫 줄에 적어 주세요. 안내를 덧붙이려면 다음 줄을 “안내:”로 시작해 주세요.'
-const label = /^(메시지|(?:자료\s*)?수합)\s*초안\s*[:：]([\s\S]*)$/
-const natural = new RegExp(String.raw`^([\s\S]+?)\s*이?라는\s*(내용|제목)으로\s*(메시지|(?:자료\s*)?수합)\s*초안(?:을|를)?\s*(?:만들어|작성해|써)\s*${assistantRequestEnding}[.!?。！？]*$`)
-const draftName = /(?:메시지|(?:자료\s*)?수합)\s*초안/
+const natural = new RegExp(String.raw`^([\s\S]+?)\s*이?라는\s*(내용|제목)으로\s*(${draftNoun})\s*초안(?:을|를)?\s*${requestSoftener}(?:만들어|작성해|써)\s*${assistantRequestEnding}[.!?。！？]*$`)
+const draftName = new RegExp(draftNoun + '\\s*초안')
 const commandQuestion = /(?:라고|라는)\s*(?:(?:입력하면|말하면|하면)\s*(?:어떻게|무슨|무엇|뭐|어떤|어디|되나)|(?:표현|명령어|뜻)(?:이|은|는|가)?\s*(?:무엇|뭐|맞|괜찮|자연스러|적절))[^\r\n]*(?:[?？]|돼(?:요)?|되나요|될까요|인가요|하나요|있나요)[.。]*$/
 const recipient = /^(?:(?:모든|전체|전)\s*(?:교사|선생님)?(?:들)?|전원|.+?(?:선생님|부장님|교사))\s*(?:에게|한테|께)/
-const externalAction = /(?:보내|발송해|전송해|게시해|공개해|배포해|제출해|저장해)\s*(?:줘|주세요|주십시오|줄래요?)[\s.!?。！？]*$/
-const sendOrPublish = /(?:전송해|발송해|게시해|공개해|자동\s*(?:으로\s*)?제출해|보내\s*줘|(?:메시지|초안)(?:을|를)?\s*보내)\s*(?:줘|주세요|주십시오|줄래요?)?[\s.!?。！？]*$/
+const externalAction = new RegExp(String.raw`(?:보내|발송해|전송해|게시해|공개해|배포해|제출해|저장해)\s*${assistantRequestEnding}[\s.!?。！？]*$`)
+const sendOrPublish = new RegExp(String.raw`(?:전송해|발송해|게시해|공개해|자동\s*(?:으로\s*)?제출해|보내\s*줘|(?:${messageNoun}|초안)(?:을|를)?\s*보내)\s*${assistantRequestEnding}?[\s.!?。！？]*$`)
 const compound = /[;；]|(?:만들고|작성하고|발송하고|전송하고|게시하고|공개하고|보내고|만들어\s*주고|작성해\s*주고)|(?:그리고|그다음|이어서)\s*.*(?:해|보내|만들어|열어)\s*(?:줘|주세요)/
-const additionalCommand = /(?:메시지\s*초안|(?:자료\s*)?수합\s*초안|일정\s*초안|할\s*일\s*(?:추가|등록)|검색|찾기)\s*[:：]/
+const additionalCommand = /(?:할\s*일\s*(?:추가|등록)|검색|찾기)\s*[:：]/
 const quoteEnds: Record<string, string> = { '"': '"', "'": "'", '“': '”', '‘': '’' }
 const extraField = /^[ \t]*(?:대상(?:자)?|수신자|받는\s*사람|기한|마감(?:일)?|첨부(?:\s*파일)?|공개\s*범위)\s*[:：]/m
 
@@ -29,14 +28,14 @@ const extraField = /^[ \t]*(?:대상(?:자)?|수신자|받는\s*사람|기한|�
 export function parseDraftCommand(prompt: string, basisDate: string): DraftResult | null {
   const text = prompt.trim().replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
   // 다른 업무의 콜론 뒤 데이터가 메시지·수합 부탁으로 끝나도 초안 명령으로 가로채지 않는다.
-  if (assistantDataPrefix.test(text) && !label.test(text)) return null
+  if (assistantDataPrefix.test(text) && !draftLabel.test(text)) return null
   if (/^(?:예시\s*[:：]|예를\s*들어|(?:학생\s*기록|참고\s*자료|AI\s*답변)\s*[:：])/.test(text))
     return null
 
   const first = parseFirstDraftSentence(text, prompt, basisDate)
   if (first) return first
   if (!draftName.test(text)) return null
-  const prefix = text.match(label), request = text.match(natural)
+  const prefix = text.match(draftLabel), request = text.match(natural)
   // 따옴표로 둘러싼 요청이나 설명 문장에서 일부만 실행하지 않는다.
   if (!prefix && !request) {
     if (!/^["'“‘\x60]/.test(text) && externalAction.test(text) && !/(?:않|아니라|지\s*마|지\s*말)/.test(text))
@@ -44,7 +43,7 @@ export function parseDraftCommand(prompt: string, basisDate: string): DraftResul
     return null
   }
   const name = prefix?.[1] ?? request![3]
-  const isMessage = name === '메시지'
+  const isMessage = !name.endsWith('수합')
   if (request && request[2] !== (isMessage ? '내용' : '제목')) return null
   let raw = (prefix?.[2] ?? request![1]).trim()
   if (request && quoteEnds[raw[0]]) {
@@ -53,7 +52,7 @@ export function parseDraftCommand(prompt: string, basisDate: string): DraftResul
   }
   // 내용 자체의 종결 문장부호와 줄바꿈은 보존한다. 두 번째 명령·대상 지시는 접수하지 않는다.
   if (compound.test(raw) || sendOrPublish.test(raw) || recipient.test(raw) ||
-      extraField.test(raw) || additionalCommand.test(raw))
+      extraField.test(raw) || embeddedDraftLabel.test(raw) || additionalCommand.test(raw))
     return clarify(oneDraft)
   // 콜론 표기를 인용해 사용법을 묻는 바깥 질문만 제외한다. 초안 안의 ‘사용법’, ‘하지 말고’는 본문이다.
   if (prefix && commandQuestion.test(raw)) return null

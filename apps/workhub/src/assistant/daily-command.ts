@@ -1,20 +1,23 @@
 import { resolveAssistantDueDate } from './task-change-command'
 import { draftDateWords } from './draft-date'
-import { assistantRequestEnding } from './request-expression'
+import { assistantRequestEnding, requestSoftener } from './request-expression'
 
-const datedLessons = new RegExp('^(?:내\\s+)?(' + draftDateWords.source + ')(?:의)?\\s*(?:(?:내|나의)\\s*)?(?:수업\\s*)?시간표(?:은|는|을|를)?\\s*(?:(?:보여|알려|확인해|열어)\\s*' + assistantRequestEnding + '|뭐야|뭐예요|뭔가요)$', 'u')
+const end = requestSoftener + '(?:보여|알려|확인해|요약해|열어)\\s*' + assistantRequestEnding
+const what = '(?:뭐야|뭐예요|뭔가요)'
+const whatsOn = '(?:뭐(?:가)?\\s*있(?:어요?|나요)|어떤\\s*게\\s*있(?:어요?|나요))'
+const datedLessons = new RegExp(String.raw`^(?:내\s+)?(${draftDateWords.source})(?:의)?\s*(?:(?:내|나의)\s*)?(?:수업\s*시간표|시간표|수업)(?:은|는|을|를|이|가)?\s*(?:${end}|${what}|${whatsOn})$`, 'u')
+const dayQuestion = new RegExp(String.raw`^오늘(?:은)?\s*(?:내가\s*)?(?:(?:해야\s*)?할\s*일(?:이|은)?\s*(?:${whatsOn}|${what})|(?:뭐|뭘)\s*해야\s*(?:해요?|하나요|되나요|돼요?))$`)
 
 export interface DailyCommand { kind: 'daily'; view: 'overview' | 'meals' | 'notifications' | 'lessons'; date: string }
 type Clarification = { kind: 'clarify'; message: string }
 
 // 학교 원본을 조회하는 입구만 정한다. 일반 조언이나 조회 문장 속 실행 요청을 처리하지 않는다.
 export function parseDailyCommand(text: string, basisDate: string): DailyCommand | Clarification | null {
-  const end = '(?:보여|알려|확인해|요약해|열어)\\s*(?:줘|주세요|줄래|줄래요|주십시오|주시겠어요)'
-  const overview = new RegExp(`^(?:오늘(?:의)?\\s*)?(?:내(?:가)?\\s*)?(?:할\\s*일(?:과\\s*일정)?|일정과\\s*할\\s*일|업무|확인할\\s*일|홈)(?:\\s*(?:요약|현황))?\\s*(?:을|를)?\\s*${end}$`)
+  const overview = new RegExp(`^(?:오늘(?:의)?\\s*)?(?:내(?:가)?\\s*)?(?:(?:해야\\s*)?할\\s*일(?:과\\s*일정)?|일정과\\s*할\\s*일|업무|확인할\\s*일|홈)(?:\\s*(?:요약|현황))?\\s*(?:을|를)?\\s*${end}$`)
   const notification = new RegExp(`^(?:내\\s*)?(?:업무\\s*)?알림(?:\\s*(?:목록|현황))?\\s*(?:을|를)?\\s*${end}$`)
   if (notification.test(text)) return { kind: 'daily', view: 'notifications', date: basisDate }
   // '할 일 보여줘'는 기존 전체 할 일 메뉴로 남기고 '오늘/요약/현황'이 있을 때 요약으로 구별한다.
-  if (overview.test(text) && /오늘|요약|현황|확인할/.test(text)) return { kind: 'daily', view: 'overview', date: basisDate }
+  if (dayQuestion.test(text) || (overview.test(text) && /오늘|요약|현황|확인할/.test(text))) return { kind: 'daily', view: 'overview', date: basisDate }
   const lessons = text.match(datedLessons)
     ?? text.match(new RegExp(`^(.*?)\\s*(?:내|나의)\\s*(?:수업\\s*)?시간표(?:은|는|을|를)?\\s*${end}$`))
     ?? text.match(new RegExp(`^(.*?)\\s*(?:내|나의)\\s*수업(?:\\s*(?:일정|목록))?(?:은|는|을|를)?\\s*${end}$`))
@@ -24,7 +27,7 @@ export function parseDailyCommand(text: string, basisDate: string): DailyCommand
     return date ? { kind: 'daily', view: 'lessons', date }
       : { kind: 'clarify', message: '수업 날짜를 오늘·내일·다음 주 화요일 또는 YYYY-MM-DD로 알려 주세요.' }
   }
-  const meal = text.match(new RegExp(`^(.*?)\\s*급식(?:\\s*(?:메뉴|식단))?(?:은|는|을|를)?\\s*(?:${end}|뭐야|뭐예요|뭔가요)$`))
+  const meal = text.match(new RegExp(String.raw`^(.*?)\s*(?:급식(?:\s*(?:메뉴|식단))?|점심\s*(?:메뉴|급식))(?:은|는|을|를|이|가)?\s*(?:${end}|${what}|뭐(?:가)?\s*나(?:와요?|오나요))$`))
   if (!meal) return null
   const token = meal[1].trim().replace(/의$/, '').trim()
   const date = resolveAssistantDueDate(token || '오늘', basisDate)

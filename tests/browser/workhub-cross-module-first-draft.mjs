@@ -11,6 +11,60 @@ export async function checkFirstDraftSentence({ page, test, request, noSideEffec
   async function reply(text) { await box().fill(text); await button('초안 정보 이어 입력').click() }
   const tomorrow = async () => page.evaluate(() => new Date(Date.parse(window.cross.basisDate + 'T00:00:00Z') + 86400000).toISOString().slice(0,10))
 
+  await test('출장을 먼저 말한 교환 부탁은 날짜·교시·사유를 남기고 수업 선택까지만 연다', async () => {
+    const date = await tomorrow()
+    await request('내일 출장이라 3교시 수업 좀 바꿔 줄 수 있어요?', '업무 시작')
+    await page.getByRole('heading', { name: '교환 요청·승인', exact: true }).waitFor()
+    const hint = page.locator('.assistant-timetable-hint')
+    assert.ok((await hint.innerText()).includes(date + ' · 3교시 · 출장'))
+    await page.waitForFunction(day => window.cross.calls.some(({ name, args }) =>
+      name === 'workhub_timetable_operations_get' && args.p_from <= day && day < args.p_until), date)
+    await button('대화 보기').click()
+    await box().waitFor()
+    await button('작성하던 업무 보기').click()
+    assert.ok((await hint.innerText()).includes(date + ' · 3교시 · 출장'))
+    await noSideEffects()
+  })
+  await test('보내 달라는 부탁도 수신자 후보부터 확인하고 인용문 속 조건·줄바꿈을 그대로 옮긴다', async () => {
+    const body = '내일 비가 오면 교실에서 만나요.\n자료는 오후 3시까지 부탁드립니다.'
+    await request('이민준 선생님께 “' + body + '”라고 메시지 보내 주세요', '메시지 초안 확인')
+    await candidate(/이민준.*선택/).waitFor()
+    assert.match(await region('작성 중인 메시지').innerText(), /받는 사람 · 0명/)
+    assert.equal(await button('첨부·최종 검토로 계속').isDisabled(), true)
+    await noSideEffects()
+    await candidate(/이민준.*선택/).click()
+    await goForm('전달받은 메시지 초안 사용')
+    const editor = form('새 메시지 작성')
+    assert.equal(await editor.getByLabel('메시지', { exact: true }).inputValue(), body)
+    assert.equal(await editor.getByRole('checkbox', { name: /이민준.*교무부/, checked: true }).count(), 1)
+    await noSideEffects()
+  })
+  await test('수합 부탁 한 문장으로 제목·제출일을 유지하고 직접 고른 교사만 초안에 넣는다', async () => {
+    const date = await tomorrow()
+    await request('김서진 선생님께 내일까지 평가 계획서를 수합 부탁해요', '수합 초안 확인')
+    await candidate(/김서진.*선택/).waitFor()
+    const card = region('작성 중인 수합')
+    assert.match(await card.innerText(), /제출 대상 · 0명/)
+    assert.equal(await card.locator('time').getAttribute('datetime'), date)
+    await candidate(/김서진.*선택/).click()
+    await goForm('수합 초안 사용')
+    const editor = form('수합 초안 작성')
+    assert.equal(await editor.getByLabel('수합 제목', { exact: true }).inputValue(), '평가 계획서')
+    assert.equal(await editor.getByLabel('제출 기한', { exact: true }).inputValue(), date)
+    assert.equal(await editor.getByLabel('책임 교사 1', { exact: true }).inputValue(), 'gaon-seojin')
+    assert.equal(await editor.getByLabel('책임 교사 2', { exact: true }).count(), 0)
+    await noSideEffects()
+  })
+  await test('조건이 인용 밖에 있으면 본문이나 수신자로 오인하지 않고 부탁 원문을 남긴다', async () => {
+    const prompt = '내일 비가 오면 이민준 선생님께 “교실에서 만나요.”라고 메시지 보내 주세요'
+    await request(prompt, '요청 확인')
+    await page.getByText(/지금 할 업무 한 건만 적어 주세요/).waitFor()
+    assert.equal(await box().inputValue(), prompt)
+    assert.equal(await results().count(), 0)
+    assert.equal(await region('작성 중인 메시지').count(), 0)
+    await noSideEffects()
+  })
+
   await test('첫 메시지 문장의 이름을 한 번만 말하고 동명이인을 직접 고른 뒤 여러 줄 본문을 확인한다', async () => {
     await page.evaluate(() => {window.cross.namesake=true;window.cross.budgetExhausted=true})
     const body='내일까지 자료 확인 부탁드립니다.\n김서진에게 보낼 자료도 확인해 주세요.'

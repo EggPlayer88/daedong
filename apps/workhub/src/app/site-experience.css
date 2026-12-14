@@ -82,3 +82,35 @@
  .ws-shell .ws-sheet-menus{grid-template-columns:1fr}.ws-shell .ws-service-dialog{max-height:88dvh}.ws-service-dialog>header,.ws-service-body{padding:20px}
 }
 @media(prefers-reduced-motion:no-preference){.ws-shell :is(.ws-menu-button,.ws-more-button,.primary,.secondary){transition:background-color .15s ease,border-color .15s ease}}
+
+/* 모바일 참여 화면에서는 하단 이동 메뉴와 중복된 도구 줄을 비운다. */
+.ws-shell .ws-context[hidden]{display:none}
+.ws-shell .ws-locked{margin:0;padding:8px clamp(16px,3vw,36px);line-height:1.55}
+.ws-shell.ws-participant .participant-workspace>.page-header{display:flex;justify-content:flex-start;align-items:center;text-align:left;margin:0 0 16px}
+.ws-shell.ws-participant .participant-workspace>.page-header h1{margin:0;line-height:1.3;letter-spacing:-.035em}
+.ws-shell .participant-timetable-mode{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--ui-surface-muted);width:fit-content;max-width:100%;margin-bottom:14px}
+.ws-shell .participant-timetable-mode button{min-height:44px;min-width:0;flex:1 1 auto;padding:8px 14px;border:0;border-radius:10px;background:transparent;color:var(--ui-muted);font:inherit;font-weight:600;font-size:var(--ui-small-size);overflow-wrap:anywhere;cursor:pointer}
+.ws-shell .participant-timetable-mode [aria-pressed=true]{background:var(--ui-surface);color:var(--ui-accent);box-shadow:0 1px 4px #17284917}
+.ws-shell .participant-timetable-mode button:disabled{opacity:.65;cursor:default}
+@media(max-width:720px){
+ .ws-shell.ws-participant .ws-content>.participant-workspace{padding-top:16px}
+ .ws-shell.ws-participant .participant-workspace>.page-header .eyebrow{display:none}
+ .ws-shell .participant-timetable-mode{width:100%}
+ .ws-shell .participant-timetable-mode button{padding-inline:6px}
+ .ws-shell .ws-ai-heading{padding-block:9px}
+ .ws-shell .ws-ai-context{padding:7px 16px;gap:4px 8px}
+ .ws-shell .ws-ai-context>span{display:none}
+ .ws-shell .ws-ai-context>small{width:auto;flex:1 1 auto;font-size:12px}
+}
+.ws-shell.ws-participant .participant-workspace>.page-header>div{width:100%;text-align:left}
+.ws-shell .timetable-operations .ttops-tabs button{word-break:keep-all;overflow-wrap:anywhere}
+@media(max-width:480px){
+ .ws-shell .timetable-operations .ttops-tabs .ttops-refresh{padding-inline:6px}
+}
+@media(max-width:380px){
+ .ws-shell.ws-participant .ws-content[data-page=timetable]>.participant-workspace{padding-top:10px}
+ .ws-shell.ws-participant .ws-content[data-page=timetable]>.participant-workspace>.page-header{margin-bottom:8px}
+ .ws-shell .participant-timetable-mode{margin-bottom:8px}
+ .ws-shell .participant-workspace .timetable-operations .ttops-navigation{margin-block:6px}
+ .ws-shell .participant-workspace .timetable-operations .ttops-tabs button{line-height:1.45;padding-block:6px;min-height:44px}
+}

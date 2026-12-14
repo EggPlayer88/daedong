@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { type MessageDraft } from './composer'
 import { MessagePreview } from './MessagePreview'
 import { SentDeliveryPanel } from './SentDeliveryPanel'
@@ -27,6 +28,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     chosenRecipients,
     checkingDraftRecipients,
     dismissAiDraft,
+    composerHeading,
     composerInput,
     composing,
     conflict,
@@ -111,6 +113,18 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     waitingOpen,
   } = model
   const assistant = model.presentation === 'assistant'
+  const groupTitle = useRef<HTMLInputElement>(null)
+  const writing = usable && composing && !folded && !draft.thread && !pending
+  const findTeachers = () => {
+    if (locked || loadingRecipients) return
+    setRecipientSearch(recipientQuery)
+    setRecipientRefresh((value) => value + 1)
+  }
+  const focusBody = () => {
+    const next = draft.mode === 'group' && !draft.title.trim() ? groupTitle : composerInput
+    next.current?.focus({ preventScroll: true })
+    requestAnimationFrame(() => next.current?.scrollIntoView({ block: 'nearest' }))
+  }
   const readDisabled = locked || !canRead || loadingMessages || Boolean(messageError)
   const markThroughOpened = () => {
     if (selected && !readDisabled) mark({ kind: 'read_thread', threadId: selected.id, throughSequence: selectedSequence })
@@ -136,8 +150,16 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               aria-label={draft.thread ? '답장 작성' : '새 메시지 작성'}
             >
               <header className="wh-compose-heading">
-                <h3>{draft.thread ? '답장 작성' : '새 메시지 작성'}</h3>
+                <h3 tabIndex={-1} ref={composerHeading}>{draft.thread ? '답장 작성' : '새 메시지 작성'}</h3>
+                {!pending && !preview && (
+                  <button className="messaging-close-compose" type="button" disabled={busy || fileLocked} onClick={closeComposer}>
+                    {discardConfirm ? '작성한 입력 버리고 닫기' : '작성 닫기'}
+                  </button>
+                )}
               </header>
+              {discardConfirm && (
+                <p role="status">닫기를 한 번 더 누르면 아직 보내지 않은 입력을 버립니다.</p>
+              )}
               {conflict && (
                 <div className="messaging-status" role="alert">
                   <p>
@@ -162,11 +184,11 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   <MessageRecipientPicker key={draft.thread?.id ?? draft.composeId ?? 'new'}
                     people={selectedPeople} peers={recipientPeers} disabled={locked}
                     mode={draft.thread ? draft.thread.kind === 'group' ? 'group' : 'reply' : draft.mode}
-                    forceOpen={conflict} readOnly={Boolean(draft.thread)}>
-                  {!draft.thread && (
+                    forceOpen={conflict} readOnly={Boolean(draft.thread)} onSelected={focusBody}>
+                  {finish => !draft.thread && (
                     <>
                       <label htmlFor={`${id}-mode`}>
-                        보내는 방식
+                        <span className="messaging-sr-only">보내는 방식</span>
                         <select
                           id={`${id}-mode`}
                           value={draft.mode}
@@ -188,21 +210,25 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                       </label>
                       <div className="messaging-filters">
                         <label htmlFor={`${id}-recipient-search`}>
-                          교사 이름·부서 검색
+                          <span className="messaging-sr-only">교사 이름·부서 검색</span>
                           <input
                             id={`${id}-recipient-search`}
+                            placeholder="교사 이름·부서"
+                            enterKeyHint="search"
                             value={recipientQuery}
                             onChange={(event) => setRecipientQuery(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                              event.preventDefault()
+                              findTeachers()
+                            }}
                             maxLength={200}
                           />
                         </label>
                         <button
                           type="button"
                           disabled={loadingRecipients}
-                          onClick={() => {
-                            setRecipientSearch(recipientQuery)
-                            setRecipientRefresh((value) => value + 1)
-                          }}
+                          onClick={findTeachers}
                         >
                           교사 찾기
                         </button>
@@ -225,7 +251,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                                   draft.mode !== 'direct' &&
                                   draft.recipients.length >= (readiness?.limits?.recipients ?? 0)
                                 }
-                                onChange={() => chooseRecipient(recipient)}
+                                onChange={(event) => {
+                                  chooseRecipient(recipient)
+                                  if (draft.mode === 'direct' && event.currentTarget.checked) finish()
+                                }}
                               />
                               <span>{recipientLabel(recipient, recipientPeers)}</span>
                             </label>
@@ -273,6 +302,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                       대화 제목
                       <input
                         id={`${id}-title`}
+                        ref={groupTitle}
                         value={draft.title}
                         maxLength={readiness?.limits?.titleCharacters}
                         required
@@ -287,12 +317,16 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   <fieldset disabled={locked} className="messaging-body-fields">
                     <legend className="messaging-sr-only">메시지 내용</legend>
                     <div>
-                      <label htmlFor={`${id}-body`}>메시지</label>
+                      <div className="wh-compose-label">
+                        <label htmlFor={`${id}-body`}>메시지</label>
+                        <span id={`${id}-count`}>{Array.from(draft.body).length.toLocaleString()} / {readiness?.limits?.bodyCharacters.toLocaleString()}자</span>
+                      </div>
                       <textarea
                         id={`${id}-body`}
+                        aria-describedby={`${id}-count`}
                         ref={composerInput}
                         placeholder="전달할 내용을 적어 주세요."
-                        rows={6}
+                        rows={4}
                         value={draft.body}
                         maxLength={readiness?.limits?.bodyCharacters}
                         required={!draft.attachments.length}
@@ -301,10 +335,6 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         }
                       />
                     </div>
-                    <p className="messaging-muted">
-                      {Array.from(draft.body).length.toLocaleString()} /{' '}
-                      {readiness?.limits?.bodyCharacters.toLocaleString()}자
-                    </p>
                   </fieldset>
                   <details className="messaging-attachment-editor" open={!assistant || fileLocked || draft.attachments.length > 0}>
                     <summary hidden={!assistant}>파일 첨부{draft.attachments.length > 0 ? ` · ${draft.attachments.length}개` : ''}</summary>
@@ -330,9 +360,6 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     >
                       받는 사람과 내용 확인
                     </button>
-                    <button type="button" disabled={busy || fileLocked} onClick={closeComposer}>
-                      {discardConfirm ? '작성한 입력 버리고 닫기' : '작성 닫기'}
-                    </button>
                     {dirty && (
                       <button type="button" disabled={busy} onClick={() => setFolded(true)}>
                         {assistant ? '입력 보관하고 접기' : '입력 접고 목록 보기'}
@@ -341,13 +368,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   </div>
                 </footer>
               )}
-              {discardConfirm && (
-                <p role="status">닫기를 한 번 더 누르면 아직 보내지 않은 입력을 버립니다.</p>
-              )}
             </form>
   ) : null
   return (
-    <section className="messaging-workspace" data-presentation={model.presentation} aria-labelledby={`${id}-heading`}>
+    <section className="messaging-workspace" data-presentation={model.presentation} data-writing={writing} aria-labelledby={`${id}-heading`}>
       <style>{messagingStyles + composerStyles + inboxStyles + assistantStyles + coherentStyles}</style>
       <header className="messaging-header ws-page-intro">
         <div>
@@ -356,7 +380,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           </h2>
 
         </div>
-        {!assistant && <button
+        {!assistant && !writing && <button
           type="button"
           className="messaging-primary"
           disabled={!usable || locked || dirty}
@@ -427,13 +451,17 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           </button>
         </div>
       )}
-      {pending && (
+      {pending && busy && (
+        <p className="messaging-status" role="status">
+          {pending.command.kind === 'start' || pending.command.kind === 'reply' ? '메시지 전송 결과 확인 중…' : '읽음 처리 결과 확인 중…'}
+        </p>
+      )}
+      {pending && !busy && (
         <section className="messaging-status messaging-recovery" aria-label="이전 메시지 요청 확인">
           <h3>이전 요청의 결과를 먼저 확인해 주세요</h3>
           <p>
-            같은 내용과 요청 번호로 다시 확인합니다. 확인 전에는 새 메시지 전송을 멈춥니다. 보관
-            정보는 현재 탭에만 남습니다. 연결 준비를 확인하지 못한 경우에는 기존 접수증만
-            조회합니다.
+            이 탭에 보관한 같은 내용과 요청 번호로 확인합니다. 확인 전까지 새 전송은 잠깁니다.
+            {!usable && ' 연결이 준비되지 않아 기존 접수증만 조회합니다.'}
           </p>
           <div className="messaging-actions">
             <button
@@ -463,6 +491,26 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
       )}
       {usable && (
         <>
+          {!replyAtConversation && composer}
+          {composing && folded && !pending && (
+            <div className="messaging-status">
+              <p>작성 중인 메시지를 현재 탭에 보관했습니다.</p>
+              <button type="button" onClick={() => setFolded(false)}>
+                작성 계속하기
+              </button>
+            </div>
+          )}
+          {preview && (
+            <MessagePreview
+              attempt={preview}
+              busy={busy}
+              onConfirm={() => void send(preview)}
+              onEdit={() => {
+                setPreview(null)
+                requestAnimationFrame(() => composerInput.current?.focus())
+              }}
+            />
+          )}
           {delivered && !checking && (
             <SentDeliveryPanel
               key={delivered.receipt.requestKey}
@@ -485,23 +533,6 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               업무 알림
             </button>
           </div>}
-          {!replyAtConversation && composer}
-          {composing && folded && !pending && (
-            <div className="messaging-status">
-              <p>작성 중인 메시지를 현재 탭에 보관했습니다.</p>
-              <button type="button" onClick={() => setFolded(false)}>
-                작성 계속하기
-              </button>
-            </div>
-          )}
-          {preview && (
-            <MessagePreview
-              attempt={preview}
-              busy={busy}
-              onConfirm={() => void send(preview)}
-              onEdit={() => setPreview(null)}
-            />
-          )}
           {assistant && tab === 'messages' && !composing && !pending && !delivered && !composeRequest && !openedId && <button type="button" className="messaging-primary" onClick={() => start()}>메시지 작성</button>}
           {(!assistant || openedId || tab === 'inbox' || showThreadList) && (tab === 'messages' ? (
             <div className="messaging-grid">

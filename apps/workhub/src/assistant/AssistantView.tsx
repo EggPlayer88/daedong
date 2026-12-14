@@ -127,7 +127,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
       <div className="assistant-scope-bar">
         <p className="assistant-scope-current">
           <WorkspaceIcon name="school" />
-          <span>자료 범위 · <strong>{session.mode === 'school' ? '학교 공통 자료' : '내가 볼 수 있는 자료와 업무'}</strong></span>
+          <span><span className="assistant-scope-prefix">자료 범위 · </span><strong>{session.mode === 'school' ? '학교 공통 자료' : '내가 볼 수 있는 자료와 업무'}</strong></span>
         </p>
         <details className="assistant-scope-settings">
           <summary>자료 범위 변경</summary>
@@ -468,10 +468,11 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           {workspaceResult && enabled && <WorkspaceCommandResult {...workspaceResult}
             disabled={!workspaceEditable || Boolean(session.prompt.trim())}
             onDismiss={dismissTaskMatches} onOpen={openWorkspaceItem} />}
-          {calendarFollowup && <CalendarFollowupCard command={calendarFollowup} disabled={!workspaceEditable} onCancel={cancelCalendar} />}
+          {calendarFollowup && <CalendarFollowupCard command={calendarFollowup} date={date}
+            disabled={!canSubmit} pendingInput={Boolean(session.prompt)} onAnswer={ask} onCancel={cancelCalendar} />}
           {draftFollowup && <DraftFollowupCard inConversation={workspaceActions?.deliveryInConversation} draft={draftFollowup} result={draftPeople}
             disabled={!workspaceEditable || draftSearching} searching={draftSearching}
-            pendingInput={Boolean(session.prompt.trim())} onSelect={selectDraftPerson}
+            pendingInput={Boolean(session.prompt.trim())} onDueDate={model.chooseDueDate} onSelect={selectDraftPerson}
             onRemove={removeDraftPerson} onDismiss={dismissDraftPeople} onRetry={retryDraftName} canRetry={!session.prompt.trim() || draftFollowup.pendingNames?.[0] === session.prompt} onCancel={cancelDraftFollowup}
             onOpen={openDraftForm} />}
           <form
@@ -527,14 +528,13 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               rows={3}
               aria-describedby={`${uid}-prompt-hint`}
               aria-invalid={Array.from(session.prompt).length > model.promptLimit}
-              placeholder={draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? (draftFollowup.command.kind === 'messageDraft' ? '예: 김민지 선생님 · 본문: 변경할 내용' : '예: 다음 주 금요일, 김민지 선생님 · 기한만 내일로') : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : '필요한 일이나 궁금한 점을 편하게 적어 주세요.'}
+              placeholder={draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? (draftFollowup.command.kind === 'messageDraft' ? '예: 김민지 선생님 · 본문: 변경할 내용' : '예: 다음 주 금요일, 김민지 선생님 · 기한만 내일로') : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : '질문이나 필요한 업무를 적어 주세요.'}
               disabled={busy || draftSearching || memoryLocked || Boolean(recovery.request) || Boolean(draft && session.taskReview) || model.workspaceOperation.locked}
               value={session.prompt}
               onChange={(event) => update({ ...latest.current, prompt: event.target.value })}
             />
             <span id={`${uid}-prompt-hint`} className="assistant-hint">
-              {Array.from(session.prompt).length} / {model.promptLimit}자 · 상담·건강
-              정보는 입력하지 마세요.
+              {Array.from(session.prompt).length} / {model.promptLimit}자 · 상담·건강 정보 입력 금지
             </span>
             {Array.from(session.prompt).length > model.promptLimit && (
               <p role="alert">

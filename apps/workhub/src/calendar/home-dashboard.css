@@ -127,3 +127,6 @@
 }
 @media(max-width:520px){.ws-shell .ui-home-main .home-dashboard-grid .wf-obligation{align-items:flex-start;flex-direction:column;gap:6px}}
 @media(max-width:380px){.ws-shell .ui-home-main .home-dashboard-grid>.home-dashboard-card,.ws-shell .ui-home-main .home-dashboard-grid>.home-upcoming{padding:16px}.ws-shell .ui-home-main .page-header{align-items:flex-start}.ws-shell .ui-home-main .page-header .button-row svg{display:none}.ws-shell .ui-home-main .home-calendar-heading{gap:0}.ws-shell .ui-home-main .home-event-card{gap:10px}}
+@media(max-width:540px){
+ .ws-shell .ui-home-main .home-overview-counts>div:only-child button{flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px}
+}
