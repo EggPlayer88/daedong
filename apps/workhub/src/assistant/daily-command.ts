@@ -1,4 +1,8 @@
 import { resolveAssistantDueDate } from './task-change-command'
+import { draftDateWords } from './draft-date'
+import { assistantRequestEnding } from './request-expression'
+
+const datedLessons = new RegExp('^(?:내\\s+)?(' + draftDateWords.source + ')(?:의)?\\s*(?:(?:내|나의)\\s*)?(?:수업\\s*)?시간표(?:은|는|을|를)?\\s*(?:(?:보여|알려|확인해|열어)\\s*' + assistantRequestEnding + '|뭐야|뭐예요|뭔가요)$', 'u')
 
 export interface DailyCommand { kind: 'daily'; view: 'overview' | 'meals' | 'notifications' | 'lessons'; date: string }
 type Clarification = { kind: 'clarify'; message: string }
@@ -11,7 +15,8 @@ export function parseDailyCommand(text: string, basisDate: string): DailyCommand
   if (notification.test(text)) return { kind: 'daily', view: 'notifications', date: basisDate }
   // '할 일 보여줘'는 기존 전체 할 일 메뉴로 남기고 '오늘/요약/현황'이 있을 때 요약으로 구별한다.
   if (overview.test(text) && /오늘|요약|현황|확인할/.test(text)) return { kind: 'daily', view: 'overview', date: basisDate }
-  const lessons = text.match(new RegExp(`^(.*?)\\s*(?:내|나의)\\s*(?:수업\\s*)?시간표(?:은|는|을|를)?\\s*${end}$`))
+  const lessons = text.match(datedLessons)
+    ?? text.match(new RegExp(`^(.*?)\\s*(?:내|나의)\\s*(?:수업\\s*)?시간표(?:은|는|을|를)?\\s*${end}$`))
     ?? text.match(new RegExp(`^(.*?)\\s*(?:내|나의)\\s*수업(?:\\s*(?:일정|목록))?(?:은|는|을|를)?\\s*${end}$`))
   if (lessons) {
     const token = lessons[1].trim().replace(/의$/, '').trim()

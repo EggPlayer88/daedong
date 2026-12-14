@@ -62,10 +62,14 @@ function draftValue(slot: string, value: unknown) {
   return jsonValue(rest)
 }
 
-export function createTabCheckpoint(ownerId: string, storage?: StoragePort, clock: () => number = Date.now) {
+export function createTabCheckpoint(ownerId: string, storage?: StoragePort, clock: () => number = Date.now,
+  boundary?: { partition: string; permits: (channel: CheckpointChannel, slot: string) => boolean }) {
   let port = storage
   try { port ??= typeof window === 'undefined' ? undefined : window.sessionStorage } catch { /* 저장 불가 브라우저는 탭 메모리만 사용한다. */ }
-  const key = 'workhub:tab-checkpoint:v1:' + ownerId
+  // 같은 계정이라도 참여 범위가 바뀌거나 다른 업무 화면으로 전환된 경우 입력을 공유하지 않는다.
+  const key = 'workhub:tab-checkpoint:v1:' + ownerId + (boundary ? ':' + boundary.partition : '')
+  const permitted = (channel: CheckpointChannel, slot: string) =>
+    allowed(channel, slot) && (!boundary || boundary.permits(channel, slot))
   // 같은 탭에서 계정이 바뀌었으면 앞선 계정의 보관함은 즉시 지운다.
   try {
     if (port?.key && typeof port.length === 'number') {
@@ -91,7 +95,7 @@ export function createTabCheckpoint(ownerId: string, storage?: StoragePort, cloc
       if (data?.version !== 1 || data.ownerId !== ownerId || !Array.isArray(data.items) || data.items.length > 48) throw Error('복구 자료 형식')
       const now = clock(), items: SavedItem[] = []
       for (const item of data.items) {
-        if (!item || typeof item.scope !== 'string' || !owned(item.scope) || !['drafts', 'pending'].includes(item.channel) || !allowed(item.channel, item.slot) || typeof item.warn !== 'boolean' || !Number.isSafeInteger(item.savedAt) || item.savedAt > now + 60000) throw Error('복구 범위 불일치')
+        if (!item || typeof item.scope !== 'string' || !owned(item.scope) || !['drafts', 'pending'].includes(item.channel) || !permitted(item.channel, item.slot) || typeof item.warn !== 'boolean' || !Number.isSafeInteger(item.savedAt) || item.savedAt > now + 60000) throw Error('복구 범위 불일치')
         if (item.channel === 'drafts' && now - item.savedAt > DRAFT_LIFETIME) continue
         // 미확정 원명령은 기한 경과만으로 버리지 않는다. 복원 뒤에도 서버 결과 확인이 먼저다.
         const value = item.channel === 'pending' ? pendingValue(item.slot, item.value) : draftValue(item.slot, item.value)
@@ -121,9 +125,9 @@ export function createTabCheckpoint(ownerId: string, storage?: StoragePort, cloc
       if (!owned(scope)) return
       const kept = read().filter(item => item.scope !== scope || item.channel !== channel)
       // 빈 화면의 위치·모드만으로 다음 접속 때 복구 배너를 띄우지 않는다.
-      const candidates = channel === 'drafts' && !items.some(item => item.warn && allowed(channel, item.slot)) ? [] : items
+      const candidates = channel === 'drafts' && !items.some(item => item.warn && permitted(channel, item.slot)) ? [] : items
       for (const item of candidates) {
-        if (!allowed(channel, item.slot)) continue
+        if (!permitted(channel, item.slot)) continue
         try { kept.push({ ...item, scope, channel, savedAt: clock(), value: channel === 'drafts' ? draftValue(item.slot, item.value) : pendingValue(item.slot, item.value) }) } catch { /* 파일·비밀값·과대한 입력은 메모리에만 둔다. */ }
       }
       save(kept)

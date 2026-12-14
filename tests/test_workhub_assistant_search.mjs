@@ -1,12 +1,50 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
-const { searchAssistantWorkspace } = await loadBrowserModule(`export { searchAssistantWorkspace } from '../apps/workhub/src/assistant/workspace-search.ts'`)
+const { searchAssistantWorkspace, searchCommand, parseWorkspaceCommand } = await loadBrowserModule(`
+  export { searchAssistantWorkspace, searchCommand } from '../apps/workhub/src/assistant/workspace-search.ts'
+  export { parseWorkspaceCommand } from '../apps/workhub/src/assistant/workspace-commands.ts'
+`)
 let passed = 0
 async function test(name, action) { await action(); passed++; console.log('  ✓ ' + name) }
 const item = (overrides = {}) => ({ id: 'source-one', kind: 'knowledge', title: '출장 규정', description: '학교 출장 절차', meta: '2판', version: 2, locator: '3쪽', ...overrides })
 const source = (load, kind = 'knowledge') => ({kind, label: kind === 'knowledge' ? '학교 자료' : '문서함', load})
 const search = (sources, query = '출장', kinds = ['knowledge'], controller = new AbortController()) => searchAssistantWorkspace(sources,query,kinds,controller.signal)
 const tick = () => new Promise(resolve => setTimeout(resolve,0))
+const parse = text => parseWorkspaceCommand(text,'2026-12-14')
+await test('학교 자료는 문장의 원문을 먼저 검색하고 없을 때만 같은 범위에서 조사를 뺀다',async()=>{
+  const command=parse('학교 자료에서 출장 규정을 찾아줘')
+  for(const [title,expected] of [['출장 규정을 찾는 법',['출장 규정을']],['출장 규정',['출장 규정을','출장 규정']]]) {
+    const calls=[], controller=new AbortController()
+    const actions={search(query,kinds,signal){
+      assert.deepEqual(kinds,['knowledge']);assert.equal(signal,controller.signal)
+      return searchAssistantWorkspace([source(async options=>{calls.push(options.query);return [item({title})]})],query,kinds,signal)
+    }}
+    const {result,query}=await searchCommand(actions,command,controller.signal)
+    assert.deepEqual(calls,expected);assert.equal(query,expected.at(-1))
+    assert.equal(result.items.length,1);assert.equal(result.items[0].version,2);assert.equal(result.items[0].locator,'3쪽')
+  }
+})
+await test('인용 검색어·명시 검색어·다른 종류·명사의 끝글자는 그대로 둔다',async()=>{
+  assert.equal(parse('학교 자료에서 출장 절차를 검색해줘').fallbackQuery,'출장 절차')
+  for(const text of ['학교 자료에서 “출장 규정을” 찾아줘','학교 자료 검색: 출장 규정을','학교 자료에서 마을 찾아줘','문서함에서 출장 규정을 찾아줘'])
+    assert.equal(parse(text)?.fallbackQuery,undefined,text)
+  assert.equal(parse('학교 자료에서 “출장 규정”을 찾아줘').query,'출장 규정')
+})
+await test('조회 실패·취소·추가 페이지는 조사를 뺀 재시도를 하지 않는다',async()=>{
+  const command=parse('학교 자료에서 출장 규정을 찾아줘')
+  for(const state of ['failed','aborted','partial']) {
+    const controller=new AbortController();let calls=0
+    const running=searchCommand({async search(){
+      calls++
+      if(state==='failed') throw Error('조회 실패')
+      if(state==='aborted') controller.abort()
+      return {items:[],hasMore:state==='partial',coverage:[]}
+    }},command,controller.signal)
+    if(state==='failed') await assert.rejects(running,/조회 실패/)
+    else await running
+    assert.equal(calls,1)
+  }
+})
 await test('명시한 자료원만 기존 검색으로 조회하고 원본 ID·판·위치를 보존한다', async () => {
   const calls=[]
   const result=await search([source(async options=>{calls.push(options);return [item({unexpected:'SECRET'})]}),source(async()=>{throw Error('조회하면 안 됨')},'document')])

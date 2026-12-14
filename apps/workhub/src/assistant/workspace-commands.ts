@@ -1,4 +1,5 @@
 import { draftDateWords, resolveDraftDate } from './draft-date'
+import { calendarDuration, endAfter } from './calendar-duration'
 import { assistantRequestEnding, hasMultipleAssistantRequests } from './request-expression'
 import type { EvaluationTarget } from './evaluation-workspace'
 import { parseDraftCommand, type DirectDraftCommand } from './draft-commands'
@@ -17,7 +18,7 @@ export type WorkspaceCommand =
   | DirectDraftCommand
   | TaskChangeCommand
   | { kind: 'navigate'; page: PageId }
-  | { kind: 'search'; query: string; kinds: SearchKind[] }
+  | { kind: 'search'; query: string; kinds: SearchKind[]; fallbackQuery?: string }
   | { kind: 'task'; prompt: string }
   | {
       kind: 'calendar'; prompt: string; title: string; date: string | null
@@ -73,11 +74,18 @@ function intactText(value: string): boolean {
 export function validWorkspaceText(value: string): boolean {
   return Array.from(value).length <= limits.promptChars && intactText(value)
 }
-function queryCommand(raw: string, kinds: SearchKind[]): WorkspaceCommand {
+function queryCommand(raw: string, kinds: SearchKind[], natural = false): WorkspaceCommand {
   let query = raw.trim()
-  if (/^(["'“‘]).+(["'”’])$/.test(query)) query = query.slice(1, -1).trim()
+  const quoted = /^(["'“‘]).+(["'”’])$/.test(query)
+  if (quoted) query = query.slice(1, -1).trim()
   if (!query || Array.from(query).length > SEARCH_LIMITS.queryChars)
     return clarification(`찾을 내용을 ${SEARCH_LIMITS.queryChars}자 이내로 적어 주세요.`)
+  // 명시한 검색어·인용문은 그대로 쓴다. 자연어도 원문 검색이 끝난 뒤에만 조사를 뺀다.
+  if (natural && !quoted && kinds.length === 1 && kinds[0] === 'knowledge' && /[가-힣][을를]$/.test(query)) {
+    const batchim = (query.charCodeAt(query.length - 2) - 0xac00) % 28
+    if (query.endsWith(batchim ? '을' : '를'))
+      return { kind: 'search', query, kinds: [...kinds], fallbackQuery: query.slice(0, -1) }
+  }
   return { kind: 'search', query, kinds: [...kinds] }
 }
 
@@ -104,6 +112,7 @@ export function parseCalendarFields(prompt: string, raw: string, basisDate: stri
     if (!date) return clarification('실제 날짜와 요일이 맞는지 확인해 주세요. 예: 11월 18일 수요일 또는 2026-11-18')
     text = text.replace(token, ' ').trim()
   }
+  text = text.replace(/(\d{1,2}:\d{2})\s*[-–]\s*(?=\d{1,2}:\d{2})/g, '$1~')
   // 인식하지 못한 날짜를 제목으로 옮기지 않는다. 기준일·다음 해를 임의로 선택하지 않는다.
   if (/\d{1,4}\s*(?:년|월|일)|\d+[-/.]\d+|[월화수목금토일]요일|내후년|내년|올해|작년|금년|익년|[~～-]\s*\d{1,2}(?:일)?(?=\s|$)/.test(text))
     return clarification('날짜를 하나만 적어 주세요. 예: 11월 18일 수요일, 11/18, 18일, 내일.')
@@ -112,8 +121,9 @@ export function parseCalendarFields(prompt: string, raw: string, basisDate: stri
   text = text.replace(/(?:하루\s*)?종일/g, ' ')
   if (/\d+:\d+:|\d+\s*초/.test(text))
     return clarification('일정 시각은 분 단위로 적어 주세요. 예: 15:00~16:00')
-  const times = [...text.matchAll(/(?<!\d)(?:(오전|오후)\s*)?(\d{1,2})(?::(\d{2})(?!\d)|시(?:\s*(반|\d{1,2}\s*분))?)/g)]
+  const times = [...text.matchAll(/(?<!\d)(?:(오전|오후)\s*)?(\d{1,2})(?::(\d{2})(?!\d)|시(?!간)(?:\s*(반|\d{1,2}\s*분))?)/g)]
   if (times.length > 2 || (allDay && times.length)) return clarification('종일 일정 또는 시작·종료 시각 중 한 가지 방식으로 적어 주세요.')
+  const onlyEnd = times.length === 1 && /^\s*까지/.test(text.slice(times[0].index + times[0][0].length))
   let period: string | undefined, startTime: string | null = null, endTime: string | null = null
   const values: string[] = []
   for (const time of times) {
@@ -129,10 +139,17 @@ export function parseCalendarFields(prompt: string, raw: string, basisDate: stri
     values.push(`${String(converted).padStart(2, '0')}:${String(minute).padStart(2, '0')}`)
     text = text.replace(time[0], ' ')
   }
-  const onlyEnd = times.length === 1 && /^\s*까지/.test(raw.slice(raw.indexOf(times[0][0]) + times[0][0].length))
+  const duration = calendarDuration(text)
+  if ('error' in duration) return clarification(duration.error)
+  text = duration.text
   if (values.length && !onlyEnd) startTime = values[0]
   if (onlyEnd) endTime = values[0]
   if (values.length === 2) endTime = values[1]
+  if (duration.minutes) {
+    if (!startTime || endTime) return clarification('소요 시간과 함께 시작 시각 하나를 적어 주세요. 예: 오후 1시부터 2시간')
+    endTime = endAfter(startTime, duration.minutes)
+    if (!endTime) return clarification('다음 날까지 이어지는 일정은 일정 화면에서 작성해 주세요.')
+  }
   if (startTime && endTime && endTime <= startTime)
     return clarification('종료 시각은 시작 시각보다 늦어야 해요. 여러 날 일정은 일정 화면에서 작성해 주세요.')
   if (/(?:오전|오후|\d+\s*(?:시|분|초)|\d+:)/.test(text))
@@ -190,15 +207,16 @@ export function parseWorkspaceCommand(prompt: string, basisDate: string): Worksp
         return { kind: 'navigate', page }
     }
   }
-  const specialist = parseSpecialistCommand(text)
+  const specialist = parseSpecialistCommand(text, basisDate)
   if (specialist) return specialist
   for (const [label, kinds] of searchScopes) {
     const pattern = esc(label)
     if (new RegExp(`^${pattern}\\s*(?:을|를)?\\s*${findEnd}$`).test(text))
       return clarification('찾을 자료의 제목이나 검색어를 함께 적어 주세요. 예: 학교 자료에서 출장 찾아줘')
     const match = text.match(new RegExp(`^${pattern}\\s*에서\\s*(.+?)\\s*${findEnd}$`))
-      ?? text.match(new RegExp(`^${pattern}\\s*(?:검색|찾기)\\s*[:：]\\s*(.+)$`))
-    if (match) return queryCommand(match[1].replace(/\s+(?:을|를)$/, ''), kinds)
+    if (match) return queryCommand(match[1].replace(/\s+(?:을|를)$|(?<=["'”’])(?:을|를)$/, ''), kinds, true)
+    const labelled = text.match(new RegExp(`^${pattern}\\s*(?:검색|찾기)\\s*[:：]\\s*(.+)$`))
+    if (labelled) return queryCommand(labelled[1], kinds)
     const reverse = text.match(new RegExp(`^(.+?)\\s+${pattern}\\s*(?:을|를)?\\s*${findEnd}$`))
     if (reverse) return queryCommand(reverse[1], kinds)
   }

@@ -2,7 +2,7 @@ import type { EvaluationTarget } from './evaluation-workspace'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { SearchKind } from '../search/contracts'
 import styles from './delivery-workspace.css?inline'
-import { specialistWorkflow, type SpecialistTask } from './specialist-workflows'
+import { specialistWorkflow, type SpecialistTask, type TimetableHint } from './specialist-workflows'
 import type { DailyCommand } from './daily-command'
 import type { WorkflowResultListener } from '../app/workflow-results'
 
@@ -13,6 +13,7 @@ export interface DeliveryWorkspace {
   key: string
   request?: { key: string; id: string; version?: number; fromInbox?: boolean }
   task?: SpecialistTask
+  timetableHint?: TimetableHint
   daily?: DailyCommand
   inbox?: boolean
   list?: boolean
@@ -47,6 +48,7 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const workflow = specialistWorkflow(workspace?.task)
+  const hint = workspace?.kind === 'timetable' ? workspace.timetableHint : undefined
   useEffect(() => { if (workspace && !talking) heading.current?.focus() }, [workspace?.key, talking])
   return <div className="assistant-delivery"><style>{styles}</style>
     {workspace && <header className="assistant-delivery-header">
@@ -57,6 +59,10 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
         <button type="button" disabled={locked || finishDisabled} onClick={onClose}>작업 마치기</button>
       </div>
     </header>}
+    {hint && !talking && <p className="assistant-timetable-hint">
+      <strong>{[hint.date, hint.period && hint.period + '교시', hint.reason].filter(Boolean).join(' · ')}</strong>
+      <span>해당 수업을 선택해 주세요.</span>
+    </p>}
     {workspace && workflow && !talking && <details className="assistant-specialist-plan"><summary>업무 진행 순서</summary>
       <ol className="assistant-specialist-steps" aria-label="업무 진행 순서">{workflow.steps.map(step => <li key={step}>{step}</li>)}</ol>
     </details>}

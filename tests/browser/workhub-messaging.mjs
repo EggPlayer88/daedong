@@ -21,6 +21,17 @@ const notifications=[{id:'notice',schoolId:'school',ownerMemberId:'teacher',titl
 window.calls=[];window.delivered=0;window.readWrites=0;window.sourceError=null;window.sourceDeferred=false;window.fileCalls=[];window.fileUploaded=false;window.fileFailed=false;window.sources=[];window.listFailed=false;window.saved=new Map();window.pending=createPendingRequests();window.drafts=createEditDrafts();window.readinessCalls=0;window.replayOptions=[];
 function receipt(command,key){return{requestKey:key,kind:command.kind,recordedAt:now,deliveries:command.kind==='start'?(command.mode==='individual'?command.recipients.map((r,i)=>({threadId:'thread-'+i,messageId:'sent-'+i,recipientMemberIds:[r.memberId],sequence:3})):[{threadId:'thread',messageId:'sent',recipientMemberIds:command.recipients.map(r=>r.memberId),sequence:3}]):command.kind==='reply'?[{threadId:'thread',messageId:'sent',recipientMemberIds:command.recipientMemberIds,sequence:3}]:[],threadId:['reply','read_thread'].includes(command.kind)?command.threadId:null,throughSequence:command.kind==='read_thread'?command.throughSequence:null,noticeId:command.kind==='read_notice'?command.noticeId:null,version:command.kind==='read_notice'?command.expectedVersion+1:null}}
 const server={async readiness(){window.readinessCalls++;if(window.forceDisabled)return{available:false,reason:'disabled',limits:null,attachments:'not_configured'};if(window.scenario==='missing')throw new MessagingError('QUERY_FAILED');return{available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:window.recipientLimit ?? 50},attachments:window.scenario==='files'?'hwpx_basic_v1':'not_configured'}},async recipients(member,query,cursor){if(window.recipientQueryFail)throw new MessagingError('QUERY_FAILED');return{items:clone(recipients.filter(r=>(r.name+r.department).includes(query))),nextCursor:null}},async threads(){if(window.listFailed)throw new MessagingError('QUERY_FAILED');return{items:[clone(thread)],nextCursor:null}},async messages(){return{thread:clone(thread),items:[clone(message)],nextCursor:null}},async inbox(member,unread){return{items:clone(notifications.filter(n=>!unread||!n.readAt)),nextCursor:null}},async mutate(member,command,key,options){window.replayOptions.push(clone(options));window.calls.push(clone({member,command,key}));if(window.scenario==='conflict'&&command.kind==='reply'&&thread.version===1){thread.version=2;thread.kind='group';thread.participants.push(recipients[1]);throw new MessagingError('CONFLICT')}if(window.saved.has(key))return clone(window.saved.get(key));if(window.scenario==='notice_conflict'&&command.kind==='read_notice'&&!window.readConflict){window.readConflict=true;notifications.find(n=>n.id===command.noticeId).version=2;throw new MessagingError('CONFLICT')}const result=receipt(command,key);if(command.kind==='start'||command.kind==='reply')window.delivered++;if(command.kind==='read_thread')thread.readSequence=command.throughSequence;if(command.kind==='read_notice'){window.readWrites++;const n=notifications.find(n=>n.id===command.noticeId);n.readAt=now;n.version++}window.saved.set(key,result);if((window.scenario==='unknown'||window.scenario==='notice_unknown')&&!window.failed){window.failed=true;throw new MessagingError('RESULT_UNKNOWN')}return clone(result)}};
+if(window.scenario==='paged'){
+  Object.assign(thread,{latestSequence:60,readSequence:0,unreadCount:59});
+  window.setPagedThread=changes=>Object.assign(thread,changes);
+  server.messages=async(_member,_thread,cursor)=>{
+    const end=cursor?Number(cursor):thread.latestSequence,start=Math.max(1,end-49);
+    const items=Array.from({length:end-start+1},(_,i)=>({...message,id:'row-'+(start+i),sequence:start+i,body:'메시지 '+(start+i),
+      ...(start+i===27?{senderMemberId:member.id,senderName:member.name}:{})}));
+    return {thread:clone(thread),items,nextCursor:start>1?String(start-1):null}
+  };
+  window.newMessage=()=>{thread.latestSequence++;thread.unreadCount++};
+}
 const ref={id:'message-file',name:'학급자료.hwpx',bytes:7,sha256:'a'.repeat(64),profile:'hwpx_basic_v1'};
 const fileServer={async readiness(){return{available:true,reason:'ready',policy:{extensions:['hwpx'],maxFileBytes:1024,maxFiles:2}}},async prepare(member,file,policy,key,options){window.fileCalls.push({options,kind:'prepare',key,name:file.name});return{fileId:ref.id,bucket:'workhub-message-files',path:'school/teacher/message-file/original.hwpx',expiresAt:'2099-10-16T12:00:00Z',state:'awaiting_upload'}},async upload(){window.fileCalls.push({kind:'upload'});window.fileUploaded=true},async complete(member,fileId,key){window.fileCalls.push({kind:'complete',key,fileId});if(!window.fileUploaded)return{fileId,state:'awaiting_upload',file:null,storageObjectId:null};if(!window.fileFailed){window.fileFailed=true;throw new MessagingError('RESULT_UNKNOWN')}return{fileId,state:'ready',file:ref,storageObjectId:'object'}},async status(){window.fileCalls.push({kind:'status',fileId:ref.id});return{fileId:ref.id,state:'ready',file:ref,storageObjectId:'object'}},async download(){return new Blob(['파일'])}};
 window.recipientRows=recipients;window.listQueries=0;for(const method of ['threads','inbox']){const original=server[method];server[method]=async(...args)=>{window.listQueries++;return original(...args)}}
@@ -138,6 +149,50 @@ try {
   await test('대화를 읽기만 하면 변경하지 않고 읽음 버튼만 화면 순번을 기록한다', async () => {
     await page.getByRole('button', { name: /김교사와의 대화/ }).click(); await page.getByText('회의자료를 확인해 주세요.', { exact: true }).waitFor(); assert.equal(await page.evaluate(() => window.calls.length), 0); await page.getByRole('button', { name: '화면에 연 메시지까지 읽음 표시' }).click(); await page.getByText(/읽음으로 표시했습니다/).waitFor(); const calls = await page.evaluate(() => window.calls); assert.deepEqual(calls.map(c => c.command.kind), ['read_thread']); assert.equal(calls[0].command.throughSequence, 2)
   })
+  await test('첫 50건에 보이지 않는 미읽음 10건의 범위를 알리고 이전 글 조회는 읽음을 기록하지 않는다', async () => {
+    await page.getByRole('button', { name: /김교사와의 대화/ }).click()
+    const range = page.getByText('이전 미읽음 10건 포함 · 읽음 범위 확인', { exact: true })
+    await range.waitFor()
+    assert.equal(await page.locator('.messaging-messages li').count(), 50)
+    assert.equal(await page.getByRole('button', { name: '화면에 연 메시지까지 읽음 표시' }).count(), 0)
+    await range.click()
+    await page.getByRole('button', { name: '이전 메시지 먼저 보기' }).click()
+    await page.getByText('메시지 1', { exact: true }).waitFor()
+    assert.equal(await page.locator('.messaging-messages li').count(), 60)
+    assert.equal(await range.count(), 0)
+    assert.equal(await page.evaluate(() => window.calls.length), 0)
+    await page.getByRole('button', { name: '화면에 연 메시지까지 읽음 표시' }).click()
+    await page.getByText(/읽음으로 표시했습니다/).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.calls.map(c => c.command.throughSequence)), [60])
+  }, 'paged')
+  await test('이전 쪽을 이미 읽은 경우 읽음 범위 확인을 다시 요구하지 않는다', async () => {
+    await page.evaluate(() => window.setPagedThread({readSequence:10,unreadCount:49}))
+    await page.getByRole('button', { name: /김교사와의 대화/ }).click()
+    await page.getByRole('button', { name: '화면에 연 메시지까지 읽음 표시' }).waitFor()
+    assert.equal(await page.locator('.messaging-read-range').count(), 0)
+    assert.equal(await page.evaluate(() => window.calls.length), 0)
+  }, 'paged')
+  await test('이전 쪽 조회 중 새 글이 도착하면 미읽음 수를 단정하지 않고 불러온 순번까지만 기록한다', async () => {
+    await page.evaluate(() => window.setPagedThread({latestSequence:130,unreadCount:129}))
+    await page.getByRole('button', { name: /김교사와의 대화/ }).click()
+    await page.getByText('이전 미읽음 79건 포함 · 읽음 범위 확인', { exact: true }).click()
+    await page.evaluate(() => window.newMessage())
+    await page.getByRole('button', { name: '이전 메시지 먼저 보기' }).click()
+    await page.getByText('이전 메시지 포함 · 읽음 범위 확인', { exact: true }).click()
+    assert.equal(await page.evaluate(() => window.calls.length), 0)
+    await page.getByRole('button', { name: '이전 메시지 포함해 읽음 표시' }).click()
+    await page.getByText('메시지 131', { exact: true }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.calls.map(c => c.command.throughSequence)), [130])
+  }, 'paged')
+  await test('이전 메시지를 포함한 읽음도 확인 시점 이후 도착한 새 메시지는 포함하지 않는다', async () => {
+    await page.getByRole('button', { name: /김교사와의 대화/ }).click()
+    await page.getByText('이전 미읽음 10건 포함 · 읽음 범위 확인', { exact: true }).click()
+    assert.equal(await page.evaluate(() => window.calls.length), 0)
+    await page.evaluate(() => window.newMessage())
+    await page.getByRole('button', { name: '이전 메시지 포함해 읽음 표시' }).click()
+    await page.getByText('메시지 61', { exact: true }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.calls.map(c => c.command)), [{kind:'read_thread',threadId:'thread',throughSequence:60}])
+  }, 'paged')
   await test('알림 읽음은 제출하지 않으며 지원하는 원본 자원만 링크한다', async () => {
     await page.getByRole('button', { name: '업무 알림', exact: true }).click(); assert.equal(await page.getByRole('button', { name: /원본 열기/ }).count(), 2); await page.getByRole('button', { name: '문서 수합 원본 열기' }).click(); assert.deepEqual(await page.evaluate(() => window.sources), [{ module: 'collections', id: 'collection-one' }]); await page.getByRole('article').filter({ has: page.getByRole('heading', { name: '수합 제출 기한' }) }).getByRole('button', { name: '읽음으로 표시' }).click(); await page.getByText('읽음', { exact: true }).waitFor(); assert.deepEqual(await page.evaluate(() => window.calls.map(c => c.command.kind)), ['read_notice'])
   })

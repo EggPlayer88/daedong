@@ -20,6 +20,15 @@ try{
  await check('시간표 교환 의도는 AI 안의 검토 절차로 연결하고 준비 안 된 서버를 성공처럼 표시하지 않는다',async()=>{
    await command('시간표 교환 요청 준비해줘');await page.getByRole('heading',{name:'교환 요청·승인',exact:true}).waitFor();await isSingle('[data-timetable-presentation="assistant"]');await page.locator('.assistant-specialist-plan summary').click();assert.match(await page.getByRole('list',{name:'업무 진행 순서'}).innerText(),/당사자 동의/);await noWrite()
  })
+ await check('교환 날짜·교시와 사유를 검토 화면에 남기고 대화와 오가도 요청을 전송하지 않는다',async()=>{
+   await command('2026-11-18 3교시 출장이라 수업 교체해줘')
+   await page.getByRole('heading',{name:'교환 요청·승인',exact:true}).waitFor()
+   const hint=page.locator('.assistant-timetable-hint')
+   assert.match(await hint.innerText(),/2026-11-18 · 3교시 · 출장/)
+   await button('대화 보기').click();await input().waitFor();assert.equal(await hint.isVisible(),false)
+   await button('작성하던 업무 보기').click();assert.match(await hint.innerText(),/2026-11-18 · 3교시 · 출장/)
+   await isSingle('[data-timetable-presentation="assistant"]');await noWrite()
+ })
  await check('학교 명부와 가입 계정 연결은 서로 다른 기존 화면에 연결한다',async()=>{
    await command('교사 명부 보여줘');await page.getByLabel('학교 관리 업무',{exact:true}).waitFor();assert.equal(await page.getByLabel('학교 관리 업무',{exact:true}).inputValue(),'teachers');await isSingle('.school-administration-conversation')
    await button('대화 보기').click();await command('교사 소속 연결 준비해줘');await page.getByLabel('학교 관리 업무',{exact:true}).waitFor();assert.equal(await page.getByLabel('학교 관리 업무',{exact:true}).inputValue(),'roster');await noWrite()

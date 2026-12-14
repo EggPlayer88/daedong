@@ -40,6 +40,22 @@ test('시간표 변경의 평소 말투는 무료 선택 화면으로만 연결�
   for (const text of ['시간표 바꾸지 마', '“시간표 바꿔줘”', '내일 비가 오면 시간표 바꿔줘', '시간표 바꿔줘 그리고 메시지 보내줘', '시간표 바꿔줘라고 쓴 문서를 찾아줘'])
     assert.notEqual(parse(text)?.kind, 'specialist', text)
 })
+test('날짜와 교시·사유는 변경 대상 선택의 단서로만 전달한다', () => {
+  assert.deepEqual(parse('내일 3교시 출장이라 수업 교체해줘'), {
+    kind:'specialist', task:'timetableExchange', timetableHint:{date:'2026-11-12',period:3,reason:'출장'}
+  })
+  assert.deepEqual(parse('다음 주 화요일 2교시 대강 요청해줘'), {
+    kind:'specialist', task:'timetableSubstitute', timetableHint:{date:'2026-11-17',period:2}
+  })
+  assert.deepEqual(parse('내일 시간표 바꿔줘'), {
+    kind:'specialist', task:'timetableExchange', timetableHint:{date:'2026-11-12'}
+  })
+  for (const text of ['화요일 3교시 수업 교체해줘','2026-02-30 3교시 수업 교체해줘','내일 0교시 수업 교체해줘'])
+    assert.equal(parse(text)?.kind,'clarify',text)
+  for (const text of ['내일 3교시 수업 교체하지 마','내일 3교시 출장이라면 시간표 바꿔줘','내일 김 선생님 3교시 수업 교체해줘',
+    '내일 3교시 수업 교체 승인해줘','내일 3교시 수업 교체해줘 그리고 메시지 보내줘','“내일 3교시 출장이라 수업 교체해줘”'])
+    assert.notEqual(parse(text)?.kind,'specialist',text)
+})
 test('인수인계 매뉴얼은 무료 작성 화면으로 연결하고 실제 인계와 구분한다', () => {
   for (const text of ['인수인계 매뉴얼 준비해줘', '인계 매뉴얼 만들어 주세요', '인수인계 문서를 작성해 주실 수 있나요?'])
     assert.deepEqual(parse(text), {kind:'specialist',task:'handoverManual'}, text)

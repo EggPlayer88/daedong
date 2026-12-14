@@ -10,13 +10,14 @@ const bundle=buildSync({stdin:{contents:`import React,{useState} from 'react';im
 const member={id:'m',schoolId:'s',userId:'u',name:'교사',role:'teacher',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};window.member=member;window.calls=[];window.mode='ok';window.failRead=false;window.deferList=false;window.resourceVersion=3;window.legacy=false;window.approvalReady=true;window.oldDutyReceipt=false;window.withDuty=false;window.incomingState='pending';window.incomingVersion=1;window.incomingDuty=false;window.requester='sender';window.canAccept=true;window.scopeSchool='s';window.resourceKind='collection';window.omitRecord=false;window.serverError=null;window.wrongVersion=false;window.applied=0;window.receipts=new Map();window.pending=createPendingRequests();window.drafts=createEditDrafts();
 window.seedPending=(request)=>window.pending.put(recoveryScope(member),'handover',request);window.pendingRequest=()=>window.pending.get(recoveryScope(member),'handover');window.lookupLimit=${transitionLimits.transitionLookupPages};
 const envelope=data=>({contract:'school-transitions.v1',schoolId:window.scopeSchool,memberId:'m',data});
-const connection={info:()=>({memberships:[member],schools:[{id:'s'}],basisDate:'2026-10-16'}),getIdentity:async()=>({userId:'u',approved:true}),rpcVerified:async(name,args)=>{
+const connection={info:()=>({memberships:[member,...(window.roster?.memberships??[])],schoolLabels:window.roster?.schoolLabels,schools:[{id:'s'}],basisDate:'2026-10-16'}),getIdentity:async()=>({userId:'u',approved:true}),rpcVerified:async(name,args)=>{
  window.calls.push({name,args:structuredClone(args)});
  if(name.endsWith('_list')){
   if(window.deferList)await new Promise(resolve=>window.releaseList=resolve);
   if(window.failRead)throw Error('private');
   const record={id:'incoming',kind:'handover',title:'받은 인계',version:window.incomingVersion,state:window.incomingState,canAccept:window.canAccept&&window.incomingState==='pending',canCancel:false,summary:[window.resourceKind==='cooperation'?'협업 1건':'수합 1건'],...(!window.legacy?{requesterMemberId:window.requester,requiresAdminReview:window.incomingDuty,canAdminReview:window.incomingState==='awaiting_admin'&&window.requester!=='m',adminReview:window.incomingDuty&&window.incomingState==='pending'?{memberId:'admin',name:'관리자 김교사',decision:'confirmed',reason:'공식 담당과 대상 확인',recordedAt:'2026-10-16T01:00:00Z'}:null}:{})};
   const data={canManageYear:true,...(!window.legacy?{dutyApproval:window.approvalReady?'admin_review_v1':null}:{}),years:[{id:'y26',year:2026,label:'2026학년도'}],recipients:[{memberId:'next',name:'인수 교사',version:2}],resources:[{kind:'collection',id:'c1',version:window.resourceVersion,label:'평가 자료'},...(window.withDuty?[{kind:'duty',id:'d1',version:2,label:'과학 담당'}]:[])],records:window.omitRecord?[]:[record],nextCursor:null};
+  if(window.recipientOptions)data.recipients=window.recipientOptions;
   const pageIndex=args.p_cursor===null?0:Number(String(args.p_cursor).slice(5));
   if(window.paged){const target=window.recordPage??2,total=window.pageCount??3;data.records=window.omitRecord?[]:pageIndex===target?[record]:Array.from({length:50},(_,index)=>({...record,id:'past-'+pageIndex+'-'+index,title:'이전 인계 '+(pageIndex+1)+(index?'-'+(index+1):''),version:2,state:'accepted',canAccept:false,canCancel:false,...(!window.legacy?{requiresAdminReview:false,canAdminReview:false,adminReview:null}:{})}));data.nextCursor=pageIndex<total-1?'page-'+(pageIndex+1):null}
   if(window.listFault){data.records=window.listFault==='boundary'&&pageIndex===window.lookupLimit-1?[record]:[];data.nextCursor=window.listFault==='cycle'?'cycle':'page-'+(pageIndex+1)}
@@ -39,7 +40,55 @@ async function test(name,run){if(process.env.WORKHUB_TRANSITION_CASE&&!name.incl
 async function prepareHandover(){await page.getByRole('button',{name:'업무 인계 준비'}).click();await page.getByLabel('인수 교사',{exact:true}).selectOption('next');await page.getByLabel('평가 자료 · 3판').check();await page.getByLabel('인계 내용',{exact:true}).fill('담당 업무 변경');await page.getByRole('button',{name:'변경 대상 미리보기'}).click();await page.getByRole('region',{name:'인계 변경 미리보기'}).waitFor()}
 async function prepareAction(action,reason){await page.getByRole('button',{name:action==='accept'?'인수 확인':action==='reject'?'반려':'관리자 확인',exact:true}).click();await page.getByLabel('확인·반려·취소 사유').fill(reason);await page.getByLabel('현재 대상과 변경 내용을 확인했습니다').check()}
 async function setIncoming({legacy=false,resourceKind='collection',...extra}={}){await page.evaluate(values=>{Object.assign(window,values);window.deferList=true;window.releaseList=undefined;window.refresh()},{legacy,resourceKind,...extra});await page.waitForFunction(()=>typeof window.releaseList==='function');await page.getByRole('button',{name:'인계 서버 다시 확인'}).waitFor();await page.evaluate(()=>{window.deferList=false;window.releaseList()});await page.getByRole('button',{name:'인계 상태 새로 확인'}).waitFor()}
+const recipientOptions=[{memberId:'other',name:'김교사',version:1},{memberId:'next',name:'김교사',version:2},{memberId:'unique',name:'이교사',version:1}]
+function roster(override={}){
+ const person={name:'김교사',schoolId:'s',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',gradeIds:[],subjectIds:[]}
+ return {
+  memberships:[{...person,id:'next',departmentIds:['dept-a']},{...person,id:'other',departmentIds:['dept-b'],...override}],
+  schoolLabels:{s:{departmentIds:[{id:'dept-a',name:'교무부'},{id:'dept-b',name:'연구부'}],gradeIds:[],subjectIds:[]}}
+ }
+}
 try{
+await test('동명이인 인계는 같은 학교의 부서를 선택과 미리보기에 표시하고 기존 인계 명령만 보낸다',async()=>{
+ await setIncoming({recipientOptions,roster:roster()});await prepareHandover()
+ const select=page.getByLabel('인수 교사',{exact:true})
+ assert.deepEqual(await select.locator('option').allTextContents(),['선택','김교사 · 연구부','김교사 · 교무부','이교사'])
+ assert.match(await page.getByRole('region',{name:'인계 변경 미리보기'}).innerText(),/인수 교사 · 김교사 · 교무부/)
+ await page.getByLabel('현재 대상과 변경 내용을 확인했습니다').check()
+ await page.getByRole('button',{name:'확인한 변경 요청'}).click()
+ await page.getByText(/받는 교사의 인수 확인을 기다립니다/).waitFor()
+ const plan=await page.evaluate(()=>window.calls.find(x=>x.name.endsWith('_mutate')).args.p_command.plan)
+ assert.equal(plan.recipientMemberId,'next');assert.equal(plan.recipientVersion,2);assert.equal('recipientLabel' in plan,false)
+})
+await test('동명이인 표지가 같아지면 최종 확인을 해제하고 담당 메모와 업무를 유지한다',async()=>{
+ await setIncoming({recipientOptions,roster:roster()});await prepareHandover()
+ await page.getByLabel('현재 대상과 변경 내용을 확인했습니다').check()
+ await setIncoming({roster:roster({departmentIds:['dept-a']})})
+ await page.getByRole('alert').filter({hasText:'인수 교사를 다시 선택해 주세요'}).waitFor()
+ const select=page.getByLabel('인수 교사',{exact:true})
+ assert.equal(await select.inputValue(),'');assert.equal(await select.locator('option:disabled').count(),2)
+ assert.equal(await page.getByRole('button',{name:'확인한 변경 요청'}).isDisabled(),true)
+ assert.equal(await page.getByRole('button',{name:'변경 대상 미리보기'}).isDisabled(),true)
+ assert.equal(await page.getByRole('region',{name:'인계 변경 미리보기'}).count(),0)
+ assert.equal(await page.getByLabel('인계 내용',{exact:true}).inputValue(),'담당 업무 변경')
+ assert.equal(await page.getByLabel('평가 자료 · 3판').isChecked(),true)
+ await select.selectOption('unique')
+ assert.equal(await page.getByRole('alert').count(),0)
+ assert.equal(await page.getByRole('button',{name:'변경 대상 미리보기'}).isEnabled(),true)
+ assert.equal(await page.evaluate(()=>window.applied),0)
+})
+await test('다른 학교·만료 소속·표시 정보 누락 시 동명이인을 임의의 번호로 나누지 않는다',async()=>{
+ await setIncoming({recipientOptions,roster:roster({schoolId:'foreign'})})
+ await page.getByRole('button',{name:'업무 인계 준비'}).click()
+ const select=page.getByLabel('인수 교사',{exact:true})
+ for(const values of [{schoolId:'foreign'},{validThrough:'2026-10-15'},{departmentIds:['dept-missing']}]){
+  await setIncoming({roster:roster(values)})
+  await page.getByText(/구분할 수 없는 동명이인/).waitFor()
+  assert.equal(await select.locator('option:disabled').count(),2)
+  assert.doesNotMatch(await select.textContent(),/연구부|dept-|next|other/)
+ }
+ assert.equal(await page.evaluate(()=>window.calls.filter(x=>x.name.endsWith('_preview')||x.name.endsWith('_mutate')).length),0)
+})
 await test('인계 알림은 다음 쪽 원본을 찾아 자동 승인 없이 초점을 옮긴다',async()=>{await page.evaluate(()=>{window.paged=true;window.openRequest={key:'notice-1',id:'incoming'};window.refresh()});const target=page.getByRole('article',{name:'알림에서 선택한 인계'});await target.waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('data-transition-id')==='incoming');assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.name.endsWith('_mutate')).length),0);assert.match(await target.innerText(),/받은 인계/)});
 for(const kind of ['apply','accept'])await test(`인계 ${kind} 처리 중 안내와 응답 유실 복구를 구분하고 같은 요청으로 한 번만 반영한다`,async()=>{
  if(kind==='apply'){await prepareHandover();await page.getByLabel('현재 대상과 변경 내용을 확인했습니다').check()}else await prepareAction('accept','시험 자료 확인')

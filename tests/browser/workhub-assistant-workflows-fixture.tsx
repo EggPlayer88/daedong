@@ -2,6 +2,7 @@ import React, {useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {AssistantPanel} from '../../apps/workhub/src/assistant/AssistantPanel'
 import {createAssistantServer} from '../../apps/workhub/src/assistant/server'
+import {searchAssistantWorkspace} from '../../apps/workhub/src/assistant/workspace-search'
 import {AssistantError, ASSISTANT_ROUTING} from '../../apps/workhub/src/assistant/contracts'
 import {createEditDrafts, EditDraftsProvider} from '../../apps/workhub/src/app/edit-drafts'
 import {createPendingRequests, PendingRequestsProvider, recoveryScope} from '../../apps/workhub/src/app/pending-requests'
@@ -62,6 +63,14 @@ function App(){
       w.searches.push({query,kinds});w.searchSignal=signal
       if(w.searchFail)throw new Error('합성 조회 실패')
       if(w.deferSearch)return await new Promise<any>(resolve=>w.releaseSearch=()=>resolve(result()))
+      if (w.scenario === 'knowledge-title') {
+        // 원문에는 조사가 붙은 검색어가 없다. 화면의 실제 검색 필터를 통과한 자료만 돌려준다.
+        return searchAssistantWorkspace([{
+          kind: 'knowledge', label: '학교 자료',
+          load: async () => [{kind:'knowledge', id:'travel-rule', title:'출장 규정', description:'국내 여비 지급 기준',
+            meta:'2판 · 게시됨', version:2, locator:'원문 3항'}],
+        }], query, kinds, signal)
+      }
       if (kinds.length === 1 && kinds[0] === 'task') {
         return {items:['회람 확인','회람 확인'].map((title,index)=>({
           kind:'task',id:'personal-'+index,title,description:'소속 교사 본인의 개인 업무',version:index+1,

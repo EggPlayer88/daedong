@@ -57,6 +57,16 @@ try{
     assert.equal(await page.evaluate(()=>window.aiCalls),0)
     await capture('assistant-workspace-search')
   },'notready')
+  await test('학교 자료에서 조사를 붙여 찾아도 같은 규정의 정확한 판과 위치를 연다',async()=>{
+    await request('학교 자료에서 출장 규정을 찾아줘','자료 찾기')
+    const panel=page.getByRole('region',{name:'대화에서 찾은 자료'})
+    await panel.getByRole('button',{name:/출장 규정/}).click()
+    assert.deepEqual(await page.evaluate(()=>window.searches),[
+      {query:'출장 규정을',kinds:['knowledge']}, {query:'출장 규정',kinds:['knowledge']},
+    ])
+    assert.deepEqual(await page.evaluate(()=>window.opened.map(({id,version,locator})=>[id,version,locator])),[['travel-rule',2,'원문 3항']])
+    assert.equal(await page.evaluate(()=>window.aiCalls),0)
+  },'knowledge-title')
   await test('검색 실패는 결과 없음으로 숨기지 않고 같은 입력으로 재시도한다',async()=>{
     await page.evaluate(()=>window.searchFail=true)
     await request('학교 자료에서 출장 찾아줘','자료 찾기')
@@ -126,6 +136,13 @@ try{
     assert.equal(await page.evaluate(()=>window.aiCalls),0)
     assert.match(await page.getByRole('region',{name:'대화 업무 처리 안내'}).innerText(),/아직 저장하지 않았습니다/)
     assert.equal(await input().inputValue(),'')
+  })
+  await test('시작 시각과 소요 시간을 제목에서 분리해 계산한 종료 시각으로 초안 하나만 연다',async()=>{
+    await request('내일 오후 1시부터 2시간 회의 일정 잡아줘','일정 초안 열기')
+    assert.deepEqual(await page.evaluate(()=>window.calendar.map(({title,date,startTime,endTime})=>
+      [title,date,startTime,endTime])),[['회의','2026-11-04','13:00','15:00']])
+    assert.match(await page.getByRole('region',{name:'대화 업무 처리 안내'}).innerText(),/아직 저장하지 않았습니다/)
+    assert.equal(await page.evaluate(()=>window.aiCalls),0)
   })
   const calendarTurn = () => page.getByRole('region', {name:'작성 중인 일정', exact:true})
   await test('빠진 시각만 다음 답변으로 채워 기존 날짜·제목의 초안을 연다', async () => {
