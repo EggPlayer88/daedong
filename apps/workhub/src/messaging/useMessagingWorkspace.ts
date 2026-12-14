@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { activeAt } from '../domain'
 import { useEditDraft } from '../app/edit-drafts'
 import { recoveryScope, usePendingRequest } from '../app/pending-requests'
@@ -35,6 +35,9 @@ import {
   sourceLabels,
   mergePage,
 } from './workspace-model'
+
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
 export function useMessagingWorkspace({
   presentation = 'page',
   initialTab = 'messages',
@@ -145,6 +148,15 @@ export function useMessagingWorkspace({
     usable = enabled && !denied && readiness?.available === true
   const dirty = composing && isMessageDraftDirty(draft),
     locked = busy || fileLocked || Boolean(pending || preview || openingSource)
+  // 작성 화면이 열리는 순간 한 번만 옮긴다. 뒤늦은 초점 이동은 제목 입력을 본문에 섞을 수 있다.
+  const composerFocus = useRef<'heading' | 'body' | null>(null)
+  useBrowserLayoutEffect(() => {
+    const target = composerFocus.current
+    composerFocus.current = null
+    if (!target || !usable || !composing || folded || locked) return
+    const field = target === 'body' ? composerInput : composerHeading
+    field.current?.focus()
+  })
   const navigationLocked =
     busy || fileLocked || Boolean(preview) || (!folded && (dirty || Boolean(pending)))
   const hasAnyDraft = dirty || Boolean(pending)
@@ -436,6 +448,7 @@ export function useMessagingWorkspace({
   }
   function start(thread: ThreadSummary | null = null) {
     if (locked || dirty) return
+    composerFocus.current = thread ? 'body' : 'heading'
     setDraft({ ...blankMessageDraft(), thread })
     setComposing(true)
     setFolded(false)
@@ -443,8 +456,11 @@ export function useMessagingWorkspace({
     setNotice('')
     setDiscardConfirm(false)
     setConflict(false)
-    // 새 메시지는 받는 사람부터, 참여자가 정해진 답장은 본문부터 시작한다.
-    setTimeout(() => (thread ? composerInput : composerHeading).current?.focus(), 0)
+  }
+  function editPreview() {
+    if (!preview || busy) return
+    composerFocus.current = 'body'
+    setPreview(null)
   }
   async function useAiDraft() {
     if (
@@ -775,7 +791,7 @@ export function useMessagingWorkspace({
     setDraft,
     setFileLocked,
     setFolded,
-    setPreview,
+    editPreview,
     setQuery,
     setRecipientQuery,
     setRecipientRefresh,

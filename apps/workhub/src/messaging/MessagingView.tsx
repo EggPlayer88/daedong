@@ -92,7 +92,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     setDraft,
     setFileLocked,
     setFolded,
-    setPreview,
+    editPreview,
     setQuery,
     setRecipientQuery,
     setRecipientRefresh,
@@ -121,9 +121,11 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     setRecipientRefresh((value) => value + 1)
   }
   const focusBody = () => {
-    const next = draft.mode === 'group' && !draft.title.trim() ? groupTitle : composerInput
-    next.current?.focus({ preventScroll: true })
-    requestAnimationFrame(() => next.current?.scrollIntoView({ block: 'nearest' }))
+    const next = draft.mode === 'group' && !draft.title.trim() ? groupTitle.current : composerInput.current
+    next?.focus({ preventScroll: true })
+    requestAnimationFrame(() => {
+      if (next?.matches(':focus')) next.scrollIntoView({ block: 'nearest' })
+    })
   }
   const readDisabled = locked || !canRead || loadingMessages || Boolean(messageError)
   const markThroughOpened = () => {
@@ -505,10 +507,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               attempt={preview}
               busy={busy}
               onConfirm={() => void send(preview)}
-              onEdit={() => {
-                setPreview(null)
-                requestAnimationFrame(() => composerInput.current?.focus())
-              }}
+              onEdit={editPreview}
             />
           )}
           {delivered && !checking && (
