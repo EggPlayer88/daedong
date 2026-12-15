@@ -99,6 +99,9 @@ const weekday = (day: string) => {
   const dayOfWeek = new Date(day + 'T00:00:00Z').getUTCDay()
   return dayOfWeek > 0 && dayOfWeek < 6
 }
+// 간단 제안과 보강 검토안에 같은 날짜 기준을 적용한다.
+export const canReviewPeriod = (report: HoursReport, day: string) =>
+  day <= report.coverageEnd && upcoming(report, day) && weekday(day)
 const statusText = (item: HoursItem) => item.delta === null ? '목표 미설정'
   : `목표 ${item.target}시간 · ${item.delta === 0 ? '목표 일치' : Math.abs(item.delta) + '시간 ' + (item.delta < 0 ? '부족' : '초과')}`
 
@@ -110,7 +113,7 @@ export function makeSuggestions(report: HoursReport, item: HoursItem, limit = 3)
   const review = (text: string): HoursSuggestion[] => [{ kind: 'review', text }]
   if (!current || current.delta === null) return review('연간 목표 시수를 입력하면 부족한 시수와 보강 후보를 확인할 수 있습니다.')
   if (current.delta >= 0) return review(`${current.className} ${current.subject} · ${statusText(current)}. 현재 편성 기준으로 보강할 시수가 없습니다.`)
-  const future = report.rows.filter(row => row[2] === current.className && upcoming(report, row[0]) && weekday(row[0]))
+  const future = report.rows.filter(row => row[2] === current.className && canReviewPeriod(report, row[0]))
   const surplus = new Map(report.items.filter(i => i.className === current.className && (i.delta ?? 0) > 0).map(i => [i.subject, i.delta!]))
   const suggestions: HoursSuggestion[] = []
   const label = current.className + ' ' + current.subject

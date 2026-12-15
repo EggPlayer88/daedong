@@ -1,0 +1,150 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { HoursReport } from './analysis'
+import { keyOf, download } from './register'
+import { makeupRows, simulateMakeup, type MakeupPick } from './makeup-plan'
+import styles from './makeup.css?inline'
+
+export type { MakeupPick } from './makeup-plan'
+type Props = {
+  report: HoursReport
+  initialKey?: string
+  plan?: MakeupPick[]
+  onPlanChange?: (next: MakeupPick[]) => void
+  onCompare: (day: string, group: string, period: number) => void
+  onOpenExchange: (day: string) => void
+  onEdit: () => void
+  onFocus?: (key:string) => void
+}
+const dayLabel = (d:string) => `${d.slice(5,7)}.${d.slice(8)} (${'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]})`
+const course = (item:{className:string;subject:string}) => keyOf(item.className,item.subject)
+
+export function MakeupDesk({ report, initialKey, plan, onPlanChange, onCompare, onOpenExchange, onEdit, onFocus }: Props) {
+  const [local,setLocal] = useState<MakeupPick[]>([])
+  const [key,setKey] = useState(initialKey)
+  const [source,setSource] = useState('')
+  const [group,setGroup] = useState('')
+  useEffect(() => { setKey(initialKey); setSource('') }, [initialKey])
+  const picks = plan ?? local
+  const change = onPlanChange ?? setLocal
+  const simulation = useMemo(() => simulateMakeup(report, picks), [report,picks])
+  const { priorities, deficit, selected, remaining, changes, errors } = simulation
+  const groups = [...new Set(priorities.map(item=>item.className))].sort((a,b) => a.localeCompare(b,'ko',{numeric:true}))
+  const groupFilter = groups.length>1 && groups.includes(group) ? group : ''
+  const visible = priorities.filter(item => !groupFilter || item.className===groupFilter)
+  const focus = visible.find(item => course(item) === key) ?? visible[0]
+  const { choices, capacity, spread } = focus ? simulation.candidates(focus) : { choices: [], capacity: 0, spread: [] }
+  const [batch,setBatch] = useState<MakeupPick[]>([])
+  const donors = [...new Set(choices.map(option => option.pick.from))]
+  const filter = donors.includes(source) ? source : ''
+  const known = report.items.filter(i => i.target !== null).length
+  function remove(index: number) { change(picks.filter((_,i) => i !== index)) }
+  function compare(pick: MakeupPick) { onCompare(pick.date, pick.className, pick.period) }
+  function exportPlan() { download(report.year+'_보강검토안',makeupRows(report,picks)) }
+
+  return <section className="hr-card hr-makeup" aria-label="보강 검토">
+    <style>{styles}</style>
+    <header className="hr-line">
+      <h3>보강 검토</h3>
+      <div className="hr-controls">
+        <button type="button" onClick={onEdit}>연간 목표 {known?'수정':'입력'}</button>
+        <button type="button" className="hr-primary" disabled={!selected.size || !!errors.size} onClick={exportPlan}>검토안 CSV 받기</button>
+      </div>
+    </header>
+    {errors.size > 0 && <div className="hr-line mk-alert" role="alert">
+      <span>다시 확인할 선택 {errors.size}건을 계산에서 제외했습니다.</span>
+      <button type="button" onClick={() => change(picks.filter((_,i) => !errors.has(i)))}>제외한 선택만 지우기</button>
+    </div>}
+    {!focus ? <div className="mk-empty">
+      <strong>{known ? '목표를 입력한 교과에 부족한 시수가 없습니다.' : '학급별 연간 목표를 입력하면 보강 후보를 찾을 수 있습니다.'}</strong>
+      <small>목표 미설정 {report.items.length-known}건</small>
+    </div> : <>
+      <div className="mk-summary" role="status">
+        <span>전체 부족 <b>{deficit}</b>시간</span><span>선택 <b>{selected.size}</b>시간</span>
+        <span>남은 부족 <b>{remaining}</b>시간</span>
+      </div>
+      <div className="mk-grid">
+        <div className="mk-column">
+          <div className="hr-line"><strong>학급·과목 {visible.length}건</strong><small>부족 시수 큰 순</small></div>
+          {groups.length>1 && <select aria-label="보강 대상 학급" value={groupFilter} onChange={e=>{
+            const next=priorities.find(i=>!e.target.value||i.className===e.target.value)
+            setGroup(e.target.value); setKey(''); setSource(''); if(next)onFocus?.(course(next))
+          }}>
+            <option value="">모든 학급</option>
+            {groups.map(c => <option key={c}>{c}</option>)}
+          </select>}
+          <div className="mk-priorities" role="group" aria-label="부족한 학급·과목">
+            {visible.map(item => <button type="button" key={course(item)} aria-pressed={item===focus}
+              onClick={() => { setKey(course(item)); onFocus?.(course(item)); setSource('') }}>
+              <span>{item.className} {item.subject}</span>
+              <span className={item.after===item.target?'hr-met':'hr-short'}>{item.after===item.target?'목표 충족':(item.target-item.after)+'시간 부족'}</span>
+            </button>)}
+          </div>
+        </div>
+        <section className="mk-column" aria-label="보강 후보">
+          <div className="hr-line">
+            <div><strong>{focus.className} {focus.subject} · {focus.before} → {focus.after}시간</strong>
+              <small>목표 {focus.target}시간 · 후보 {choices.length}건 중 추가 선택 {capacity}시간</small></div>
+            {donors.length>1 && <select aria-label="기존 과목" value={filter} onChange={e=>setSource(e.target.value)}>
+              <option value="">모든 초과 과목</option>
+              {donors.map(subject=><option key={subject}>{subject}</option>)}
+            </select>}
+          </div>
+          {!filter&&!errors.size&&!!spread.length&&<div className="hr-line mk-recommend">
+            <small>이 교과가 없는 날부터 하루 한 교시씩</small>
+            <button type="button" onClick={()=>{setBatch(spread);change([...picks,...spread])}}>분산 추천 {spread.length}시간 담기</button>
+          </div>}
+          {!!batch.length&&batch.every(p=>picks.includes(p))&&<div className="hr-line mk-recommend">
+            <small role="status">{batch[0].className} {batch[0].to} {batch.length}시간을 검토안에 담았습니다.</small>
+            <button type="button" onClick={()=>{change(picks.filter(p=>!batch.includes(p)));setBatch([])}}>추천 담기 취소</button>
+          </div>}
+          {!choices.length ? <div className="mk-empty">같은 반의 남은 평일 수업 중 초과분을 활용할 후보가 없습니다.</div> :
+            <div className="mk-choices" key={course(focus)}>
+              {choices.filter(({pick}) => !filter || pick.from===filter).map(({pick, donor, active, blocked, reserved, sameDay}) => {
+                const label = dayLabel(pick.date)+' '+pick.period+'교시'
+                const id = pick.date+'/'+pick.period
+                return <div key={id} className="mk-choice" data-active={active}>
+                  <label>
+                    <input type="checkbox" checked={active} aria-label={label+' '+pick.from+' → '+pick.to}
+                      disabled={!!blocked || (!active && !!errors.size)} onChange={() => {
+                        if (active && reserved) remove(picks.indexOf(reserved))
+                        else change([...picks,pick])
+                      }}/>
+                    <span>{label}</span>
+                    <span>{pick.from} <span aria-hidden="true">→</span> <b>{pick.to}</b>
+                      <small>{blocked || (active ? '선택됨' : '초과 '+(donor.after-donor.target)+'시간'+(sameDay?' · 당일 '+pick.to+' 있음':''))}</small>
+                    </span>
+                  </label>
+                  <button type="button" aria-label={label+' 대조'} onClick={() => compare(pick)}>대조</button>
+                </div>
+              })}
+            </div>}
+        </section>
+      </div>
+      <small>같은 반의 초과 교과를 보강으로 바꾸는 검토안입니다. 맞교환 시 연간 시수는 그대로입니다. 교사·교실 일정은 따로 확인하세요.</small>
+    </>}
+    {changes.length>0 && <section className="mk-results" aria-label="시수 변화">
+      <strong>연간 예상 시수 변화</strong>
+      <div className="hr-scroll" tabIndex={0} aria-label="보강 전후 시수">
+        <table><thead><tr><th>학급 · 교과</th><th>변경 전</th><th>검토안</th><th>목표</th><th>부족</th></tr></thead>
+          <tbody>{changes.map(item => <tr key={course(item)}>
+            <th scope="row">{item.className} · {item.subject}</th><td>{item.before}</td><td><b className="hr-surplus">{item.after}</b></td>
+            <td>{item.target}</td><td className={item.target>item.after?'hr-short':'hr-met'}>{Math.max(0,item.target-item.after)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>}
+    {picks.length>0 && <section className="mk-results" aria-label="선택한 보강 검토안">
+      <div className="hr-line"><strong>선택한 교시</strong><small>미확정 · 이 화면을 닫기 전 CSV로 보관하세요.</small></div>
+      {picks.map((pick,index) => <div key={index} className="hr-line mk-picked">
+        <span>{pick?.className} · {pick?.date} {pick?.period}교시 · {pick?.from} → {pick?.to}</span>
+        <div className="hr-controls">
+          {errors.has(index) ? <b className="hr-short">{errors.get(index)}</b> : <>
+            <button type="button" onClick={() => compare(pick)}>날짜 대조</button>
+            <button type="button" onClick={() => onOpenExchange(pick.date)}>교환·변경 검토</button>
+          </>}
+          <button type="button" onClick={() => remove(index)}>선택 해제</button>
+        </div>
+      </div>)}
+    </section>}
+  </section>
+}
