@@ -38,6 +38,17 @@ await test('현재 탭의 다른 경로·다른 화면 query·외부 문서 이�
   for (const href of ['/doc-ai', '?view=calendar', 'https://other.invalid', '/workhub']) assert.equal(anchorLeavesWorkspace(base, { href }), true)
   for (const href of [base, '#main-content', '#other-target', 'mailto:teacher@example.invalid', 'tel:123']) assert.equal(anchorLeavesWorkspace(base, { href }), false)
 })
+await test('시간표 관리실의 직접 주소는 명시적으로 허용한 셸에서만 열리고 업무실 주소로 복귀한다', () => {
+  const teacher = [...pages, 'timetable']
+  const admin = [...teacher, 'timetableStudio']
+  const href = base.replace('view=tasks', 'view=timetableStudio')
+  assert.equal(workspacePageUrl(base, 'timetableStudio', admin), href)
+  assert.equal(readWorkspaceLocation(href, admin).page, 'timetableStudio')
+  assert.equal(workspacePageUrl(href, 'timetable', admin), base.replace('view=tasks', 'view=timetable'))
+  assert.equal(workspacePageUrl(base, 'timetableStudio', teacher), undefined)
+  assert.equal(readWorkspaceLocation(href, teacher).page, 'home')
+  assert.equal(readWorkspaceLocation(href.replace('#', '&view=timetable#'), admin).page, 'home')
+})
 await test('새 탭·다운로드·보조 클릭은 현재 초안을 없애는 이동으로 취급하지 않는다', () => {
   for (const options of [{ target: '_blank' }, { target: 'reference' }, { download: true }, { button: 1 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) assert.equal(anchorLeavesWorkspace(base, { href: '/doc-ai', ...options }), false)
   for (const target of ['_self', '_top', '_parent']) assert.equal(anchorLeavesWorkspace(base, { href: '/doc-ai', target }), true)

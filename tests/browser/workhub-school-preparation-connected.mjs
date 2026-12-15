@@ -33,6 +33,7 @@ async function destination(name) {
 }
 async function enterPractice() {
   await page.getByRole('navigation', { name: '업무 메뉴', exact: true }).getByRole('button', { name: '시간표', exact: true }).click()
+  await button('시간표 관리실').click()
   await button('편성 관리').click()
   await button('예시로 편성 연습').click()
   await page.getByText('가상 자료로 편성 연습 중', { exact: true }).waitFor()
@@ -53,6 +54,32 @@ async function test(name, run) {
   }
 }
 try {
+  await test('관리실 직접 진입은 서버 권한을 먼저 확인하고 권한 회수 후 관리 도구를 닫는다', async () => {
+    await page.goto('http://127.0.0.1:5187/workhub?keep=1&view=timetableStudio')
+    await page.evaluate(() => { window.studioDenied = true })
+    await page.addScriptTag({ content: bundle })
+    await page.getByText('현재 학교의 시간표 관리 권한이 필요합니다.', { exact: true }).waitFor()
+    assert.equal(await button('학급 시수·나이스').count(), 0)
+    assert.equal(await button('편성 관리').count(), 0)
+    assert.equal(await page.evaluate(() => window.calls.some(c => c.name === 'workhub_timetable_target_get')), false)
+    await page.evaluate(() => { window.studioDenied = false; window.refreshIdentity() })
+    await button('학급 시수·나이스').waitFor()
+    assert.equal(await button('학급 시수·나이스').getAttribute('aria-pressed'), 'true')
+    await page.setViewportSize({ width: 320, height: 780 })
+    assert.equal(await page.locator('.tt-studio-header').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
+    await page.setViewportSize({ width: 1360, height: 1000 })
+    await page.evaluate(() => { window.studioDenied = true; window.refreshIdentity() })
+    await page.getByText('현재 학교의 시간표 관리 권한이 필요합니다.', { exact: true }).waitFor()
+    assert.equal(await button('편성 관리').count(), 0)
+    await button('시간표 보기').click()
+    await button('기본 주간표').waitFor()
+    assert.equal(await button('시간표 관리실').count(), 0)
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetable')
+    assert.equal(new URL(page.url()).searchParams.get('keep'), '1')
+    await page.goBack()
+    await page.getByText('현재 학교의 시간표 관리 권한이 필요합니다.', { exact: true }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetableStudio')
+  })
   await test('학교 관리의 제목·업무 메뉴를 먼저 표시하고 준비 도구는 현재 화면 뒤에서 연다', async () => {
     const heading = page.getByRole('heading', { name: '학교 관리', exact: true, level: 1 })
     const navigation = page.getByRole('group', { name: '학교 관리 구분', exact: true })
@@ -88,7 +115,7 @@ try {
   await test('대상 학기 안내가 실제 시간표 학기 선택 화면을 열고 학교 관리로 복귀', async () => {
     await destination('대상 학기 선택하기')
     await page.getByRole('combobox', { name: '준비할 학기 선택', exact: true }).waitFor()
-    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetable')
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetableStudio')
     assert.equal(await page.getByRole('combobox', { name: '준비할 학기 선택', exact: true }).inputValue(), 'term-one')
     await button('학교 준비 안내로 돌아가기').click(); await button('구성 수정').waitFor()
     await guide().locator('.school-preparation-overview').waitFor()
@@ -100,7 +127,7 @@ try {
     await page.getByLabel('공간 이름', { exact: true }).fill('입력 중인 과학실')
     assert.equal(await button('학교 준비 안내로 돌아가기').isDisabled(), true)
     assert.equal(await page.getByLabel('공간 이름', { exact: true }).inputValue(), '입력 중인 과학실')
-    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetable')
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetableStudio')
   })
   await test('시수 안내가 실제 준비 초안과 일과·시수 입력 단계를 펼침', async () => {
     await destination('시수·일과 입력하기')
@@ -158,7 +185,11 @@ try {
     await page.getByRole('textbox', { name: '초안 이름', exact: true }).waitFor()
     assert.equal(await page.getByRole('textbox', { name: '초안 이름', exact: true }).inputValue(), '보존해야 하는 연습 초안')
     assert.equal(await page.getByText('가상 자료로 편성 연습 중', { exact: true }).isVisible(), true)
-    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetable')
+    assert.equal(await button('시간표 보기').isDisabled(), true)
+    await page.goBack()
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('view') === 'timetableStudio')
+    assert.equal(await page.getByRole('textbox', { name: '초안 이름', exact: true }).inputValue(), '보존해야 하는 연습 초안')
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetableStudio')
   })
   await test('Shadow DOM 안에 안내 스타일이 적용되며 320px에서도 가로 넘침 없음', async () => {
     await page.setViewportSize({ width: 1280, height: 1000 }); await openGuide()

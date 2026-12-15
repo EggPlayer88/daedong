@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"collections"))
 from _hwpx_basic import SupabaseClient, CheckError, parse_json, _token
 from _provider import Provider, NeisError, query
+from _class_hours import profile as hours_profile, read_hours
 
 
 class Client(SupabaseClient):
@@ -35,6 +36,38 @@ def refresh(client,provider,school_id,kind,year,start,end):
     return client.server_rpc("workhub_neis_finish",{**args,"p_lease_id":claim["leaseId"],"p_items":items,"p_error":None})
 
 
+def class_hours(payload, authorization, client):
+    config = hours_profile()
+    if type(payload["year"]) is not int or any(payload[key] != config[key] for key in ("year", "from", "to")):
+        raise NeisError("INVALID_INPUT")
+    # N1 시간표 조회와 같은 학교·소속·관리 권한을 확인한다. 권한 확인에는 하루만 요청하며
+    # 시간표 범위를 늘리거나 캐시 갱신을 요청하지 않는다. RPC가 돌려준 원문도 사용하지 않는다.
+    member = payload["memberId"]
+    scope = {"kind": "timetable", "year": config["year"], "from": config["from"], "to": config["from"]}
+    args = {"p_member_id": member, **{"p_" + key: value for key, value in scope.items()}}
+
+    def school():
+        status = client.public_rpc("workhub_neis_status", args, authorization)
+        if (not isinstance(status, dict) or status.get("contract") != "neis.v1"
+                or status.get("configured") is not True or any(status.get(k) != v for k, v in scope.items())):
+            raise NeisError("NOT_READY")
+        source = status.get("source")
+        school_id = status.get("schoolId")
+        if (status.get("canManage") is not True or status.get("memberId") != member
+                or not isinstance(school_id, str) or not school_id.strip()
+                or not isinstance(source, dict) or any(source.get(k) != config[k] for k in ("officeCode", "schoolCode"))):
+            raise CheckError("FORBIDDEN", 403)
+        return school_id
+
+    school_id = school()
+    rows = read_hours(config)
+    if school() != school_id:
+        raise CheckError("FORBIDDEN", 403)
+    return {"data": {"contract": "class-hours.v1", "schoolId": school_id, "memberId": member,
+                     "year": config["year"], "cutoff": config["cutoff"],
+                     "coverageEnd": config["coverageEnd"], "rows": rows}}
+
+
 def execute(payload,authorization,client=None,provider=None,environ=None):
     env=os.environ if environ is None else environ
     if not isinstance(payload,dict) or set(payload)!={"memberId","kind","year","from","to"}:
@@ -43,6 +76,8 @@ def execute(payload,authorization,client=None,provider=None,environ=None):
         raise NeisError("INVALID_INPUT")
     authorization=_token(authorization)
     client=client or Client()
+    if payload["kind"] == "class_hours":
+        return class_hours(payload, authorization, client)
     args={"p_member_id":payload["memberId"],"p_kind":payload["kind"],"p_year":payload["year"],"p_from":payload["from"],"p_to":payload["to"]}
     before=client.public_rpc("workhub_neis_status",args,authorization)
     if before.get("contract")!="neis.v1" or before.get("memberId")!=payload["memberId"] or not before.get("configured"):

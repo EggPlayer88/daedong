@@ -28,8 +28,10 @@ import { ConditionForm, steps, timetableClock, slotLabel, conditionLabels } from
 import type { useTimetableDesigner } from './useTimetableDesigner'
 export function TimetableDesignerView({
   model,
+  inStudio = false,
 }: {
   model: ReturnType<typeof useTimetableDesigner>
+  inStudio?: boolean
 }) {
   const {
     addCondition,
@@ -152,7 +154,7 @@ export function TimetableDesignerView({
     >
       <style>{themeStyles + styles + editorStyles + workflowStyles}</style>
       <header className="timetable-heading">
-        <div>
+        {inStudio ? <h2 id={`${id}-heading`}>편성 관리</h2> : <div>
           <p className="timetable-eyebrow">{onOpenPublished ? '편성 관리' : '나의 수업'}</p>
           <h1 id={`${id}-heading`}>시간표</h1>
           <p className="timetable-muted">
@@ -160,9 +162,9 @@ export function TimetableDesignerView({
               ? '다음 시간표의 기초 자료와 배치를 준비합니다. 이미 공개된 수업은 시간표 보기에서 확인하세요.'
               : '확정된 수업을 확인하고, 담당자는 다음 시간표를 준비합니다.'}
           </p>
-        </div>
+        </div>}
         <span className="timetable-badge">
-          {practice ? '예시로 편성 연습' : '연결 시험 · 관리자 공개'}
+          {practice ? '예시로 편성 연습' : inStudio ? '초안 · 검토 후 별도 확정' : '연결 시험 · 관리자 공개'}
         </span>
       </header>
       <div ref={feedback} tabIndex={-1}>

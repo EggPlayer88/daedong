@@ -41,7 +41,7 @@ import type { AssistantTaskChangeRequest } from '../tasks/assistant-change'
 import { WorkspaceShell } from './WorkspaceShell'
 import { AssistantDock } from './AssistantDock'
 import { ModuleBoundary } from './ModuleBoundary'
-import { useWorkspaceNavigation } from './navigation'
+import { timetableStudioPage, useWorkspaceNavigation } from './navigation'
 import { enabledModules, type PageId } from '../modules'
 import { WorkspaceSearch } from '../search/WorkspaceSearch'
 import { WorkspaceHelp } from '../support/WorkspaceHelp'
@@ -250,14 +250,16 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   ].filter(group => group.slots.some(slot => restoreSlots.includes(slot)))
   const awaitingRestore = restoreDrafts + restorePending > 0
   const exitLocked = draftCount > 0 || pendingCount > 0 || awaitingRestore
+  const hasStudioRoute = !teacherPilot && connectedPages.includes('timetable')
   const navigation = useWorkspaceNavigation({
-    allowedPages: [...connectedPages],
+    allowedPages: hasStudioRoute ? [...connectedPages, timetableStudioPage] : connectedPages,
     defaultPage: teacherPilot ? 'assistant' : 'home',
     scopeKey: member ? `${expectedUserId}:${memberId}:${scopeEpoch}` : undefined,
     locked: navigationLocked,
     exitLocked,
   })
-  const page = navigation.page as PageId
+  const inTimetableStudio = hasStudioRoute && navigation.page === timetableStudioPage
+  const page = (inTimetableStudio ? 'timetable' : navigation.page) as PageId
   const activeDelivery = page === 'assistant' && delivery?.scope === currentScope ? delivery : undefined
   const deliveryDraftActive = Boolean(activeDelivery && (
     hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)) ||
@@ -268,9 +270,20 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const resetKey = `${memberId}:${attempt}:${scopeEpoch}:${restoreEpoch}`
   const resource = useResourceNavigation(`${expectedUserId}:${resetKey}`, page, navigation.requestNavigate)
   const navigate = (next: PageId) => { if (!resource.navigate(next)) return false; if (next === 'assistant' && page !== 'assistant') assistantReturn.current = {scope:currentScope,page}; setHandoff(undefined); setWorkReturn(undefined); return true }
+  function switchTimetable(studio: boolean) {
+    if (studio && !hasStudioRoute) return false
+    if (!navigation.requestNavigate(studio ? timetableStudioPage : 'timetable')) return false
+    resource.clear()
+    setTimetableOpen(undefined); setHandoff(undefined); setWorkReturn(undefined)
+    return true
+  }
   function restoreInputs(firstPage?: PageId) {
     // 미확정 요청은 화면 선택보다 원래 요청 번호 확인이 먼저다.
-    if (firstPage && (restorePending || !navigate(firstPage))) return
+    if (firstPage) {
+      if (restorePending) return
+      const moved = firstPage === 'timetable' && hasStudioRoute ? switchTimetable(true) : navigate(firstPage)
+      if (!moved) return
+    }
     pendingRequests.restore(currentScope); editDrafts.restore(currentScope)
     setRestoreEpoch(value => value + 1)
   }
@@ -572,7 +585,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
               setTimetableOpen({scope:currentScope,key:crypto.randomUUID(),fromPage:'schoolAdmin',preparationStep:destination as 'target'|'setup'|'preparation'|'import'})
           }
         } else if (destination === 'teaching') navigate('students')
-        else if (['target','setup','preparation','import'].includes(destination) && navigate('timetable'))
+        else if (['target','setup','preparation','import'].includes(destination) && switchTimetable(true))
           setTimetableOpen({scope:currentScope,key:crypto.randomUUID(),fromPage:'schoolAdmin',preparationStep:destination as 'target'|'setup'|'preparation'|'import'})
       }} onUpdated={() => setAttempt(value => value + 1)}
       key={inDelivery ? `${resetKey}:${activeDelivery?.key}` : resetKey} connection={connection} member={member} date={context.basisDate}
@@ -581,14 +594,17 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   function renderTimetable(inDelivery: boolean) {
     if (!member || !context) return null
     const task = inDelivery ? activeDelivery?.task : undefined
-    const opened = timetableOpen?.scope === currentScope ? timetableOpen : undefined
+    const opened = timetableOpen?.scope === currentScope && (inDelivery || Boolean(timetableOpen.preparationStep) === inTimetableStudio) ? timetableOpen : undefined
     return <TimetableWorkspace onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'}
+      surface={inDelivery ? undefined : inTimetableStudio ? 'studio' : 'core'}
+      onOpenStudio={!inDelivery && hasStudioRoute ? () => switchTimetable(true) : undefined}
+      onOpenCore={!inDelivery && inTimetableStudio ? () => switchTimetable(false) : undefined}
       initialOperationTab={task === 'timetableExchange' || task === 'timetableSubstitute' ? 'exchange' : task === 'timetablePublish' ? 'publish' : task === 'timetableView' ? 'shared' : undefined}
       initialOperationMode={task === 'timetableSubstitute' ? 'interventions' : task === 'timetableExchange' ? 'exchange' : undefined}
       initialPreparationStep={opened?.preparationStep ?? (task === 'timetablePrepare' ? 'target' : undefined)}
       initialIntent={opened?.intent} initialNotificationId={opened?.notificationId} initialRequestId={opened?.requestId}
       initialLessonId={opened?.lessonId} initialDate={opened?.date ?? (inDelivery ? activeDelivery?.timetableHint?.date : undefined)}
-      key={inDelivery ? `${resetKey}:${activeDelivery?.key}` : `${resetKey}:${opened?.key ?? ''}`}
+      key={inDelivery ? `${resetKey}:${activeDelivery?.key}` : `${resetKey}:${navigation.page}:${opened?.key ?? ''}`}
       connection={connection} member={member} date={context.basisDate} revision={refreshEpoch}
       onNavigationLockChange={inDelivery ? setDeliveryLocked : setExtensionNavigationLocked}
       onOpenSchoolAdmin={teacherPilot ? undefined : () => inDelivery ? startDelivery('schoolAdmin') : navigate('schoolAdmin')}
@@ -719,7 +735,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
         contextControlsInline={context.memberships.filter(item => item.userId === expectedUserId && activeAt(item, context.basisDate)).length > 1}
         contextControls={!teacherPilot && <label>사용할 학교<select disabled={navigationLocked || exitLocked} value={memberId} onChange={event => { const value = event.target.value; navigation.requestAction(() => { resource.clear(); clearHandoffs(); const nextMember = context.memberships.find(item => item.id === value); if (nextMember) { scopeFingerprint.current = recoveryScope(nextMember); editDrafts.activate(scopeFingerprint.current) } else editDrafts.clear(); lastVerifiedMemberId.current = value; setMemberId(value) }) }}>{context.memberships.filter(item => item.userId === expectedUserId && activeAt(item, context.basisDate)).map(item => <option key={item.id} value={item.id}>{context.schools.find(value => value.id === item.schoolId)?.name ?? '학교'} · {item.name}</option>)}</select></label>}>
         {checkpointStatus === 'unavailable' && <p role="status">이 브라우저에서는 새로고침 후 입력 복구를 사용할 수 없습니다. 작성 중에는 탭을 유지해 주세요.</p>}
-        <ModuleBoundary moduleName={displayModules.find(item => item.id === page)?.title ?? '업무실'} resetKey={`${resetKey}:${page}`}>
+        <ModuleBoundary moduleName={inTimetableStudio ? '시간표 관리실' : displayModules.find(item => item.id === page)?.title ?? '업무실'} resetKey={`${resetKey}:${navigation.page}`}>
           {assistantNavigationLocked && !assistantOpen && page !== 'assistant' && <p className="ws-ai-preserved" role="status">AI 입력 또는 확인할 요청이 보관되어 있습니다. <button type="button" onClick={openAssistant}>작성 중인 AI 대화 열기</button></p>}
           {handoffError && !assistantOpen && page !== 'assistant' && <p role="alert">{handoffError}</p>}
           {workReturn?.scope === currentScope && workReturn.page === page && <nav aria-label="작업 연결" className="timetable-source-navigation">
@@ -731,7 +747,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
             <button type="button" className="text-button" disabled={navigationLocked} onClick={() => navigate('home')}>홈 업무 요약으로 돌아가기</button>
             <span>{homeCountLabels[homeListOpen.kind].label}에서 이동했습니다. 이 목록에는 다른 상태의 항목도 표시됩니다.</span>
           </nav>}
-          {page === 'timetable' && timetableOpen?.scope === currentScope && <nav aria-label="시간표 연결 동선" className="timetable-source-navigation">
+          {page === 'timetable' && timetableOpen?.scope === currentScope && Boolean(timetableOpen.preparationStep) === inTimetableStudio && <nav aria-label="시간표 연결 동선" className="timetable-source-navigation">
             <button type="button" className="text-button" disabled={navigationLocked} onClick={() => navigate(timetableOpen.fromPage)}>{timetableOpen.fromPage === 'schoolAdmin' ? '학교 준비 안내로 돌아가기' : timetableOpen.fromPage === 'messages' ? '메시지·알림으로 돌아가기' : timetableOpen.fromPage === 'calendar' ? '학교 일정으로 돌아가기' : '홈으로 돌아가기'}</button>
             <span>{timetableOpen.preparationStep ? '학교 준비 안내에서 연 입력 화면' : timetableOpen.requestId || timetableOpen.notificationId ? '알림에서 연 시간표 변경 요청' : `${timetableOpen.fromPage === 'calendar' ? '학교 일정' : '홈'}에서 연 ${timetableOpen.date} 수업`}</span>
             {navigationLocked && <span role="status">작성 중인 내용을 마치거나 같은 요청의 결과를 확인한 뒤 돌아갈 수 있습니다.</span>}

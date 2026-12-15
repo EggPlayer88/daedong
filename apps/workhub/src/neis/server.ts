@@ -5,7 +5,7 @@ import {activeAt} from '../domain'
 import {recoveryScope} from '../services/recovery-scope'
 import {canonical} from '../services/service-values'
 import {eventResponse} from '../connection/validation'
-import {NeisError,record,snapshot,receipt,closed,type Range,type Selection} from './contracts'
+import {NeisError,record,snapshot,receipt,closed,range,type Range,type Selection} from './contracts'
 export type RefreshHttp=(body:unknown,userId:string)=>Promise<unknown>
 export function createNeisHttp(options:{getSession:()=>Promise<LegacySession|null>;fetch?:typeof fetch;timeoutMs?:number}):RefreshHttp{
  return async(body,userId)=>{
@@ -34,6 +34,10 @@ export function createNeisServer(connection:SupabaseConnection,http:RefreshHttp,
   try{return await Promise.race([work(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new NeisError(writing?'RESULT_UNKNOWN':'QUERY_FAILED'))},timeoutMs)})])}finally{expired=true;clearTimeout(timer)}
  }
  return{
+  classHours(member:Membership,year:number){
+   const {from,to}=range('schedule',year+'-03-01',year)
+   return call(member,false,async()=>record(await http({memberId:member.id,kind:'class_hours',year,from,to},member.userId)).data)
+  },
   read(member:Membership,r:Range){return call(member,false,async()=>snapshot(await connection.rpcVerified('workhub_neis_status',{p_member_id:member.id,p_kind:r.kind,p_year:r.year,p_from:r.from,p_to:r.to}),r,member,scope(member).memberships))},
   refresh(member:Membership,r:Range){return call(member,false,async()=>snapshot(record(await http({memberId:member.id,...r},member.userId)).data,r,member,scope(member).memberships))},
   events(member:Membership){return call(member,false,async()=>{const v=await connection.rpcVerified('workhub_calendar_list',{p_member_id:member.id});if(!Array.isArray(v)||v.length>20000)throw new NeisError('INVALID_RESPONSE');return v.map(x=>eventResponse(x,member.schoolId,scope(member).memberships))})},

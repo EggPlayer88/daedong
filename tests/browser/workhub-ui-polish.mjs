@@ -18,6 +18,7 @@ const bundle = await build({ entryPoints: [join(root, 'tests/browser/workhub-cro
       if(name==='workhub_timetable_readiness')return envelope(member,'timetable.v1',{available:true});
       if(name==='workhub_timetable_get'){const snapshot=timetablePracticeSnapshot(data.basisDate);snapshot.basis.schoolId=member.schoolId;snapshot.weekStart=args.p_week_start;snapshot.lessons=[];snapshot.canSave=true;return envelope(member,'timetable.v1',snapshot)}
       if(name==='workhub_calendar_list')`)
+    contents = contents.replace('canPublish:false,canRequest:true', 'canPublish:!w.polishParticipant,canRequest:true')
     contents = contents.replace("label:day+' '+member.name+' 원본 수업'", "label:'국어 1회'")
     contents = contents.replace('lessons.push(lesson(member,date))', "{for(let hour=0;hour<7;hour++){const value=lesson(member,date);lessons.push({...value,id:value.id+(hour?'-p'+hour:''),label:['국어 1회','수학 1회','영어 1회','과학 1회','체육 1회','사회 1회','음악 1회'][hour],time:span(date,hour),allowedTargets:[span(date,hour)]})}}")
     contents = contents.replace(/if\(name==='workhub_timetable_operations_references'\).*?\n/, `if(name==='workhub_timetable_operations_references'){const rows=[];for(let day=args.p_from;day<args.p_until;day=offset(day,1))for(let hour=0;hour<7;hour++)rows.push({lessonId:member.id+'-'+day+(hour?'-p'+hour:''),version:1,groups:[{id:'class-'+member.id,name:'1학년 1반'}],rooms:[{id:'room-'+member.id,name:'1반 교실'}]});return envelope(member,'timetable-operations.next.v1',{asOf:args.p_source_as_of,from:args.p_from,until:args.p_until,lessons:rows})}\n`)
@@ -74,8 +75,20 @@ try {
   await check('빈 T1 수업 배열을 공개 수업 없음으로 오인하지 않고 편성부터 열며 공개 조회로 돌아온다', async () => {
     await clickWorkspaceMenu(page, '시간표')
     await page.getByRole('region', { name: '주간 시간표', exact: true }).getByRole('button', { name: /국어/ }).first().waitFor()
+    assert.equal(await page.getByRole('button', { name: '편성 관리', exact: true }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: '시간표 확정', exact: true }).count(), 0)
+    await page.getByRole('button', { name: '시간표 관리실', exact: true }).click()
+    await page.getByRole('navigation', { name: '시간표 관리 작업', exact: true }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetableStudio')
+    await page.getByRole('button', { name: '확정·학사 변경', exact: true }).click()
+    const publish = page.getByRole('button', { name: '시간표 확정', exact: true })
+    await publish.waitFor()
+    assert.equal(await publish.getAttribute('aria-pressed'), 'true')
+    await page.getByText('행사·휴업·특별일과 관리', { exact: true }).waitFor()
     await page.getByRole('button', { name: '편성 관리', exact: true }).click()
     await page.getByRole('heading', { name: '1. 기초 자료 확인', exact: true }).waitFor()
+    assert.equal(await page.locator('#main-content').getByRole('heading', { level: 1 }).count(), 1)
+    await page.getByRole('heading', { name: '편성 관리', level: 2, exact: true }).waitFor()
     await page.getByLabel('준비할 학기 선택', { exact: true }).waitFor()
     assert.equal(await page.getByRole('alert').count(), 0)
     assert.equal(await page.getByText('이 주에 공개된 내 수업이 없습니다', { exact: true }).count(), 0)
@@ -83,6 +96,9 @@ try {
     await screenshot('01-editor')
     await page.getByRole('button', { name: '시간표 보기', exact: true }).click()
     await page.getByRole('region', { name: '주간 시간표', exact: true }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'timetable')
+    assert.equal(await publish.count(), 0)
+    assert.equal(await page.getByRole('button', { name: '교환·변경 요청', exact: true }).count(), 1)
     assert.deepEqual(await page.evaluate(() => window.cross.writes), [])
   })
   await check('간결한 수업 표시에서도 전체 접근성 이름·선택·상세를 보존하고 반복 정보를 다시 펼칠 수 있다', async () => {
