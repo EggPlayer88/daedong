@@ -10,6 +10,7 @@ import type { PreparationServer } from './preparation'
 import type { SetupServer } from './setup'
 import type { TargetServer } from './target'
 import type { WorkflowResultListener } from '../app/workflow-results'
+import type { EditHistory } from './edit-history'
 export type Step = 'basis' | 'conditions' | 'compose' | 'publish'
 export type ConditionForm = {
   kind: 'fixed' | 'unavailable' | 'preferences'
@@ -25,6 +26,7 @@ export interface DraftSession {
   conditions: TimetableConditions
   placements: Placement[] | null
   previous: Placement[] | null
+  history?: EditHistory
   dirty: boolean
   form: ConditionForm
   conditionsChanged?: boolean

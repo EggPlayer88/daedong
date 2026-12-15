@@ -1,5 +1,6 @@
 import { retryableLazy as lazy } from '../app/retryable-lazy'
-import { Suspense, useMemo } from 'react'
+import { Suspense, useMemo, useRef } from 'react'
+import type { StudioMemory } from './studio/HoursWorkspace'
 import { recoveryScope } from '../app/pending-requests'
 import { createTimetableServer } from './server'
 import themeStyles from './timetable-theme.css?inline'
@@ -27,6 +28,7 @@ export function TimetableWorkspace(props: WorkspaceProps) {
   return <TimetableWorkspaceEntry key={recoveryScope(props.member)} {...props} />
 }
 function TimetableWorkspaceEntry(props: WorkspaceProps) {
+  const studioMemory = useRef<StudioMemory | null>(null)
   const server = useMemo(() => createTimetableServer(props.connection), [props.connection])
   const assistantServer = useMemo(() => createAssistantServer(props.connection, timetableAssistantHttp, {policyReads:true}), [props.connection])
   const preparationServer = useMemo(() => createPreparationServer(props.connection), [props.connection])
@@ -53,7 +55,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
       <TimetableEntryNavigation mode={selectedMode} locked={locked} canManage={canManage} coreOnly={coreOnly} onOpenStudio={props.onOpenStudio} editorRecovery={hasEditorRecovery} importRecovery={hasImportRecovery} managementError={management.status === 'error'} onRetry={management.retry} onNavigate={navigate} />
     </header>}
     {selectedMode === 'hours' ? <Suspense fallback={<p role="status">학급별 시수를 확인하고 있습니다.</p>}>
-      <HoursWorkspace connection={props.connection} member={props.member} date={props.date} revision={props.revision}
+      <HoursWorkspace memory={studioMemory} connection={props.connection} member={props.member} date={props.date} revision={props.revision}
         onNavigationLockChange={notifyLock} onOpenExchange={openExchange} />
     </Suspense> : selectedMode === 'roster' ? <Suspense fallback={<p role="status">기본 시간표를 여는 중…</p>}><PublishedRoster key={rosterDate} connection={props.connection} member={props.member} date={rosterDate}/></Suspense> : selectedMode === 'editor'
       ? <TimetableWorkspacePanel {...props} server={server} assistantServer={assistantServer} preparationServer={preparationServer} setupServer={setupServer} targetServer={targetServer} onOpenOperations={openPublication} onOpenPublished={props.onOpenCore ?? (() => navigate('operations'))} onNavigationLockChange={notifyLock} />

@@ -1,0 +1,104 @@
+.hr-studio .hr-makeup {
+  container: makeup / inline-size;
+  overflow-wrap: anywhere;
+}
+.hr-makeup .mk-alert, .hr-makeup .mk-empty {
+  padding: 18px;
+  background: var(--wash);
+  border-radius: 14px;
+}
+.hr-makeup .mk-empty, .hr-makeup .mk-results, .hr-makeup .mk-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+}
+.hr-makeup .mk-summary {
+  background: var(--tint);
+  color: var(--blue);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  font-size: 14px;
+}
+.hr-makeup .mk-summary b { font-size: 21px; letter-spacing: -.03em }
+.hr-makeup .mk-summary span:last-child { margin-left: auto; color: var(--ink); font-weight: 650 }
+.hr-makeup .mk-grid {
+  display: grid;
+  grid-template-columns: minmax(215px, .74fr) minmax(0, 1.8fr);
+  gap: 24px;
+}
+.hr-makeup .mk-column small { display: block }
+.hr-makeup .mk-recommend{background:var(--wash);border-radius:10px;padding:7px 12px}
+.hr-studio .mk-recommend button{font-size:13px;padding:5px 10px;color:var(--blue);min-height:34px}
+.hr-makeup .mk-priorities, .hr-makeup .mk-choices {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  max-height: 340px;
+}
+.hr-studio .mk-priorities button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  text-align: left;
+  gap: 4px 8px;
+  border-color: transparent;
+  padding: 12px;
+}
+.hr-makeup .mk-priorities button span:last-child {font-size: 13px; white-space: nowrap}
+.hr-makeup .mk-choice, .hr-makeup .mk-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  padding: 8px;
+  border-bottom: 1px solid var(--hair);
+}
+.hr-makeup .mk-picked { padding: 0 0 10px }
+.hr-makeup .mk-choice[data-active="true"] { background: var(--tint); border-radius: 10px }
+.hr-makeup .mk-choice label {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 20px minmax(112px, 1fr) minmax(110px, 1.2fr);
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+.hr-makeup .mk-choice label:has(:disabled) { color: var(--soft); cursor: default }
+.hr-makeup .mk-choice label b { color: var(--blue) }
+.hr-studio .mk-choice input[type="checkbox"] {
+  height: 18px;
+  width: 18px;
+  min-height: 0;
+  accent-color: var(--blue);
+  padding: 0;
+  cursor: inherit;
+}
+.hr-makeup .mk-choice button, .hr-makeup .mk-picked button { font-size: 13px; padding: 7px 10px }
+@container makeup (max-width: 720px) {
+  .hr-makeup .mk-grid { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .hr-makeup .mk-priorities { max-height: 160px }
+}
+@container makeup (max-width: 405px) {
+  .hr-makeup .mk-choices { max-height: 415px }
+  .hr-makeup .mk-summary { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px }
+  .hr-makeup .mk-summary span:last-child { grid-column: 1 / -1; margin-left: 0 }
+  .hr-makeup .mk-choice label { grid-template-columns: 20px 1fr; gap: 2px 8px }
+  .hr-makeup .mk-choice input { grid-row: span 2 }
+  .hr-makeup .mk-choice { padding: 6px 0; gap: 4px }
+  .hr-studio .hr-makeup table { table-layout: fixed; font-size: 13px }
+  .hr-studio .hr-makeup table :is(th,td) { padding: 8px 3px; white-space: normal }
+  .hr-studio .hr-makeup table thead th { font-size: 12px; word-break: keep-all }
+  .hr-studio .hr-makeup table th:first-child { width: 32% }
+  .hr-studio .hr-makeup .mk-picked .hr-controls { gap: 4px }
+  .hr-studio .hr-makeup .mk-picked button { padding: 7px 6px }
+}

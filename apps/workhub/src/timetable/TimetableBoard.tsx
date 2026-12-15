@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react'
+import { useId, useMemo, type KeyboardEvent } from 'react'
 import type { TimetableBasis, Placement } from './contracts'
 const days=['월','화','수','목','금','토','일']
 const timetableClock=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`
@@ -20,5 +20,19 @@ export function TimetableBoard({ basis, placements, filterResourceId = '', selec
     }
     return {rows,presentDays,cells,resources,rowKey}
   }, [basis, placements, filterResourceId])
-  return <div className="timetable-board" role="region" aria-labelledby={`${id}-caption`} tabIndex={0}><p className="timetable-scroll-help">표를 좌우로 밀어 다른 요일을 확인하세요.</p><table><caption id={`${id}-caption`}>편성 초안 · 수업을 누르면 이동할 시간을 선택할 수 있습니다</caption><thead><tr><th scope="col">시간</th>{prepared.presentDays.map(day => <th scope="col" key={day}>{days[day-1]}요일</th>)}</tr></thead><tbody>{prepared.rows.map(row => <tr key={prepared.rowKey(row)}><th scope="row">{row.label}<br />{timetableClock(row.startMinute)}–{timetableClock(row.endMinute)}</th>{prepared.presentDays.map(day => <td key={day}>{(prepared.cells.get(`${day}:${prepared.rowKey(row)}`)??[]).map(({lesson,slot}) => <button key={lesson.id} type="button" className="timetable-lesson" aria-pressed={selectedLessonId===lesson.id} disabled={disabled} aria-label={`${lesson.label} · ${days[slot.day-1]} ${slot.label} · ${timetableClock(slot.startMinute)}–${timetableClock(slot.endMinute)} · 이동할 수업 선택`} onClick={() => onSelect(lesson.id)}><span>{lesson.label}</span><small>{lesson.resourceIds.map(resourceId => prepared.resources.get(resourceId)).filter(Boolean).join(' · ')}</small></button>)}</td>)}</tr>)}</tbody></table></div>
+  function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (disabled || event.altKey || event.metaKey || event.shiftKey || event.ctrlKey) return
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.timetable-lesson')
+    if (!button) return
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.timetable-lesson:enabled')]
+    const index = buttons.indexOf(button)
+    if (index < 0) return
+    const column = button.closest('td')?.cellIndex
+    const target = event.key === 'ArrowDown' ? buttons.slice(index+1).find(b => b.closest('td')?.cellIndex === column)
+      : event.key === 'ArrowUp' ? buttons.slice(0,index).reverse().find(b => b.closest('td')?.cellIndex === column)
+      : event.key === 'ArrowRight' ? buttons[index+1] : event.key === 'ArrowLeft' ? buttons[index-1]
+      : event.key === 'Home' ? buttons[0] : event.key === 'End' ? buttons[buttons.length-1] : undefined
+    if (target) { event.preventDefault(); target.focus() }
+  }
+  return <div className="timetable-board" onKeyDown={moveFocus} role="region" aria-labelledby={`${id}-caption`} tabIndex={0}><p className="timetable-scroll-help">표를 좌우로 밀어 다른 요일을 확인하세요.</p><table><caption id={`${id}-caption`}>편성 초안 · 수업을 누르면 이동할 시간을 선택할 수 있습니다</caption><thead><tr><th scope="col">시간</th>{prepared.presentDays.map(day => <th scope="col" key={day}>{days[day-1]}요일</th>)}</tr></thead><tbody>{prepared.rows.map(row => <tr key={prepared.rowKey(row)}><th scope="row">{row.label}<br />{timetableClock(row.startMinute)}–{timetableClock(row.endMinute)}</th>{prepared.presentDays.map(day => <td key={day}>{(prepared.cells.get(`${day}:${prepared.rowKey(row)}`)??[]).map(({lesson,slot}) => <button key={lesson.id} type="button" className="timetable-lesson" aria-pressed={selectedLessonId===lesson.id} disabled={disabled} aria-label={`${lesson.label} · ${days[slot.day-1]} ${slot.label} · ${timetableClock(slot.startMinute)}–${timetableClock(slot.endMinute)} · 이동할 수업 선택`} onClick={() => onSelect(lesson.id)}><span>{lesson.label}</span><small>{lesson.resourceIds.map(resourceId => prepared.resources.get(resourceId)).filter(Boolean).join(' · ')}</small></button>)}</td>)}</tr>)}</tbody></table></div>
 }

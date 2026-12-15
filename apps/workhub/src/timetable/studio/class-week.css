@@ -1,0 +1,19 @@
+.hr-studio .hr-class-week .hr-week td {padding:3px;width:auto;min-width:91px;max-width:170px}
+.hr-studio .hr-class-week .hr-week th {padding:6px;text-align:center}
+.hr-studio .hr-class-week .hr-week th:first-child {min-width:48px;font-size:13px;color:var(--soft)}
+.hr-studio .hr-week thead button[data-picked="true"] {background:var(--blue);color:var(--ui-on-accent,#fff)}
+.hr-studio .hr-week thead button[aria-current=date]:not([data-picked=true]) {border-color:var(--blue)}
+.hr-studio .hr-week td button {
+  min-height:42px;width:100%;white-space:normal;padding:6px;color:inherit;
+  word-break:keep-all;overflow-wrap:anywhere;font-weight:560;border-radius:9px
+}
+.hr-studio .hr-week td button[aria-expanded=true],.hr-studio .hr-week td button:focus-visible {
+  outline:2px solid var(--blue);outline-offset:-2px;background:var(--tint);color:var(--blue)
+}
+.hr-studio .hr-week .hr-highlight button {font-weight:740;color:var(--blue)}
+.hr-studio .hr-week td.hr-muted button {font-weight:460;font-size:13px}
+.hr-studio .hr-week-detail {padding:13px 16px;gap:10px;border-radius:14px;background:var(--tint);overflow-wrap:anywhere}
+.hr-studio .hr-week-detail small {display:block;margin-top:2px}
+.hr-studio .hr-class-week .hr-week-course {color:var(--blue);background:var(--tint);border:0}
+.hr-studio .hr-class-week details .hr-controls {justify-content:center;margin-top:10px}
+.hr-studio .hr-class-week .hr-scroll {scroll-padding:55px 0 0 48px}

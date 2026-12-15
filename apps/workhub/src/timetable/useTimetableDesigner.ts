@@ -30,6 +30,7 @@ import {
   type AdjustmentCommand,
 } from './adjustments'
 import { reviewTimetablePreflight } from './preflight'
+import { historyTarget, recordPlacement, type HistoryAction } from './edit-history'
 import {
   conditionBatchSourceKey,
   hasConditionBatchInput,
@@ -38,6 +39,7 @@ import {
 } from './condition-batch'
 import { prepareScopedSolve, reviewTimetableFoundation } from './foundation'
 import type { TimetableWorkbookDraft } from './workbook'
+import { workbookPreservesLocks, workbookSourceKey } from './workbook-guard'
 import type { TargetSnapshot } from './target'
 import { type TargetPanelState } from './TimetableTargetPanel'
 import { scopeTimetableServers, targetScopeKey } from './target-scope'
@@ -558,6 +560,7 @@ export function useTimetableDesigner({
       conditions,
       conditionBatch: initialConditionBatch(),
       conditionsChanged: Boolean(latest.placements),
+      history: latest.placements ? { original: latest.placements, past: [], future: [] } : undefined,
       dirty: true,
       form: { ...latest.form, targetId: '', slotId: '' },
     })
@@ -608,8 +611,12 @@ export function useTimetableDesigner({
     )
     setError('')
   }
-  function importWorkingDraft(draft: TimetableWorkbookDraft) {
-    if (!basis || !session || !canEdit || conditionPending) return
+  function importWorkingDraft(draft: TimetableWorkbookDraft, fingerprint: string) {
+    if (!basis || !session || !canEdit || conditionPending || currentSession.current !== session ||
+      operation.current || !liveBasis.current.allowed || liveBasis.current.basis !== effective) return false
+    const current = { title: session.title, conditions: session.conditions, placements: session.placements ?? [] }
+    if (workbookSourceKey(basis, current, workingLocks) !== fingerprint ||
+      !workbookPreservesLocks(basis, current.placements, workingLocks, draft)) return false
     const importedBasis = { ...basis, ...draft.conditions }
     update({
       ...session,
@@ -621,7 +628,7 @@ export function useTimetableDesigner({
         : undefined,
       previous: session.placements ? structuredClone(session.placements) : null,
       previousBasis: session.placementBasis,
-      lockedLessonIds: [],
+      history: recordPlacement(session),
       conditionsChanged: true,
       dirty: true,
     })
@@ -634,6 +641,7 @@ export function useTimetableDesigner({
     setNotice(
       '엑셀 내용을 작업 초안에 가져왔습니다. 배치를 다시 검사한 뒤 이어서 조정해 주세요. 학교 서버에는 아직 저장하지 않았습니다.',
     )
+    return true
   }
   function adoptEngineCandidate(placements: Placement[]): boolean {
     if (!session || !effective || !canEdit || conditionPending) return false
@@ -656,6 +664,7 @@ export function useTimetableDesigner({
       placementBasis: structuredClone(effective),
       previous: session.placements ? structuredClone(session.placements) : null,
       previousBasis: session.placementBasis,
+      history: recordPlacement(session),
       conditionsChanged: false,
       dirty: true,
     })
@@ -675,7 +684,7 @@ export function useTimetableDesigner({
       !canEdit ||
       conditionPending ||
       session.conditionsChanged ||
-      basis?.fixed.some((row) => row.lessonId === lessonId)
+      (!workingLocks.includes(lessonId) && effective?.fixed.some((row) => row.lessonId === lessonId))
     )
       return
     if (!session.placements.some((row) => row.lessonId === lessonId)) return
@@ -806,6 +815,7 @@ export function useTimetableDesigner({
           placementBasis: structuredClone(effective),
           previous: latest.placements ? structuredClone(latest.placements) : null,
           previousBasis: latest.placementBasis,
+          history: recordPlacement(latest),
           conditionsChanged: false,
           dirty: true,
         })
@@ -867,6 +877,7 @@ export function useTimetableDesigner({
       placementBasis: structuredClone(currentBasis),
       previous: structuredClone(latest.placements),
       previousBasis: latest.placementBasis,
+      history: recordPlacement(latest),
       dirty: true,
     })
     setSelectedLesson('')
@@ -881,20 +892,26 @@ export function useTimetableDesigner({
         : `작업 초안에 배치했습니다. 미배정 ${reviewed.missingLessonIds.length}개를 더 마쳐야 저장할 수 있습니다.`,
     )
   }
-  function undoMove() {
+  function navigateHistory(action: HistoryAction) {
     if (
-      !session?.previous ||
-      !session.placements ||
+      !session?.placements ||
       !effective ||
       !canEdit ||
       conditionPending ||
-      session.conditionsChanged
+      session.conditionsChanged ||
+      operation.current ||
+      currentSession.current !== session ||
+      !liveBasis.current.allowed ||
+      liveBasis.current.basis !== effective ||
+      session.basisIdentity !== basisIdentity(effective)
     )
       return
+    const target = historyTarget(session, action)
+    if (!target) return
     const checked = reviewProtectedPlacements(
       effective,
       session.placements,
-      session.previous,
+      target.placements,
       workingLocks,
     )
     if (!checked.valid) {
@@ -904,7 +921,7 @@ export function useTimetableDesigner({
     }
     update({
       ...session,
-      placements: session.previous,
+      ...target,
       placementBasis: structuredClone(effective),
       previous: session.placements,
       previousBasis: session.placementBasis,
@@ -915,7 +932,9 @@ export function useTimetableDesigner({
     setIssues([])
     setError('')
     setNotice(
-      checked.complete
+      action === 'redo' ? '다시 실행했습니다. 현재 조건과 작업 고정을 확인했습니다.'
+        : action === 'reset' ? '이번 편집을 시작한 배치로 돌아왔습니다.'
+        : checked.complete
         ? '직전 배치로 돌아왔습니다. 전체 필수 조건을 다시 검사했습니다.'
         : `직전 미완성 배치로 돌아왔습니다. 남은 미배정 ${checked.missingLessonIds.length}개는 저장 전 마쳐야 합니다.`,
     )
@@ -1147,7 +1166,7 @@ export function useTimetableDesigner({
     targetRefresh,
     targetServer,
     toggleWorkingLock,
-    undoMove,
+    navigateHistory,
     update,
     viewable,
     week,

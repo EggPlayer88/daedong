@@ -83,6 +83,7 @@ export function targetsOf(values: Values): HoursTarget[] {
 export type Difference = { group:string; period:number; published:string; neis:string; saved:string; status:string }
 const normalized = (s:string) => s.normalize('NFC').replace(/\s/g,'')
 export function compareDay(date:string, archive:HoursRow[], published:Published, current?:Lesson[]): Difference[] {
+  if (published.date !== date) return fail()
   const weekday = new Date(date+'T00:00:00Z').getUTCDay() || 7
   const entries = new Map<string,{group:string;period:number;published:string[];neis:string[];saved:string[];subject:string}>()
   function slot(group:string,period:number) {
@@ -98,7 +99,9 @@ export function compareDay(date:string, archive:HoursRow[], published:Published,
     if (!current) value.neis.push(raw || kind)
   }
   for (const lesson of current ?? []) {
-    if (lesson.date === date) slot(lesson.grade+'-'+Number(lesson.className),lesson.period).neis.push(lesson.subject)
+    if (lesson.date !== date) continue
+    if (!/^0*[1-9]\d?$/.test(lesson.className) || !lesson.subject.trim()) return fail()
+    slot(lesson.grade+'-'+Number(lesson.className),lesson.period).neis.push(lesson.subject)
   }
   for (const p of published.plans) {
     const slots = new Map(p.slots.map(x=>[x.id,x])), courses = new Map(p.courses.map(x=>[x.id,x])), classes = new Map(p.classes.map(x=>[x.id,x]))
@@ -110,9 +113,9 @@ export function compareDay(date:string, archive:HoursRow[], published:Published,
   return Array.from(entries.values(), entry => {
     const {group,period,published:plan,neis,saved,subject} = entry
     const original = saved.join(' · '), now = neis.join(' · '), base = plan.join(' · ')
-    const status = plan.length > 1 || neis.length > 1 ? '여러 배치' : !base ? '기본표 없음' : !now ? '나이스 미확인' :
-      original === now && !subject ? '집계 제외' :
-      normalized(base) === normalized(now) || (original === now && normalized(base) === normalized(subject)) ? '일치' : '교과 차이'
+    const status = plan.length > 1 || neis.length > 1 ? '여러 배치' : original && !subject ? '집계 제외' :
+      !base ? '기본표 없음' : !now ? '나이스 미확인' :
+      normalized(base) === normalized(now) || (normalized(original) === normalized(now) && normalized(base) === normalized(subject)) ? '일치' : '교과 차이'
     return {group,period,published:base,neis:now,saved:original,status}
   }).sort((a,b)=>a.group.localeCompare(b.group,'ko',{numeric:true}) || a.period-b.period)
 }
