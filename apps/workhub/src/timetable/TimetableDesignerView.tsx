@@ -141,7 +141,6 @@ export function TimetableDesignerView({
     targetRefresh,
     targetServer,
     toggleWorkingLock,
-    undoMove,
     update,
     viewable,
     week,
@@ -151,6 +150,19 @@ export function TimetableDesignerView({
     <section
       className="timetable-workspace timetable-workflow-ui"
       aria-labelledby={`${id}-heading`}
+      onKeyDown={event => {
+        // 변경 결과로 안내에 초점이 옮겨진 직후에도 연속 실행취소를 허용한다.
+        if (!event.ctrlKey && !event.metaKey) return
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey ||
+          !canEdit || conditionPending || tab !== 'design' || step !== 'compose') return
+        const key = event.key.toLowerCase()
+        const target = event.target as HTMLElement
+        if (!['z','y'].includes(key) || target.closest('input,textarea,select,[contenteditable=true]')) return
+        const editor = event.currentTarget.querySelector('.tte-editor')
+        if (!editor || (!editor.contains(target) && target !== feedback.current)) return
+        event.preventDefault()
+        if (!event.repeat) model.navigateHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo')
+      }}
     >
       <style>{themeStyles + styles + editorStyles + workflowStyles}</style>
       <header className="timetable-heading">
@@ -573,6 +585,7 @@ export function TimetableDesignerView({
               <Suspense fallback={<p role="status">엑셀 작업 도구를 준비하는 중…</p>}>
                 <TimetableWorkbookPanel
                   basis={basis}
+                  lockedLessonIds={workingLocks}
                   conditions={session.conditions}
                   placements={session.placements ?? []}
                   title={session.title}

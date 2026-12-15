@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const m=await loadBrowserModule(`export * from '../apps/workhub/src/timetable/adjustments';export {validatePlacements} from '../packages/timetable/src/validate';import React from 'react';import{renderToStaticMarkup}from'react-dom/server';import{TimetableAdjustmentPanel}from'../apps/workhub/src/timetable/TimetableAdjustmentPanel';export const render=props=>renderToStaticMarkup(React.createElement(TimetableAdjustmentPanel,props));`)
 const copy=structuredClone
+const edits=await loadBrowserModule(`export * from '../apps/workhub/src/timetable/edit-history';export * from '../apps/workhub/src/timetable/slot-options';export * from '../apps/workhub/src/timetable/workbook-guard';`)
 function basis(n=3){return{schemaVersion:1,id:'basis',revision:1,schoolId:'school',termId:'term',sourceFingerprint:'a'.repeat(64),schoolLevel:'middle',unsupportedFeatures:[],resources:[{id:'teacher',kind:'teacher',label:'합성 교사',capacity:1},{id:'class',kind:'class',label:'합성 학급',capacity:1},{id:'room',kind:'room',label:'합성 공간',capacity:2}],slots:Array.from({length:4},(_,i)=>({id:'s'+i,day:1,label:(i+1)+'교시',startMinute:540+i*50,endMinute:585+i*50,periods:1})),lessons:Array.from({length:n},(_,i)=>({id:'l'+i,courseId:'c'+i,label:'합성 수업 '+i,periods:1,resourceIds:['teacher','class','room'],allowedSlotIds:['s0','s1','s2','s3']})),courseLoads:Array.from({length:n},(_,i)=>({courseId:'c'+i,periods:1})),fixed:[],unavailable:[],preferences:[]}}
 const placements=()=>[0,1,2].map(i=>({lessonId:'l'+i,slotId:'s'+i})), codes=r=>r.issues.map(x=>x.code)
 let n=0;async function check(name,run){await run();n++;console.log('  ✓ '+name)}
@@ -27,4 +28,54 @@ await check('추천은 검색 대상 전체를 뜻하지 않으며 검사·결�
 await check('작업 지문은 조건·배치·작업 고정 변경을 구분한다',()=>{const b=basis(),p=placements(),original=m.adjustmentSourceKey(b,p,[]);assert.notEqual(m.adjustmentSourceKey(b,p,['l0']),original);b.preferences.push({lessonId:'l0',slotId:'s0',weight:1});assert.notEqual(m.adjustmentSourceKey(b,p,[]),original)})
 await check('미배정 SSR은 완료를 약속하지 않고 검색·배치 버튼을 제공한다',()=>{const html=m.render({basis:basis(),placements:[],lockedLessonIds:[],selectedLessonId:'',disabled:false,onSelect(){},onToggleLock(){},onApply(){}});assert.match(html,/아직 배치하지 않은 수업 3개/);assert.match(html,/모든 수업이 조건을 통과하기 전에는 저장·확정할 수 없습니다/);assert.match(html,/미배정 수업 검색/);assert.equal((html.match(/미배정 수업 배치/g)||[]).length,3)})
 await check('잠긴 SSR 조정은 이동·교환·작업 고정 버튼을 모두 비활성화한다',()=>{const html=m.render({basis:basis(),placements:placements(),lockedLessonIds:[],selectedLessonId:'l0',disabled:true,onSelect(){},onToggleLock(){},onApply(){}});assert.match(html,/aria-label="이동할 시간" disabled/);assert.match(html,/disabled="">두 수업 맞교환/);assert.match(html,/disabled="">검사한 위치로 이동/)})
+await check('교시별 이동 후보는 현재 위치·맞교환·이동을 구분하며 원본을 유지한다',()=>{
+  const b=basis(),p=placements(), inspect=edits.prepareSlotOptions(b,p,[],'l0')
+  assert.deepEqual(b.slots.map(s=>inspect(s).status),['current','swap','swap','move'])
+  assert.deepEqual(inspect(b.slots[1]).command,{kind:'swap',lessonId:'l0',otherLessonId:'l1'})
+  assert.deepEqual(p,placements())
+})
+await check('고정·불가 시간·미배정·교시 간 실제 시각 겹침은 자동 교환으로 우회하지 않는다',()=>{
+  const b=basis(),p=placements()
+  const inspect=(n,locks=[])=>edits.prepareSlotOptions(b,p,locks,'l0')(b.slots[n])
+  assert.equal(inspect(1,['l1']).status,'blocked')
+  assert.equal(inspect(3,['l0']).status,'blocked')
+  const partial=edits.prepareSlotOptions(b,p.slice(1),[],'l0')
+  assert.equal(partial(b.slots[1]).status,'blocked')
+  assert.equal(partial(b.slots[3]).status,'assign')
+  b.fixed=[{lessonId:'l1',slotId:'s1'}]
+  assert.equal(inspect(1).status,'blocked')
+  b.unavailable=[{resourceId:'teacher',day:1,startMinute:690,endMinute:735}]
+  assert.match(inspect(3).detail,/합성 교사/)
+  b.unavailable=[]; b.slots[3].startMinute=630; b.slots[3].endMinute=675
+  assert.equal(inspect(3).status,'blocked')
+})
+await check('변경 내역과 다단계 이력은 복원 취소와 분기 후 다시 실행 차단을 지원한다',()=>{
+  const a=placements(),b=a.slice(1),c=b.slice(1)
+  let s={placements:a,previous:null}
+  for(const p of [b,c]) s={placements:p,history:edits.recordPlacement(s)}
+  assert.deepEqual(edits.placementChanges(a,c).map(row=>row.id),['l0','l1'])
+  const reset=edits.historyTarget(s,'reset')
+  assert.deepEqual(reset.placements,a)
+  assert.deepEqual(edits.historyTarget(reset,'undo').placements,c)
+  s=edits.historyTarget(edits.historyTarget(s,'undo'),'undo')
+  assert.deepEqual(s.placements,a)
+  assert.deepEqual(edits.historyTarget(s,'redo').placements,b)
+  s={placements:c,history:edits.recordPlacement(s)}
+  assert.equal(edits.historyTarget(s,'redo'),undefined)
+  for(let i=0;i<40;i++) s={placements:i%2?b:c,history:edits.recordPlacement(s)}
+  assert.equal(s.history.past.length,30)
+  assert.deepEqual(edits.historyTarget(s,'reset').placements,a)
+})
+await check('엑셀 확인 지문에 작업 고정을 포함하고 고정한 교시 변경과 조건 충돌을 거부한다',()=>{
+  const b=basis(),p=placements(),locks=['l1']
+  const d={title:'합성 초안',placements:p,conditions:{fixed:[],unavailable:[],preferences:[]}}
+  assert.notEqual(edits.workbookSourceKey(b,d,locks),edits.workbookSourceKey(b,d,[]))
+  assert.equal(edits.workbookPreservesLocks(b,p,locks,{...d,placements:[p[1]]}),true)
+  assert.equal(edits.workbookPreservesLocks(b,p,locks,{...d,placements:[p[0]]}),false)
+  assert.equal(edits.workbookPreservesLocks(b,p,locks,{...d,placements:[{lessonId:'l1',slotId:'s2'}]}),false)
+  const check=condition=>edits.workbookPreservesLocks(b,p,locks,{...d,conditions:{...d.conditions,...condition}})
+  assert.equal(check({fixed:[p[1]]}),true)
+  assert.equal(check({fixed:[{lessonId:'l1',slotId:'s3'}]}),false)
+  assert.equal(check({unavailable:[{resourceId:'teacher',day:1,startMinute:590,endMinute:635}]}),false)
+})
 console.log(`시간표 맞교환·미배정 이어배치 검사: ${n}개 통과`)

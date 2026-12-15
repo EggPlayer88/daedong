@@ -1,5 +1,7 @@
 {
   "searchLength": 100,
+  "historySteps": 30,
+  "slotBatchMs": 12,
   "candidateChecks": 100,
   "candidateBudgetMs": 200,
   "candidateResults": 10,

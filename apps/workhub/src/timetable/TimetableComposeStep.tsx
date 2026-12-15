@@ -2,6 +2,8 @@ import { TimetableBoard } from './TimetableBoard'
 import { TimetableAdjustmentPanel } from './TimetableAdjustmentPanel'
 import { TimetableQualitySummary } from './TimetableQualitySummary'
 import type { useTimetableDesigner } from './useTimetableDesigner'
+import { TimetableEditHistory, TimetableFindResource } from './TimetableEditTools'
+import editStyles from './timetable-edit-tools.css?inline'
 
 // 상태·명령은 컨트롤러가 소유하고 이 단계는 표시와 사용자 입력 전달만 맡는다.
 export function TimetableComposeStep({
@@ -43,7 +45,7 @@ export function TimetableComposeStep({
     | 'step'
     | 'stepHeading'
     | 'toggleWorkingLock'
-    | 'undoMove'
+    | 'navigateHistory'
     | 'workingLocks'
   >
 }) {
@@ -82,7 +84,7 @@ export function TimetableComposeStep({
     step,
     stepHeading,
     toggleWorkingLock,
-    undoMove,
+    navigateHistory,
     workingLocks,
   } = model
   if (!basis || !session || !current) return null
@@ -186,22 +188,17 @@ export function TimetableComposeStep({
                     Claude 결과 검토 열기
                   </button>
                 )}
-                <label>
-                  표에서 볼 대상
-                  <select
-                    aria-label="표에서 볼 대상"
-                    value={filter}
-                    disabled={locked}
-                    onChange={(event) => setFilter(event.target.value)}
-                  >
-                    <option value="">전체 수업</option>
-                    {basis.resources.map((resource) => (
-                      <option key={resource.id} value={resource.id}>
-                        {resource.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <style>{editStyles}</style>
+                <div className="tte-editor" onKeyDown={event => {
+                  if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey ||
+                    (event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return
+                  if (event.key === 'Escape' && selectedLesson && !locked) {
+                    event.currentTarget.querySelector<HTMLElement>('.timetable-lesson[aria-pressed=true]')?.focus()
+                    event.preventDefault(); setSelectedLesson(''); return
+                  }
+                }}>
+                <TimetableFindResource basis={basis} filter={filter} disabled={locked}
+                  onFilter={next => { setFilter(next); setSelectedLesson('') }} />
                 <div className="timetable-actions">
                   <button
                     type="button"
@@ -215,6 +212,8 @@ export function TimetableComposeStep({
                     작업 중 고정 {workingLocks.length}개 · 선택 대상 밖의 배치도 유지합니다.
                   </span>
                 </div>
+                <TimetableEditHistory basis={effective} session={session} disabled={!canEdit || conditionPending}
+                  navigate={navigateHistory} />
                 <TimetableBoard
                   basis={effective}
                   placements={session.placements}
@@ -239,19 +238,12 @@ export function TimetableComposeStep({
                 <div className="timetable-actions">
                   <button
                     type="button"
-                    className="secondary"
-                    disabled={!canEdit || conditionPending || !session.previous}
-                    onClick={undoMove}
-                  >
-                    직전 배치로 되돌리기
-                  </button>
-                  <button
-                    type="button"
                     disabled={!candidateCheck?.valid || conditionPending || locked || stale}
                     onClick={() => navigateStep('publish')}
                   >
                     초안 저장·공개 검토
                   </button>
+                </div>
                 </div>
               </>
             ) : (

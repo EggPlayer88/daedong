@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { TimetableBasis, Placement } from '../../../../packages/timetable/src/types'
 import type { TimetableConditions } from './contracts'
-import { canonical } from '../services/service-values'
+import { workbookPreservesLocks, workbookSourceKey } from './workbook-guard'
 import { requestBlobDownload } from '../files/download'
 import { readTimetableXlsx, writeTimetableXlsx, TimetableWorkbookError } from './xlsx'
 import { previewTimetableWorkbook, timetablePrintSheets, timetableWorkbookSheets, type TimetableWorkbookDraft, type TimetableWorkbookPreview } from './workbook'
@@ -9,16 +9,20 @@ import limits from './workbook-limits.json'
 
 interface Props extends TimetableWorkbookDraft {
   basis: TimetableBasis; conditions: TimetableConditions; placements: Placement[]
-  disabled: boolean; onImport: (draft: TimetableWorkbookDraft) => void
+  lockedLessonIds?: string[]
+  disabled: boolean; onImport: (draft: TimetableWorkbookDraft, fingerprint: string) => boolean
 }
 export function TimetableWorkbookPanel(props: Props) {
   const id = useId(), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const [preview, setPreview] = useState<{ fingerprint: string; value: TimetableWorkbookPreview }>(), [confirmed, setConfirmed] = useState(false)
   const input = useRef<HTMLInputElement>(null), life = useRef(0), operation = useRef(false), latest = useRef(props)
   latest.current = props
-  const fingerprint = canonical([props.basis, props.title, props.conditions, props.placements])
+  const fingerprint = workbookSourceKey(props.basis, props, props.lockedLessonIds)
   useEffect(() => () => { life.current++ }, [])
-  useEffect(() => { setPreview(undefined); setConfirmed(false) }, [fingerprint, props.disabled])
+  useEffect(() => {
+    if (preview && preview.fingerprint !== fingerprint) setNotice('작업 내용이나 고정이 바뀌었습니다. 엑셀을 다시 선택해 주세요.')
+    setPreview(undefined); setConfirmed(false)
+  }, [fingerprint, props.disabled])
   const draft = (): TimetableWorkbookDraft => ({ title: latest.current.title, conditions: latest.current.conditions, placements: latest.current.placements })
   async function load(file: File | undefined) {
     if (!file || latest.current.disabled || operation.current) return
@@ -29,8 +33,14 @@ export function TimetableWorkbookPanel(props: Props) {
     try {
       const sheets = readTimetableXlsx(new Uint8Array(await file.arrayBuffer()))
       if (epoch !== life.current) return
-      if (latest.current.disabled || canonical([latest.current.basis, latest.current.title, latest.current.conditions, latest.current.placements]) !== original) { setError('파일을 읽는 동안 기준이나 작업 내용이 바뀌었습니다. 현재 파일을 다시 선택해 주세요.'); return }
-      setPreview({ fingerprint: original, value: previewTimetableWorkbook(sheets, latest.current.basis, draft()) })
+      const current = latest.current
+      if (current.disabled || workbookSourceKey(current.basis, current, current.lockedLessonIds) !== original) { setError('파일을 읽는 동안 기준이나 작업 내용이 바뀌었습니다. 현재 파일을 다시 선택해 주세요.'); return }
+      const value = previewTimetableWorkbook(sheets, current.basis, draft())
+      if (!workbookPreservesLocks(current.basis, current.placements, current.lockedLessonIds ?? [], value)) {
+        setError('작업 고정과 엑셀의 배치 또는 조건이 다릅니다. 파일을 수정하거나 해당 수업의 작업 고정을 먼저 해제해 주세요.')
+        return
+      }
+      setPreview({ fingerprint: original, value })
     } catch (failure) { if (epoch === life.current) setError(failure instanceof TimetableWorkbookError ? failure.message : '엑셀 파일을 확인하지 못했습니다. 기존 작업은 유지됩니다.') }
     finally { if (epoch === life.current) { operation.current = false; setBusy(false); if (input.current) input.current.value = '' } }
   }
@@ -45,7 +55,11 @@ export function TimetableWorkbookPanel(props: Props) {
   }
   function apply() {
     if (!preview || !confirmed || props.disabled || busy || preview.value.unchanged || preview.fingerprint !== fingerprint) return
-    props.onImport({ title: preview.value.title, conditions: structuredClone(preview.value.conditions), placements: structuredClone(preview.value.placements) })
+    const accepted = props.onImport({ title: preview.value.title, conditions: structuredClone(preview.value.conditions), placements: structuredClone(preview.value.placements) }, preview.fingerprint)
+    if (accepted === false) {
+      setPreview(undefined); setConfirmed(false); setError('현재 작업이 바뀌었습니다. 고정한 수업을 확인하고 파일을 다시 선택해 주세요.')
+      return
+    }
     setPreview(undefined); setConfirmed(false); setNotice('확인한 내용을 작업 초안에 반영했습니다. 학교 서버 저장과 시간표 확정은 별도로 진행해 주세요.')
   }
   return <details className="timetable-card"><summary>엑셀로 내려받기·작업 이어가기</summary>
