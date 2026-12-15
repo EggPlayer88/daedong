@@ -1,0 +1,84 @@
+import { useCallback, useState } from 'react'
+import { useEditDraft } from '../app/edit-drafts'
+import { usePendingRequest } from '../app/pending-requests'
+import type { TimetableServer } from './contracts'
+import type { TimetableMode, WorkspaceProps } from './designer-model'
+import { useTimetableManagement } from './useTimetableManagement'
+
+// 교사 화면과 관리실의 진입 우선순위, 요청 복구, 입력 잠금을 한 곳에서 관리한다.
+export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer) {
+  const studio = props.surface === 'studio'
+  const coreOnly = props.surface === 'core'
+  const route = useEditDraft<TimetableMode>(props.member, 'timetable-entry')
+  const recovery = usePendingRequest(props.member, 'timetableOperations')
+  const importRecovery = usePendingRequest(props.member, 'timetableImport'), interventionRecovery = usePendingRequest(props.member, 'timetableInterventions')
+  const operationsAiRecovery = usePendingRequest(props.member, 'timetableOperationsAssistant')
+  const annualRecovery = usePendingRequest(props.member, 'annualOperations'), rosterRecovery = usePendingRequest(props.member, 'timetableRosterBridge')
+  const recordsRecovery = usePendingRequest(props.member, 'timetableExecutionRecords')
+  const rosterInput = useEditDraft<unknown>(props.member, 'timetable-roster-bridge')
+  const editorRecovery = usePendingRequest(props.member, 'timetable'), editorAiRecovery = usePendingRequest(props.member, 'timetableAssistant')
+  const preparationRecovery = usePendingRequest(props.member, 'timetablePreparation'), setupRecovery = usePendingRequest(props.member, 'timetableSetup')
+  const setupBatchRecovery = usePendingRequest(props.member, 'timetableSetupBatch'), targetRecovery = usePendingRequest(props.member, 'timetableTarget')
+  // 새 기본 화면보다 미확정 편성 작업의 원 요청 복구를 먼저 보여 준다.
+  const hasEditorRecovery = [editorRecovery, editorAiRecovery, preparationRecovery, setupRecovery, setupBatchRecovery, targetRecovery].some(item => item.request)
+  const hasOperationsRecovery = [recovery, interventionRecovery, operationsAiRecovery, annualRecovery, rosterRecovery, recordsRecovery].some(item => item.request) || rosterInput.dirty
+  const [mode, setMode] = useState<TimetableMode>(() => {
+    if (importRecovery.request) return 'import'
+    if (hasEditorRecovery) return 'editor'
+    if (hasOperationsRecovery || props.initialLessonId !== undefined || props.initialRequestId !== undefined ||
+        props.initialNotificationId !== undefined || props.initialIntent !== undefined) return 'operations'
+    if (props.initialPreparationStep) return props.initialPreparationStep === 'import' ? 'import' : 'editor'
+    if (props.initialOperationTab || props.initialOperationMode) return 'operations'
+    if (studio) return 'hours'
+    // 관리 작업은 관리실에서만 다시 열고 업무실은 항상 공개된 시간표로 돌아온다.
+    if (coreOnly || route.initial === 'hours') return 'operations'
+    return route.initial ?? 'operations'
+  })
+  const management = useTimetableManagement(server, props.member.id, props.date, props.revision)
+  const canManage = management.status === 'allowed'
+  function canOpen(next: TimetableMode) {
+    if (next === 'operations' || next === 'roster') return true
+    if (next === 'hours') return studio && canManage
+    if (next === 'editor' && hasEditorRecovery || next === 'import' && importRecovery.request) return true
+    return canManage && !coreOnly
+  }
+  const selectedMode = canOpen(mode) ? mode : 'operations'
+  const [rosterDate, setRosterDate] = useState(props.initialDate ?? props.date)
+  const [locked, setLocked] = useState(false)
+  const [publicationDraft, setPublicationDraft] = useState<{ id: string; version: number }>()
+  const [exchangeDate, setExchangeDate] = useState<string>()
+  const [consumedIntent, setConsumedIntent] = useState('')
+  const consumeIntent = useCallback((token: string) => setConsumedIntent(token), [])
+  const consumePublicationDraft = useCallback(() => setPublicationDraft(undefined), [])
+  const notifyLock = useCallback((value: boolean) => {
+    setLocked(value)
+    props.onNavigationLockChange?.(value)
+  }, [props.onNavigationLockChange])
+  function navigate(next: TimetableMode) {
+    if (locked || next === mode || !canOpen(next)) return
+    if (!studio) route.save(next, false)
+    setExchangeDate(undefined)
+    setMode(next)
+  }
+  function openExchange(date = props.date) {
+    if (locked || !studio || !canManage) return
+    setExchangeDate(date)
+    setMode('operations')
+  }
+  function openBasicTimetable(date: string) {
+    if (locked) return
+    setRosterDate(date); navigate('roster')
+  }
+  function openPublication(draft: { id: string; version: number }) {
+    if (locked) return
+    setPublicationDraft(draft); navigate('operations')
+  }
+  const inConversation = props.presentation === 'assistant'
+  const recovering = Boolean(importRecovery.request || hasEditorRecovery || hasOperationsRecovery)
+  return {
+    studio, coreOnly, inConversation, management, canManage, selectedMode, locked, recovering,
+    hasEditorRecovery, hasImportRecovery: Boolean(importRecovery.request), rosterDate,
+    exchangeDate, publicationDraft, consumedIntent, consumeIntent, consumePublicationDraft,
+    notifyLock, navigate, openExchange, openPublication, openBasicTimetable,
+  }
+}

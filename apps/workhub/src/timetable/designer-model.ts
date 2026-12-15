@@ -34,8 +34,12 @@ export interface DraftSession {
   conditionBatch?: ConditionBatchState
   savedDraft?: SavedTimetableDraft
 }
+export type TimetableMode = 'editor' | 'operations' | 'pilot' | 'import' | 'roster' | 'hours'
 export interface WorkspaceProps {
   presentation?: 'page' | 'assistant'
+  surface?: 'core' | 'studio'
+  onOpenStudio?: () => void
+  onOpenCore?: () => void
   connection: SupabaseConnection
   member: Membership
   date: string
