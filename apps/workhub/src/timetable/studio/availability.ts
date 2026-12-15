@@ -1,0 +1,239 @@
+import type { MakeupPick } from './makeup-plan'
+import type { AvailabilityDay, AvailabilitySource } from './availability-source'
+import type { ClassRow, Course } from '../../teacher-roster/contracts'
+
+type Status = 'available' | 'conflict' | 'unknown'
+export type Availability = {
+  status: Status; reason: string; detail?: string
+  teacherStatus: Status; teacher: string
+  roomStatus: Status; room: string
+}
+export type AvailabilityCheck = (pick: MakeupPick, selected: Iterable<MakeupPick>) => Availability
+
+type Span = { start: number; end: number }
+const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end
+const clean = (value: string) => value.normalize('NFC').replace(/\s/g, '')
+const one = <T>(items: T[]) => items.length === 1 ? items[0] : undefined
+// TR1은 확정할 때 기존 학급과 연결하지 않은 새 학급의 id를 공식 ID로 사용한다.
+const official = (group: ClassRow) => group.officialId ?? group.id
+const key = (pick: MakeupPick) => JSON.stringify([pick.date, pick.className, pick.period, pick.from, pick.to])
+const unverified = (reason: string, status: Status = 'unknown'): Availability => ({
+  status, reason, teacherStatus: 'unknown', teacher: '교사 확인 필요', roomStatus: 'unknown', room: '교실 확인 필요',
+})
+
+// 운영표는 UTC 시각, 기본표는 학교 현지 시각이다. 교시 번호가 달라도 실제 구간이 겹치면 사용 중이다.
+function datedLessons({ roster, lessons, references, complete }: AvailabilityDay) {
+  if (!complete || !references || !lessons.length) return
+  const refs = new Map(references.map(r => [r.lessonId, r]))
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: roster.timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  })
+  function minute(instant: string, end = false) {
+    // 자정에 끝난 수업도 직전 날짜의 1440분까지다. 운영표는 정수 초 단위다.
+    const p = Object.fromEntries(clock.formatToParts(Date.parse(instant) - (end ? 1000 : 0)).map(part => [part.type, part.value]))
+    if ([p.year, p.month, p.day].join('-') !== roster.date) return NaN
+    return (Number(p.hour) * 3600 + Number(p.minute) * 60 + Number(p.second) + Number(end)) / 60
+  }
+  const rows = []
+  for (const lesson of lessons) {
+    const ref = refs.get(lesson.id)
+    if (!ref || ref.version !== lesson.version) return
+    const start = minute(lesson.time.startsAt)
+    const end = minute(lesson.time.endsAt, true)
+    if (!(start < end)) return
+    rows.push({ start, end, lesson, groups: ref.groups.map(g => g.id), rooms: ref.rooms.map(r => r.id) })
+  }
+  return rows
+}
+
+// 교실 정원은 동시에 수업할 수 있는 학급 수다. 연달아 쓴 두 수업을 동시 사용으로 세지 않는다.
+function full(slot: Span, uses: Span[], capacity: number) {
+  const events = uses.flatMap(use => [
+    { at: Math.max(slot.start, use.start), delta: 1 }, { at: Math.min(slot.end, use.end), delta: -1 },
+  ]).sort((a, b) => a.at - b.at || a.delta - b.delta)
+  let count = 0
+  return events.some(event => (count += event.delta) >= capacity)
+}
+
+function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeof datedLessons>) {
+  const { roster, members, basis } = day
+  const weekday = new Date(pick.date + 'T00:00:00Z').getUTCDay() || 7
+  const matches = roster.plans.flatMap(plan => plan.classes
+    .filter(c => c.grade + '-' + c.number === pick.className).map(group => ({ plan, group })))
+  const match = one(matches)
+  if (!match) return unverified(matches.length ? '같은 학급의 기본표가 여러 개입니다.' : '기본표에 해당 학급이 없습니다.')
+  const { plan, group } = match
+  const slot = one(plan.slots.filter(s => s.day === weekday && s.period === pick.period))
+  if (!slot) return unverified('기본표의 교시 시각을 확인할 수 없습니다.')
+  const target = one(plan.courses.filter(c => c.classId === group.id && clean(c.subject) === clean(pick.to)))
+  if (!target || !plan.teachers.some(t => t.id === target.teacherId && t.kind === 'person')) {
+    return unverified('보강 과목의 담당 교사를 한 명으로 확인할 수 없습니다.')
+  }
+  const member = members.get(target.teacherId)
+  const weekly = roster.plans.flatMap(p => {
+    const courses = new Map(p.courses.map(c => [c.id, c]))
+    const slots = new Map(p.slots.map(s => [s.id, s]))
+    return p.lessons.filter(l => {
+      const s = slots.get(l.slotId)!
+      return s.day === weekday && overlaps(slot, s)
+    }).map(l => ({ plan: p, course: courses.get(l.courseId)!, slotId: l.slotId }))
+  })
+  const original = one(weekly.filter(r => r.plan === plan && r.course.classId === group.id))
+  if (!original || original.slotId !== slot.id || clean(original.course.subject) !== clean(pick.from)) {
+    return unverified('기본표와 나이스의 기존 교과·교시를 대조해 주세요.')
+  }
+
+  // 공식 학급 ID와 수업명을 함께 대조한다. 다른 학급과의 합반을 통째로 빼지 않는다.
+  const records = dated?.filter(l => overlaps(l, slot))
+  const concurrent = records?.filter(l => l.lesson.state !== 'cancelled')
+  const groupId = official(group)
+  const source = concurrent && one(concurrent.filter(l => l.groups.includes(groupId)))
+  const current = basis?.termId === plan.termId && !basis.unsupportedFeatures.length ? basis : null
+  const blocksOf = (course: Course) => current?.lessons.filter(l => l.courseId === course.id) ?? []
+  const matchesName = (course: Course, label: string) =>
+    [course.name, course.subject, ...blocksOf(course).map(l => l.label)].some(name => clean(name) === clean(label))
+  if (concurrent) {
+    if (!source || source.groups.length !== 1 || source.start !== slot.start || source.end !== slot.end ||
+        !matchesName(original.course, source.lesson.label)) return unverified('운영표의 기존 수업과 학급·교과·시각을 대조해 주세요.')
+    if (source.lesson.state !== 'scheduled' || (day.asOf && day.asOf >= source.lesson.time.startsAt)) {
+      return unverified('이미 시작했거나 실시한 수업입니다.', 'conflict')
+    }
+  }
+  // 공개 기간에 포함되더라도 일부 학급만 운영표에 반영됐을 수 있다. 취소가 명시된 경우만 빈 시간으로 본다.
+  const groupOf = (l: typeof weekly[number]) => official(l.plan.classes.find(x => x.id === l.course.classId)!)
+  const covered = records && weekly.every(l => records.some(row => row.groups.includes(groupOf(l))))
+  const others = concurrent?.filter(l => l !== source) ?? []
+  const baselineBusy = weekly.some(l => l !== original && l.course.teacherId === target.teacherId)
+  const busy = member && others.some(l => l.lesson.teachers.some(t => t.id === member))
+  let teacherConflict = busy ? '담당 교사가 다른 수업 중입니다.' :
+    baselineBusy && (!covered || !member) ? '기본표에서 담당 교사의 수업이 겹칩니다.' : ''
+  let roomConflict = '', blocked = ''
+  let missing = !covered ? '이 날짜의 운영표와 교실 배치를 확인해 주세요.'
+    : !member ? '담당 교사의 운영표 연결을 확인해 주세요.' : ''
+  // 별도 공간을 사용하지 않는 수업은 편성 기준에도 학급과 교사만 연결되어 있어야 한다.
+  const locationsKnown = others.every(l => {
+    if (l.rooms.length) return true
+    const row = one(weekly.filter(w => groupOf(w) === one(l.groups)))
+    const id = one(l.lesson.teachers)?.id
+    if (!row || !id || members.get(row.course.teacherId) !== id || !matchesName(row.course, l.lesson.label)) return false
+    const assignments = blocksOf(row.course)
+    return assignments.length > 0 && assignments.every(b => b.resourceIds.length === 2 &&
+      b.resourceIds.includes(id) && b.resourceIds.includes(l.groups[0]))
+  })
+  if (!locationsKnown) missing ||= '같은 시간 다른 수업의 교실 배치를 확인해 주세요.'
+
+  // 이름이 같은 교사나 교실을 연결하지 않는다. 같은 수업의 회차별 사용 자원이 다르면 추정하지 않는다.
+  const blocks = blocksOf(target)
+  const ids = blocks[0]?.resourceIds ?? []
+  const resources = current?.resources.filter(r => ids.includes(r.id)) ?? []
+  const aligned = current && member && ids.length && ids.length === resources.length &&
+    blocks.every(l => l.resourceIds.length === ids.length && l.resourceIds.every(id => ids.includes(id))) &&
+    one(resources.filter(r => r.kind === 'class'))?.id === groupId &&
+    one(resources.filter(r => r.kind === 'teacher'))?.id === member
+  const rooms = aligned ? resources.filter(r => r.kind === 'room') : []
+  let teacherUncertain = false
+  if (aligned) {
+    const period = one(current.slots.filter(s => s.day === weekday && s.startMinute === slot.start &&
+      s.endMinute === slot.end && s.periods === 1))
+    if (!period) missing ||= '편성 기준의 교시 시각을 확인해 주세요.'
+    else if (!blocks.some(b => b.periods === 1 && b.allowedSlotIds.includes(period.id))) blocked = '보강 과목의 허용 교시가 아닙니다.'
+    if (period && current.fixed.some(f => f.slotId === period.id &&
+        current.lessons.some(l => l.id === f.lessonId && l.courseId === original.course.id))) blocked = '기존 수업이 고정된 교시입니다.'
+    if (resources.some(r => r.kind === 'student_group' || r.kind === 'equipment')) missing ||= '수강집단·장비의 사용 조건을 확인해 주세요.'
+  }
+  // 운영표에 초안 ID가 없어 어떤 판의 고정·불가 조건인지 확정할 수 없는 경우다.
+  if (current && day.draftConditions) {
+    for (const {slotId,lessonId} of day.draftConditions.fixed) {
+      const fixedSlot = current.slots.find(s => s.id === slotId)
+      if (fixedSlot?.day !== weekday || !overlaps(slot, {start:fixedSlot.startMinute,end:fixedSlot.endMinute})) continue
+      const block = current.lessons.find(l => l.id === lessonId)
+      if (block?.courseId === original.course.id || block?.resourceIds.some(id=>id===groupId || id===member || rooms.some(r=>r.id===id))) {
+        missing ||= '편성안의 고정 수업 조건을 확인해 주세요.'
+        if (member && block.resourceIds.includes(member)) teacherUncertain = true
+      }
+    }
+    for (const item of day.draftConditions.unavailable) {
+      if (item.day !== weekday || !overlaps(slot, {start:item.startMinute,end:item.endMinute})) continue
+      if (item.resourceId===member) teacherUncertain=true
+      if (item.resourceId===member || item.resourceId===groupId || rooms.some(r=>r.id===item.resourceId)) {
+        missing ||= '편성안의 수업 불가 시간과 겹칩니다. 적용 판을 확인해 주세요.'
+      }
+    }
+  }
+  for (const item of current?.unavailable ?? []) {
+    if (item.day !== weekday || !overlaps(slot, { start: item.startMinute, end: item.endMinute })) continue
+    if (item.resourceId === member) teacherConflict = '담당 교사의 수업 불가 시간입니다.'
+    if (item.resourceId === groupId) blocked = '학급의 수업 불가 시간입니다.'
+    if (rooms.some(r => r.id === item.resourceId)) roomConflict = '교실 사용 불가 시간입니다.'
+  }
+  const capacityKnown = rooms.length > 0 && rooms.every(r => Number.isSafeInteger(r.capacity) && r.capacity > 0)
+  if (!capacityKnown) missing ||= '보강 과목의 교실 배정과 동시 사용 한도를 확인해 주세요.'
+  const detail = capacityKnown ? (rooms.length>1 ? rooms.length+'개 공간 · ' : '') +
+    '동시 사용 한도 '+rooms.map(r=>r.capacity+'학급').join(' / ') : ''
+  return { slot, target, member, source, detail, teacherUncertain, others, rooms, capacityKnown, covered, teacherConflict, roomConflict, blocked, missing,
+    sameTeacher: source && member ? source.lesson.teachers.some(t => t.id === member) : original.course.teacherId === target.teacherId }
+}
+
+type Resolution = ReturnType<typeof resolve>
+type Resolved = Exclude<Resolution, Availability>
+
+function assess(item: Resolved, peers: Resolved[], uncertain: boolean): Availability {
+  const { slot, target, member, source, rooms, capacityKnown, sameTeacher } = item
+  let { teacherConflict, roomConflict, missing } = item
+  if (peers.some(p => p.target.teacherId === target.teacherId || member && p.member === member)) {
+    teacherConflict = '다른 보강 선택과 담당 교사가 겹칩니다.'
+  }
+  if (uncertain || peers.some(p => !p.source || !p.capacityKnown)) missing ||= '같은 시간에 선택한 다른 보강의 조건을 확인해 주세요.'
+  const others = item.others.filter(l => !peers.some(p => p.source === l))
+  if (source && capacityKnown) for (const room of rooms) {
+    const uses = others.filter(l => l.rooms.includes(room.id))
+    const reserved = peers.filter(p => p.rooms.some(r => r.id === room.id)).map(p => p.slot)
+    if (full(slot, [...uses, ...reserved], room.capacity)) roomConflict ||= '교실 동시 사용 한도에 도달했습니다.'
+  }
+  const conflict = item.blocked || teacherConflict || roomConflict
+  const teacherStatus = teacherConflict ? 'conflict' : item.covered && member && !uncertain && !item.teacherUncertain ? 'available' : 'unknown'
+  const roomStatus = roomConflict ? 'conflict' : source && capacityKnown && !missing ? 'available' : 'unknown'
+  return {
+    status: conflict ? 'conflict' : missing ? 'unknown' : 'available', reason: conflict || missing,
+    teacherStatus, roomStatus, detail:item.detail,
+    teacher: teacherConflict ? '교사 시간 충돌' : item.teacherUncertain ? '교사 확인 필요' : (teacherStatus === 'unknown' ? '기본표상 ' : '') + (sameTeacher ? '기존 교사 담당' : '교사 공강'),
+    room: roomConflict ? '교실 사용 충돌' : roomStatus === 'available' ? '교실 사용 가능' : '교실 확인 필요',
+  }
+}
+
+// 날짜별 원자료만 재사용한다. 선택이 바뀔 때마다 동시 사용량을 다시 계산한다.
+export function createAvailability(days: AvailabilitySource): AvailabilityCheck {
+  const dated = new Map<string, ReturnType<typeof datedLessons>>()
+  const cache = new Map<string, Resolution>()
+  function lookup(pick: MakeupPick) {
+    const day = days.get(pick.date)
+    if (!day) return unverified('이 날짜의 교사·교실을 조회해 주세요.')
+    const { roster } = day
+    if (!roster.available || roster.date !== pick.date || !roster.plans.length ||
+        roster.plans.some(p => pick.date < p.from || pick.date >= p.until)) return unverified('이 날짜의 확정 기본표가 없습니다.')
+    const id = key(pick)
+    if (!dated.has(pick.date)) dated.set(pick.date, datedLessons(day))
+    if (!cache.has(id)) cache.set(id, resolve(pick, day, dated.get(pick.date)))
+    return cache.get(id)!
+  }
+  return (pick, selected = []) => {
+    try {
+      const item = lookup(pick)
+      if ('status' in item) return item
+      const peers: Resolved[] = []
+      let uncertain = false
+      for (const other of selected) {
+        if (other.date !== pick.date || key(other) === key(pick)) continue
+        const peer = lookup(other)
+        if ('status' in peer) { uncertain = true; continue }
+        if (!overlaps(item.slot, peer.slot)) continue
+        if (other.className === pick.className) return unverified('선택한 다른 보강과 학급 시간이 겹칩니다.', 'conflict')
+        peers.push(peer)
+      }
+      return assess(item, peers, uncertain)
+    } catch {
+      return unverified('교사·교실 자료를 다시 확인해 주세요.')
+    }
+  }
+}

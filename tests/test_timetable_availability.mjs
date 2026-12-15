@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict'
+import { loadBrowserModule } from './helpers/load-browser-module.mjs'
+
+const { createAvailability, computeHours, simulateMakeup, makeupRows } = await loadBrowserModule(`
+  export * from '../apps/workhub/src/timetable/studio/availability'
+  export * from '../apps/workhub/src/timetable/studio/analysis'
+  export * from '../apps/workhub/src/timetable/studio/makeup-plan'
+`)
+const date = '2026-12-16'
+const pick = { date, className: '1-1', period: 1, from: '과학', to: '도덕' }
+const otherPick = { ...pick, className: '1-2' }
+const stamp = time => date + 'T' + time + '.000Z'
+const named = id => ({ id, name: '동일한 이름' })
+function addLesson(day, id, group, teacher, rooms, start='00:00:00', end='00:45:00', state='scheduled') {
+  const time = { startsAt: stamp(start), endsAt: stamp(end) }
+  day.lessons.push({ id, version: 1, label: '과학', time, teachers: [named(teacher)], state,
+    groupNames: [named(group).name], roomNames: rooms.map(r => named(r).name), canRequest: false, allowedTargets: [] })
+  day.references.push({ lessonId: id, version: 1, groups: [named(group)], rooms: rooms.map(named) })
+}
+function sample() {
+  const plan = {
+    id: 'published', termId: 'term', title: '검증용', from: '2026-09-01', until: '2027-01-01',
+    teachers: ['a','b','c','d'].map(id => ({ ...named(id), kind: 'person' })),
+    classes: [], courses: [], homerooms: [], lessons: [],
+    slots: [{ id: 's', day: 3, period: 1, start: 540, end: 585 }, { id: 't', day: 4, period: 1, start: 540, end: 585 }],
+  }
+  const basis = {
+    schemaVersion: 1, id: 'basis', revision: 1, schoolId: 'school', termId: 'term', sourceFingerprint: 'fixture',
+    schoolLevel: 'middle', unsupportedFeatures: [], unavailable: [], preferences: [], fixed: [],
+    resources: [{ id: 'room', kind: 'room', capacity: 1, label: '합성 실습실' }], lessons: [], courseLoads: [],
+    slots: plan.slots.map(s => ({ id: s.id, day: s.day, label: '1교시', periods: 1, startMinute: s.start, endMinute: s.end })),
+  }
+  const day = {
+    roster: { date, available: true, timeZone: 'Asia/Seoul', plans: [plan], myTeacherIds: [] },
+    members: new Map(plan.teachers.map(t => [t.id, 'm' + t.id])), basis,
+    complete: true, lessons: [], references: [], asOf: '2026-12-15T23:00:00.000Z',
+  }
+  for (const [n, donor, teacher] of [[1,'a','b'], [2,'c','d']]) {
+    const group = 'official' + n, classId = 'local' + n
+    plan.classes.push({ id: classId, grade: 1, number: n, name: n+'반', officialId: group })
+    basis.resources.push({ id: group, kind: 'class', label: n+'반', capacity: 1 })
+    for (const [subject, teacherId, slotId] of [['과학',donor,'s'], ['도덕',teacher,'t']]) {
+      const id = 'course' + teacherId
+      plan.courses.push({ id, name: subject, subject, teacherId, classId, weeklyHours: 1 })
+      plan.lessons.push({ id: 'week' + id, courseId: id, slotId })
+      basis.resources.push({ id: 'm' + teacherId, kind: 'teacher', label: '동일한 이름', capacity: 1 })
+      basis.courseLoads.push({ courseId: id, periods: 1 })
+      basis.lessons.push({ id: 'lesson' + id, courseId: id, label: subject + ' 1회', periods: 1,
+        resourceIds: ['m' + teacherId, group, slotId === 's' ? 'room' + n : 'room'], allowedSlotIds: ['s','t'] })
+    }
+    basis.resources.push({ id: 'room' + n, kind: 'room', label: '동일한 이름', capacity: 1 })
+    addLesson(day, 'op' + n, group, 'm' + donor, ['room' + n])
+  }
+  return day
+}
+const lookup = day => createAvailability(new Map([[date, day]]))
+const result = day => lookup(day)(pick, [])
+let count = 0
+function check(name, test) {
+  const day = sample()
+  test(day, day.roster.plans[0], day.basis)
+  console.log('  ✓ ' + name)
+  count++
+}
+
+check('확정 기본표·운영표·편성 기준의 ID를 대조하고 동명이인과 같은 이름의 다른 교실을 구별한다', day => {
+  const before = structuredClone(day)
+  const review = result(day)
+  assert.equal(review.status, 'available')
+  assert.equal(review.teacherStatus, 'available')
+  assert.equal(review.roomStatus, 'available')
+  assert.doesNotMatch(JSON.stringify(review), /동일한 이름|공식|official|room1|합성 실습실/)
+  assert.deepEqual(day, before)
+})
+check('운영표의 초 단위 겹침은 막고, 시간 경계가 맞닿는 수업과 취소한 수업은 뺀다', day => {
+  addLesson(day, 'extra', 'different', 'mb', ['room'], '00:45:00', '01:00:00')
+  assert.equal(result(day).status, 'available')
+  day.lessons.at(-1).time.startsAt = stamp('00:44:59')
+  assert.equal(result(day).teacherStatus, 'conflict')
+  assert.equal(result(day).roomStatus, 'conflict')
+  day.lessons.at(-1).state = 'cancelled'
+  assert.equal(result(day).status, 'available')
+  day.lessons.at(-1).state = 'performed'
+  assert.equal(result(day).status, 'conflict')
+})
+check('교실의 동시 사용 한도는 겹친 수업 수의 최댓값으로 계산한다', (day, _, basis) => {
+  basis.resources[0].capacity = 2
+  addLesson(day, 'extra1', 'different1', 'mx', ['room'], '00:00:00', '00:24:15')
+  addLesson(day, 'extra2', 'different2', 'my', ['room'], '00:24:15', '00:46:00')
+  assert.equal(result(day).status, 'available')
+  day.lessons.at(-1).time.startsAt = stamp('00:24:14')
+  assert.equal(result(day).roomStatus, 'conflict')
+  basis.resources[0].capacity = null
+  assert.equal(result(day).roomStatus, 'unknown')
+})
+check('대체하는 기존 수업의 교사·교실은 두 번 세지 않고 합반은 보류한다', day => {
+  day.lessons[0].teachers = [named('mb')]
+  day.references[0].rooms = [named('room')]
+  assert.equal(result(day).status, 'available')
+  assert.match(result(day).teacher, /기존 교사/)
+  day.references[0].groups.push(named('third'))
+  assert.equal(result(day).status, 'unknown')
+})
+check('담당 교사·교실·학급 불가 시간과 교과 허용 교시를 확인한다', (day, _, basis) => {
+  for (const resourceId of ['mb','room','official1']) {
+    basis.unavailable = [{ resourceId, day: 3, startMinute: 584, endMinute: 615 }]
+    assert.equal(result(day).status, 'conflict')
+    basis.unavailable[0].startMinute = 585
+    assert.equal(result(day).status, 'available')
+  }
+  basis.lessons[1].allowedSlotIds = ['t']
+  assert.match(result(day).reason, /허용 교시/)
+  basis.lessons[1].allowedSlotIds.push('s')
+  basis.fixed.push({ lessonId: 'lessoncoursea', slotId: 's' })
+  assert.match(result(day).reason, /고정/)
+})
+check('명부에서 새로 만든 학급은 확정 때 쓰는 ID가 운영표와 편성 기준에도 있어야 한다', (day, plan, basis) => {
+  plan.classes[0].officialId = null
+  assert.equal(result(day).status, 'unknown')
+  day.references[0].groups[0].id = 'local1'
+  assert.equal(result(day).status, 'unknown')
+  basis.resources.find(r => r.id === 'official1').id = 'local1'
+  basis.lessons[1].resourceIds[1] = 'local1'
+  assert.equal(result(day).status, 'available')
+})
+check('다른 학급의 운영 수업 누락·교실 미배정·명시한 취소를 구분한다', day => {
+  day.references[1].rooms = []
+  day.lessons[1].roomNames = []
+  assert.equal(result(day).teacherStatus, 'available')
+  assert.equal(result(day).roomStatus, 'unknown')
+  day.lessons[1].state = 'cancelled'
+  assert.equal(result(day).status, 'available')
+  day.lessons.pop()
+  day.references.pop()
+  assert.equal(result(day).status, 'unknown')
+})
+check('다른 학급이 별도 공간을 사용하지 않는다는 근거가 있으면 보강 교실의 공실을 확인한다', (day, _, basis) => {
+  basis.lessons[2].resourceIds.pop()
+  day.references[1].rooms = []
+  day.lessons[1].roomNames = []
+  assert.equal(result(day).status, 'available')
+  day.lessons[1].label = '체육'
+  assert.equal(result(day).roomStatus, 'unknown')
+})
+check('선택한 보강끼리의 교실 동시 사용을 양방향으로 다시 계산한다', day => {
+  const check = lookup(day)
+  assert.equal(check(pick, [otherPick]).roomStatus, 'conflict')
+  assert.equal(check(otherPick, [pick]).roomStatus, 'conflict')
+  assert.equal(check(pick, [pick]).status, 'available')
+  assert.equal(check(pick, [{ ...otherPick, date: '2026-12-23' }]).status, 'available')
+  assert.equal(check(pick, []).status, 'available')
+})
+check('보강 검토안에 담은 교실은 다른 학급의 추천·시수에서 빼고 충돌 선택의 CSV 출력을 막는다', day => {
+  const classes = ['1-1','1-2']
+  const rows = classes.map(c => [date,2,c,1,'과학','과학','수업·활동'])
+  const goals = classes.flatMap(className => [
+    { className, subject:'과학', hours:0 }, { className, subject:'도덕', hours:1 },
+  ])
+  const report = computeHours(rows, goals, '2026-12-15', date)
+  const evaluate = lookup(day)
+  const before = simulateMakeup(report, [], evaluate)
+  assert.deepEqual(before.candidates(before.totals.get('1-2/도덕')).spread, [otherPick])
+  const after = simulateMakeup(report, [pick, otherPick], evaluate)
+  assert.deepEqual(after.candidates(after.totals.get('1-2/도덕')).spread, [])
+  assert.equal(after.remaining, 1)
+  assert.match(after.errors.get(1), /교실/)
+  assert.throws(() => makeupRows(report, [pick, otherPick], evaluate))
+  const [header, selected] = makeupRows(report, [pick], evaluate)
+  assert.equal(header.length, selected.length)
+  assert.match(selected.join(' '), /교사 공강/)
+  assert.doesNotMatch(selected.join(' '), /동일한 이름|official|합성 실습실/)
+  const partial = simulateMakeup(report, [], lookup({ ...day, basis:null }))
+  assert.deepEqual(partial.candidates(partial.totals.get('1-1/도덕')).spread, [])
+})
+check('교실 사용 한도가 남아 있어도 같은 교사를 동시에 선택할 수 없다', (day, plan, basis) => {
+  basis.resources[0].capacity = 2
+  assert.equal(lookup(day)(pick, [otherPick]).status, 'available')
+  plan.courses[3].teacherId = 'b'
+  basis.lessons[3].resourceIds[0] = 'mb'
+  const review = lookup(day)(pick, [otherPick])
+  assert.equal(review.teacherStatus, 'conflict')
+  assert.match(review.reason, /다른 보강/)
+})
+check('이미 시작한 교시와 실시 기록은 막고 취소한 기존 수업은 대조를 요구한다', day => {
+  assert.equal(result({ ...day, asOf: stamp('00:00:00') }).status, 'conflict')
+  day.lessons[0].state = 'performed'
+  assert.equal(result(day).status, 'conflict')
+  day.lessons[0].state = 'cancelled'
+  assert.equal(result(day).status, 'unknown')
+})
+check('기본표만 있으면 공강은 참고용으로만, 실제로 겹친 기본표 수업은 충돌로 표시한다', (day, plan) => {
+  day.complete = false
+  const partial = result(day)
+  assert.equal(partial.status, 'unknown')
+  assert.equal(partial.teacherStatus, 'unknown')
+  assert.match(partial.teacher, /기본표상/)
+  plan.courses[2].teacherId = 'b'
+  assert.equal(result(day).teacherStatus, 'conflict')
+})
+check('교실 정보가 없어도 운영표의 교사 충돌은 막는다', day => {
+  day.basis = null
+  assert.equal(result(day).roomStatus, 'unknown')
+  assert.equal(result(day).teacherStatus, 'available')
+  addLesson(day, 'extra', 'distinct', 'mb', [])
+  assert.equal(result(day).status, 'conflict')
+})
+check('날짜·학기·연결·공간·참조 판이 맞지 않거나 자료가 깨지면 가능으로 판정하지 않는다', () => {
+  for (const mutate of [
+    d => d.roster.date = '2026-12-17', d => d.roster.plans[0].until = date, d => d.roster.plans = null,
+    d => d.roster.plans[0].classes[0].officialId = null, d => d.roster.plans[0].teachers[1].kind = 'vacancy',
+    d => d.roster.plans[0].courses.push({ ...d.roster.plans[0].courses[1], id: 'another' }),
+    d => d.roster.plans[0].courses[0].subject = '수학', d => d.members.delete('b'),
+    d => d.basis.termId = 'other', d => d.basis.lessons[1].resourceIds.pop(), d => d.basis.lessons[1].resourceIds[0] = 'ma',
+    d => d.basis.lessons.push({ ...d.basis.lessons[1], id: 'another', resourceIds: ['mb','official1','room2'] }),
+    d => d.references[1].version++, d => d.references.pop(), d => d.lessons[0].label = '수학',
+    d => d.lessons[0].time.endsAt = stamp('00:43:00'), d => d.lessons[1].time.startsAt = 'invalid',
+  ]) {
+    const day = sample()
+    mutate(day)
+    assert.equal(result(day).status, 'unknown', String(mutate))
+  }
+  assert.equal(createAvailability(new Map())(pick, []).status, 'unknown')
+})
+check('공개 판 식별이 안 되는 고정·수업 불가 조건은 추천을 보류한다', day => {
+  day.draftConditions={fixed:[],unavailable:[]}
+  assert.equal(result(day).status, 'available')
+  assert.match(result(day).detail,/동시 사용 한도 1학급/)
+  for (const resourceId of ['mb','room','official1']) {
+    day.draftConditions.unavailable=[{resourceId,day:3,startMinute:584,endMinute:615}]
+    assert.equal(result(day).status,'unknown')
+    if(resourceId==='mb')assert.equal(result(day).teacherStatus,'unknown')
+    day.draftConditions.unavailable[0].startMinute=585
+    assert.equal(result(day).status,'available')
+  }
+  day.draftConditions.fixed=[{lessonId:'lessoncoursea',slotId:'s'}]
+  assert.equal(result(day).status,'unknown')
+  day.draftConditions.fixed[0].slotId='t'
+  assert.equal(result(day).status,'available')
+})
+console.log('보강 교사·교실 대조 ' + count + '건 전부 통과')

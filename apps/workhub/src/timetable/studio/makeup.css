@@ -102,3 +102,16 @@
   .hr-studio .hr-makeup .mk-picked .hr-controls { gap: 4px }
   .hr-studio .hr-makeup .mk-picked button { padding: 7px 6px }
 }
+.hr-makeup .mk-review { font-size:13px; color:var(--soft); gap:6px }
+.hr-studio .mk-review button,.hr-studio .mk-filters button { font-size:13px; padding:6px 10px; min-height:34px }
+.hr-makeup .mk-conditions { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; font-size:12px; font-weight:650 }
+.hr-makeup .mk-choice .mk-conditions { grid-column:2 / -1 }
+.hr-makeup .mk-conditions small { flex-basis:100%; font-weight:400; font-size:12px }
+.hr-makeup .mk-conditions [data-state] { padding:2px 6px; border-radius:5px; background:var(--wash); color:var(--soft) }
+.hr-makeup .mk-conditions [data-state="conflict"] { background:#fff1eb; color:#a13a11 }
+.hr-makeup .mk-conditions [data-state="available"] { background:#e2f6ee; color:#056341 }
+.hr-makeup .mk-choice input:disabled { opacity:.6 }
+.hr-makeup .mk-picked { flex-wrap:wrap }
+@container makeup (max-width:405px) {
+  .hr-makeup .mk-choice .mk-conditions { grid-column:1 / -1; margin-top:6px }
+}

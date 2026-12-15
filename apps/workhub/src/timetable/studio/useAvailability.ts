@@ -1,0 +1,46 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { WorkspaceProps } from '../designer-model'
+import { recoveryScope } from '../../services/recovery-scope'
+import type { HoursReport } from './analysis'
+import { createAvailability, type AvailabilityCheck } from './availability'
+import { loadAvailability } from './availability-source'
+import { lostAccess } from './comparison'
+import { simulateMakeup } from './makeup-plan'
+
+type Props = Pick<WorkspaceProps,'connection'|'member'|'revision'> & { onAccessLost: () => void }
+export type ResourceReview = {
+  busy: boolean; failed: boolean; check: AvailabilityCheck; refresh: () => void
+}
+const unknown: AvailabilityCheck = () => ({
+  status:'unknown', teacherStatus:'unknown', roomStatus:'unknown',
+  teacher:'교사 미확인', room:'교실 미확인', reason:'교사·교실 조회를 다시 시도해 주세요.',
+})
+
+// 보강 탭에서만 필요한 날짜를 조회한다. 응답이 늦어도 이전 소속·학급 자료를 섞지 않는다.
+export function useAvailability(report: HoursReport, props: Props, active: boolean): ResourceReview | undefined {
+  const { connection, member, revision, onAccessLost } = props
+  const scope = recoveryScope(member)
+  const [version, setVersion] = useState(0)
+  const request = useMemo(() => active ? {
+    connection, scope, revision, version, dates: simulateMakeup(report, []).dates,
+  } : undefined, [active, report, connection, scope, revision, version])
+  const [result, finish] = useState<{ request: typeof request; check?: AvailabilityCheck }>()
+  useEffect(() => {
+    if (!request?.dates.length) return
+    let current = true
+    void loadAvailability(connection, member, request.dates, () => current).then(days => {
+      if (current) finish({request, check:days && createAvailability(days)})
+    }).catch(error => {
+      if (!current) return
+      if (lostAccess(error)) onAccessLost()
+      else finish({request})
+    })
+    return () => { current = false }
+  }, [request])
+  if (!request?.dates.length) return
+  const same = request === result?.request
+  return {
+    busy: !same, failed: same && !result.check, check: same && result.check || unknown,
+    refresh: () => setVersion(v=>v+1),
+  }
+}

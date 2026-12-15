@@ -40,6 +40,34 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   window.render(0)
 `},bundle:true,jsx:'automatic',format:'iife',loader:{'.css':'text'},write:false,plugins:[
   {name:'합성-로그인',setup(build){
+    // 서버 조회만 대체한다. 화면·교사·교실 판정과 검토안 계산은 실제 구현을 거친다.
+    build.onLoad({filter:/availability-source\.ts$/},()=>({contents:`
+      export async function loadAvailability(connection,member,dates,active){
+        if(window.blockReview)throw {code:'FORBIDDEN'}
+        if(window.noResponse)throw Error('조회 중단')
+        const days=new Map()
+        for(const [date,period] of [['2026-12-15',1],['2026-12-17',4],['2026-12-18',1]]){
+          if(!dates.includes(date))continue
+          const day=new Date(date).getUTCDay()
+          const plan={from:'2026-08-01',until:'2027-02-01',termId:'term',
+            classes:[{id:'local',grade:1,number:1,officialId:'class'}],teachers:[{id:'teacher',kind:'person'}],
+            slots:[{id:'period',day,period,start:540,end:585}],
+            courses:[{id:'from',classId:'local',name:'국어',subject:'국어',teacherId:'other'},
+                     {id:'to',classId:'local',name:'도덕',subject:'도덕',teacherId:'teacher'}],
+            lessons:[{slotId:'period',courseId:'from'}]}
+          const blocked=window.allBusy||date==='2026-12-18'
+          days.set(date,{complete:true,roster:{available:true,timeZone:'Asia/Seoul',plans:[plan],date},
+            members:new Map([['teacher','linked']]),basis:{termId:'term',unsupportedFeatures:[],fixed:[],
+              slots:[{id:'slot',day,periods:1,startMinute:540,endMinute:585}],
+              resources:[{id:'room',kind:'room',capacity:1,label:'교실'},{id:'class',kind:'class'},{id:'linked',kind:'teacher'}],
+              unavailable:blocked?[{resourceId:'room',day,startMinute:530,endMinute:550}]:[],
+              lessons:[{courseId:'to',periods:1,allowedSlotIds:['slot'],resourceIds:['room','class','linked']}]},
+            lessons:[{id:'source',version:1,label:'국어',teachers:[{id:'another'}],state:'scheduled',
+              time:{startsAt:date+'T00:00:00.000Z',endsAt:date+'T00:45:00.000Z'}}],
+            references:[{lessonId:'source',version:1,groups:[{id:'class'}],rooms:[]}]})
+        }
+        return active()?days:undefined
+      }`}))
     build.onLoad({filter:/legacy-client\.ts$/},()=>({contents:"export const legacyServices={getSession:async()=>({user:{id:'u'},access_token:'synthetic'})}"}))
   }}
 ]})
@@ -162,6 +190,13 @@ try{
   assert.match(await page.evaluate(()=>window.opened),/^202(6-12|7-01)-\d\d$/)
   await button('보강 후보 비교').click()
   const choice=page.locator('.hr-makeup input[type=checkbox]').first()
+  await button('배정 가능 2').waitFor()
+  await button('충돌 1').click()
+  assert.equal(await choice.isDisabled(),true)
+  await visible('교실 사용 불가 시간입니다.')
+  await button('확인 필요 7').click()
+  assert.equal(await page.getByRole('button',{name:/분산 추천/}).count(),0)
+  await button('전체 10').click()
   await choice.check()
   await page.getByLabel('선택한 보강 검토안').waitFor()
   await page.evaluate(()=>window.leave())
@@ -176,6 +211,19 @@ try{
   assert.equal(await page.getByLabel('선택한 보강 검토안').count(),0)
   await button('분산 추천 1시간 담기').click()
   await page.getByLabel('선택한 보강 검토안').waitFor()
+  await page.evaluate(()=>window.allBusy=true)
+  await button('교사·교실 다시 확인').click()
+  await page.getByText(/다시 확인할 선택 1건/).waitFor()
+  assert.equal(await button('검토안 CSV 받기').isDisabled(),true)
+  await page.evaluate(()=>{window.allBusy=false;window.noResponse=true})
+  await button('교사·교실 다시 확인').click()
+  await page.getByText(/교사·교실 조회 실패/).waitFor()
+  assert.equal(await page.getByRole('button',{name:/분산 추천/}).count(),0)
+  await page.evaluate(()=>window.noResponse=false)
+  await button('교사·교실 다시 확인').click()
+  await button('배정 가능 2').waitFor()
+  await width(320)
+  await width(1240)
   await button('추천 담기 취소').click()
   assert.equal(await page.getByLabel('선택한 보강 검토안').count(),0)
   console.log('  ✓ 교환 검토 전후 보강 선택과 학급별 상세 복원')
@@ -248,4 +296,36 @@ try{
   assert.deepEqual(calls.filter(k=>k!=='class_hours'),['timetable','timetable'])
   assert.deepEqual(errors,[])
   console.log('  ✓ 과거 주간표·고사 제외·날짜별 대조·내려받기·권한 회수·320px 및 375px')
+  forbidden=false
+  const {schoolCode,...curriculum}=read('class-targets-2026')
+  data.curriculum=curriculum
+  await start()
+  await button('학교 기준과 비교').click()
+  assert.equal(await goal.inputValue(),'71')
+  const math=page.getByLabel('1-1 수학 연간 목표')
+  assert.equal(await math.inputValue(),'')
+  await page.getByRole('button',{name:/학교 기준으로 빈칸 채우기/}).click()
+  assert.equal(await math.inputValue(),'153')
+  assert.equal(await goal.inputValue(),'71')
+  assert.equal(await page.getByLabel('1-1 국어 연간 목표').inputValue(),'0')
+  await button('실행 취소').click()
+  assert.equal(await math.inputValue(),'')
+  await page.evaluate(()=>localStorage.clear())
+  await start()
+  await page.getByText(/114개 목표 적용 중/).waitFor()
+  await button('학교 기준과 비교').click()
+  assert.equal(await goal.inputValue(),'68')
+  assert.equal(await math.inputValue(),'153')
+  await screenshot('06-school-goals',true)
+  await button('3학년').click()
+  assert.equal(await page.getByLabel('3-1 영어 연간 목표').inputValue(),'136')
+  await width(320)
+  await button('닫기').click()
+  await width(1240)
+  await page.evaluate(()=>window.blockReview=true)
+  await button('보강 추천').click()
+  await page.getByText(/조회 권한이나 소속이 바뀌었습니다/).waitFor()
+  assert.equal(await button('시수 CSV').count(),0)
+  assert.deepEqual(errors,[])
+  console.log('  ✓ 보강 충돌 제외·재조회·조회 실패·권한 회수 및 학교 기준 114건·직접 입력·0 보존')
 }finally{await browser.close()}

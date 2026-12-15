@@ -88,3 +88,10 @@
   .hr-studio table :is(td,th){padding:7px}
   .hr-studio .hr-scroll table th:first-child button{max-width:128px;white-space:normal}
 }
+.hr-studio .hr-origin{font-size:14px;line-height:1.6;padding:10px 14px;border-radius:12px;background:var(--tint)}
+.hr-studio .hr-origin summary{margin-top:3px;font-size:13px}
+.hr-studio .hr-origin p{font-size:13px;margin:6px 0;white-space:normal}
+.hr-studio .hr-edit small{display:block}
+.hr-studio .hr-edit .hr-ref{background:var(--wash);color:var(--blue);font-weight:650}
+.hr-studio .hr-edit [data-different="true"] input{border-color:var(--blue)}
+.hr-studio .hr-edit th:first-child{max-width:130px;white-space:normal;word-break:keep-all}

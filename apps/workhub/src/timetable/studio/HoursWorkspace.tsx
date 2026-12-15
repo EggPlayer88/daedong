@@ -6,6 +6,7 @@ import { NeisError } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
 import { askHours, computeHours, type HoursItem } from './analysis'
 import { download, keyOf, parseRegister, targetsOf, type Register, type Values } from './register'
+import { useAvailability } from './useAvailability'
 import { Goals, goalsKey, readGoals } from './Goals'
 import { DayComparison } from './DayComparison'
 import { ClassWeek } from './ClassWeek'
@@ -66,7 +67,7 @@ function LoadRegister(props:Props) {
 
 function HoursBoard(props:Loaded) {
   const {register, member, date, onOpenExchange}=props
-  const {rows,year,cutoff,coverageEnd}=register
+  const {rows,year,cutoff,coverageEnd,curriculum}=register
   const scope=recoveryScope(member)
   const prev=props.memory?.current?.scope===scope?props.memory.current:null
   const [page,open]=useState<Page>(prev?.page??'summary'), [editing,edit]=useState(false)
@@ -78,15 +79,16 @@ function HoursBoard(props:Loaded) {
   const tabs=useRef<HTMLElement>(null)
   const [day,pickDay]=useState(prev?.day??(date>=rows[0][0]&&date<=coverageEnd?date:cutoff))
   const groups=useMemo(()=>[...new Set(rows.map(r=>r[2]))].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true})),[rows])
-  const subjects=useMemo(()=>[...new Set(rows.map(r=>r[5]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko')),[rows])
+  const subjects=useMemo(()=>[...new Set([...rows.map(r=>r[5]).filter(Boolean), ...curriculum?.rows.map(r=>r.subject)??[]])].sort((a,b)=>a.localeCompare(b,'ko')),[rows,curriculum])
   const key=goalsKey(member.schoolId,member.id,year)
-  const [saved,save]=useState(()=>readGoals(key,Object.fromEntries(groups.flatMap(group=>subjects.map(subject=>[keyOf(group,subject),''])))))
+  const [saved,save]=useState(()=>readGoals(key,Object.fromEntries(groups.flatMap(group=>subjects.map(subject=>[keyOf(group,subject),'']))),curriculum))
   const [group,pickGroup]=useState(prev?.group??groups[0])
   useEffect(()=>{
     if(props.memory)props.memory.current={scope,page,day,group,filter,plan,course,focus,compareGroup,period}
   },[props.memory,scope,page,day,group,filter,plan,course,focus,compareGroup,period])
   const [query,setQuery]=useState(''), [question,ask]=useState('')
   const report=useMemo(()=>computeHours(rows,targetsOf(saved.values),cutoff,date),[rows,saved,cutoff,date])
+  const resources=useAvailability(report, props, page==='makeup' && !editing)
   const deficits=report.items.filter(i=>i.status==='short')
   const surplus=report.items.filter(i=>i.status==='surplus')
   const known=report.items.filter(i=>i.target!==null).length
@@ -94,7 +96,7 @@ function HoursBoard(props:Loaded) {
   function setup(item?:HoursItem) {setSaveError('');setTarget(item);edit(true)}
   function apply(values:Values) {
     try {
-      const latest=readGoals(key,Object.fromEntries(Object.keys(values).map(id=>[id,''])))
+      const latest=readGoals(key,Object.fromEntries(Object.keys(values).map(id=>[id,''])),curriculum)
       if(!saved.error&& (latest.error||Object.keys(values).some(k=>saved.values[k]!==latest.values[k]))){
         setSaveError('다른 창에서 목표가 변경됐습니다. 현재 입력을 CSV로 받은 뒤 새로고침해 주세요.')
         return
@@ -121,7 +123,7 @@ function HoursBoard(props:Loaded) {
     setFocus(i?keyOf(i.className,i.subject):undefined)
     show('makeup')
   }
-  if(editing)return <Goals focus={target} saveError={saveError} report={report} initial={saved.values} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
+  if(editing)return <Goals curriculum={curriculum} focus={target} saveError={saveError} report={report} initial={saved.values} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
   return <>
     <header className="hr-line"><div><h2>{year}학년도 학급 시수</h2>
       <small>나이스 편성 기준 · {groups.length}학급 · {cutoff}까지 누계</small></div>
@@ -130,6 +132,10 @@ function HoursBoard(props:Loaded) {
         ...report.items.map(i=>[year,...i.className.split('-'),i.subject,cutoff,i.completed,i.remaining,coverageEnd,i.projected,i.target??'',i.delta??''])
       ])}>시수 CSV</button><button type="button" className="hr-primary" onClick={()=>setup()}>연간 목표 설정</button></div>
     </header>
+    {curriculum && <div className="hr-line hr-origin">
+      <small>{curriculum.source} · {known}개 목표 적용 중</small>
+      <button type="button" className="hr-link" onClick={()=>setup()}>학교 기준과 비교</button>
+    </div>}
     {saved.error&&<p role="alert">{saved.error}</p>}
     <div className="hr-metrics">
       <div><span>누계</span><strong>{number(report.completed)}</strong><small>~ {short(cutoff)}</small></div>
@@ -160,7 +166,7 @@ function HoursBoard(props:Loaded) {
       onGroup={pickGroup} onCompare={compare} today={date} initialSubject={course} onInspect={inspect}/>}
     {page==='compare'&&<DayComparison register={register} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}
       onOpenExchange={onOpenExchange} initialGroup={compareGroup} initialPeriod={period} onWeek={week} onAccessLost={props.onAccessLost}/>}
-    {page==='makeup'&&<MakeupDesk report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
+    {page==='makeup'&&<MakeupDesk resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}
   </>
 }
