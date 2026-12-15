@@ -18,6 +18,30 @@ CONFIG = profile()
 REQUEST = {"memberId":"m", "kind":"class_hours", "year":2026, "from":"2026-03-01", "to":"2027-02-28"}
 TOKEN = "Bearer " + "a" * 32
 SOURCE = {"officeCode":"K10", "schoolCode":"7892043", "schoolName":"대동여자중학교"}
+TARGETS = {
+    "year": CONFIG["year"], "schoolCode": CONFIG["schoolCode"],
+    "source": "합성 연간 편제표", "weeklySource": "합성 2학기 주당 시수표",
+    "rows": [
+        {"grade": 1, "subject": "국어", "annual": 136, "weekly": 4},
+        {"grade": 1, "subject": "주제선택", "annual": None, "weekly": 0},
+        {"grade": 2, "subject": "국어", "annual": 0, "weekly": None},
+        {"grade": 3, "subject": "진로와 직업", "annual": 2000, "weekly": 50},
+    ],
+}
+
+
+def target_asset(value):
+    # 목표 파일만 대체하고 나머지 프로필과 시수 원본은 실제 검증기를 거친다.
+    original = Path.read_text
+
+    def read(path, *args, **kwargs):
+        if path != ASSETS / "class-targets-2026.json":
+            return original(path, *args, **kwargs)
+        if isinstance(value, Exception):
+            raise value
+        return value if isinstance(value, str) else json.dumps(value)
+
+    return patch.object(Path, "read_text", read)
 
 
 class StatusOnly:
@@ -45,12 +69,62 @@ class ClassHours(unittest.TestCase):
 
     def test_read_only_verified_contract(self):
         client = StatusOnly()
-        result = request(client)
+        with target_asset(FileNotFoundError()):
+            result = request(client)
         self.assertEqual(client.calls, [("workhub_neis_status", {"p_member_id":"m", "p_kind":"timetable",
                 "p_year":2026, "p_from":"2026-03-01", "p_to":"2026-03-01"}, TOKEN)] * 2)
         self.assertEqual(result, {"data":{"contract":"class-hours.v1", "schoolId":"s", "memberId":"m",
                 "year":2026, "cutoff":"2026-12-14", "coverageEnd":"2027-01-06", "rows":self.rows}})
         self.assertLess(len(json.dumps(result, ensure_ascii=False).encode("utf-8")), 1_000_000)
+
+    def test_school_plan_totals(self):
+        data = request(StatusOnly())["data"]["curriculum"]
+        self.assertNotIn("schoolCode", data)
+        self.assertEqual(len(data["rows"]), 38)
+        annual = {}
+        for grade in [1, 2, 3]:
+            rows = [r for r in data["rows"] if r["grade"] == grade]
+            self.assertEqual(sum(r["weekly"] for r in rows), 30)
+            self.assertEqual(sum(r["annual"] for r in rows), 1020)
+            self.assertEqual(1020 + data["activityTotals"][str(grade)], 1134 if grade == 3 else 1122)
+            annual[grade] = {r["subject"]: r["annual"] for r in rows}
+        self.assertEqual(annual[1]["주제선택"] + annual[1]["진로탐색"], 102)
+        self.assertEqual(annual[1]["수학"], 153)
+        self.assertEqual(annual[2]["기술·가정"], 119)
+        self.assertEqual(annual[3]["보건"], 17)
+        self.assertEqual(annual[3]["영어"], 136)
+
+    def test_curriculum_is_optional_and_school_scoped(self):
+        client = StatusOnly()
+        with target_asset(TARGETS):
+            result = request(client)
+        self.assertEqual(len(client.calls), 2)
+        self.assertEqual(result["data"]["rows"], self.rows)
+        self.assertEqual(result["data"]["curriculum"], {k: v for k, v in TARGETS.items() if k != "schoolCode"})
+        self.assertLess(len(json.dumps(result, ensure_ascii=False).encode("utf-8")), 1_000_000)
+
+    def test_invalid_curriculum_does_not_change_hours(self):
+        first = TARGETS["rows"][0]
+        damaged = [
+            {**TARGETS, "activityTotals": {"1": 102}}, {**TARGETS, "activityTotals": {"1": 102, "2": 102, "3": True}},
+            PermissionError(), "{", '{"year":2026,' + json.dumps(TARGETS)[1:], None, [],
+            {**TARGETS, "year": 2025}, {**TARGETS, "year": 2026.0},
+            {**TARGETS, "schoolCode": "0000000"}, {**TARGETS, "schoolCode": int(CONFIG["schoolCode"])},
+            {**TARGETS, "source": " "}, {**TARGETS, "weeklySource": "내역\n변경"},
+            {**TARGETS, "source": "\ud800"}, {**TARGETS, "private": "추가 항목"},
+            {**TARGETS, "rows": []}, {**TARGETS, "rows": "과목"}, {**TARGETS, "rows": [first, first]},
+        ]
+        for change in ({"grade": True}, {"grade": 4}, {"subject": []}, {"subject": "미분류"},
+                       {"annual": None, "weekly": None}, {"annual": -1}, {"annual": 2001},
+                       {"annual": False}, {"annual": 1.0}, {"weekly": -1}, {"weekly": 51},
+                       {"weekly": True}, {"weekly": "4"}, {"teacherName": "추가 항목"}):
+            damaged.append({**TARGETS, "rows": [TARGETS["rows"][1], {**first, **change}]})
+        with patch("_service.read_hours", return_value=self.rows):
+            for index, asset in enumerate(damaged):
+                with self.subTest(index=index), target_asset(asset):
+                    data = request(StatusOnly())["data"]
+                    self.assertNotIn("curriculum", data)
+                    self.assertEqual(data["rows"], self.rows)
 
     def test_invalid_input_and_login(self):
         client = StatusOnly()
@@ -63,7 +137,7 @@ class ClassHours(unittest.TestCase):
         self.assertFalse(client.calls)
 
     def test_management_school_and_membership_rechecked(self):
-        with patch("_service.read_hours", return_value=[]) as read:
+        with patch("_service.read_hours", return_value=[]) as read, patch("_service.read_curriculum") as targets:
             for change in ({"canManage":False}, {"canManage":1}, {"memberId":"other"}, {"schoolId":""},
                            {"configured":False}, {"kind":"meals"}, {"year":2024}, {"contract":"other"},
                            {"source":None}, {"source":{**SOURCE, "officeCode":"Z01"}},
@@ -71,10 +145,13 @@ class ClassHours(unittest.TestCase):
                 with self.assertRaises((CheckError, NeisError)):
                     request(StatusOnly(change))
                 read.assert_not_called()
+                targets.assert_not_called()
                 with self.assertRaises((CheckError, NeisError)):
                     request(StatusOnly({}, change))
                 read.assert_called_once()
+                targets.assert_called_once_with(CONFIG)
                 read.reset_mock()
+                targets.reset_mock()
             with self.assertRaises(CheckError):
                 request(StatusOnly({}, {"schoolId":"other"}))
 

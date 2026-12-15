@@ -3,7 +3,9 @@ import { addDays, csvCell, fail, range, record, type Lesson } from '../../neis/c
 import type { Published } from '../../teacher-roster/published'
 import type { HoursRow, HoursTarget } from './analysis'
 
-export type Register = { year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
+import { readCurriculum, type Curriculum } from './curriculum'
+
+export type Register = { curriculum?: Curriculum; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
 const kinds = new Set(['수업·활동', '휴업·방학', '행사', '자기주도학습', '고사', '학기 경계'])
 const text = (v: unknown): v is string => typeof v === 'string' && v.length <= 200 && !/[\x00-\x1f\x7f]/u.test(v)
 const day = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v
@@ -28,7 +30,9 @@ export function parseRegister(input: unknown, member: Pick<Membership, 'schoolId
   }
   if (last !== r.coverageEnd || !rows.some(row => row[5])) return fail()
   rows.sort((a,b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]) || a[3]-b[3])
-  return { year, cutoff:r.cutoff, coverageEnd:r.coverageEnd, rows }
+  const grades = new Set(rows.map(row=>Number(row[2].split('-')[0])))
+  const curriculum = readCurriculum(r.curriculum,year,grades)
+  return { year, cutoff:r.cutoff, coverageEnd:r.coverageEnd, rows, ...(curriculum && {curriculum}) }
 }
 
 export function download(name: string, rows: (number|string)[][]) {

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"collections"))
 from _hwpx_basic import SupabaseClient, CheckError, parse_json, _token
 from _provider import Provider, NeisError, query
-from _class_hours import profile as hours_profile, read_hours
+from _class_hours import profile as hours_profile, read_curriculum, read_hours
 
 
 class Client(SupabaseClient):
@@ -61,11 +61,15 @@ def class_hours(payload, authorization, client):
 
     school_id = school()
     rows = read_hours(config)
+    curriculum = read_curriculum(config)
     if school() != school_id:
         raise CheckError("FORBIDDEN", 403)
-    return {"data": {"contract": "class-hours.v1", "schoolId": school_id, "memberId": member,
-                     "year": config["year"], "cutoff": config["cutoff"],
-                     "coverageEnd": config["coverageEnd"], "rows": rows}}
+    data = {"contract": "class-hours.v1", "schoolId": school_id, "memberId": member,
+            "year": config["year"], "cutoff": config["cutoff"],
+            "coverageEnd": config["coverageEnd"], "rows": rows}
+    if curriculum is not None:
+        data["curriculum"] = curriculum
+    return {"data": data}
 
 
 def execute(payload,authorization,client=None,provider=None,environ=None):
