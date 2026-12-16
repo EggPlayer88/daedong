@@ -1,0 +1,29 @@
+{
+  "version": 4,
+  "encoding": "UTF-8, LF",
+  "postcheck": "INT-22",
+  "baseline": "INT-20 + HA1-01 + TA1-01",
+  "files": [
+    {
+      "file": "INT-22_시수도우미와보강승인_통합점검.sql",
+      "source": "database/workhub-current/int22/INT-22_시수도우미와보강승인_통합점검.sql",
+      "bytes": 683194,
+      "sha256": "14e998c106e525c16421f91cfd7cbba6cb971847ce609ad6e8b21db20ab67c21",
+      "rows": 18
+    },
+    {
+      "file": "HA1-02_사후점검.sql",
+      "source": "database/workhub-ai-policy/ha1/HA1-02_사후점검.sql",
+      "bytes": 2578,
+      "sha256": "36d08cb4831b1e30883f26ba2240bfd2e7072402040467fd3dc2c6956baa0f16",
+      "rows": 5
+    },
+    {
+      "file": "TA1-02_사후점검.sql",
+      "source": "database/workhub-timetable/ta1/TA1-02_사후점검.sql",
+      "bytes": 3042,
+      "sha256": "f72be11518c833bcbbd616e4630855ebcb565387e2ec8e0b1805d11cfee23013",
+      "rows": 6
+    }
+  ]
+}
