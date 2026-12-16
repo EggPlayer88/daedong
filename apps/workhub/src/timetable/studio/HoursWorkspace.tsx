@@ -4,12 +4,13 @@ import { recoveryScope } from '../../services/recovery-scope'
 import { message, useServer } from '../../neis/shared'
 import { NeisError } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
-import { askHours, computeHours, type HoursItem } from './analysis'
+import { askHours, computeHours, hoursTotals, type HoursItem } from './analysis'
 import { download, keyOf, parseRegister, targetsOf, type Register, type Values } from './register'
 import { useAvailability } from './useAvailability'
 import { Goals, goalsKey, readGoals } from './Goals'
 import { DayComparison } from './DayComparison'
 import { ClassWeek } from './ClassWeek'
+import { currentRegister, fillSchoolGoals } from './curriculum'
 import { HourGrid } from './HourGrid'
 import { MakeupDesk, type MakeupPick } from './MakeupDesk'
 import { defaults, type Filters } from './grid'
@@ -25,7 +26,7 @@ const short = (d:string)=>d.slice(5).replace('-','.')
 const pages = [['summary','교과별 시수'],['week','주간 시간표'],['compare','나이스 대조'],['makeup','보강 추천']] as const
 export type StudioMemory = {
   scope:string; page:Page; day:string; group:string; filter:Filters; plan:MakeupPick[]
-  focus?:string; course?:string; compareGroup?:string; period?:number
+  custom?:boolean; focus?:string; course?:string; compareGroup?:string; period?:number
 }
 type Page = typeof pages[number][0]
 
@@ -66,7 +67,8 @@ function LoadRegister(props:Props) {
 }
 
 function HoursBoard(props:Loaded) {
-  const {register, member, date, onOpenExchange}=props
+  const {member, date, onOpenExchange}=props
+  const register=useMemo(()=>currentRegister(props.register,date),[props.register,date])
   const {rows,year,cutoff,coverageEnd,curriculum}=register
   const scope=recoveryScope(member)
   const prev=props.memory?.current?.scope===scope?props.memory.current:null
@@ -79,19 +81,28 @@ function HoursBoard(props:Loaded) {
   const tabs=useRef<HTMLElement>(null)
   const [day,pickDay]=useState(prev?.day??(date>=rows[0][0]&&date<=coverageEnd?date:cutoff))
   const groups=useMemo(()=>[...new Set(rows.map(r=>r[2]))].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true})),[rows])
-  const subjects=useMemo(()=>[...new Set([...rows.map(r=>r[5]).filter(Boolean), ...curriculum?.rows.map(r=>r.subject)??[]])].sort((a,b)=>a.localeCompare(b,'ko')),[rows,curriculum])
+  const subjects=useMemo(()=>[...new Set([...rows.map(r=>r[5]).filter(Boolean), ...(curriculum?.rows.map(r=>r.subject)??[])])].sort((a,b)=>a.localeCompare(b,'ko')),[rows,curriculum])
   const key=goalsKey(member.schoolId,member.id,year)
-  const [saved,save]=useState(()=>readGoals(key,Object.fromEntries(groups.flatMap(group=>subjects.map(subject=>[keyOf(group,subject),'']))),curriculum))
+  const blank=useMemo(()=>Object.fromEntries(groups.flatMap(group=>subjects.map(subject=>[keyOf(group,subject),'']))),[groups,subjects])
+  const school=useMemo(()=>fillSchoolGoals(blank,curriculum),[blank,curriculum])
+  const [saved,save]=useState(()=>readGoals(key,blank,curriculum))
+  // 개인 검토안에 비운 칸이나 0이 있어도 첫 화면의 학교 기준은 바뀌지 않는다.
+  const [useCustom,setCustom]=useState(prev?.custom??false)
+  const hasCustom=!!curriculum?.termWeeks && Object.keys(blank).some(id=>school[id]!==saved.values[id])
+  const custom=hasCustom && useCustom
+  const values=curriculum?.termWeeks && !custom ? school : saved.values
+  const [assist,showAssist]=useState(false)
   const [group,pickGroup]=useState(prev?.group??groups[0])
   useEffect(()=>{
-    if(props.memory)props.memory.current={scope,page,day,group,filter,plan,course,focus,compareGroup,period}
-  },[props.memory,scope,page,day,group,filter,plan,course,focus,compareGroup,period])
+    if(props.memory)props.memory.current={scope,page,day,group,filter,plan,course,focus,compareGroup,period,custom}
+  },[props.memory,scope,page,day,group,filter,plan,course,focus,compareGroup,period,custom])
   const [query,setQuery]=useState(''), [question,ask]=useState('')
-  const report=useMemo(()=>computeHours(rows,targetsOf(saved.values),cutoff,date),[rows,saved,cutoff,date])
+  const report=useMemo(()=>computeHours(rows,targetsOf(values),cutoff,date,year),[rows,values,cutoff,date,year])
   const resources=useAvailability(report, props, page==='makeup' && !editing)
-  const deficits=report.items.filter(i=>i.status==='short')
-  const surplus=report.items.filter(i=>i.status==='surplus')
-  const known=report.items.filter(i=>i.target!==null).length
+  const totals=hoursTotals(report.items)
+  const known=totals.count
+  const rule=curriculum?.termWeeks
+  const standards=new Map(curriculum?.rows.map(r=>[r.grade+'/'+r.subject,r]))
   const answer=useMemo(()=>question?askHours(report,question):'',[report,question])
   function setup(item?:HoursItem) {setSaveError('');setTarget(item);edit(true)}
   function apply(values:Values) {
@@ -104,7 +115,7 @@ function HoursBoard(props:Loaded) {
       window.localStorage.setItem(key,JSON.stringify(Object.fromEntries(Object.entries(values).filter(([,v])=>v!==''))))
       save({values,error:''})
     } catch {save({values,error:'브라우저 저장이 차단되어 지금 화면에만 적용했습니다. 목표 CSV를 받아 두세요.'})}
-    edit(false)
+    setCustom(true);edit(false)
   }
   function show(next:Page){
     open(next)
@@ -126,41 +137,53 @@ function HoursBoard(props:Loaded) {
   if(editing)return <Goals curriculum={curriculum} focus={target} saveError={saveError} report={report} initial={saved.values} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
   return <>
     <header className="hr-line"><div><h2>{year}학년도 학급 시수</h2>
-      <small>나이스 편성 기준 · {groups.length}학급 · {cutoff}까지 누계</small></div>
-      <div className="hr-controls"><button type="button" onClick={()=>download(year+'_학급별시수',[
-        ['학년도','학년','반','교과','누계 기준일','누계','예정','자료 종료일','예상 합계','연간 목표','목표 대비'],
-        ...report.items.map(i=>[year,...i.className.split('-'),i.subject,cutoff,i.completed,i.remaining,coverageEnd,i.projected,i.target??'',i.delta??''])
-      ])}>시수 CSV</button><button type="button" className="hr-primary" onClick={()=>setup()}>연간 목표 설정</button></div>
+      <small>나이스 편성 기준 · {groups.length}학급{known>0?' · 목표 '+known+'건 기준':''}{custom?' · 내 설정':''}</small></div>
+      <div className="hr-controls">
+        {hasCustom&&<button type="button" aria-pressed={custom} onClick={()=>setCustom(!custom)}>{custom?'학교 기준으로 복귀':'내 설정으로 비교'}</button>}
+        <button type="button" onClick={()=>download(year+(custom?'_개인검토':'')+'_학급별시수',[
+          ['학년도','학년','반','교과','누계 기준일','현재 누계','예정','자료 종료일','학년 말 예상','연간 목표','목표 대비','1학기 주당','2학기 주당','학기당 주수','학교 목표'],
+          ...report.items.map(i=>{
+            const ref=standards.get(i.className.split('-')[0]+'/'+i.subject)
+            return [year,...i.className.split('-'),i.subject,cutoff,i.completed,i.remaining,coverageEnd,i.projected,i.target??'',i.delta??'',
+              ref?.firstWeekly??'',ref?.weekly??'',ref?rule??'':'',ref?.annual??'']
+          })
+        ])}>시수 CSV</button>
+        <button type="button" onClick={()=>setup()}>연간 목표 설정</button>
+        {page==='summary'&&<button type="button" className="hr-primary" aria-expanded={assist} onClick={()=>showAssist(!assist)}>시수 도우미</button>}
+      </div>
     </header>
-    {curriculum && <div className="hr-line hr-origin">
-      <small>{curriculum.source} · {known}개 목표 적용 중</small>
-      <button type="button" className="hr-link" onClick={()=>setup()}>학교 기준과 비교</button>
-    </div>}
     {saved.error&&<p role="alert">{saved.error}</p>}
     <div className="hr-metrics">
-      <div><span>누계</span><strong>{number(report.completed)}</strong><small>~ {short(cutoff)}</small></div>
-      <div><span>예정</span><strong>+{number(report.remaining)}</strong><small>~ {short(coverageEnd)}</small></div>
-      <div><span>학년 말 예상</span><strong>{number(report.projected)}</strong><small>확인된 시간표 기준</small></div>
-      <div><span>목표 대비</span><strong className={deficits.length?'hr-attention':''}>{known?'부족 '+deficits.length+'건':'목표 미설정'}</strong>
-        {deficits.length?<button className="hr-link" type="button" onClick={()=>makeup()}>보강 {deficits.reduce((n,i)=>n-i.delta!,0)}시간 검토 →</button>
-          :<small>{known?'초과 '+surplus.length+' · 목표 입력 '+known+'건':'연간 목표 입력 후 비교'}</small>}</div>
+      <div><span>현재 누계</span><strong>{number(totals.current)}</strong><small>{short(cutoff)}까지 편성</small></div>
+      <div><span>학년 말 예상</span><strong>{number(totals.projected)}</strong><small>+{number(totals.projected-totals.current)}</small></div>
+      <div><span>연간 목표</span><strong>{known?number(totals.target):'—'}</strong>
+        <small>{!known?'목표 미설정':rule&&!custom?'학기별 주당 × '+rule+'주':'직접 설정'}</small></div>
+      <div><span>부족 합계</span><strong className={totals.short?'hr-attention':''}>{known?number(totals.missing)+'시간':'—'}</strong>
+        {totals.short?<button className="hr-link" type="button" onClick={()=>makeup()}>{totals.short}건 보강 검토 →</button>
+          :<small>{known?'비교 교과 충족':'목표 입력 후 비교'}</small>}</div>
     </div>
-    <div className="hr-basis"><small>{coverageEnd<report.yearEnd?coverageEnd+' 이후 미확인 · ':''}실시 여부는 별도 확인</small>
-      <details><summary>집계 기준</summary><p>날짜·학급·교시별로 한 번만 합산합니다. 담당 교사가 바뀌어도 학급 시수는 유지됩니다. 고사·행사·휴업 등 {number(report.excluded)}칸은 제외했습니다.</p>
-      <p>주제선택과 진로탐색은 별도 활동으로 집계합니다. 미확인 기간은 예상치에 포함하지 않았습니다.</p></details></div>
-    {page==='summary'&&<div className="hr-assist">
+    <div className="hr-basis"><small>자료 {coverageEnd}까지 · 차이 = 학년 말 예상 − 목표</small>
+      <details><summary>집계 기준</summary>
+        <p>{cutoff}까지의 편성 누계입니다. 실제 수업 실시 여부와 {coverageEnd} 이후 일정은 별도 확인이 필요합니다.</p>
+        <p>전체 편성 {number(report.completed)} + 예정 {number(report.remaining)} = {number(report.projected)}시간. 고사·행사·휴업 등 {number(report.excluded)}칸은 제외했습니다.</p>
+        <p>같은 학급·날짜·교시는 한 번만 셉니다. 목표가 있는 교과끼리 비교하며 부족분에서 다른 과목이나 반의 초과분을 빼지 않습니다.</p>
+        {curriculum&&<p>{curriculum.source} · {curriculum.weeklySource} · {known}개 목표 적용 중</p>}
+        {rule&&<p>학교 목표 = 1학기 주당 시수 × {rule} + 2학기 주당 시수 × {rule}. 창체·스포츠는 교과별 목표에서 제외합니다.</p>}
+        {curriculum&&<button type="button" className="hr-link" onClick={()=>setup()}>학교 기준과 비교</button>}
+      </details></div>
+    {page==='summary'&&assist&&<div className="hr-assist">
       <form onSubmit={e=>{e.preventDefault();ask(query.trim())}}>
         <label htmlFor="hr-question"><span aria-hidden="true">✦ </span>시수 도우미</label>
-        <input id="hr-question" value={query} maxLength={500} placeholder={group+' 수학 몇 시간이야?'} onChange={e=>setQuery(e.target.value)}/>
+        <input id="hr-question" autoFocus value={query} maxLength={500} placeholder={group+' 수학 몇 시간이야?'} onChange={e=>setQuery(e.target.value)}/>
         <button type="submit" disabled={!query.trim()}>묻기</button>
       </form>
       <div className="hr-examples">{[group+' 과목별 시수',group.split('-')[0]+'학년 수학 비교','부족한 과목'].map(q=>
-        <button type="button" key={q} onClick={()=>{setQuery(q);ask(q)}}>{q}</button>)}<small>자료 내 계산 · 무료</small></div>
+        <button type="button" key={q} onClick={()=>{setQuery(q);ask(q)}}>{q}</button>)}<small>시간표 내 검색 · 무료</small></div>
       {answer&&<div className="hr-answer"><div role="status">{answer}</div><button type="button" onClick={()=>ask('')}>답변 닫기</button></div>}
     </div>}
     <nav ref={tabs} className="hr-controls hr-nav" aria-label="시수 보기">{pages.map(([id,label])=>
       <button type="button" key={id} aria-pressed={page===id} onClick={()=>show(id)}>{label}{id==='makeup'&&plan.length>0?' ('+plan.length+')':''}</button>)}</nav>
-    {page==='summary'&&<HourGrid report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
+    {page==='summary'&&<HourGrid curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
       onEdit={setup} onOpenExchange={onOpenExchange} onCompare={compare} onMakeup={makeup} onWeek={week}/>}
     {page==='week'&&<ClassWeek register={register} day={day} group={group} classes={groups} onDate={pickDay}
       onGroup={pickGroup} onCompare={compare} today={date} initialSubject={course} onInspect={inspect}/>}

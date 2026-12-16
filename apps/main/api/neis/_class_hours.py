@@ -52,9 +52,12 @@ def read_curriculum(config):
     except (OSError, ValueError, RecursionError):
         return None
 
-    if (not isinstance(data, dict) or set(data) - {"activityTotals"} != {"year", "schoolCode", "source", "weeklySource", "rows"}
+    if (not isinstance(data, dict) or set(data) - {"activityTotals", "termWeeks"} != {"year", "schoolCode", "source", "weeklySource", "rows"}
             or type(data["year"]) is not int or data["year"] != config["year"]
             or data["schoolCode"] != config["schoolCode"]):
+        return None
+    weeks = data.get("termWeeks")
+    if "termWeeks" in data and (type(weeks) is not int or not 1 <= weeks <= 26):
         return None
     for label in (data["source"], data["weeklySource"]):
         if not isinstance(label, str) or not 1 <= len(label) <= 200 or label.strip() != label or not label.isprintable():
@@ -64,19 +67,33 @@ def read_curriculum(config):
     rows = data["rows"]
     if not isinstance(rows, list) or not rows:
         return None
-    seen = set()
+    seen, targets = set(), []
+    fields = {"grade", "subject", "weekly", "firstWeekly" if weeks is not None else "annual"}
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {"grade", "subject", "annual", "weekly"}:
+        if not isinstance(row, dict) or set(row) != fields:
             return None
-        grade, subject = row["grade"], row["subject"]
-        annual, weekly = row["annual"], row["weekly"]
+        grade, subject, weekly = row["grade"], row["subject"], row["weekly"]
         if (type(grade) is not int or grade not in grades or not isinstance(subject, str) or subject not in subjects
-                or (grade, subject) in seen or (annual is None and weekly is None)
-                or (annual is not None and (type(annual) is not int or not 0 <= annual <= 2000))
+                or (grade, subject) in seen
                 or (weekly is not None and (type(weekly) is not int or not 0 <= weekly <= 50))):
             return None
+        if weeks is not None:
+            # 한 학기에만 개설하는 과목의 0을 보존하고, 모르는 시수는 0으로 추정하지 않는다.
+            first = row["firstWeekly"]
+            if type(first) is not int or not 0 <= first <= 50 or weekly is None:
+                return None
+            annual = first * weeks + weekly * weeks
+        else:
+            # 이전 배포 자료는 학교가 제공한 연간 합계만 사용한다.
+            annual = row["annual"]
+        if ((annual is None and weekly is None)
+                or (annual is not None and (type(annual) is not int or not 0 <= annual <= 2000))):
+            return None
+        targets.append({**row, "annual": annual})
         seen.add((grade, subject))
-    result = {"year": data["year"], "source": data["source"], "weeklySource": data["weeklySource"], "rows": rows}
+    result = {"year": data["year"], "source": data["source"], "weeklySource": data["weeklySource"], "rows": targets}
+    if weeks is not None:
+        result["termWeeks"] = weeks
     if "activityTotals" in data:
         totals = data["activityTotals"]
         if (not isinstance(totals, dict) or set(totals) != {str(g) for g in grades}

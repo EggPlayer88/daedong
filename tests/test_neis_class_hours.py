@@ -80,10 +80,13 @@ class ClassHours(unittest.TestCase):
     def test_school_plan_totals(self):
         data = request(StatusOnly())["data"]["curriculum"]
         self.assertNotIn("schoolCode", data)
+        self.assertEqual(data["termWeeks"], 17)
         self.assertEqual(len(data["rows"]), 38)
+        self.assertLess(len(json.dumps({"rows": self.rows, "curriculum": data}, ensure_ascii=False).encode("utf-8")), 1_000_000)
         annual = {}
         for grade in [1, 2, 3]:
             rows = [r for r in data["rows"] if r["grade"] == grade]
+            self.assertEqual(sum(r["firstWeekly"] for r in rows), 30)
             self.assertEqual(sum(r["weekly"] for r in rows), 30)
             self.assertEqual(sum(r["annual"] for r in rows), 1020)
             self.assertEqual(1020 + data["activityTotals"][str(grade)], 1134 if grade == 3 else 1122)
@@ -93,6 +96,46 @@ class ClassHours(unittest.TestCase):
         self.assertEqual(annual[2]["기술·가정"], 119)
         self.assertEqual(annual[3]["보건"], 17)
         self.assertEqual(annual[3]["영어"], 136)
+
+    def test_each_class_target_uses_both_semesters(self):
+        data = request(StatusOnly())["data"]["curriculum"]
+        self.assertTrue(all("annual" not in row for row in json.loads(
+            (ASSETS / "class-targets-2026.json").read_text("utf-8"))["rows"]))
+        targets = {}
+        for group in CONFIG["classes"]:
+            for row in data["rows"]:
+                if row["grade"] == int(group.split("-")[0]):
+                    self.assertEqual(row["annual"], row["firstWeekly"] * 17 + row["weekly"] * 17)
+                    targets[group, row["subject"]] = row["annual"]
+        self.assertEqual(len(targets), 114)
+        self.assertEqual(sum(targets.values()), 9180)
+        self.assertEqual(targets["1-1", "한문"], 2 * 17)
+        self.assertEqual(targets["1-2", "주제선택"], 5 * 17)
+        self.assertEqual(targets["2-3", "기술·가정"], 3 * 17 + 4 * 17)
+        self.assertEqual(targets["3-3", "기술·가정"], 3 * 17 + 2 * 17)
+
+    def test_weekly_targets_require_two_complete_terms(self):
+        row = {"grade": 1, "subject": "수학", "firstWeekly": 3, "weekly": 4}
+        source = {**TARGETS, "termWeeks": 17, "rows": [row]}
+        with target_asset(source):
+            computed = request(StatusOnly())["data"]["curriculum"]
+        self.assertEqual(computed["termWeeks"], 17)
+        self.assertEqual(computed["rows"], [{**row, "annual": 119}])
+        damaged = [{**source, "termWeeks": n} for n in (None, False, "17", 17.0, -1, 0, 27)]
+        damaged.extend([{**TARGETS, "rows":[row]}, {**TARGETS, "termWeeks": 17}])
+        for key in ("firstWeekly", "weekly"):
+            damaged.append({**source, "rows":[{k:v for k,v in row.items() if k != key}]})
+            for n in (None, True, -1, 51, "3", 3.0):
+                damaged.append({**source, "rows":[{**row, key:n}]})
+        damaged.extend([{**source, "rows":[row, {**row, "grade":2, "annual":120}]},
+                        {**source, "rows":[row, row]},
+                        {**source, "termWeeks":26, "rows":[{**row, "firstWeekly":50, "weekly":50}]}])
+        with patch("_service.read_hours", return_value=self.rows):
+            for index, asset in enumerate(damaged):
+                with self.subTest(index=index), target_asset(asset):
+                    data = request(StatusOnly())["data"]
+                    self.assertNotIn("curriculum", data)
+                    self.assertEqual(data["rows"], self.rows)
 
     def test_curriculum_is_optional_and_school_scoped(self):
         client = StatusOnly()

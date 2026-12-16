@@ -1,0 +1,60 @@
+.hr-studio .hr-overview {
+  container: overview / inline-size;
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(0,1fr);
+}
+.hr-studio .hr-grade {
+  display:grid;
+  align-items:start;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));
+  gap:12px;
+}
+.hr-studio .hr-class {
+  border:1px solid var(--hair);
+  border-radius:15px;
+  background:var(--paper);
+}
+.hr-studio .hr-class-title {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:11px 14px;
+  gap:4px;
+  flex-wrap:wrap;
+}
+.hr-studio .hr-class-title h3 {font-size:16px}
+.hr-studio .hr-class-title span {font-weight:650;font-size:13px}
+.hr-studio .hr-class table {table-layout:fixed;white-space:normal;font-size:14px}
+.hr-studio .hr-class tr {position:relative}
+.hr-studio .hr-class table :is(th,td) {text-align:center;padding:5px 1px;width:16%;overflow-wrap:anywhere}
+.hr-studio .hr-class table th:first-child {width:35%;text-align:left;padding-left:12px;position:static}
+.hr-studio .hr-class table th:nth-child(3) {width:17%}
+.hr-studio .hr-class table thead th {font-size:12px;font-weight:620;word-break:keep-all;padding-block:7px}
+.hr-studio .hr-class table tbody th {padding-block:0}
+.hr-studio .hr-class table tr:last-child :is(th,td) {border-bottom:0}
+.hr-studio .hr-class table tbody tr:last-child th {border-bottom-left-radius:15px}
+.hr-studio .hr-class table tbody tr:last-child td:last-child {border-bottom-right-radius:15px}
+.hr-studio .hr-class table button {
+  position:static;border:none;background:transparent;text-align:left;padding:4px 0;
+  width:100%;min-height:36px;font-size:14px;line-height:1.25;color:var(--ink);font-weight:570;
+  letter-spacing:-.04em;word-break:keep-all;overflow-wrap:anywhere;
+}
+.hr-studio .hr-class table button::after {content:"";position:absolute;inset:0;z-index:1}
+.hr-studio .hr-class table tr:has(button:focus-visible)>* {background:var(--tint)}
+.hr-studio .hr-class .hr-tag {display:inline-block;min-width:32px;padding:1px 3px;border-radius:6px;letter-spacing:0}
+.hr-studio .hr-class .hr-short.hr-tag {background:color-mix(in srgb,var(--risk) 9%,var(--paper))}
+.hr-studio .hr-class .hr-surplus {color:var(--blue)}
+.hr-studio .hr-class .hr-unset {color:var(--soft)}
+@container overview (max-width:910px) {
+  .hr-studio .hr-grade {grid-template-columns:1fr}
+  .hr-studio .hr-class table th:first-child {width:31%}
+  .hr-studio .hr-class table th:nth-child(3){width:20%}
+  .hr-studio .hr-class table button {min-height:42px}
+}
+@container overview (max-width:330px) {
+  .hr-studio .hr-class table th:first-child {padding-left:7px}
+  .hr-studio .hr-class table :is(td,button) {font-size:13px}
+  .hr-studio .hr-class table thead th {font-size:11px}
+  .hr-studio .hr-class .hr-tag {min-width:27px;font-size:12px}
+}

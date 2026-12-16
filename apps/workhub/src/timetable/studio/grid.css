@@ -47,3 +47,19 @@
   .hr-studio .hr-detail{padding:10px}
   .hr-studio .hr-scroll .hr-matrix :is(td,th) button{min-height:41px}
 }
+.hr-studio .hr-deficit[aria-pressed=true] {color:var(--risk);background:color-mix(in srgb,var(--risk) 10%,var(--paper))}
+.hr-studio .hr-grid .hr-line .hr-controls {gap:6px}
+.hr-studio .hr-metrics .hr-link {padding:0;min-height:23px;font-size:13px}
+.hr-studio .hr-basis details[open] {flex-basis:100%;padding:12px 15px;background:var(--wash);border-radius:12px}
+.hr-studio .hr-basis summary {font-size:13px}
+.hr-studio .hr-controls.hr-nav {padding-bottom:4px}
+.hr-studio .hr-controls.hr-nav button {min-height:36px;padding:6px 10px}
+.hr-studio .hr-metrics>div {padding-block:12px}
+.hr-studio .hr-toggle {flex-wrap:wrap}
+@container(max-width:680px) {
+  .hr-studio .hr-toggle button {font-size:13px; padding-inline:6px}
+  .hr-studio .hr-controls.hr-nav {gap:4px}
+  .hr-studio .hr-grid .hr-line select {max-width:100%;font-size:14px}
+  .hr-studio .hr-metrics>div {padding-block:8px;gap:2px}
+  .hr-studio .hr-metrics span {font-size:13px}
+}
