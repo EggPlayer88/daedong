@@ -11,9 +11,13 @@ await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body
 const button = name => page.getByRole('button', { name, exact: true })
 const csv = 'lessonId,courseId,day,label,start,end,periods,teacherIds,classIds,roomIds\nlesson,course,1,1교시,09:00,09:45,1,teacher,class,room'
 const input = () => page.getByLabel('시간표 CSV 내용', { exact: true })
+async function fillCsv(text) {
+  if (!await input().isVisible()) await page.getByText(/^CSV 직접 입력·수정/).click()
+  await input().fill(text)
+}
 let count = 0
 async function boot() { await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('http://127.0.0.1:5187/import'); await page.addScriptTag({ content: bundle }); await page.getByText('2027학년도 1학기', { exact: true }).waitFor() }
-async function inspect() { await input().fill(csv); await button('공식 자료와 배치 비교').click(); await page.getByRole('region', { name: '가져오기 비교 결과' }).waitFor() }
+async function inspect() { await fillCsv(csv); await button('공식 자료와 배치 비교').click(); await page.getByRole('region', { name: '가져오기 비교 결과' }).waitFor() }
 async function save() { await page.getByLabel('공식 연결과 배치를 확인했습니다.', { exact: true }).check(); await button('서버 초안으로 저장').click() }
 async function test(name, run) { await boot(); try { await run() } catch (e) { console.error(await page.locator('body').innerText()); throw e } count++; console.log('  ✓ ' + name) }
 try {
@@ -24,7 +28,7 @@ try {
   assert.equal(await page.evaluate(() => window.actualWrites), 1); assert.equal(await page.evaluate(() => window.pending.count()), 0); await page.waitForFunction(() => !window.locked)
  })
  await test('잘못된 CSV는 서버 저장 없이 원문과 잠금을 유지', async () => {
-  await input().fill(csv.replace(',teacher,', ',wrong,')); await button('공식 자료와 배치 비교').click(); await page.getByRole('alert').waitFor()
+  await fillCsv(csv.replace(',teacher,', ',wrong,')); await button('공식 자료와 배치 비교').click(); await page.getByRole('alert').waitFor()
   assert.match(await input().inputValue(), /wrong/); assert.equal(await page.evaluate(() => window.calls.filter(c => c.name.endsWith('_preview')).length), 0)
   assert.equal(await page.evaluate(() => window.actualWrites), 0)
  })
@@ -51,7 +55,7 @@ try {
   assert.equal(await button('서버 초안으로 저장').count(), 0); assert.equal(await page.evaluate(() => window.calls.filter(c => c.name.endsWith('_commit')).length), 1)
  })
  await test('조회 실패가 입력을 지우지 않으며 320px에서 양식과 복구가 보임', async () => {
-  await input().fill(csv); await page.evaluate(() => window.failGet = true); await button('현재 학교 자료 다시 확인').click(); await page.getByRole('alert').waitFor()
+  await fillCsv(csv); await page.evaluate(() => window.failGet = true); await button('현재 학교 자료 다시 확인').click(); await page.getByRole('alert').waitFor()
   assert.equal(await input().inputValue(), csv); await page.setViewportSize({ width: 320, height: 760 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
   if (process.env.WORKHUB_QA_OUTPUT) { mkdirSync(process.env.WORKHUB_QA_OUTPUT, { recursive: true }); await page.screenshot({ path: join(process.env.WORKHUB_QA_OUTPUT, 'timetable-import-320.png'), fullPage: true }) }
@@ -66,8 +70,13 @@ try {
  })
  await test('실제 XLSX 파일을 읽고 이름·ID 배치 비교 후에만 서버에 저장',async()=>{
   const bytes=await page.evaluate(()=>window.workbook())
+  assert.equal(await input().isVisible(), false)
+  await page.getByText('CSV 직접 입력·수정', { exact: true }).click()
+  assert.equal(await input().isVisible(), true)
   await page.getByLabel('시간표 파일(XLSX·CSV)',{exact:true}).setInputFiles({name:'학기.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(bytes)})
-  await page.getByText('학기.xlsx을 읽었습니다. 공식 자료와 배치를 비교한 뒤 저장해 주세요.',{exact:true}).waitFor()
+  await page.getByText('학기.xlsx · 읽기 완료',{exact:true}).waitFor()
+  assert.equal(await input().isVisible(), false)
+  assert.ok((await input().inputValue()).length > 0)
   assert.equal(await page.evaluate(()=>window.actualWrites),0)
   await button('공식 자료와 배치 비교').click();await page.getByRole('region',{name:'검사한 시간표 배치'}).waitFor()
   assert.match(await page.getByRole('region',{name:'검사한 시간표 배치'}).innerText(),/교사 \[teacher\]/)
@@ -76,7 +85,7 @@ try {
   assert.equal(await page.evaluate(()=>window.actualWrites),1)
  })
  await test('오래된 엑셀 양식과 손상 파일은 기존 CSV·미확정 입력을 보존',async()=>{
-  await input().fill(csv)
+  await fillCsv(csv)
   const bytes=await page.evaluate(()=>window.workbook('stale'))
   const file=page.getByLabel('시간표 파일(XLSX·CSV)',{exact:true})
   await file.setInputFiles({name:'오래됨.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(bytes)})

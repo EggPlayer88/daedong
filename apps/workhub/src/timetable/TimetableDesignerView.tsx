@@ -169,11 +169,6 @@ export function TimetableDesignerView({
         {inStudio ? <h2 id={`${id}-heading`}>편성 관리</h2> : <div>
           <p className="timetable-eyebrow">{onOpenPublished ? '편성 관리' : '나의 수업'}</p>
           <h1 id={`${id}-heading`}>시간표</h1>
-          <p className="timetable-muted">
-            {onOpenPublished
-              ? '다음 시간표의 기초 자료와 배치를 준비합니다. 이미 공개된 수업은 시간표 보기에서 확인하세요.'
-              : '확정된 수업을 확인하고, 담당자는 다음 시간표를 준비합니다.'}
-          </p>
         </div>}
         <span className="timetable-badge">
           {practice ? '예시로 편성 연습' : inStudio ? '초안 · 검토 후 별도 확정' : '연결 시험 · 관리자 공개'}
@@ -239,7 +234,7 @@ export function TimetableDesignerView({
         !solving &&
         (session?.dirty || aiText.trim()) && (
           <div className="timetable-notice">
-            <p>이 화면에서 입력한 내용이 현재 탭에 보관되어 메뉴 이동을 잠시 막고 있습니다.</p>
+            <p>입력을 보관하는 동안 메뉴 이동이 제한됩니다.</p>
             {!discardConfirm ? (
               <button type="button" className="secondary" onClick={() => setDiscardConfirm(true)}>
                 보관한 입력 정리
@@ -305,13 +300,7 @@ export function TimetableDesignerView({
                 ? '시간표 기초 자료를 준비하고 있습니다'
                 : '시간표 서버 연결을 준비하고 있습니다'}
           </h2>
-          <p>학교의 확정 자료가 연결되면 실제 수업을 조회하고 초안을 저장할 수 있습니다.</p>
-          <ol>
-            <li>학교·교사·학급·시수와 배정을 확인합니다.</li>
-            <li>필수 조건과 선호 조건을 정리합니다.</li>
-            <li>배치를 만들고 충돌을 검사합니다.</li>
-            <li>담당자 검토 후 별도 공개 절차를 진행합니다.</li>
-          </ol>
+          {ready.reason === 'basis_missing' && <p>학교 기초 자료에서 교사·학급·수업 시수를 확인해 주세요.</p>}
           <div className="timetable-actions">
             <button type="button" disabled={locked} onClick={() => setReload((value) => value + 1)}>
               연결 상태 다시 확인
@@ -597,9 +586,7 @@ export function TimetableDesignerView({
                 <details className="timetable-card">
                   <summary>Claude에게 조건 정리를 부탁하려면</summary>
                   <p>
-                    AI는 조건을 정리하고 조정안을 제안합니다. 계산과 충돌 검사는 프로그램이
-                    담당합니다. 학교 비서 연결이 준비되면 아래 Claude 도움에서 직접 요청할 수
-                    있습니다. 이 요청서는 외부 검토용으로만 정리합니다.
+                    외부 검토용 요청서입니다. 계산과 충돌 검사는 편성 화면에서 진행하세요.
                   </p>
                   <label>
                     정리하고 싶은 요청
@@ -656,8 +643,7 @@ export function TimetableDesignerView({
               <details>
                 <summary>편성을 처음부터 다시 준비</summary>
                 <p>
-                  지금 작성 중인 조건과 배치를 버리고 현재 기초 자료에서 다시 시작합니다. 서버에
-                  저장한 초안은 지우지 않습니다.
+                  현재 조건과 배치만 지웁니다. 서버에 저장한 초안은 유지됩니다.
                 </p>
                 <button type="button" className="secondary" disabled={locked} onClick={resetDraft}>
                   현재 편성 입력 버리고 새로 시작

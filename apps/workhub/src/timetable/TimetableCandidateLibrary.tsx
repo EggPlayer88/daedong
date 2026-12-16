@@ -1,3 +1,4 @@
+import { isTimetableInternalId, timetableCode, timetableLabels } from './display-labels'
 import { useEffect, useMemo, useState } from 'react'
 import type { Membership } from '../contracts'
 import { useEditDraft } from '../app/edit-drafts'
@@ -14,8 +15,8 @@ export interface TimetableCandidateLibraryProps {
 }
 const days = ['월', '화', '수', '목', '금', '토', '일']
 const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
-function Position({ row }: { row: CandidateLessonDetail | null }) {
-  return row ? <><span>{days[row.slot.day - 1]} {row.slot.label} · {clock(row.slot.startMinute)}–{clock(row.slot.endMinute)}</span><small>{row.resources.map(resource => `${resource.label} [${resource.id}]`).join(' · ')}</small></> : <span>배정 없음</span>
+function Position({ row, labels }: { row: CandidateLessonDetail | null; labels: ReadonlyMap<string, string> }) {
+  return row ? <><span>{days[row.slot.day - 1]} {row.slot.label} · {clock(row.slot.startMinute)}–{clock(row.slot.endMinute)}</span><small>{row.resources.map(resource => labels.get(resource.id) ?? resource.label + timetableCode(resource.id)).join(' · ')}</small></> : <span>배정 없음</span>
 }
 /** 소속·학교·학기가 바뀌면 이전 보관함을 새 작업에 보여주지 않는다. */
 export function TimetableCandidateLibrary(props: TimetableCandidateLibraryProps) {
@@ -50,6 +51,7 @@ function CandidateLibrary({ member, basis, placements, title, disabled, onAdopt 
     }
     return [...rows.values()]
   }, [comparison])
+  const resourceLabels = timetableLabels(resources, true)
   const changes = filterCandidateChanges(comparison?.changes ?? [], query, resourceId)
   const pages = Math.max(1, Math.ceil(changes.length / policy.pageSize)), currentPage = Math.min(page, pages - 1)
   useEffect(() => { setConsent(''); setPage(0) }, [currentKey, selectedId, comparisonId, disabled])
@@ -83,8 +85,8 @@ function CandidateLibrary({ member, basis, placements, title, disabled, onAdopt 
         <label>보관 후보 비교 기준<select aria-label="보관 후보 비교 기준" value={comparisonId} onChange={event => { setComparisonId(event.target.value); setPage(0); setResourceId('') }}><option value="working">현재 작업 배치{currentValid ? '' : ' (불완전하여 비교 불가)'}</option>{entries.filter(row => row.id !== selected.id).map(row => <option key={row.id} value={row.id}>{row.title} · 보관 후보 {entries.indexOf(row) + 1}</option>)}</select></label>
         {comparison ? <><p>이동 {comparison.counts.moved}개 · 배정 변경 {comparison.counts.reassigned}개 · 추가 {comparison.counts.added}개 · 제외 {comparison.counts.removed}개</p><p className="timetable-muted">이동과 배정 변경은 같은 수업에 함께 해당할 수 있습니다. 이름 대신 수업 ID로 비교하며 과거 배정은 당시 이름과 시각으로 표시합니다.</p>
           {comparison.scores ? <><dl className="timetable-summary"><div><dt>선호 벌점 · 비교 기준 → 선택 후보</dt><dd>{comparison.scores.beforePenalty} → {comparison.scores.afterPenalty}</dd></div><div><dt>교사 하루 최대 · 비교 기준 → 선택 후보</dt><dd>{comparison.scores.beforePeak} → {comparison.scores.afterPeak}차시</dd></div></dl><p className="timetable-muted">전체 기초 자료와 조건이 같을 때만 점수를 비교합니다. 선호 벌점은 낮을수록 좋지만 전교 최적이나 실제 교사 만족도를 보장하지 않습니다.</p></> : <p className="timetable-notice">기초 자료 또는 조건이 달라 벌점·부담 점수를 직접 비교하지 않습니다. 아래에서는 수업 시각과 배정의 차이만 확인합니다.</p>}
-          <details><summary>바뀌는 수업 자세히 · {comparison.changes.length}개</summary><div className="timetable-grid"><label>후보 변경 검색<input aria-label="후보 변경 검색" value={query} onChange={event => { setQuery(event.target.value); setPage(0) }} placeholder="수업·교사·학급 이름 또는 ID" /></label><label>후보 변경 교사·학급<select aria-label="후보 변경 교사·학급" value={resourceId} onChange={event => { setResourceId(event.target.value); setPage(0) }}><option value="">전체 변경</option>{resources.map(row => <option key={row.id} value={row.id}>{row.label} [{row.id}] · {row.kind === 'teacher' ? '교사' : '학급·수강 집단'}</option>)}</select></label></div>
-            {changes.length ? <div className="timetable-foundation-table" role="region" aria-label="보관 후보 변경표" tabIndex={0}><table><caption>비교 기준 → 선택 후보 · 검색 결과 {changes.length}개</caption><thead><tr><th scope="col">수업</th><th scope="col">비교 기준</th><th scope="col">선택 후보</th></tr></thead><tbody>{changes.slice(currentPage * policy.pageSize, (currentPage + 1) * policy.pageSize).map(row => <tr key={row.lessonId}><th scope="row">{row.after?.label ?? row.before?.label}<small>[{row.lessonId}] · {[row.added && '추가', row.removed && '제외', row.moved && '이동', row.reassigned && '배정 변경'].filter(Boolean).join(' · ')}</small></th><td><Position row={row.before} /></td><td><Position row={row.after} /></td></tr>)}</tbody></table></div> : <p>{comparison.changes.length ? '검색 조건에 맞는 변경이 없습니다.' : '실제 수업 시각과 배정이 같습니다.'}</p>}
+          <details><summary>바뀌는 수업 자세히 · {comparison.changes.length}개</summary><div className="timetable-grid"><label>후보 변경 검색<input aria-label="후보 변경 검색" value={query} onChange={event => { setQuery(event.target.value); setPage(0) }} placeholder="수업·교사·학급 이름" /></label><label>후보 변경 교사·학급<select aria-label="후보 변경 교사·학급" value={resourceId} onChange={event => { setResourceId(event.target.value); setPage(0) }}><option value="">전체 변경</option>{resources.map(row => <option key={row.id} value={row.id}>{resourceLabels.get(row.id)} · {row.kind === 'teacher' ? '교사' : '학급·수강 집단'}</option>)}</select></label></div>
+            {changes.length ? <div className="timetable-foundation-table" role="region" aria-label="보관 후보 변경표" tabIndex={0}><table><caption>비교 기준 → 선택 후보 · 검색 결과 {changes.length}개</caption><thead><tr><th scope="col">수업</th><th scope="col">비교 기준</th><th scope="col">선택 후보</th></tr></thead><tbody>{changes.slice(currentPage * policy.pageSize, (currentPage + 1) * policy.pageSize).map(row => <tr key={row.lessonId}><th scope="row">{row.after?.label ?? row.before?.label}<small>{!isTimetableInternalId(row.lessonId) && `[${row.lessonId}] · `}{[row.added && '추가', row.removed && '제외', row.moved && '이동', row.reassigned && '배정 변경'].filter(Boolean).join(' · ')}</small></th><td><Position row={row.before} labels={resourceLabels} /></td><td><Position row={row.after} labels={resourceLabels} /></td></tr>)}</tbody></table></div> : <p>{comparison.changes.length ? '검색 조건에 맞는 변경이 없습니다.' : '실제 수업 시각과 배정이 같습니다.'}</p>}
             {pages > 1 && <nav className="timetable-actions" aria-label="보관 후보 변경 쪽 이동"><button type="button" className="secondary" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>이전 후보 변경</button><span>{currentPage + 1}/{pages}쪽 · 전체 {changes.length}개</span><button type="button" className="secondary" disabled={currentPage + 1 >= pages} onClick={() => setPage(currentPage + 1)}>다음 후보 변경</button></nav>}
           </details>
         </> : <p className="timetable-muted">완성된 다른 배치를 비교 기준으로 선택하면 변경 수업을 확인할 수 있습니다.</p>}

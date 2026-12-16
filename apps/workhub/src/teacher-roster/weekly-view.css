@@ -1,0 +1,44 @@
+.roster-view {
+  --rv-line:var(--ui-line,#dce3ec);--rv-ink:var(--ui-text,#142235);--rv-base:var(--ui-surface,#fff);
+  --rv-accent:var(--ui-accent,#2458c6);--rv-muted:var(--ui-surface-muted,#f5f7fa);
+  container:roster / inline-size;color:var(--rv-ink);font-variant-numeric:tabular-nums;
+}
+.roster-view * {box-sizing:border-box;min-width:0}
+.roster-view :is(.rv-head,.rv-date,.rv-tools,.rv-date label) {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.roster-view .rv-head {justify-content:space-between}
+.roster-view :is(h2,h3) {margin:0}
+.roster-view .rv-date label {font-size:14px}
+.roster-view :is(button,input,select) {width:auto;max-width:100%;margin:0;min-height:40px;border-radius:10px;font:inherit;font-size:14px;padding:8px 12px}
+.roster-view :is(select,input) {color:var(--rv-ink);background:var(--rv-base);border:1px solid var(--rv-line)}
+.roster-view .rv-tools {margin:18px 0 12px}
+.roster-view small {font-size:13px;color:var(--ui-muted,#526277)}
+.roster-view .rv-tools small {margin-inline-start:auto}
+.roster-view .rv-tools [role=group] {display:flex;gap:3px;flex-wrap:wrap;background:var(--rv-muted);border-radius:12px;padding:3px}
+.roster-view button {border:0;font-weight:650;cursor:pointer}
+.roster-view .rv-tools button {background:transparent;color:var(--rv-ink)}
+.roster-view .rv-tools button[aria-pressed=true] {background:var(--rv-base);color:var(--rv-accent);box-shadow:0 1px 4px #13244317}
+.roster-view .rv-week {display:grid;gap:1px;border:1px solid var(--rv-line);border-radius:16px;overflow:hidden;background:var(--rv-line)}
+.roster-view .rv-week section {display:grid;grid-template-rows:subgrid;grid-row:1/-1}
+.roster-view .rv-week h3 {text-align:center;padding:10px;background:var(--rv-muted);font-size:15px}
+.roster-view .rv-period {background:var(--rv-base)}
+.roster-view article {display:grid;gap:4px;overflow-wrap:anywhere;padding:12px;font-size:14px;line-height:1.4}
+.roster-view article strong {font-size:16px}
+.roster-view article + article {border-top:1px dashed var(--rv-line)}
+@container roster (max-width:800px) {
+  .roster-view .rv-week {display:block}
+  .roster-view .rv-week section {display:block}
+  .roster-view .rv-week h3 {text-align:left;padding-inline:12px}
+  .roster-view .rv-week h3::after {content:"요일"}
+  .roster-view .rv-period:empty {display:none}
+  .roster-view .rv-period:not(:empty) {border-block-start:1px solid var(--rv-line)}
+  .roster-view article {grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px 12px;align-items:center}
+  .roster-view article small {grid-column:1/-1}
+  .roster-view article span {text-align:right}
+  .roster-view .rv-tools button {padding-inline:9px}
+}
+@container roster (max-width:420px) {
+  .roster-view .rv-date label {display:grid;gap:4px}
+  .roster-view .rv-date {align-items:end}
+  .roster-view .rv-tools [role=group] {width:100%}
+  .roster-view .rv-tools button {flex:1 1 auto;padding-inline:4px;font-size:13px}
+}

@@ -1,3 +1,4 @@
+import { timetableCode } from './display-labels'
 import { retryableLazy as lazy } from '../app/retryable-lazy'
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import type { Membership } from '../contracts'
@@ -52,7 +53,7 @@ export function TimetableImportCorrectionPanel({ connection, date, revision, mem
         : target.kind === 'setup' ? <SetupPanel server={setup} member={member} disabled={false} expectedTermId={target.termId} refreshRevision={revision} initialOpen onLockChange={notifyLock} onSaved={notifySaved} />
         : <div className="teaching-workspace">{target.kind === 'course'
           ? <MaintenancePanel onWorkflowResult={onWorkflowResult} date={date} server={maintenance} member={member} courseId={target.courseId} closeLabel="시간표 입력으로 돌아가기" onClose={onClose} onSaved={notifySaved} />
-          : <>{relationCourseId !== target.courseId && <p role="status">다른 수업 [{relationCourseId}]에서 처리 중이던 관계 변경을 먼저 확인합니다. 원래 요청 번호를 유지합니다.</p>}<RelationsPanel onWorkflowResult={onWorkflowResult} date={date} adapter={relations} member={member} courseId={relationCourseId} revision={revision} closeLabel="시간표 입력으로 돌아가기" onClose={onClose} onSaved={notifySaved} /></>}</div>}
+          : <>{relationCourseId !== target.courseId && <p role="status">다른 수업{timetableCode(relationCourseId)}에서 처리 중이던 관계 변경을 먼저 확인합니다. 원래 요청 번호를 유지합니다.</p>}<RelationsPanel onWorkflowResult={onWorkflowResult} date={date} adapter={relations} member={member} courseId={relationCourseId} revision={revision} closeLabel="시간표 입력으로 돌아가기" onClose={onClose} onSaved={notifySaved} /></>}</div>}
     </Suspense>
   </section>
 }

@@ -108,10 +108,7 @@ export function TimetableComposeStep({
                 <h2 ref={stepHeading} tabIndex={-1} className="timetable-editor-heading">
                   3. 배치 만들기와 조정
                 </h2>
-                <p>
-                  수업을 눌러 이동하거나 두 수업을 함께 바꿀 수 있습니다. 미배정 수업도 이어서
-                  완성할 수 있습니다.
-                </p>
+                <p>수업을 선택해 이동하거나 서로 바꾸세요.</p>
               </div>
               <div className="timetable-actions">
                 <button
@@ -140,7 +137,7 @@ export function TimetableComposeStep({
             </div>
             {solving && (
               <p role="status">
-                별도 계산 작업자에서 배치를 찾고 있습니다. 중지해도 입력은 유지됩니다.
+                배치 계산 중… 중지해도 입력은 유지됩니다.
               </p>
             )}
             {result && (
@@ -251,8 +248,7 @@ export function TimetableComposeStep({
                 {session.conditionsChanged ? (
                   <>
                     <p>
-                      조건 변경 전의 배치를 보관하고 있습니다. 다시 검사하면 기존 배치를 보며 조정할
-                      수 있습니다.
+                      기존 배치를 보관했습니다. 변경한 조건으로 다시 검사하세요.
                     </p>
                     <button
                       type="button"

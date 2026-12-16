@@ -41,9 +41,13 @@ try {
   })
   await check('여러 검색어로 교사·수업·사유를 찾고 검색 없음과 요청 없음 안내를 구분한다', async () => {
     await page.getByLabel('변경 요청 검색', { exact: true }).fill('상대 교사 국어 연수'); assert.equal(await cards().count(), 1)
-    await page.getByLabel('변경 요청 검색', { exact: true }).fill('없는 요청'); await inbox().getByText('검색 조건에 맞는 요청이 없습니다. 검색어를 줄이거나 검색·필터를 초기화해 주세요.', { exact: true }).waitFor()
+    await page.getByLabel('변경 요청 검색', { exact: true }).fill('없는 요청'); await inbox().getByText('검색 조건에 맞는 요청이 없습니다.', { exact: true }).waitFor()
     await inbox().getByRole('button', { name: '검색·필터 초기화', exact: true }).click(); assert.equal(await cards().count(), 5)
-    await page.evaluate(() => { window.view.requests = []; window.refresh() }); await inbox().getByText('현재 조회 기간에 확인할 변경 요청이 없습니다. 다른 기간의 요청은 조회 기간을 바꿔 확인해 주세요.', { exact: true }).waitFor()
+    await page.evaluate(() => { window.view.requests = []; window.refresh() }); await inbox().getByText('이 기간에 변경 요청이 없습니다.', { exact: true }).waitFor()
+    assert.equal(await inbox().getByLabel('변경 요청 검색', { exact: true }).count(), 0)
+    await page.getByRole('button', { name: '내 동의 0건 보기' }).click()
+    await inbox().getByRole('button', { name: '검색·필터 초기화' }).click()
+    assert.equal(await inbox().getByLabel('요청 상태로 보기', { exact: true }).count(), 0)
   })
   await check('검색과 필터를 바꿔도 확인 중인 요청·동의 체크·원래 명령을 보존한다', async () => {
     const incoming = cards().filter({ hasText: '교내 연수 A' }), finished = cards().filter({ hasText: '완료 D' })

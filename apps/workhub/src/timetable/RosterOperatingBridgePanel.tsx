@@ -74,7 +74,7 @@ function RosterOperatingBridgeContent({ server, member, date, canManage, disable
   catch (e) { if (currentRequest(token, saved.key)) setError(errorText(e)) } finally { if (token === generation.current) { running.current = false; setBusy(false) } }
  }
  if (!canManage && !pending.request && !dirty) return null
- return <section className="ttops-card" aria-label="기본 시간표 운영 연결"><h3>기본 주간표를 날짜별 수업으로 연결</h3><p>명부의 확정 기본표를 선택한 기간에 적용합니다. 교사·학급·실제 교시 시각을 대조하고 기존 시험·운영 수업과 겹치면 멈춥니다.</p>
+ return <section className="ttops-card" aria-label="기본 시간표 운영 연결"><h3>기본 주간표를 날짜별 수업으로 연결</h3><p>기존 수업과 교사·학급·시간이 겹치면 반영할 수 없습니다.</p>
   {!canManage && <p role="status">관리 권한과 연결 상태를 다시 확인해야 합니다. 보관한 입력과 요청은 유지합니다.</p>}
   {error && <p role="alert" className="ttops-error">{error}</p>}{notice && <p role="status">{notice}</p>}
   {busy && <p role="status">{pending.request ? '반영 결과 확인 중…' : '기간별 연결과 변경 수업을 확인 중…'}</p>}
@@ -88,7 +88,7 @@ function RosterOperatingBridgeContent({ server, member, date, canManage, disable
     <div className="ttops-form-row"><label>운영 연결 시작일<input aria-label="운영 연결 시작일" type="date" value={form.from} onChange={e => change({ from: e.target.value })} /></label><label>운영 연결 마지막 날<input aria-label="운영 연결 마지막 날" type="date" value={form.lastDay} onChange={e => change({ lastDay: e.target.value })} /></label></div>
     {input && !inRange && <p>오늘 이후이며 기본표 기간 안인 날짜를 선택하세요.</p>}<button disabled={!inRange} onClick={() => void inspect()}>날짜별 연결 미리보기</button><button type="button" className="secondary" onClick={() => { setRetry(v => v + 1); setPreview(undefined) }}>기본표 목록 다시 확인</button>
    </fieldset>
-   {preview && <section className="ttops-preview" aria-label="운영 연결 미리보기"><h4>{preview.input.from} ~ {dateOffset(preview.input.until, -1)} 연결 검토</h4><p>{preview.summary.teachers}명 · {preview.summary.classes}학급 · 기본 주 {preview.summary.weeklyLessons}교시 / 날짜별 변경 {preview.summary.changedLessons}건</p><p>기존 편성 기준판과 준비 입력은 유지합니다. 휴업·교환으로 이미 변경된 수업은 기존 T2 규칙으로 보존합니다. 미리보기는 날짜별 수업을 바꾸지 않습니다.</p>
+   {preview && <section className="ttops-preview" aria-label="운영 연결 미리보기"><h4>{preview.input.from} ~ {dateOffset(preview.input.until, -1)} 연결 검토</h4><p>{preview.summary.teachers}명 · {preview.summary.classes}학급 · 기본 주 {preview.summary.weeklyLessons}교시 / 날짜별 변경 {preview.summary.changedLessons}건</p><p>기존 편성 기준판과 준비 입력은 유지합니다. 휴업·교환 내역도 보존됩니다. 미리보기만으로 수업은 바뀌지 않습니다.</p>
     {preview.blockers.length > 0 && <div role="alert"><strong>연결 전에 확인할 항목</strong><ul>{preview.blockers.map((b, n) => <li key={n}>{b.message}</li>)}</ul></div>}
     {!!preview.excludedDays.length && <details><summary>미편성 날짜 {preview.excludedDays.length}일</summary><ul>{preview.excludedDays.map(d => <li key={d.date}>{d.date} · {d.reason}</li>)}</ul></details>}
     <OperationChangeList changes={preview.changes} timeZone={preview.timeZone} />

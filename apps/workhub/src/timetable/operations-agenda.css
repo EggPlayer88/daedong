@@ -12,7 +12,21 @@
 .ws-shell .ui-home-main :is(.ttagenda-empty,.ttagenda-unavailable,.ttagenda-loading) .ttagenda-header{margin-bottom:4px}
 .ws-shell .ui-home-main :is(.ttagenda-empty,.ttagenda-unavailable,.ttagenda-loading) p{margin:4px 0}
 .ws-shell .ui-home-main .ttagenda-error [role="alert"]{color:var(--ui-danger,#b42332)}
-.ttagenda-basic li{display:grid;gap:5px;padding:12px 0;overflow-wrap:anywhere;min-width:0}.ttagenda-basic li>span{font-size:13px;color:var(--text-muted,#586575)}
+.ttagenda-basic ol{container-type:inline-size}
+.ttagenda-basic li{display:grid;grid-template-columns:4em minmax(0,1.5fr) minmax(0,1fr) auto;align-items:center;gap:3px 12px;padding:11px 0;overflow-wrap:anywhere;min-width:0}
+.ttagenda-basic li>span{font-size:13px;color:var(--ui-muted,var(--text-muted,#586575))}
+.ttagenda-basic li>.ttagenda-period{justify-self:start;padding:4px 8px;border-radius:8px;color:var(--ui-accent,var(--accent,#2f65ac));background:var(--ui-accent-soft,#edf4ff);font-weight:600}
+.ttagenda-basic .ttagenda-time{font-variant-numeric:tabular-nums}
+.ttboard-schedule .ttagenda-basic,.ttagenda>.ttagenda-basic{border:0;margin:0;padding:8px 0;background:transparent;color:inherit}
+@container (max-width:420px){
+  .ttagenda-basic li{grid-template-columns:auto minmax(0,1fr) minmax(0,max-content);column-gap:8px}
+  .ttagenda-basic .ttagenda-period{grid-row:1/3}
+  .ttagenda-basic .ttagenda-time{grid-area:1/3/3/4}
+}
+@container (max-width:240px){
+  .ttagenda-basic li{grid-template-columns:auto minmax(0,1fr)}
+  .ttagenda-basic .ttagenda-time{grid-area:3/2}
+}
 
 /* 첫 화면에서 수업 전체와 요약을 전환해도 일정·할 일은 그대로 둔다. */
 .ws-shell .ui-home-main .ttagenda .ttagenda-highlight{border-radius:8px;padding:2px 9px;background:var(--ui-accent-soft);font-weight:600;color:var(--ui-accent)}

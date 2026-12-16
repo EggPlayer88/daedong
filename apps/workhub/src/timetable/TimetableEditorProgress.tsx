@@ -30,6 +30,5 @@ export function TimetableEditorProgress(props: Props) {
       <div><dt>배치 검사</dt><dd>{placement}</dd></div>
       <div><dt>서버 저장</dt><dd>{saved}</dd></div>
     </dl>
-    <p>단계를 옮겨도 작성 중인 입력은 현재 탭에 유지됩니다. 초안 저장 후 확정·공유를 별도로 진행합니다.</p>
   </section>
 }

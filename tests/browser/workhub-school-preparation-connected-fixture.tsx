@@ -23,6 +23,9 @@ const connection: any = {
     if (name === 'workhub_timetable_readiness') return wrap('timetable.v1', { available: false, reason: w.studioDenied ? 'not_allowed' : 'basis_missing' })
     if (name === 'workhub_timetable_interventions_readiness') return wrap('timetable-interventions.v1', { available: false, reason: 'not_installed' })
     if (name === 'workhub_timetable_operations_readiness') return wrap('timetable-operations.v1', { available: false, reason: 'not_installed' })
+    if (name === 'workhub_teacher_roster_published') return wrap('teacher-roster.v1', {
+      date: context.basisDate, timeZone:'Asia/Seoul', available:true, plans:[], myTeacherIds:[],
+    })
     const key = preparationRpcKeys[name as keyof typeof preparationRpcKeys]
     if (key) return schoolPreparationEnvelope(name, copy(w.state[key]))
     w.writes.push({ name, args: copy(args) })

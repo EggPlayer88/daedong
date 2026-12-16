@@ -47,10 +47,6 @@ export function TimetableBasisStep({
           <h2 ref={stepHeading} tabIndex={-1} className="timetable-editor-heading">
             1. 기초 자료 확인
           </h2>
-          <p>
-            교사·학급·시수는 학교가 확정한 자료를 사용합니다. 시간표 담당자는 이 화면에서 원래
-            배정을 바꾸지 않습니다.
-          </p>
           <dl className="timetable-summary">
             <div>
               <dt>기준판</dt>
@@ -72,9 +68,6 @@ export function TimetableBasisStep({
               </dd>
             </div>
           </dl>
-          <p className="timetable-muted">
-            수업별 허용 시간대와 실제 시각, 함께 참여하는 교사·학급·학생 집단·공간을 검사합니다.
-          </p>
           <FoundationPanel basis={effective ?? basis} />
           <div className="timetable-actions">
             <button

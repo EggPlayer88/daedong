@@ -56,10 +56,21 @@
 .hr-studio .hr-controls.hr-nav button {min-height:36px;padding:6px 10px}
 .hr-studio .hr-metrics>div {padding-block:12px}
 .hr-studio .hr-toggle {flex-wrap:wrap}
+.hr-studio .hr-grid[data-overview=true] {border:0;background:transparent;padding:0}
+.hr-studio .hr-filters .hr-filter-open {display:none}
+.hr-studio .hr-grid .hr-line>.hr-filters {flex-wrap:wrap}
+.hr-studio .hr-grid .hr-toggle {background:color-mix(in srgb,var(--hair) 55%,var(--wash))}
 @container(max-width:680px) {
+  .hr-studio .hr-filters .hr-filter-open {display:inline-flex;gap:5px;align-items:center;justify-content:center}
+  .hr-studio .hr-filters .hr-filter-open[aria-expanded=false] ~ select {display:none}
+  .hr-studio .hr-grid .hr-filter-open[aria-expanded=true] {color:var(--blue);background:var(--tint)}
   .hr-studio .hr-toggle button {font-size:13px; padding-inline:6px}
   .hr-studio .hr-controls.hr-nav {gap:4px}
   .hr-studio .hr-grid .hr-line select {max-width:100%;font-size:14px}
   .hr-studio .hr-metrics>div {padding-block:8px;gap:2px}
   .hr-studio .hr-metrics span {font-size:13px}
+}
+@container (min-width:350px) and (max-width:680px) {
+  .hr-studio .hr-controls.hr-nav {grid-template-columns:repeat(4,1fr);gap:1px}
+  .hr-studio .hr-controls.hr-nav button {padding-inline:2px;font-size:13px}
 }

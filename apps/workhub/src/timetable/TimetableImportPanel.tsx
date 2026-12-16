@@ -1,3 +1,4 @@
+import { timetableLabels, timetablePreview } from './display-labels'
 import { retryableLazy as lazy } from '../app/retryable-lazy'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Membership } from '../contracts'
@@ -46,6 +47,7 @@ function TimetableImportBody({ server, member, onLockChange, onOpenPublish, onOp
   const [returnFocus, setReturnFocus] = useState(false), importHeading = useRef<HTMLHeadingElement>(null)
   const [source, setSource] = useState<PreparationSource>(), [preview, setPreview] = useState<TimetableImportPreview>()
   const [loading, setLoading] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const rawEditor = useRef<HTMLDetailsElement>(null)
   const [readingFile, setReadingFile] = useState(false), [fileNotice, setFileNotice] = useState(''), [rowQuery, setRowQuery] = useState(''), [rowPage, setRowPage] = useState(0)
   const [confirmed, setConfirmed] = useState(false), [closeConfirmed, setCloseConfirmed] = useState(false), [discard, setDiscard] = useState(false)
   const [now, setNow] = useState(Date.now()), life = useRef(0), running = useRef(false), fileGeneration = useRef(0), fileReading = useRef(false)
@@ -55,6 +57,8 @@ function TimetableImportBody({ server, member, onLockChange, onOpenPublish, onOp
   useEffect(() => { life.current++; return () => { life.current++; fileGeneration.current++; running.current = false } }, [server, recoveryScope(member)])
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
   const correctionOpen = Boolean(correction && correctionContext)
+  const courseNames = timetableLabels(source?.courses ?? [], true)
+  const resourceNames = timetableLabels(source?.resources ?? [])
   const termChanged = Boolean(input.csv && inputSource && source && inputSource.termId !== source.termId)
   useEffect(() => { onLockChange?.(locked || dirty || correctionOpen); return () => onLockChange?.(false) }, [locked, dirty, correctionOpen, onLockChange])
   useEffect(() => {
@@ -118,7 +122,8 @@ function TimetableImportBody({ server, member, onLockChange, onOpenPublish, onOp
       const content = isWorkbook ? readTimetableImportWorkbook(new Uint8Array(bytes), source!) : new TextDecoder('utf-8', { fatal: true }).decode(bytes)
       if (!currentFile()) return
       change({ ...current.current.input, csv: content }, true)
-      setFileNotice(`${file.name}을 읽었습니다. 공식 자료와 배치를 비교한 뒤 저장해 주세요.`)
+      if (rawEditor.current) rawEditor.current.open = false
+      setFileNotice(`${file.name} · 읽기 완료`)
     } catch (e) { if (currentFile()) setError(e instanceof Error && !(e instanceof TypeError) ? e.message : '파일을 읽지 못했습니다. CSV는 UTF-8로 저장해 주세요. 기존 입력은 유지합니다.') }
     finally { fileReading.current = false; if (epoch === life.current) setReadingFile(false) }
   }
@@ -159,10 +164,10 @@ function TimetableImportBody({ server, member, onLockChange, onOpenPublish, onOp
   if (correctionOpen) return <section className="timetable-card"><style>{importStyles}</style><Suspense fallback={<p role="status">보관한 입력을 유지하고 정정 화면을 준비합니다…</p>}>
     <CorrectionPanel onWorkflowResult={onWorkflowResult} {...correctionContext!} member={member} target={correction!} onClose={closeCorrection} />
   </Suspense></section>
-  return <section className="timetable-card" aria-label="실제 시간표 가져오기">
+  return <section className="timetable-card timetable-import" aria-label="실제 시간표 가져오기">
     <style>{importStyles}</style>
     <h2 tabIndex={-1} ref={importHeading}>실제 시간표 가져오기</h2>
-    <p>선택한 학기의 공식 수업에 시간표를 연결하고, 공개 전 초안으로 저장합니다. 기존 공개 시간표와 과거 운영 기록은 유지됩니다.</p>
+    <p>초안으로 저장합니다. 공개 시간표와 과거 기록은 유지됩니다.</p>
     {error && <p role="alert" className="timetable-error">{error}</p>}
     {returnNotice && <p role="status">{returnNotice}</p>}
     {termChanged && <p role="alert">입력한 학기({inputSource!.termLabel})와 현재 선택 학기({source!.termLabel})가 다릅니다. 입력을 복사해 보관한 뒤 현재 학기의 양식으로 다시 시작하거나 원래 대상 학기로 되돌려 주세요. 다른 학기에 자동으로 저장하지 않습니다.</p>}
@@ -178,47 +183,53 @@ function TimetableImportBody({ server, member, onLockChange, onOpenPublish, onOp
       {!correctionContext && <><button type="button" className="text-button" disabled={locked || dirty} onClick={onOpenSchoolAdmin}>교사·학급 관리</button>
       {onOpenTeaching && <button type="button" className="text-button" disabled={locked || dirty} onClick={onOpenTeaching}>수업·학생 정정</button>}</>}
     </div>
-    {correctionContext && <details><summary>학교 자료를 고쳐야 하나요?</summary>
-      <p>입력을 이 탭에 보관한 채 정정할 수 있습니다. 돌아오면 이전 비교 결과와 확인 표시를 사용하지 않고 새 자료로 다시 비교합니다.</p>
+    {correctionContext && <details><summary>학교 자료 정정</summary>
+      <p>입력은 유지됩니다. 정정 후 새 자료로 다시 비교해 주세요.</p>
       <div className="timetable-actions">
         <button type="button" className="secondary" disabled={locked || loading || !source?.canEdit} onClick={() => openCorrection({ kind: 'school' })}>입력 보관하고 학교 자료 정정</button>
         <button type="button" className="secondary" disabled={locked || loading || !source?.canEdit} onClick={() => source && openCorrection({ kind: 'setup', termId: source.termId })}>입력 보관하고 공간·학급 연결 정정</button>
       </div>
-      <label>정정할 공식 수업<select value={correctionCourseId} disabled={locked || loading || !source} onChange={e => setCorrectionCourseId(e.target.value)}><option value="">수업 선택</option>{source?.courses.map(c => <option key={c.id} value={c.id}>{c.label} [{c.id}]</option>)}</select></label>
+      <label>정정할 공식 수업<select value={correctionCourseId} disabled={locked || loading || !source} onChange={e => setCorrectionCourseId(e.target.value)}><option value="">수업 선택</option>{source?.courses.map(c => <option key={c.id} value={c.id}>{courseNames.get(c.id)}</option>)}</select></label>
       <div className="timetable-actions">
         <button type="button" className="secondary" disabled={locked || loading || !source?.canEdit || !source.courses.some(c => c.id === correctionCourseId)} onClick={() => openCorrection({ kind: 'course', courseId: correctionCourseId })}>입력 보관하고 수업 정정</button>
         <button type="button" className="secondary" disabled={locked || loading || !source?.canEdit || !source.courses.some(c => c.id === correctionCourseId)} onClick={() => openCorrection({ kind: 'relations', courseId: correctionCourseId })}>입력 보관하고 담당 관계 정정</button>
       </div>
     </details>}
     {source && <><p><strong>{source.termLabel}</strong> · {source.firstDay} ~ {source.lastDay} · 수업 {source.courses.length}개</p>
-      <div className="timetable-import-start"><div><strong>1. 엑셀에 배치 입력</strong><p>공식 연결과 이름이 채워진 양식을 받아 요일·시각을 채우세요.</p></div>
+      <div className="timetable-import-start"><div><strong>1. 엑셀 양식</strong><p>수업별 요일과 시간을 채워 주세요.</p></div>
         <button type="button" className="secondary" disabled={locked} onClick={async () => { const epoch = life.current; try { const bytes = await timetableImportWorkbook(source); if (epoch === life.current) downloadWorkbook(bytes) } catch (e) { if (epoch === life.current) setError(message(e)) } }}>엑셀 입력 양식 받기</button>
       </div>
-      <details><summary>가져오기 순서와 양식</summary>
+      <details><summary>CSV 양식·입력 방법</summary>
         <ol><li>교사·학급·공간을 학교 자료에 등록하고 수업과 연결합니다.</li><li>학교 ID가 채워진 양식을 내려받아 요일·시각을 채웁니다. 여러 ID는 | 로 구분합니다.</li><li>전체 수업의 시수와 충돌을 비교한 뒤 초안으로 저장합니다.</li><li>공개 검토에서 적용 기간을 선택합니다. 연습의 동의·승인은 옮기지 않습니다.</li></ol>
         <div className="timetable-actions">
-          <button type="button" className="secondary" disabled={locked} onClick={async () => { const epoch = life.current; try { const content = await timetableImportTemplate(source); if (epoch === life.current) download('학교시간표_입력양식.csv', content) } catch { if (epoch === life.current) setError('입력 양식을 만들지 못했습니다. 현재 학교 자료를 다시 확인해 주세요.') } }}>학교 자료로 양식 받기</button>
+          <button type="button" className="secondary" disabled={locked} onClick={async () => { const epoch = life.current; try { const content = await timetableImportTemplate(source); if (epoch === life.current) download('학교시간표_입력양식.csv', content) } catch { if (epoch === life.current) setError('입력 양식을 만들지 못했습니다. 현재 학교 자료를 다시 확인해 주세요.') } }}>CSV 양식 받기</button>
           <button type="button" className="secondary" disabled={locked} onClick={() => download('학교자료_ID목록.csv', timetableImportReference(source))}>수업·교사·학급·공간 ID 목록</button>
           <button type="button" className="secondary" disabled={locked} onClick={() => download('9학급_연습배치_연결양식.csv', timetableImportPilotTemplate(getPilotFixture()))}>9학급 연습 배치로 시작</button>
         </div><p className="timetable-muted">연습 배치의 실제 수업 ID는 비어 있습니다. 이름이 같다는 이유로 자동 연결하지 않습니다.</p>
       </details></>}
-    <fieldset disabled={locked || loading}><legend>2. 파일 가져오기와 배치 비교</legend><label>초안 이름<input aria-label="가져올 시간표 이름" maxLength={100} value={input.title} onChange={e => change({ ...input, title: e.target.value })} /></label>
+    <fieldset className="timetable-import-file" disabled={locked || loading}><legend>2. 파일 비교</legend>
+      <div className="timetable-import-inputs">
+      <label>초안 이름<input aria-label="가져올 시간표 이름" maxLength={100} value={input.title} onChange={e => change({ ...input, title: e.target.value })} /></label>
       <label>시간표 파일(XLSX·CSV)<input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readFile(file) }} /></label>
-      <p className="timetable-muted">XLSX 8 MiB · CSV 2MB까지. 다른 학교·학기 양식과 변경된 공식 연결은 다시 확인합니다.</p>
-      <label>CSV 내용<textarea aria-label="시간표 CSV 내용" rows={6} value={input.csv} onChange={e => change({ ...input, csv: e.target.value })} /></label>
+      </div>
+      <p className="timetable-muted">XLSX 8 MiB · CSV 2 MB 이하</p>
+      <details ref={rawEditor} className="timetable-import-raw">
+        <summary>CSV 직접 입력·수정{input.csv && ' · 입력 있음'}</summary>
+        <textarea aria-label="시간표 CSV 내용" rows={6} value={input.csv} onChange={e => change({ ...input, csv: e.target.value })} />
+      </details>
       <button type="button" disabled={!source || !input.csv || termChanged} onClick={() => void inspect()}>공식 자료와 배치 비교</button>
     </fieldset>
     {preview && <section aria-label="가져오기 비교 결과">
       <h3>수업 {preview.courseCount}개 · 활동 {preview.lessonCount}개 검사 통과</h3>
-      <p>교사·학급·공간 연결, 수업시수와 중복 배치를 확인했습니다. 준비 초안을 갱신하고 새 기준판·편성 초안을 함께 저장합니다.</p>
-      <label>비교할 배치 찾기<input type="search" value={rowQuery} onChange={e => { setRowQuery(e.target.value); setRowPage(0) }} placeholder="수업·교사·학급 이름 또는 ID" /></label>
+      <p>저장하면 준비 초안을 갱신하고 새 기준판과 편성 초안을 만듭니다.</p>
+      <label>비교할 배치 찾기<input type="search" value={rowQuery} onChange={e => { setRowQuery(e.target.value); setRowPage(0) }} placeholder="수업·교사·학급 이름" /></label>
       <p role="status">{matchingRows.length}개 배치 · {safePage + 1}/{pageCount}쪽</p>
       <div className="timetable-import-table" tabIndex={0} role="region" aria-label="검사한 시간표 배치"><table><thead><tr>{['수업', '요일·시각', '교사', '학급·공간'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{matchingRows.slice(safePage * 40, safePage * 40 + 40).map(row => <tr key={row.id}><td>{row.course}<small>{row.label} · {row.periods}차시</small></td><td>{row.day} · {row.time}</td><td>{row.teachers}</td><td>{row.classes}<small>{row.rooms || '별도 공간 없음'}</small></td></tr>)}</tbody></table>
+        <tbody>{matchingRows.slice(safePage * 40, safePage * 40 + 40).map(row => <tr key={row.id}><td>{timetablePreview(row.course, courseNames)}<small>{row.label} · {row.periods}차시</small></td><td>{row.day} · {row.time}</td><td>{timetablePreview(row.teachers, resourceNames)}</td><td>{timetablePreview(row.classes, resourceNames)}<small>{timetablePreview(row.rooms, resourceNames) || '별도 공간 없음'}</small></td></tr>)}</tbody></table>
         {!matchingRows.length && <p>조건에 맞는 배치가 없습니다.</p>}
       </div>
       {pageCount > 1 && <nav className="timetable-actions" aria-label="배치 비교 페이지"><button type="button" className="secondary" disabled={safePage === 0} onClick={() => setRowPage(safePage - 1)}>이전 배치</button><button type="button" className="secondary" disabled={safePage + 1 >= pageCount} onClick={() => setRowPage(safePage + 1)}>다음 배치</button></nav>}
-      <h3>3. 확인 후 초안 저장</h3>
+      <h3>3. 초안 저장</h3>
       <label><input type="checkbox" checked={confirmed} disabled={locked} onChange={e => setConfirmed(e.target.checked)} />공식 연결과 배치를 확인했습니다.</label>
       <button type="button" disabled={locked || !confirmed || Date.parse(preview.expiresAt) <= now} onClick={() => void send()}>서버 초안으로 저장</button>
       {Date.parse(preview.expiresAt) <= now && <p role="status">비교 시간이 지났습니다. 다시 비교해 주세요.</p>}

@@ -36,9 +36,12 @@ export function TimetableAgendaPanel({ server, member, date, revision = 0, title
     })()
     return () => { cancelled = true }
   }, [server, member.id, key, date, revision, retry])
-  return <><TimetableAgendaContent key={key} home={home} title={title} date={date} state={state} onRetry={() => setRetry(value => value + 1)} onOpen={onOpen} />{state.status === 'ready' && state.noPublication && emptyFallback}</>
+  return <TimetableAgendaContent key={key} home={home} title={title} date={date} state={state}
+    onRetry={() => setRetry(value => value + 1)} onOpen={onOpen} emptyFallback={emptyFallback} />
 }
-export function TimetableAgendaContent({ title, date, state, onRetry, onOpen, home }: { title: string; date: string; state: AgendaState; onRetry: () => void; onOpen: SharedProps['onOpen']; home?: boolean }) {
+export function TimetableAgendaContent({ title, date, state, onRetry, onOpen, home, emptyFallback }: {
+  title: string; date: string; state: AgendaState; onRetry: () => void; onOpen: SharedProps['onOpen']; home?: boolean; emptyFallback?: ReactNode
+}) {
   const id = useId()
   const [expanded, setExpanded] = useState(false)
   const [, tick] = useState(0)
@@ -56,10 +59,11 @@ export function TimetableAgendaContent({ title, date, state, onRetry, onOpen, ho
   }, [boundary, now])
   const visible = preview ? expanded ? items : preview.visible : items.slice(0, 5)
   const canExpand = preview && items.length > preview.visible.length
+  const fallback = state.status === 'ready' && state.noPublication && !items.length ? emptyFallback : undefined
   return <section className={`ttagenda ttagenda-${state.status}${state.status === 'ready' && !state.items.length ? ' ttagenda-empty' : ''}`} aria-labelledby={id + '-title'}><style>{themeStyles + styles}</style><div className="ttagenda-header"><h3 id={id + '-title'}>{title}</h3>
-    {preview ? <span>{preview.remaining ? `남은 수업 ${preview.remaining}개` : '남은 수업 없음'}{preview.cancelled > 0 && ` · 취소 ${preview.cancelled}개`}</span> : <span>{date}</span>}</div>
+    {fallback ? <span>날짜별 미확정</span> : preview ? <span>{preview.remaining ? `남은 수업 ${preview.remaining}개` : '남은 수업 없음'}{preview.cancelled > 0 && ` · 취소 ${preview.cancelled}개`}</span> : <span>{date}</span>}</div>
     {state.status !== 'ready' ? <div><p role={state.status === 'error' ? 'alert' : 'status'}>{state.message}</p>{state.status === 'error' && <button type="button" onClick={onRetry}>내 수업 다시 확인</button>}</div> : <>
-      {!items.length ? <p>이 날짜에 확인된 내 수업이 없습니다.</p> : <ol id={id + '-lessons'}>{visible.map(item => {
+      {!items.length ? fallback ?? <p>이 날짜에 확인된 내 수업이 없습니다.</p> : <ol id={id + '-lessons'}>{visible.map(item => {
         const badge = item.state === 'cancelled' ? '취소' : item.state === 'performed' ? '진행 완료' :
           item.id === preview?.current ? '지금' : item.id === preview?.next ? '다음' : preview && Date.parse(item.endsAt) <= now ? '시간 지남' : '예정'
         return <li key={item.id}><button type="button" onClick={() => onOpen(item.lessonId, item.startDate)}>

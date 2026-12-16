@@ -82,26 +82,22 @@ export function TimetableConditionsStep({
       {step === 'conditions' && (
         <section className="timetable-card">
           <div className="tt-workflow-title">
-            <div>
-              <span className="tt-workflow-kicker">조건 정리</span>
-              <h2 ref={stepHeading} tabIndex={-1} className="timetable-editor-heading">
-                2. 필수 조건과 선호 조건
-              </h2>
-              <p>꼭 지킬 조건과 가능하면 피할 시간을 나누어 입력하세요.</p>
-            </div>
+            <h2 ref={stepHeading} tabIndex={-1} className="timetable-editor-heading">
+              2. 필수 조건과 선호 조건
+            </h2>
+            {assistantServer && !practice && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={locked || stale || conditionPending}
+                onClick={() =>
+                  setAiOpenRequest((value) => ({ stage: 'setup', token: (value?.token ?? 0) + 1 }))
+                }
+              >
+                Claude 조건 도움 열기
+              </button>
+            )}
           </div>
-          {assistantServer && !practice && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={locked || stale || conditionPending}
-              onClick={() =>
-                setAiOpenRequest((value) => ({ stage: 'setup', token: (value?.token ?? 0) + 1 }))
-              }
-            >
-              Claude 조건 도움 열기
-            </button>
-          )}
           <fieldset className="tt-workflow-input" disabled={!canEdit || batchPending}>
             <legend>새 조건 입력</legend>
             <label className="timetable-condition-search">
@@ -226,14 +222,8 @@ export function TimetableConditionsStep({
             </button>
           </fieldset>
           <ComposerOptions className="tt-workflow-help" summary="필수·선호 조건은 어떻게 다른가요?">
-            <p>
-              필수 조건은 지키지 못하면 배치할 수 없습니다. 선호 조건은 지킬 수 없더라도 필수 조건을
-              어기지 않습니다.
-            </p>
-            <p>
-              선호의 숫자가 클수록 해당 시간대를 더 피하려고 합니다. 이번 계산은 가능한 배치를 우선
-              찾으며 최적 점수를 보장하지 않습니다.
-            </p>
+            <p><strong>필수</strong> · 어기면 배치할 수 없습니다.</p>
+            <p><strong>선호</strong> · 숫자가 클수록 해당 시간을 우선 피합니다. 최적 점수는 보장하지 않습니다.</p>
           </ComposerOptions>
           <ConditionBatchPanel
             basis={basis}
@@ -245,7 +235,6 @@ export function TimetableConditionsStep({
           />
           <div className="tt-workflow-section">
             <h3>등록한 조건</h3>
-            <p className="timetable-muted">학교 확정 조건과 이번 초안의 조건을 함께 확인합니다.</p>
             <ConditionCards
               basis={basis}
               conditions={session.conditions}

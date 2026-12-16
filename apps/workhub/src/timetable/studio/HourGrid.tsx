@@ -7,6 +7,7 @@ import { formula, HoursOverview } from './HoursOverview'
 import type { Curriculum } from './curriculum'
 
 type Props = {
+  onAskAI?:(item:HoursItem)=>void
   curriculum?:Curriculum
   report:HoursReport; classes:string[]; filters:Filters; onFilter:(f:Filters)=>void
   onEdit:(i:HoursItem)=>void; onMakeup:(i:HoursItem)=>void; onGroup:(c:string)=>void
@@ -28,6 +29,7 @@ export function HourGrid(props:Props) {
   const trigger=useRef<HTMLButtonElement|null>(null)
   const [order,sort]=useState('group')
   const [byGap,sortByGap]=useState(false)
+  const [filtersOpen,setFiltersOpen]=useState(false)
   const ordered=order==='group'?items:[...items].sort((a,b)=>order==='delta'
     ? (a.delta??Infinity)-(b.delta??Infinity)
     : b.projected-a.projected)
@@ -46,8 +48,17 @@ export function HourGrid(props:Props) {
   if(byGap)rows.sort((a,b)=>(b.gap??-1)-(a.gap??-1))
   const boundary=(index:number)=>index>0&&columns[index-1].split('-')[0]!==columns[index].split('-')[0]
   const filtered=!!(f.subject||f.status||f.scope)
-  return <section className="hr-card hr-grid" aria-label="교과별 학급 시수">
-    <div className="hr-line"><div className="hr-controls">
+  const filterSummary=[
+    f.scope&&(grades.includes(f.scope)?f.scope+'학년':f.scope),
+    f.subject,
+    Object.entries(labels).find(([key])=>key===f.status)?.[1],
+  ].filter(Boolean).join(' · ')
+  return <section className="hr-card hr-grid" aria-label="교과별 학급 시수" data-overview={overview}>
+    <div className="hr-line"><div className="hr-controls hr-filters">
+      <button className="hr-filter-open" type="button" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round"><path d="M3 5h18M6 12h12m-8 7h4"/></svg>
+        필터{!filtersOpen&&filterSummary?' · '+filterSummary:''}
+      </button>
       <select aria-label="시수 학급" value={f.scope} onChange={e=>{
         if(classes.includes(e.target.value))props.onGroup(e.target.value)
         change({scope:e.target.value})
@@ -115,7 +126,7 @@ export function HourGrid(props:Props) {
   </section>
 }
 
-function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange,onCompare,onWeek}:Props&{item:HoursItem;close:()=>void}) {
+function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange,onCompare,onWeek,onAskAI}:Props&{item:HoursItem;close:()=>void}) {
   const [month,pick]=useState('')
   const panel=useRef<HTMLElement>(null)
   useEffect(()=>{panel.current?.focus({preventScroll:true});panel.current?.scrollIntoView({block:'nearest'})},[])
@@ -144,6 +155,9 @@ function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange
     {makeSuggestions(report,item).map(s=><div key={s.text} className="hr-line"><span>{s.text}</span>
       {s.date&&<div className="hr-controls"><button type="button" onClick={()=>onCompare(s.date!,group)}>해당 날짜 대조</button>
         <button type="button" onClick={()=>onOpenExchange(s.date)}>교환·변경 검토 →</button></div>}</div>)}
-    {item.status==='short'&&<button className="hr-primary" type="button" onClick={()=>onMakeup(item)}>보강 후보 비교</button>}
+    {item.status==='short'&&<div className="hr-controls">
+      <button className="hr-primary" type="button" onClick={()=>onMakeup(item)}>보강 후보 비교</button>
+      {onAskAI&&<button type="button" onClick={()=>onAskAI(item)}>AI로 보강 검토</button>}
+    </div>}
   </aside>
 }

@@ -1,3 +1,4 @@
+import { setupLabels, timetablePreview } from './display-labels'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Membership } from '../contracts'
 import { useEditDraft } from '../app/edit-drafts'
@@ -142,15 +143,17 @@ export function TimetableSetupBatchPanel(props: Props) {
   function toggle(id: string, checked: boolean) { if (!draft || batch || !canPrepare) return; persist({ ...draft, selected: checked ? [...new Set([...draft.selected, id])] : draft.selected.filter(value => value !== id) }); setConfirmed(false) }
   const runLabel = batch ? '남은 항목 다시 확인하고 이어 저장' : '선택한 항목 순서대로 저장'
 
+  const labels = setupLabels(draft?.source ?? props.snapshot)
+  const previewText = (value: string) => timetablePreview(value, labels)
   return <details className="timetable-setup-batch" open={opened} onToggle={event => { if (!locked) setOpened(event.currentTarget.open); else if (!event.currentTarget.open) event.currentTarget.open = true }}>
     <summary onClick={event => { if (locked) event.preventDefault() }}>엑셀로 공간·수업 연결 한 번에 준비</summary>
-    <p>기존 공간의 이름·동시 수업 수와 수업의 학급·공간 연결을 엑셀에서 정리합니다. 공간 추가·삭제는 위의 개별 관리에서 진행해 주세요.</p>
+    <p>엑셀에서 공간명·동시 수업 수·학급 연결을 수정하세요. 공간 추가·삭제는 개별 관리에서 합니다.</p>
     <p className="timetable-muted">현재 자료 내려받기 → 파일 편집 → 변경 비교 → 선택한 항목 저장. 시수·일과는 별도로 준비합니다.</p>
     {props.disabled && <p role="status">다른 편집을 저장하거나 정리한 뒤 일괄 작업을 이어갈 수 있습니다. 결과가 미확정인 요청은 계속 확인할 수 있습니다.</p>}
     {!props.snapshot && <p className="timetable-notice">최신 준비 입력 자료를 확인하면 양식을 내려받을 수 있습니다. 보관한 입력과 미확정 요청은 유지합니다.</p>}
     <div className="timetable-actions"><button type="button" className="secondary" disabled={!props.snapshot || busy || reading || props.disabled} onClick={() => { try { download(setupWorkbookSheets(props.snapshot!, props.member.schoolId), '시간표_준비_편집양식.xlsx'); setError('') } catch (failure) { setError(failureText(failure)) } }}>준비 입력 엑셀 내려받기</button></div>
     <label className="timetable-setup-batch-file">편집한 준비 입력 엑셀 가져오기<input type="file" accept=".xlsx" disabled={!canPrepare || Boolean(batch)} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void readFile(file) }} /></label>
-    <p className="timetable-muted">파일은 이 브라우저에서 검사합니다. 이름이 같은 학급·수업은 ID로 구별하며, 행 삭제를 자료 삭제로 처리하지 않습니다. 입력과 결과는 현재 탭에만 보관됩니다.</p>
+    <p className="timetable-muted">브라우저에서만 검사·보관합니다. 엑셀 행을 지워도 학교 자료는 유지됩니다.</p>
     {reading && <p role="status">엑셀 파일과 현재 자료를 비교하고 있습니다…</p>}
     {error && <p role="alert" className="timetable-error">{error}</p>}{notice && <p role="status">{notice}</p>}
     {draft && <section aria-label="일괄 준비 변경 비교">
@@ -160,11 +163,11 @@ export function TimetableSetupBatchPanel(props: Props) {
       {draft.preview.referenceDayChange && <p role="status" className="timetable-notice">파일 기준일 {draft.preview.referenceDayChange.from} → 현재 기준일 {draft.preview.referenceDayChange.to}. 준비 자료는 같음을 확인했습니다. 변경 내용을 다시 확인하고 저장해 주세요.</p>}
       {draft.preview.notices.length > 0 && <details><summary>입력 시 참고할 항목 {draft.preview.notices.length}건</summary><ul>{draft.preview.notices.map((text, index) => <li key={index}>{text}</li>)}</ul></details>}
       {batch ? <div className="timetable-setup-batch-counts" aria-live="polite"><strong>저장 완료 {savedCount}건</strong><span>결과 확인 필요 {batch.jobs.filter(row => row.status === 'saving' || row.status === 'unknown').length}건</span><span>현재 서버 값 유지 {batch.jobs.filter(row => row.status === 'skipped').length}건</span><span>남은 항목 {batch.jobs.filter(row => !['saved', 'skipped', 'saving', 'unknown'].includes(row.status)).length}건</span></div> : <p>변경 {draft.preview.items.length}건 · 선택 {selectedCount}건 · 변경 없음 {draft.preview.unchanged}건</p>}
-      <label>일괄 항목 검색<input value={query} onChange={event => { setQuery(event.target.value); setPage(0) }} placeholder="이름 또는 ID" /></label>
+      <label>일괄 항목 검색<input value={query} onChange={event => { setQuery(event.target.value); setPage(0) }} placeholder="학급·수업·공간 이름" /></label>
       {!batch && draft.preview.items.length > 0 && <div className="timetable-actions"><button type="button" className="secondary" disabled={!canPrepare || stale || invalidPreview} onClick={() => { persist({ ...draft, selected: draft.preview.items.map(row => row.id) }); setConfirmed(false) }}>변경 항목 모두 선택</button><button type="button" className="secondary" disabled={!canPrepare} onClick={() => { persist({ ...draft, selected: [] }); setConfirmed(false) }}>선택 모두 해제</button></div>}
-      <ul className="timetable-setup-batch-list">{filtered.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map(row => <li key={row.id} aria-label={row.label}>
-        <div className="timetable-setup-batch-rowtitle">{batch ? <strong>{row.label}</strong> : <label className="timetable-check"><input type="checkbox" checked={draft.selected.includes(row.id)} disabled={!canPrepare || stale || invalidPreview} onChange={event => toggle(row.id, event.target.checked)} />{row.label}</label>}{'status' in row && <span>{labelForStatus[String(row.status)] ?? String(row.status)}</span>}</div>
-        <dl><div><dt>변경 전</dt><dd>{row.before?.map((value, index) => <span key={index}>{value}</span>)}</dd></div><div><dt>저장하려는 값</dt><dd>{row.after?.map((value, index) => <span key={index}>{value}</span>)}</dd></div></dl>
+      <ul className="timetable-setup-batch-list">{filtered.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map(row => <li key={row.id} aria-label={previewText(row.label)}>
+        <div className="timetable-setup-batch-rowtitle">{batch ? <strong>{previewText(row.label)}</strong> : <label className="timetable-check"><input type="checkbox" checked={draft.selected.includes(row.id)} disabled={!canPrepare || stale || invalidPreview} onChange={event => toggle(row.id, event.target.checked)} />{previewText(row.label)}</label>}{'status' in row && <span>{labelForStatus[String(row.status)] ?? String(row.status)}</span>}</div>
+        <dl><div><dt>변경 전</dt><dd>{row.before?.map((value, index) => <span key={index}>{previewText(value)}</span>)}</dd></div><div><dt>저장하려는 값</dt><dd>{row.after?.map((value, index) => <span key={index}>{previewText(value)}</span>)}</dd></div></dl>
         {'errorCode' in row && Boolean(row.errorCode) && <p className="timetable-error">{explanation[String(row.errorCode)] ?? '이 항목을 확인한 뒤 다시 진행해 주세요.'} <small>({String(row.errorCode)})</small></p>}
       </li>)}</ul>
       {!filtered.length && <p>{draft.preview.items.length ? '검색 조건에 맞는 항목이 없습니다.' : '바뀌는 항목이 없습니다.'}</p>}
@@ -179,9 +182,9 @@ export function TimetableSetupBatchPanel(props: Props) {
         {conflictReview && <>
           <p>전체 남은 항목 {conflictReview.items.length}건 · 검색과 관계없이 각 항목에서 직접 선택해야 합니다.</p>
           <ul className="timetable-setup-batch-list">{conflictReview.items.slice(activeReviewPage * PAGE_SIZE, (activeReviewPage + 1) * PAGE_SIZE).map(item => <li key={item.id}>
-            <strong>{item.label}</strong><dl><div><dt>처음 비교한 값</dt><dd>{item.before.map((line, index) => <span key={index}>{line}</span>)}</dd></div><div><dt>현재 서버 값</dt><dd>{item.current.map((line, index) => <span key={index}>{line}</span>)}</dd></div><div><dt>보관한 내 입력</dt><dd>{item.after.map((line, index) => <span key={index}>{line}</span>)}</dd></div></dl>
+            <strong>{previewText(item.label)}</strong><dl><div><dt>처음 비교한 값</dt><dd>{item.before.map((line, index) => <span key={index}>{previewText(line)}</span>)}</dd></div><div><dt>현재 서버 값</dt><dd>{item.current.map((line, index) => <span key={index}>{previewText(line)}</span>)}</dd></div><div><dt>보관한 내 입력</dt><dd>{item.after.map((line, index) => <span key={index}>{previewText(line)}</span>)}</dd></div></dl>
             {item.errorCode && <p role="alert">이 입력은 현재 자료에 적용할 수 없습니다 ({item.errorCode}). 현재 서버 값을 유지하거나 일괄 입력을 정리한 뒤 개별 화면에서 수정해 주세요.</p>}
-            <label>{item.label} 충돌 처리<select aria-label={`${item.label} 충돌 처리`} value={conflictChoices[item.id] ?? ''} disabled={!canPrepare} onChange={event => { const value = event.target.value; setConflictChoices(previous => { const next = { ...previous }; if (value) next[item.id] = value as 'mine' | 'server'; else delete next[item.id]; return next }); setReviewConfirmed(false) }}><option value="">직접 선택해 주세요</option><option value="mine" disabled={!item.command}>보관한 내 입력으로 저장 준비</option><option value="server">현재 서버 값 유지 — 이 항목 저장 안 함</option></select></label>
+            <label>{previewText(item.label)} 충돌 처리<select aria-label={`${previewText(item.label)} 충돌 처리`} value={conflictChoices[item.id] ?? ''} disabled={!canPrepare} onChange={event => { const value = event.target.value; setConflictChoices(previous => { const next = { ...previous }; if (value) next[item.id] = value as 'mine' | 'server'; else delete next[item.id]; return next }); setReviewConfirmed(false) }}><option value="">직접 선택해 주세요</option><option value="mine" disabled={!item.command}>보관한 내 입력으로 저장 준비</option><option value="server">현재 서버 값 유지 — 이 항목 저장 안 함</option></select></label>
           </li>)}</ul>
           {reviewPages > 1 && <nav className="timetable-actions" aria-label="충돌 비교 쪽 이동"><button type="button" className="secondary" disabled={activeReviewPage === 0} onClick={() => setReviewPage(activeReviewPage - 1)}>이전 충돌 비교</button><span>{activeReviewPage + 1}/{reviewPages}쪽 · 선택 {Object.keys(conflictChoices).length}/{conflictReview.items.length}건</span><button type="button" className="secondary" disabled={activeReviewPage + 1 === reviewPages} onClick={() => setReviewPage(activeReviewPage + 1)}>다음 충돌 비교</button></nav>}
           <label className="timetable-check"><input type="checkbox" checked={reviewConfirmed} disabled={!canPrepare || conflictReview.items.some(item => !conflictChoices[item.id])} onChange={event => setReviewConfirmed(event.target.checked)} />최신 자료와 내 입력의 차이 및 각 항목 선택을 확인했습니다</label>
