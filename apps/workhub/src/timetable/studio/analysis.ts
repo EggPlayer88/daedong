@@ -38,8 +38,8 @@ const compareClass = (a: string, b: string) => collator.compare(a, b)
 
 // 나이스의 날짜별 학급 시간표가 기준이다. 교원 변경은 시수에 영향을 주지 않으며
 // completed는 기준일까지 편성된 교시 수다. 실시 기록이나 교사별 실적을 추정하지 않는다.
-export function computeHours(rows: HoursRow[], targets: HoursTarget[], cutoff: string, today = cutoff): HoursReport {
-  const { year, from, to: yearEnd } = range('classes', cutoff)
+export function computeHours(rows: HoursRow[], targets: HoursTarget[], cutoff: string, today = cutoff, schoolYear?: number): HoursReport {
+  const { year, from, to: yearEnd } = range('classes', cutoff, schoolYear)
   iso(today)
   if (!Array.isArray(rows) || !Array.isArray(targets)) throw new Error('시간표와 목표 시수 목록을 확인해 주세요.')
   const slots = new Map<string, HoursRow>()
@@ -102,6 +102,21 @@ const weekday = (day: string) => {
 // 간단 제안과 보강 검토안에 같은 날짜 기준을 적용한다.
 export const canReviewPeriod = (report: HoursReport, day: string) =>
   day <= report.coverageEnd && upcoming(report, day) && weekday(day)
+export function hoursTotals(items: HoursItem[]) {
+  const withGoals=items.filter(i=>i.target!==null)
+  const count=withGoals.length
+  const base=count?withGoals:items
+  return {
+    count,
+    current:base.reduce((n,i)=>n+i.completed,0),
+    projected:base.reduce((n,i)=>n+i.projected,0),
+    target:withGoals.reduce((n,i)=>n+i.target!,0),
+    // 초과한 반의 시수로 다른 반이나 교과의 부족을 채울 수 없다.
+    missing:withGoals.reduce((n,i)=>n+Math.max(0,-i.delta!),0),
+    short:withGoals.filter(i=>i.status==='short').length,
+  }
+}
+
 const statusText = (item: HoursItem) => item.delta === null ? '목표 미설정'
   : `목표 ${item.target}시간 · ${item.delta === 0 ? '목표 일치' : Math.abs(item.delta) + '시간 ' + (item.delta < 0 ? '부족' : '초과')}`
 
@@ -261,6 +276,17 @@ export function askHours(report: HoursReport, question: string): string {
     return i.delta !== null && Math.abs(i.delta) >= minHours && (shortage && i.delta < 0 || surplus && i.delta > 0)
   })
   const lines: string[] = []
+  // 과목별 답변을 줄여 보여 주더라도 부족은 전체 질문 범위에서 계산한다.
+  if (items.length > 1 && filtered.length && !unset) {
+    const totals=hoursTotals(filtered)
+    if (totals.count) {
+      const extra=filtered.reduce((sum,i)=>sum+Math.max(i.delta??0,0),0)
+      const stats=[`목표 적용 ${totals.count}건 · 누계 ${totals.current}시간 · 예상 ${totals.projected}시간 · 목표 ${totals.target}시간`]
+      if (!surplus || shortage) stats.push(`부족 ${totals.short}건 · ${totals.missing}시간`)
+      if (!shortage || surplus) stats.push(`초과 ${extra}시간`)
+      lines.push(stats.join(' / '))
+    }
+  }
   if (!filtered.length && !missing) lines.push('조건에 맞는 과목이 없습니다.')
   if (missing && (shortage || surplus)) {
     if (items.length === 1) lines.push(`${items[0].className} ${items[0].subject} · 예상 ${items[0].projected}시간`)

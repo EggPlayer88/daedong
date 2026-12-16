@@ -84,7 +84,7 @@ export function Goals({curriculum,report,focus,saveError,year,classes,subjects,i
     finally {if(stamp.current===id)setBusy(false)}
   }
   return <section className="hr-card" aria-label="연간 목표 편집">
-    <header className="hr-line"><div><h3>연간 목표 시수</h3><small>학교 편제표 기준 · 빈칸은 미정, 0은 미편성</small></div>
+    <header className="hr-line"><div><h3>연간 목표 시수</h3><small>개인 검토용 · 빈칸은 미정, 0은 미편성</small></div>
       <div className="hr-controls"><button type="button" disabled={busy || invalid} onClick={()=>download(year+'_연간목표',goalRows(year,values))}>목표 CSV 받기</button>
         <label className="hr-file">CSV 불러오기<input aria-label="목표 CSV 불러오기" type="file" accept=".csv" disabled={busy} onChange={e=>{
           const file=e.target.files?.[0];e.target.value='';if(file)void load(file)
@@ -98,7 +98,7 @@ export function Goals({curriculum,report,focus,saveError,year,classes,subjects,i
         {activity!=null && <small> + 창체·스포츠 {activity} = 학급당 {(schoolTotal+activity).toLocaleString('ko-KR')}시간</small>}
         <details><summary>시수 근거</summary>
           <p>{curriculum.source} · {curriculum.weeklySource}</p>
-          <p>연간 목표는 입학연도별 1·2학기 합계입니다. 창체·스포츠는 세부 활동별 시간 배당이 달라 총량만 표시합니다.</p>
+          <p>{curriculum.termWeeks?'연간 목표는 두 학기 주당 시수에 각각 '+curriculum.termWeeks+'주를 곱해 더합니다.':'연간 목표는 입학연도별 1·2학기 합계입니다.'} 창체·스포츠는 세부 활동별 시간 배당이 달라 총량만 표시합니다.</p>
         </details>
       </div>
       <button type="button" disabled={busy||!blanks} onClick={()=>record(school,'전 학년 빈칸 '+blanks+'개에 학교 기준을 채웠습니다.')}>
@@ -110,12 +110,13 @@ export function Goals({curriculum,report,focus,saveError,year,classes,subjects,i
     </div>
     {error&&<p role="alert">{error}</p>}
     <div className="hr-scroll hr-edit" tabIndex={0} aria-label="교과별 연간 목표">
-      <table><thead><tr><th>교과</th>{curriculum && <th>학교 목표<small>2학기 주당</small></th>}{columns.map(c=><th key={c}>{c}</th>)}<th>첫 반 기준</th></tr></thead>
+      <table><thead><tr><th>교과</th>{curriculum?.termWeeks && <><th>1학기 주당</th><th>2학기 주당</th></>}{curriculum && <th>학교 목표</th>}{columns.map(c=><th key={c}>{c}</th>)}<th>첫 반 기준</th></tr></thead>
       <tbody>{subjects.map((subject,y)=>{
         const first = values[keyOf(columns[0],subject)]
         const row=reference.find(i=>i.subject===subject)
         return <tr key={subject}><th scope="row">{subject}</th>
-          {curriculum && <td className="hr-ref">{row?.annual??'—'}<small>{row?.weekly!=null?'주 '+row.weekly+'시간':'—'}</small></td>}
+          {curriculum?.termWeeks && <><td>{row?.firstWeekly??'—'}</td><td>{row?.weekly??'—'}</td></>}
+          {curriculum && <td className="hr-ref">{row?.annual??'—'}{!curriculum.termWeeks&&<small>{row?.weekly!=null?'주 '+row.weekly+'시간':'—'}</small>}</td>}
           {columns.map((c,x)=>{const key=keyOf(c,subject)
             const n=planned.get(key)??0
             const delta=values[key]&&validGoal(values[key])?n-Number(values[key]):null

@@ -3,7 +3,11 @@ import { makeSuggestions, type HoursItem, type HoursReport } from './analysis'
 import { keyOf, download } from './register'
 import { defaults, gradeGaps, indexHours, labels, metrics, sliceHours, sumCells, type Metric, type Filters } from './grid'
 
+import { formula, HoursOverview } from './HoursOverview'
+import type { Curriculum } from './curriculum'
+
 type Props = {
+  curriculum?:Curriculum
   report:HoursReport; classes:string[]; filters:Filters; onFilter:(f:Filters)=>void
   onEdit:(i:HoursItem)=>void; onMakeup:(i:HoursItem)=>void; onGroup:(c:string)=>void
   onOpenExchange:(day?:string)=>void; onCompare:(day:string,c:string,p?:number)=>void
@@ -20,7 +24,7 @@ export function HourGrid(props:Props) {
   const courses=[...new Set(report.items.map(i=>i.subject))].sort((a,b)=>a.localeCompare(b,'ko'))
   const grades=[...new Set(classes.map(c=>c.split('-')[0]))]
   const selected=byId.get(f.current)
-  const metric=f.metric, list=f.list
+  const metric=f.metric, list=f.list, overview=f.overview && !list
   const trigger=useRef<HTMLButtonElement|null>(null)
   const [order,sort]=useState('group')
   const [byGap,sortByGap]=useState(false)
@@ -51,19 +55,22 @@ export function HourGrid(props:Props) {
         <option value="">전체 학급</option>{grades.map(g=><optgroup key={g} label={g+'학년'}>
           <option value={g}>{g}학년 전체</option>{classes.filter(c=>c.startsWith(g+'-')).map(c=><option value={c} key={c}>{c}반</option>)}
         </optgroup>)}</select>
-      <select aria-label="교과별 학급 비교" value={f.subject} onChange={e=>change({subject:e.target.value,list:!!(e.target.value||f.status)})}>
+      <select aria-label="교과별 학급 비교" value={f.subject} onChange={e=>change({subject:e.target.value,list:!overview && !!(e.target.value||f.status)})}>
         <option value="">전체 교과</option>{courses.map(s=><option key={s}>{s}</option>)}</select>
-      <select aria-label="목표 대비 필터" value={f.status} onChange={e=>change({status:e.target.value,list:!!(e.target.value||f.subject)})}>
+      <select aria-label="목표 대비 필터" value={f.status} onChange={e=>change({status:e.target.value,list:!overview && !!(e.target.value||f.subject)})}>
         <option value="">전체 상태</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+      {overview && <button type="button" className="hr-deficit" aria-pressed={f.status==='short'}
+        onClick={()=>change({status:f.status==='short'?'':'short'})}>부족만 보기</button>}
       {filtered&&<button type="button" onClick={()=>onFilter(defaults)}>초기화</button>}
     </div>
     <div className="hr-toggle">
-      <button type="button" aria-pressed={!list} onClick={()=>change({list:false})}>비교표</button>
-      <button type="button" aria-pressed={list} onClick={()=>change({list:true})}>상세 목록</button>
+      <button type="button" aria-pressed={!!overview} onClick={()=>change({list:false,overview:true})}>시수 현황</button>
+      <button type="button" aria-pressed={!list&&!overview} onClick={()=>change({list:false,overview:false})}>비교표</button>
+      <button type="button" aria-pressed={list} onClick={()=>change({list:true,overview:false})}>상세 목록</button>
     </div></div>
     {selected&&<ItemReview key={f.current} {...props} item={selected} close={()=>{change({});trigger.current?.focus()}}/>}
     {!items.length?<p role="status">{f.status&&f.status!=='unset'&&!report.items.some(i=>i.target!==null&&columns.includes(i.className)&&(!f.subject||i.subject===f.subject))
-      ? '연간 목표를 먼저 입력해 주세요.' : '선택한 조건에 해당하는 교과가 없습니다.'}</p>:<>
+      ? '연간 목표를 먼저 입력해 주세요.' : '선택한 조건에 해당하는 교과가 없습니다.'}</p>:overview?<HoursOverview classes={columns} items={items} curriculum={props.curriculum} selected={selected} onInspect={inspect}/>:<>
       <div className="hr-line"><div className="hr-controls">
         {list?<select value={order} aria-label="목록 정렬" onChange={e=>sort(e.target.value)}>
           <option value="group">학급순</option><option value="delta">부족 많은 순</option><option value="projected">예상 많은 순</option></select>
@@ -108,7 +115,7 @@ export function HourGrid(props:Props) {
   </section>
 }
 
-function ItemReview({report,item,close,onEdit,onMakeup,onOpenExchange,onCompare,onWeek}:Props&{item:HoursItem;close:()=>void}) {
+function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange,onCompare,onWeek}:Props&{item:HoursItem;close:()=>void}) {
   const [month,pick]=useState('')
   const panel=useRef<HTMLElement>(null)
   useEffect(()=>{panel.current?.focus({preventScroll:true});panel.current?.scrollIntoView({block:'nearest'})},[])
@@ -123,6 +130,7 @@ function ItemReview({report,item,close,onEdit,onMakeup,onOpenExchange,onCompare,
     <div className="hr-controls"><b>누계 {item.completed} + 예정 {item.remaining} = 예상 {item.projected}시간</b>
       <button type="button" onClick={()=>onEdit(item)}>목표 {item.target===null?'설정':item.target+'시간 수정'}</button>
       {item.target!==null&&<strong className={'hr-'+item.status}>{balance(item)}</strong>}</div>
+    {formula(curriculum,item)&&<small>{formula(curriculum,item)}</small>}
     {!!rows.length&&<div className="hr-months" aria-label="월별 편성 시수">{Array.from(months,([m,v])=><button type="button" key={m}
       aria-label={m+' 수업 '+v+'시간'} aria-expanded={month===m} onClick={()=>pick(month===m?'':m)}>
       <b>{v}</b><span style={{height:Math.max(3,Math.round(44*v/max))+'px'}}/><small>{Number(m.slice(-2))}월</small></button>)}</div>}

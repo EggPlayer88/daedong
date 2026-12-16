@@ -6,8 +6,8 @@ export const metrics = {
 } as const
 export const labels = {short:'부족',surplus:'초과',met:'충족',unset:'미설정'}
 export type Metric = keyof typeof metrics
-export type Filters = {scope:string; subject:string; status:string; metric:Metric; list:boolean; current:string}
-export const defaults:Filters = {scope:'',subject:'',status:'',metric:'projected',list:false,current:''}
+export type Filters = {scope:string; subject:string; status:string; metric:Metric; list:boolean; overview?:boolean; current:string}
+export const defaults:Filters = {scope:'',subject:'',status:'',metric:'projected',list:false,overview:true,current:''}
 
 export function indexHours(report:HoursReport) {
   const first=new Map<string,number>(), firstPast=new Map<string,number>()

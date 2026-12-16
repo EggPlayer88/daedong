@@ -105,7 +105,7 @@ export function makeupRows(report: HoursReport, plan: MakeupPick[], check?: Avai
   const result = simulateMakeup(report, plan, check)
   if (result.errors.size || !result.selected.size) throw new Error('보강 검토안의 선택을 다시 확인해 주세요.')
   return [
-    ['구분','학년도','자료 기준일','자료 종료일','학년','반','날짜','교시','기존 과목','기존 과목 목표','기존 과목 변경 전','기존 과목 변경 후',
+    ['구분','학년도','누계 기준일','자료 종료일','학년','반','날짜','교시','기존 과목','기존 과목 목표','기존 과목 변경 전','기존 과목 변경 후',
       '보강 과목','보강 과목 목표','보강 과목 변경 전','보강 과목 변경 후','보강 후 남은 부족',...(check ? ['담당 교사','교실','판정','검토 사유'] : [])],
     ...[...result.selected.values()].sort(byDate).map(pick => {
       const {className,date,period,from,to} = pick
