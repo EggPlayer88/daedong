@@ -54,7 +54,7 @@ try {
   await check('충돌에서 관련 고정·불가만 모아 보여 주고 선호를 원인으로 안내하지 않는다', async () => {
     await page.evaluate(() => { window.conditions = { fixed: [{ lessonId: 'practice-lesson-a1', slotId: 'practice-1-1' }], unavailable: [{ resourceId: 'practice-teacher-a', day: 1, startMinute: 550, endMinute: 560 }, { resourceId: 'practice-teacher-a', day: 2, startMinute: 550, endMinute: 560 }], preferences: [{ lessonId: 'practice-lesson-a1', slotId: 'practice-1-1', weight: 5 }] }; window.refresh() })
     await page.getByText(/계산 전에 확인할 충돌 .*관련 조건 찾기/).click(); await page.getByLabel('함께 확인할 충돌', { exact: true }).selectOption('domain:practice-lesson-a1')
-    assert.equal(await page.getByRole('region', { name: '사용할 수 없는 시간 목록', exact: true }).getByRole('button', { name: /조건 삭제$/ }).count(), 1); assert.equal(await page.getByRole('region', { name: '가능하면 피할 시간 목록', exact: true }).getByRole('button', { name: /조건 삭제$/ }).count(), 0); await page.getByText(/한 조건을 지운다고 해결된다는 뜻은 아니며/).waitFor()
+    assert.equal(await page.getByRole('region', { name: '사용할 수 없는 시간 목록', exact: true }).getByRole('button', { name: /조건 삭제$/ }).count(), 1); assert.equal(await page.getByRole('region', { name: '가능하면 피할 시간 목록', exact: true }).getByRole('button', { name: /조건 삭제$/ }).count(), 0); await page.getByText(/조건을 지워도 충돌이 남을 수 있습니다. 학교 확정 조건은 삭제할 수 없습니다/).waitFor()
   })
   await check('320px·큰 글자에서 시간 선택·조건 검토를 읽고 키보드로 반영한다', async () => {
     await page.setViewportSize({ width: 320, height: 800 }); await page.addStyleTag({ content: 'html{font-size:200%}input,select,button{font-size:inherit!important}' }); await slots(); await choose('월', 'practice-1-1'); await preview()

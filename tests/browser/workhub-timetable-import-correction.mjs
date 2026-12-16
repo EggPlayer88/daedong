@@ -14,6 +14,10 @@ await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body
 const button = name => page.getByRole('button', { name, exact: true })
 const csv = 'lessonId,courseId,day,label,start,end,periods,teacherIds,classIds,roomIds\nlesson-a,course-a,1,내 원파일 1교시,09:00,09:45,1,teacher-a,class-a,room-a'
 const input = () => page.getByLabel('시간표 CSV 내용', { exact: true })
+async function fillCsv(text) {
+  if (!await input().isVisible()) await page.getByText(/^CSV 직접 입력·수정/).click()
+  await input().fill(text)
+}
 const title = () => page.getByLabel('가져올 시간표 이름', { exact: true })
 const correctionButton = () => button('입력 보관하고 수업 정정')
 const back = () => button('시간표 입력으로 돌아가기')
@@ -23,11 +27,11 @@ async function boot() {
   await page.goto('http://127.0.0.1:5187/import-correction')
   await page.addScriptTag({ content: bundle })
   await page.getByText('2027학년도 1학기', { exact: true }).waitFor()
-  await page.getByText('학교 자료를 고쳐야 하나요?', { exact: true }).click()
+  await page.getByText('학교 자료 정정', { exact: true }).click()
 }
 async function enter() {
   await title().fill('보관할 원파일 초안')
-  await input().fill(csv)
+  await fillCsv(csv)
 }
 async function inspect() {
   await button('공식 자료와 배치 비교').click()
@@ -51,7 +55,7 @@ async function commitCorrection() {
 }
 async function returned() {
   await back().click()
-  await input().waitFor()
+  await input().waitFor({ state: 'attached' })
   await button('현재 학교 자료 다시 확인').waitFor()
   await page.waitForFunction(() => !Array.from(document.querySelectorAll('button')).some(button => button.textContent === '학교 자료 확인 중…'))
 }
@@ -105,7 +109,7 @@ try {
     await page.getByRole('alert').filter({ hasText: '공식 수업 연결과 다릅니다' }).waitFor()
     assert.equal((await calls('workhub_timetable_import_preview')).length, count)
     assert.equal(await button('서버 초안으로 저장').count(), 0)
-    await input().fill(csv.replace(',teacher-a,', ',teacher-b,')); await inspect()
+    await fillCsv(csv.replace(',teacher-a,', ',teacher-b,')); await inspect()
     assert.match(await page.getByRole('region', { name: '검사한 시간표 배치' }).innerText(), /정정 교사/)
   })
   await check('복귀 원자료 조회 실패는 입력을 유지하고 이전 비교·저장을 허용하지 않는다', async () => {
@@ -261,7 +265,7 @@ try {
     assert.equal(await input().inputValue(), csv)
     assert.equal(await button('공식 자료와 배치 비교').isDisabled(), true)
     await title().fill('제목만 바꾼 원파일')
-    await input().fill(csv.replace('내 원파일 1교시', '문구만 바꾼 1교시'))
+    await fillCsv(csv.replace('내 원파일 1교시', '문구만 바꾼 1교시'))
     assert.equal(await button('공식 자료와 배치 비교').isDisabled(), true)
     assert.equal(await button('서버 초안으로 저장').count(), 0)
     await page.evaluate(() => { window.source.termId = 'term'; window.source.termLabel = '2027학년도 1학기' })
@@ -309,7 +313,7 @@ try {
     await enter(); await openCorrection()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
     await back().focus(); await page.keyboard.press('Enter')
-    await input().waitFor()
+    await input().waitFor({ state: 'attached' })
     assert.equal(await input().inputValue(), csv)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
     assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])

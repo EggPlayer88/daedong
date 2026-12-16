@@ -1,3 +1,4 @@
+import { isTimetableInternalId, timetableLabels } from './display-labels'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useEditDraft } from '../app/edit-drafts'
 import { usePendingRequest } from '../app/pending-requests'
@@ -317,12 +318,8 @@ export function useTimetableDesigner({
     selectedTarget && !matchingTargets.includes(selectedTarget)
       ? [selectedTarget, ...matchingTargets]
       : matchingTargets
-  const targetLabelCounts = new Map<string, number>()
-  conditionTargets.forEach((row) =>
-    targetLabelCounts.set(row.label, (targetLabelCounts.get(row.label) ?? 0) + 1),
-  )
-  const targetLabel = (row: { id: string; label: string }) =>
-    (targetLabelCounts.get(row.label) ?? 0) > 1 ? `${row.label} [${row.id}]` : row.label
+  const targetLabels = timetableLabels(conditionTargets)
+  const targetLabel = (row: { id: string; label: string }) => targetLabels.get(row.id) ?? row.label
   const selectedConditionTime =
     basis && session?.form.slotId ? slotLabel(basis, session.form.slotId) : ''
   const liveBasis = useRef<{ basis: TimetableBasis | null | undefined; allowed: boolean }>({
@@ -1045,7 +1042,7 @@ export function useTimetableDesigner({
     setAiSheet(
       [
         '시간표 조건 검토 요청',
-        `기준 자료: ${basis.id} / ${basis.revision}판`,
+        `기준 자료: ${isTimetableInternalId(basis.id) ? '' : basis.id + ' / '}${basis.revision}판`,
         `필수 고정 ${session.conditions.fixed.length}건 · 불가시간 ${session.conditions.unavailable.length}건 · 선호 ${session.conditions.preferences.length}건`,
         '',
         aiText.trim(),

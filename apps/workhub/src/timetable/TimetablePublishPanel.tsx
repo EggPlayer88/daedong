@@ -93,11 +93,11 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
   </section>
   return <section className="ttops-card" aria-labelledby={`${id}-title`}>
     <h3 id={`${id}-title`}>저장한 초안을 학교 시간표로 확정</h3>
-    <p className="ttops-muted">초안과 적용 기간을 고른 뒤, 실제로 달라질 수업을 확인하세요. 미리보기만으로 시간표가 바뀌지 않습니다.</p>
+    <p className="ttops-muted">확정 전까지는 시간표가 바뀌지 않습니다.</p>
     {linkNotice && <p role="status">{linkNotice}</p>}
     {sourceNotice && <p role="status">{sourceNotice}</p>}
     <div ref={feedback} tabIndex={-1}>{error && <p role="alert" className="ttops-error">{error}</p>}</div>
-    {!view?.drafts.length && <p role="status">공개할 수 있는 저장 초안이 없습니다. 편성 화면에서 초안을 먼저 저장해 주세요.</p>}
+    {!view?.drafts.length && <p role="status">편성 화면에서 초안을 먼저 저장해 주세요.</p>}
     <fieldset disabled={locked || previewing || publicationBusy} className="ttops-fields">
       <legend>1. 초안과 적용 기간</legend>
       <label>확정할 저장 초안<select aria-label="확정할 저장 초안" value={form.draftId ? `${form.draftId}@${form.draftVersion}` : ''} onChange={event => { const draft = view!.drafts.find(row => `${row.id}@${row.version}` === event.target.value); change({ draftId: draft?.id ?? '', draftVersion: draft?.version ?? 0 }) }}>
@@ -123,7 +123,7 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
       {expired && <button type="button" className="secondary" disabled={locked || previewing || publicationBusy || !validInput} onClick={() => void inspect()}>같은 입력으로 변경 영향 다시 확인</button>}
       <label className="ttops-check"><input type="checkbox" checked={confirmed} disabled={locked || publicationBusy || expired || blocked} onChange={event => setConfirmed(event.target.checked)} />적용 기간과 변경 수업을 확인했으며, 학교 시간표로 확정합니다.</label>
       <button type="button" disabled={!canCommit} onClick={() => void publish()}>확인한 시간표 확정</button>
-      <p className="ttops-muted">확정 결과는 서버 응답으로 확인합니다. 교사에게 메시지가 발송되었다는 뜻은 아닙니다.</p>
+      <p className="ttops-muted">시간표 확정과 교사 메시지 발송은 별도입니다.</p>
     </section>}
     {form.dirty && !locked && <div className="ttops-reset">{discard ? <><p>기간과 초안 선택을 비웁니다. 이미 확정한 시간표는 바뀌지 않습니다.</p><button type="button" className="secondary" disabled={publicationBusy || previewing} onClick={() => update(blank(view))}>확정 입력 비우기</button><button type="button" className="secondary" disabled={publicationBusy || previewing} onClick={() => setDiscard(false)}>계속 작성</button></> : <button type="button" className="secondary" disabled={previewing || publicationBusy} onClick={() => setDiscard(true)}>확정 입력 정리</button>}</div>}
   </section>

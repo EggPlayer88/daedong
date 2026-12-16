@@ -1,3 +1,4 @@
+import { timetableLabels } from '../display-labels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Membership } from '../../contracts'
 import type { SupabaseConnection } from '../../connection/supabase-connection'
@@ -168,6 +169,7 @@ export function PilotReplacementPanel({ fixture, date, state, member, connection
       } else pendingRebase.current = undefined
     })
   }
+  const teacherNames = timetableLabels(directory?.teachers.filter(teacher => teacher.active) ?? [], true)
   return <section aria-label="실제 자료로 교체">
     <p className="pilot-banner">교사 연결 계획은 현재 열린 운영 연습 안에서만 보관합니다. 연습 메뉴 사이를 이동해도 유지되지만, 다른 작업으로 나가거나 새로고침하기 전에 연결 계획 CSV를 내려받아 주세요. 실제 교사의 이름과 회원 번호를 연습 백업이나 가상 승인 기록에 넣지 않습니다.</p>
     {error && <p className="pilot-error" role="alert">{error}</p>}{notice && <p className="pilot-success" role="status">{notice}</p>}
@@ -177,7 +179,7 @@ export function PilotReplacementPanel({ fixture, date, state, member, connection
     <section className="pilot-card"><h3>1. 가상 교사를 실제 교사에 연결</h3><p className="pilot-hint">동일한 교사를 여러 역할에 연결할 수 있지만, 같은 시간에 두 수업이 생기면 확정할 수 없습니다. 기존 연결은 이전 날짜의 기록에 남습니다.</p>
       <div className="pilot-actions"><button disabled={busy} onClick={() => void readTeachers()}>가입 교사 목록 읽기</button><label>확인한 교사 명단 CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void readFile(file, 'teachers') }} /></label></div>
       <details><summary>명단 CSV 형식</summary><p>첫 행: <code>id,schoolId,label,active</code></p><p>학교 번호: <code>{mappingFixture.schoolId}</code>. id는 확인한 소속 ID, active는 true 또는 false입니다. 이메일로 자동 매칭하지 않습니다.</p></details>
-      <div className="pilot-table-wrap"><table className="pilot-table"><thead><tr><th>현재 역할</th><th>연결할 교사</th></tr></thead><tbody>{fixture.teachers.map(row => <tr key={row.id}><td>{row.label}<small>{validDate ? visibleBindings.find(binding => binding.roleId === row.id)?.label ?? '확인 중' : '적용일 확인 필요'}</small></td><td><select aria-label={`${row.label} 연결`} disabled={busy || !directory || !rosterReady || !validDate} value={assignments[row.id] ?? '__keep'} onChange={e => { const next = { ...assignments }; if (e.target.value === '__keep') delete next[row.id]; else next[row.id] = e.target.value; setAssignments(next); setPreview(undefined); setTeacherConfirmed(false); discardTableReview() }}><option value="__keep">현재 연결 유지</option><option value="">가상 교사 유지</option>{directory?.teachers.filter(teacher => teacher.active).map(teacher => <option key={teacher.id} value={teacher.id}>{teacher.label} [{teacher.id}]</option>)}</select></td></tr>)}</tbody></table></div>
+      <div className="pilot-table-wrap"><table className="pilot-table"><thead><tr><th>현재 역할</th><th>연결할 교사</th></tr></thead><tbody>{fixture.teachers.map(row => <tr key={row.id}><td>{row.label}<small>{validDate ? visibleBindings.find(binding => binding.roleId === row.id)?.label ?? '확인 중' : '적용일 확인 필요'}</small></td><td><select aria-label={`${row.label} 연결`} disabled={busy || !directory || !rosterReady || !validDate} value={assignments[row.id] ?? '__keep'} onChange={e => { const next = { ...assignments }; if (e.target.value === '__keep') delete next[row.id]; else next[row.id] = e.target.value; setAssignments(next); setPreview(undefined); setTeacherConfirmed(false); discardTableReview() }}><option value="__keep">현재 연결 유지</option><option value="">가상 교사 유지</option>{directory?.teachers.filter(teacher => teacher.active).map(teacher => <option key={teacher.id} value={teacher.id}>{teacherNames.get(teacher.id)}</option>)}</select></td></tr>)}</tbody></table></div>
       <div className="pilot-actions"><button disabled={busy || !directory || !Object.keys(assignments).length || !rosterReady || !validDate} onClick={() => void reviewTeachers()}>교사 교체 영향 확인</button><button disabled={busy || !roster || !validDate} onClick={() => {
         if (roster) { try { downloadPilotText('교사_연결계획.csv', exportPilotRosterCsv(roster, effectiveFrom)) } catch (e) { setError(message(e)) } }
       }}>연결 계획 CSV</button><button disabled={busy} onClick={() => { setAssignments({}); setPreview(undefined); setTeacherConfirmed(false); setError('') }}>교사 선택 취소</button></div>

@@ -21,7 +21,7 @@ export function FoundationPanel({ basis }: { basis: TimetableBasis | unknown }) 
   return <div className="timetable-foundation">
     <div className={ready ? 'timetable-notice' : 'timetable-error'} role="status">
       <strong>{ready ? '기초 자료의 시수·배정·시간대 검사 통과' : `편성 전에 확인할 항목 ${issueCount}건`}</strong>
-      <p>{ready ? '필요한 시수와 배정 시수가 일치합니다. 전체 조건을 만족하는 시간표가 존재하는지는 생성 단계에서 확인합니다.' : '원래 학교 자료를 임의로 고치지 않습니다. 학교 확정 자료는 기초 자료에서, 초안에 추가한 조건은 조건 정리에서 확인해 주세요.'}</p>
+      <p>{ready ? '전체 조건을 만족하는 시간표가 존재하는지는 생성 단계에서 확인합니다.' : '학교 배정은 기초 자료에서, 추가한 조건은 조건 정리에서 확인하세요.'}</p>
       {review.issues.length > 0 && <ul className="timetable-issues">{review.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message} <small>({issue.code})</small></li>)}</ul>}
     </div>
     <TimetablePreflightPanel basis={basis} report={preflight} />
@@ -36,7 +36,7 @@ export function FoundationPanel({ basis }: { basis: TimetableBasis | unknown }) 
         : <ul className="timetable-list">{resourceRows.slice(current * pageSize, (current + 1) * pageSize).map(row => <li key={row.id}><strong>{row.label}</strong><span className="timetable-badge">배정 {row.assigned}차시 / 배치 가능 상한 {row.availableUpperBound}차시</span><p className="timetable-muted">{row.days.map(day => `${days[day.day - 1]} ${day.availablePeriods}차시${day.firstMinute !== null && day.lastMinute !== null ? ` (${clock(day.firstMinute)}–${clock(day.lastMinute)})` : ''}`).join(' · ')}</p></li>)}</ul>}
       {!count && <p>검색어에 맞는 자료가 없습니다.</p>}
       {pages > 1 && <nav className="timetable-actions" aria-label="기초 자료 쪽 이동"><button type="button" className="secondary" disabled={!current} onClick={() => setPage(current - 1)}>이전 자료</button><button type="button" className="secondary" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>다음 자료</button></nav>}
-      <p className="timetable-muted">가능 시간은 수업별 허용 시간대와 사용 불가 시간을 기준으로 계산한 상한입니다. 빈 시간을 모두 채워야 한다는 뜻은 아닙니다. 학년별 일과 차이도 각 수업의 허용 시간대에서 확인합니다.</p>
+      <p className="timetable-muted">가능 시간은 허용·불가 시간대를 반영한 최댓값입니다. 학년별 시간은 수업별 허용 시간대에서 확인하세요.</p>
     </details>
   </div>
 }

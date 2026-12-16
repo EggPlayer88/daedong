@@ -82,7 +82,7 @@ try {
   })
   await check('새 요청 권한이 사라지면 보관 입력을 숨기고 기존 입력 정리만 허용한다', async () => {
     await draft(); await page.evaluate(() => { window.canRequest = false; window.refresh() })
-    await page.getByText('현재 계정에는 새 수업 변경 요청 권한이 없습니다. 조회할 수 있는 요청은 아래에서 확인하세요.', { exact: true }).waitFor()
+    await page.getByText('새 변경 요청 권한이 없습니다.', { exact: true }).waitFor()
     assert.equal(await field('변경 요청 사유').count(), 0)
     await button('보관한 입력 정리').click(); await button('입력 버리고 메뉴 잠금 해제').click(); await page.waitForFunction(() => !window.locked)
     assert.equal(await page.evaluate(() => window.pending.count()), 0)

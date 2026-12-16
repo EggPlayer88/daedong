@@ -1,4 +1,12 @@
-.timetable-import-start { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .75rem; }
+.timetable-import-start { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; background: var(--surface-soft, #f4f7fb); border-radius: .75rem; }
+.timetable-import summary { cursor: pointer; padding-block: .6rem; font-weight: 600; }
+.timetable-import .timetable-import-file { min-width: 0; margin: 1rem 0; border: 0; padding: 0; }
+.timetable-import-file legend { padding: 0; font-weight: 700; }
+.timetable-import-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .85rem; margin-top: .75rem; }
+.timetable-import-inputs label, .timetable-import-inputs input { min-width: 0; max-width: 100%; }
+.timetable-import-file .timetable-muted { margin: .25rem 0; font-size: .88rem; }
+.timetable-import-raw { margin-bottom: .75rem; }
+.timetable-import-raw textarea { width: 100%; resize: vertical; }
 .timetable-import-start p { margin: .35rem 0 0; }
 .timetable-import-start button { flex-shrink: 0; }
 .timetable-import-table { overflow: auto; max-width: 100%; margin-block: .75rem; border: 1px solid var(--line, #dce2e8); border-radius: .6rem; }

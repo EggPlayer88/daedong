@@ -41,7 +41,7 @@ try{
 for(const theme of ['light','warm','dark']){
   await start(theme)
   await test(theme+' 스킨에서 편성·운영·수업 요약의 글자·카드·입력 대비를 유지한다',async()=>{
-    for(const selector of ['.timetable-workspace h1','.timetable-workspace .timetable-muted','.timetable-card','.timetable-steps [aria-current=step]','.ttops-header h1','.ttops-muted','.ttops-tabs [aria-pressed=true]','.ttagenda strong','.ttagenda small','.ttagenda-all'])await contrast(page.locator(selector),theme+' '+selector)
+    for(const selector of ['.timetable-workspace h1','.timetable-workspace .timetable-muted','.timetable-card','.timetable-steps [aria-current=step]','.ttops-header h1','.ttboard-current-target h3','.ttops-tabs [aria-pressed=true]','.ttagenda strong','.ttagenda small','.ttagenda-all'])await contrast(page.locator(selector),theme+' '+selector)
     const actual=await page.locator('.timetable-card').first().evaluate(e=>getComputedStyle(e).backgroundColor)
     assert.equal(actual,{light:'rgb(255, 255, 255)',warm:'rgb(255, 254, 251)',dark:'rgb(28, 36, 48)'}[theme])
     await page.getByRole('button',{name:/배치·비교/}).click();const primary=page.getByRole('button',{name:'배치 만들기',exact:true});await contrast(primary,theme+' 편성 주 버튼')

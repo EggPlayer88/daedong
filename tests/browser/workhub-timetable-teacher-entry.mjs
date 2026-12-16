@@ -32,9 +32,24 @@ try{
  await test('일반 교사에게 관리탭을 숨기고 날짜별 공개가 없으면 내 기본표를 바로 안내한다',async()=>{
   await start();const basic=page.getByRole('region',{name:'내 기본 시간표 참고',exact:true});await basic.locator('li').first().waitFor();
   assert.match(await basic.innerText(),/휴업·교환 등 날짜별 변경이 반영되지 않습니다/);
+  await page.getByRole('heading',{name:'날짜별 미확정',exact:true}).waitFor();
+  assert.equal(await page.locator('.ttboard-week, .ttboard-days, .ttops-publications').count(),0);
+  assert.match(await basic.locator('.ttagenda-period').first().innerText(),/^\d+교시$/);
+  assert.match(await basic.locator('.ttagenda-time').first().innerText(),/^\d+:\d+–\d+:\d+$/);
   assert.equal(await button('편성 관리').count(),0);assert.equal(await page.getByText('시간표 관리 도구',{exact:true}).count(),0);
   await button('다음 주').click();await basic.getByText('2026-11-23',{exact:true}).waitFor();await button('이 날짜의 기본 주간표 보기').click();
   await page.getByLabel('적용 기준일',{exact:true}).waitFor();assert.equal(await page.getByLabel('적용 기준일',{exact:true}).inputValue(),'2026-11-23');
+ })
+ await test('좁은 화면에서도 내 기본표의 교시·시각을 자르지 않고 빈 하루 목록을 중복해 보이지 않는다',async()=>{
+  const viewport=page.viewportSize()
+  try{
+   await page.setViewportSize({width:360,height:820});await start()
+   const basic=page.getByRole('region',{name:'내 기본 시간표 참고',exact:true})
+   await basic.locator('li').first().waitFor()
+   assert.equal(await page.locator('.ttboard-week, .ttboard-days').count(),0)
+   assert.ok(await basic.locator('li').evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1)))
+   await button('다음 날').click();await basic.getByText('2026-11-17',{exact:true}).waitFor()
+  }finally{await page.setViewportSize(viewport)}
  })
  await test('교사의 오래된 관리탭 경로를 열지 않고 서버가 허용한 관리자에게만 관리탭을 보여준다',async()=>{
   await start({route:'editor'});await page.getByRole('region',{name:'내 기본 시간표 참고',exact:true}).waitFor();assert.equal(await button('편성 관리').count(),0);

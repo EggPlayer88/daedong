@@ -1,3 +1,4 @@
+import { timetableCode } from './display-labels'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Membership } from '../contracts'
 import { useEditDraft } from '../app/edit-drafts'
@@ -98,18 +99,18 @@ export function TimetableTargetPanel(props: Props) {
       }
     } finally { if (life.current === epoch && current.current.scope === token) { operation.current = false; setBusy(false) } }
   }
-  const termText = (id: string | null) => id === null ? '준비할 수 있는 학기가 없습니다' : source?.terms.find(row => row.id === id) ? targetTermLabel(source.terms.find(row => row.id === id)!) : `목록 밖 학기 [${id}]`
+  const termText = (id: string | null) => id === null ? '준비할 수 있는 학기가 없습니다' : source?.terms.find(row => row.id === id) ? targetTermLabel(source.terms.find(row => row.id === id)!) : `목록 밖 학기${timetableCode(id)}`
   return <section className="timetable-target" aria-label="준비할 학기 선택" aria-busy={loading || busy}>
     <div className="timetable-heading"><h2>준비할 학기</h2><button type="button" className="secondary" disabled={!props.server || busy || loading} onClick={() => setReload(value => value + 1)}>준비 학기 다시 확인</button></div>
-    <p className="timetable-muted">이 선택은 개인 설정이 아니라 학교의 모든 시간표 담당자가 함께 사용하는 준비 대상입니다. 현재 공개 시간표를 바꾸거나 다음 학년도를 자동으로 만들지 않습니다.</p>
-    {props.disabled && <p role="status">작성 중인 입력·엑셀 선택·계산 또는 결과를 모르는 요청을 먼저 저장하거나 정리해 주세요. 다른 작업이 끝나기 전에는 준비 학기를 바꾸지 않습니다.</p>}
-    {loading && <p role="status">학교의 준비 대상 학기를 확인하고 있습니다…</p>}
+    <p className="timetable-muted">모든 시간표 담당자에게 적용됩니다. 공개 시간표는 바뀌지 않습니다.</p>
+    {props.disabled && <p role="status">작업 중에는 학기를 바꿀 수 없습니다. 입력·계산·미확정 요청을 먼저 정리해 주세요.</p>}
+    {loading && <p role="status">학기 확인 중…</p>}
     {unavailable && <p className="timetable-notice">준비 학기 선택 기능을 연결 중입니다. 기존 시간표 준비 기능은 현재 연결 상태에 따라 계속 사용할 수 있습니다.</p>}
     {error && <p role="alert" className="timetable-error">{error} 선택 기능이 아직 설치되지 않았거나 연결이 불안정할 수 있습니다. 현재 학기를 확인하기 전에는 이전 목록을 표시하지 않습니다.</p>}
     {notice && <p role="status">{notice}</p>}
     {pending && <div className="timetable-notice"><p>학기 변경 결과를 아직 모릅니다. 원래 학기 선택과 요청 번호를 보관했습니다. 새 변경은 잠시 막고 접수 결과만 확인합니다.</p><button type="button" disabled={busy || !props.server} onClick={() => void send('recover')}>원래 학기 변경 결과 확인</button></div>}
     {pending && missingKey === pending.key && <div className="timetable-target-retry">
-      <p>다시 보낼 원래 선택: {(pending.command as TargetCommand).termId ?? '자동 선택'} · 원래 판 {(pending.command as TargetCommand).expectedVersion}. 현재 목록이나 판으로 내용을 바꾸지 않습니다.</p>
+      <p>다시 보낼 원래 선택: {(pending.command as TargetCommand).termId ? termText((pending.command as TargetCommand).termId) : '자동 선택'} · 원래 판 {(pending.command as TargetCommand).expectedVersion}. 현재 목록이나 판으로 내용을 바꾸지 않습니다.</p>
       <label className="timetable-check"><input type="checkbox" checked={resendConfirmed} disabled={busy} onChange={event => setResendConfirmed(event.target.checked)} />늦은 처리 가능성을 확인했고 원래 번호와 같은 선택으로만 다시 보냅니다</label>
       <button type="button" disabled={busy || !props.server || !resendConfirmed} onClick={() => void send('resend')}>같은 번호·같은 학기 선택으로 다시 보내기</button>
     </div>}
@@ -120,7 +121,7 @@ export function TimetableTargetPanel(props: Props) {
       {!source.terms.length && <p>학교 관리에서 학년도와 공식 학기 날짜를 먼저 등록해 주세요. 아직 준비할 수 있는 학기가 없습니다.</p>}
       <label>준비할 학기 선택<select value={selection} disabled={!editing} onChange={event => choose(event.target.value)}>
         <option value="">원래대로 · 지금 학기 ({source.automaticTermId === null ? '현재 대상 없음' : termText(source.automaticTermId)})</option>
-        {selection && !source.terms.some(row => row.id === selection) && <option value={selection} disabled>더 이상 목록에 없는 선택 [{selection}]</option>}
+        {selection && !source.terms.some(row => row.id === selection) && <option value={selection} disabled>더 이상 목록에 없는 선택{timetableCode(selection)}</option>}
         {source.terms.map(term => <option key={term.id} value={term.id}>{targetTermLabel(term)}{term.id === source.automaticTermId ? ' · 지금 학기' : ''}{term.hasBasis ? ' · 기준판 있음' : ' · 기준판 없음'}{term.hasPreparationDraft ? ' · 준비 초안 있음' : ''}</option>)}
       </select></label>
       {edit?.kind === 'selection' && <div className="timetable-target-comparison" aria-label="학기 변경 확인">

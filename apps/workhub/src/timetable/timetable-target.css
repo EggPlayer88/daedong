@@ -1,1 +1,8 @@
 .timetable-target{border:1px solid var(--border);border-radius:12px;padding:1rem;background:var(--surface);margin-block:1rem}.timetable-target h2{font-size:1rem;margin:0}.timetable-target p{overflow-wrap:anywhere}.timetable-target label{display:grid;gap:.4rem}.timetable-target select{width:100%;max-width:100%;min-width:0}.timetable-target-current{display:grid;gap:.25rem}.timetable-target-current span{overflow-wrap:anywhere}.timetable-target-comparison{margin-top:1rem;border-top:1px solid var(--border);padding-top:.75rem}.timetable-target .timetable-check{display:flex;align-items:flex-start;gap:.5rem}.timetable-target .timetable-check input{flex-shrink:0}@media(max-width:600px){.timetable-target .timetable-heading{align-items:flex-start;flex-direction:column}.timetable-target .timetable-actions{align-items:stretch;flex-direction:column}.timetable-target button{white-space:normal;overflow-wrap:anywhere}}
+.timetable-target .timetable-heading { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.timetable-target .timetable-muted { font-size: .88rem; margin: .35rem 0 .85rem; }
+.timetable-target .timetable-target-current { display: flex; flex-wrap: wrap; gap: .35rem .85rem; align-items: baseline; margin: .65rem 0; }
+.timetable-target > label { min-width: 0; }
+@media (min-width: 720px) {
+  .timetable-target .timetable-target-current, .timetable-target > label { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .5rem; align-items: center; }
+}

@@ -1,3 +1,4 @@
+import { isTimetableInternalId, timetableCode } from './display-labels'
 import { overlaps } from '../../../../packages/timetable/src/validate'
 import { canonical } from '../services/service-values'
 import type { TimetableBasis, TimetableConditions } from './contracts'
@@ -26,7 +27,7 @@ export function reviewConditions(basis: TimetableBasis, input: TimetableConditio
       const lesson = 'lessonId' in row ? lessons.get(row.lessonId)! : undefined
       const label = 'resourceId' in row ? `${resourceNames.get(row.resourceId)} · ${days[row.day - 1]} ${clock(row.startMinute)}–${clock(row.endMinute)}` : `${lessonNames.get(row.lessonId)} · ${days[slot!.day - 1]} ${slot!.label} · ${clock(slot!.startMinute)}–${clock(slot!.endMinute)}${'weight' in row ? ` · 피하기 ${row.weight}` : ''}`
       const targetIds = 'resourceId' in row ? [row.resourceId] : [row.lessonId, ...lesson!.resourceIds, row.slotId]
-      const details = lesson ? lesson.resourceIds.map(id => `${resourceNames.get(id)} [${id}]`).join(' · ') : `대상 ID: ${targetIds[0]}`
+      const details = lesson ? lesson.resourceIds.map(id => resourceNames.get(id)).join(' · ') : isTimetableInternalId(targetIds[0]) ? '' : `대상 ID: ${targetIds[0]}`
       const entry: ConditionReviewRow = { key: `${kind}:${index}`, kind, index, label, targetIds, details, search: conditionReviewSearch(`${label} ${details} ${targetIds.join(' ')}`), inherited, protected: inherited && kind !== 'preferences', issueIds: [] }
       rows.push(entry)
       const map = kind === 'unavailable' ? byResource : byLesson, id = 'resourceId' in row ? row.resourceId : row.lessonId, list = map.get(id) ?? []; list.push(entry); map.set(id, list)
@@ -42,7 +43,8 @@ export function reviewConditions(basis: TimetableBasis, input: TimetableConditio
     }
     for (const row of candidates.values()) row.issueIds.push(card.id)
     const ids = [...new Set([...card.resources.map(row => row.id), ...card.lessons.map(row => row.id)])]
-    return { id: card.id, title: `${card.title} [${card.resourceId ?? card.lessons[0]?.id ?? card.id}]`, message: `${card.message} 대상 ID: ${ids.join(', ')}`, nextStep: card.nextStep, conditionKeys: [...candidates.keys()] }
+    const codes = ids.filter(id => !isTimetableInternalId(id))
+    return { id: card.id, title: card.title + timetableCode(card.resourceId ?? card.lessons[0]?.id ?? card.id), message: codes.length ? `${card.message} 대상 ID: ${codes.join(', ')}` : card.message, nextStep: card.nextStep, conditionKeys: [...candidates.keys()] }
   })
   return { rows, issues }
 }

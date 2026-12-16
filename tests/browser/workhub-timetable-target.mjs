@@ -19,7 +19,7 @@ async function test(name, run) { await start(); await run(); count++; console.lo
 async function save() { await confirm().check(); await button('확인한 학기로 변경').click() }
 try {
   await test('다음 학기를 학교 공통 선택으로 명시 확인한 뒤 exact 요청 한 번만 보낸다', async () => {
-    assert.match(await page.locator('body').innerText(), /개인 설정이 아니라 학교의 모든 시간표 담당자/)
+    assert.match(await page.locator('body').innerText(), /모든 시간표 담당자에게 적용됩니다. 공개 시간표는 바뀌지 않습니다/)
     assert.match(await select().innerText(), /2026학년도.*지금 학기.*기준판 있음.*준비 초안 있음/)
     await select().selectOption('next'); await page.waitForFunction(() => window.locked)
     assert.equal(await button('확인한 학기로 변경').isDisabled(), true); assert.equal((await writes()).length, 0)

@@ -47,7 +47,7 @@ export function TimetablePublishStep({
           <h2 ref={stepHeading} tabIndex={-1} className="timetable-editor-heading">
             4. 초안 저장과 공개 검토
           </h2>
-          <p>저장한 초안은 담당자의 작업 자료입니다. 확정된 시간표로 자동 공개하지 않습니다.</p>
+          <p>초안 저장만으로 공개되거나 기존 시간표가 바뀌지 않습니다.</p>
           <div className="tt-workflow-save">
             <label>
               초안 이름
@@ -104,14 +104,7 @@ export function TimetablePublishStep({
           {practice && (
             <p className="timetable-muted">연습 자료는 학교 서버에 저장하지 않습니다.</p>
           )}
-          <div className="timetable-empty">
-            <h3>저장 후 확정·공유·교환으로 이동</h3>
-            <p>
-              초안을 저장하고 상단의 시간표 보기 화면에서 적용 기간과 변경 영향을 검토한 뒤
-              확정하세요. 실제 서버 준비 상태는 그 화면에서 확인합니다. 이번 초안 저장은 학생
-              기록이나 기존 시간표를 바꾸지 않습니다.
-            </p>
-          </div>
+          {!practice && <p className="timetable-muted">저장 후 시간표 보기에서 적용 기간과 변경 영향을 검토하세요.</p>}
         </section>
       )}
     </>

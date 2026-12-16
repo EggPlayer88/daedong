@@ -29,12 +29,17 @@ export function BasicTimetableDay({ connection, member, date, revision = 0, onOp
   return <section className="ttagenda ttagenda-basic" aria-label="내 기본 시간표 참고">
     <style>{styles}</style>
     <header className="ttagenda-header"><h3>내 기본 시간표 참고</h3><span>{date}</span></header>
-    <p>날짜별 확정 수업이 아직 없습니다. 아래 기본 배치에는 휴업·교환 등 날짜별 변경이 반영되지 않습니다.</p>
+    <p>휴업·교환 등 날짜별 변경이 반영되지 않습니다.</p>
     {current?.error ? <div role="alert"><p>기본 시간표를 확인하지 못했습니다. 수업이 없는 것으로 처리하지 않습니다.</p><button type="button" disabled={locked} onClick={() => setRetry(value => value + 1)}>기본 시간표 다시 확인</button></div>
       : !data ? <p role="status">기본 시간표를 확인하는 중…</p>
       : !data.available ? <p>기본 시간표 연결을 준비 중입니다.</p>
       : !data.myTeacherIds.length ? <p>이 날짜의 기본 시간표에 내 교사 배정이 연결되어 있지 않습니다.</p>
-      : rows.length ? <ol>{rows.map(row => <li key={row.id}><strong>{row.period}교시 · {row.subject}</strong><span>{row.className} · {timetableClock(row.start)}–{timetableClock(row.end)}</span></li>)}</ol>
+      : rows.length ? <ol>{rows.map(row => <li key={row.id}>
+        <span className="ttagenda-period">{row.period}교시</span>
+        <strong>{row.subject}</strong>
+        <span>{row.className}</span>
+        <span className="ttagenda-time">{timetableClock(row.start)}–{timetableClock(row.end)}</span>
+      </li>)}</ol>
       : <p>이 날짜의 기본 배치에는 내 수업이 없습니다.</p>}
     {data?.available && onOpenWeekly && <button type="button" className="ttagenda-all" disabled={locked} onClick={() => onOpenWeekly(date)}>이 날짜의 기본 주간표 보기</button>}
   </section>

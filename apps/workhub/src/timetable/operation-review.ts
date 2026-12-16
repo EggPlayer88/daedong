@@ -1,5 +1,6 @@
+import { isTimetableInternalId, timetableLabels } from './display-labels'
 import type { OperationLesson, OperationLessonChange, OperationTeacher } from './operations-contracts'
-import { timetableLocalDate } from './operations-calendar'
+import { timetableClock, timetableLocalDate } from './operations-calendar'
 
 export const operationChangeKinds = { all: '전체 변경', added: '새 편성', cancelled: '수업 취소', moved: '시각 변경', updated: '그 밖의 변경' } as const
 export type OperationChangeFilter = keyof typeof operationChangeKinds
@@ -11,10 +12,14 @@ export function operationChangeKind(change: OperationLessonChange): Exclude<Oper
 }
 const words = (value: string) => value.normalize('NFKC').toLocaleLowerCase('ko-KR').trim().split(/\s+/u).filter(Boolean)
 export function operationTeacherLabels(people: OperationTeacher[]): Map<string, string> {
-  const unique = [...new Map(people.map(person => [person.id, person])).values()]
-  const counts = new Map<string, number>()
-  for (const person of unique) counts.set(person.name, (counts.get(person.name) ?? 0) + 1)
-  return new Map(unique.map(person => [person.id, person.name + (counts.get(person.name)! > 1 ? ` [${person.id}]` : '')]))
+  return timetableLabels(people)
+}
+
+export function originalLessonLabel(id: string, lessons: OperationLesson[], timeZone: string): string {
+  if (!isTimetableInternalId(id)) return id
+  const lesson = lessons.find(item => item.id === id)
+  if (!lesson) return '조회 범위 밖'
+  return [timetableLocalDate(lesson.time.startsAt, timeZone), timetableClock(lesson.time.startsAt, timeZone), lesson.label, ...lesson.groupNames].join(' · ')
 }
 function lessonSearch(lesson: OperationLesson, timeZone: string): string {
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })

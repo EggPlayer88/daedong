@@ -26,6 +26,7 @@ async function publication() {
 try {
 await check('공통 AI 진입은 상담만 펼치고 선택·명시 호출·확인 뒤 기존 교환 입력으로 연결한다', async () => {
   await button('교환·변경 요청').click(); await button('AI로 수업 변경 준비').click()
+  await page.getByText('학교 AI 예산 사용 · 이름과 개인 사유는 제외해 주세요.', { exact: true }).waitFor()
   await page.getByLabel('도움받을 내용', { exact: true }).waitFor({ state: 'visible' })
   assert.equal(await page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Claude와 수업 변경 상담하기$/ }) }).count(), 1)
   assert.equal(await button('Claude에게 변경 상담').isDisabled(), true)

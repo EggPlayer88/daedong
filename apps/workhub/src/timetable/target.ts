@@ -1,3 +1,4 @@
+import { timetableCode } from './display-labels'
 import { exact, isoDate, ServiceError, validateLocalInput } from '../services/service-values'
 import policy from './target-policy.json'
 
@@ -61,4 +62,4 @@ export function targetReceipt(raw: unknown, command: TargetCommand, key: string,
   if (source && !deletedSelectionNoop && version !== source.version + (source.selectedTermId === command.termId ? 0 : 1)) fail()
   return { requestKey: key, termId, version, effectiveTermId }
 }
-export function targetTermLabel(term: TargetTerm): string { return `${term.schoolYear}학년도 ${term.label} (${term.firstDay} ~ ${term.lastDay}) [${term.id}]` }
+export function targetTermLabel(term: TargetTerm): string { return `${term.schoolYear}학년도 ${term.label} (${term.firstDay} ~ ${term.lastDay})${timetableCode(term.id)}` }
