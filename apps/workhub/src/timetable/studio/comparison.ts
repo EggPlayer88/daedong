@@ -4,10 +4,10 @@ import type { Published } from '../../teacher-roster/published'
 import { compareDay, type Difference, type Register } from './register'
 
 export type Comparison = Difference & {date:string; category:string; changed:boolean}
-export const comparisonReasons = ['교과 차이','여러 배치','분류 미확인','나이스 미확인','기본표 없음','집계 제외','일치']
+export const comparisonReasons = ['교과 차이','여러 배치','분류 미확인','나이스 미확인','기본표 없음','집계 제외','고사','일치']
 export const slotKey = (date:string,group:string,period:number) => [date,group,period].join('/')
-export const noteworthy = (r:Comparison) => r.changed || (r.status !== '일치' && r.status !== '집계 제외')
-export const reviewable = (r:Comparison, today:string) => r.date >= today && (r.status === '교과 차이' || r.status === '일치')
+export const noteworthy = (r:Comparison) => r.changed || !['일치','집계 제외','고사'].includes(r.status)
+export const reviewable = (r:Comparison, today:string) => r.category !== '고사' && r.date >= today && (r.status === '교과 차이' || r.status === '일치')
 
 export function comparisonDays(day:string, year:number, weekly:boolean) {
   const term = range('schedule',year+'-03-01')
@@ -59,10 +59,11 @@ export function compareRange(register:Register, plans:Published[], current?:Less
       categories.set(slotKey(date,group,period),kind)
     }
     // 고사 시간의 원문도 '국어'일 수 있다. 과목명만으로 다른 날짜의 고사를 판정하지 않는다.
+    if (kind === '고사' || kind === '학기 경계') continue
     if (subject) {
       subjects.set(clean(source),clean(subject))
       subjects.set(clean(subject),clean(subject))
-    } else if (kind !== '고사' && kind !== '학기 경계') excluded.set(clean(source),kind)
+    } else excluded.set(clean(source),kind)
   }
   const rows = plans.flatMap(plan=>compareDay(plan.date,byDay.get(plan.date)!,plan,current).map(r=>{
     const date = plan.date

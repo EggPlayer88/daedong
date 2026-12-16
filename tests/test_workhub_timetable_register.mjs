@@ -48,14 +48,18 @@ await check('나이스 연간 조회는 기존 세션과 본인 소속만 보내
   assert.deepEqual(register, {year, cutoff:response.cutoff, coverageEnd:response.coverageEnd, rows})
 })
 
-await check('학급 시수 9,267 + 예정 654, 도덕·주제선택·고사 분리와 9개 학급 합계가 일치한다', () => {
+await check('학급 시수 9,441 + 예정 654에 교과 고사만 포함하고 9개 학급별 합계와 대조한다', () => {
   const register = m.parseRegister({...response, rows}, member, year)
   const report = m.computeHours(register.rows, [], register.cutoff)
   assert.deepEqual([report.completed, report.remaining, report.projected, report.excluded, report.duplicates],
-    [9267, 654, 9921, 3285, 0])
+    [9441, 654, 10095, 3111, 0])
   assert.deepEqual([report.coverageStart, report.coverageEnd, report.yearEnd], ['2026-03-03','2027-01-06','2027-02-28'])
-  assert.equal(report.rows.filter(r => r[6] === '고사').length, 0)
-  for (const [subject, completed, remaining] of [['도덕',386,24],['주제선택',249,30],['진로탐색',48,4]]) {
+  const exams = report.rows.filter(r => r[6] === '고사')
+  assert.equal(exams.length,174)
+  assert.ok(exams.every(r=>r[4]===r[5]))
+  assert.equal(register.rows.filter(r=>r[6]==='자기주도학습').length,162)
+  assert.ok(!report.rows.some(r=>r[4]==='자기주도학습'))
+  for (const [subject, completed, remaining] of [['도덕',395,24],['주제선택',249,30],['진로탐색',48,4]]) {
     const items = report.items.filter(i => i.subject === subject)
     assert.equal(items.reduce((sum,i)=>sum+i.completed,0), completed)
     assert.equal(items.reduce((sum,i)=>sum+i.remaining,0), remaining)
@@ -63,7 +67,8 @@ await check('학급 시수 9,267 + 예정 654, 도덕·주제선택·고사 분�
   for (const group of profile.classes) {
     const grade = Number(group[0]) - 1
     const items = report.items.filter(i => i.className === group)
-    assert.equal(items.reduce((sum,i)=>sum+i.completed,0), [1053,1008,1028][grade])
+    assert.equal(exams.filter(r=>r[2]===group).length, [12,24,22][grade])
+    assert.equal(items.reduce((sum,i)=>sum+i.completed,0), [1065,1032,1050][grade])
     assert.equal(items.reduce((sum,i)=>sum+i.remaining,0), [74,78,66][grade])
     assert.ok(items.every(i => i.target === null && i.delta === null && i.status === 'unset'))
   }
@@ -102,10 +107,25 @@ await check('다른 학교·소속·학년도와 잘못된 범위·분류를 거
     {rows:[slot.concat('기타')]}, {rows:[[date,2,'1-1',1,'고사','','고사']]},
   ]) assert.throws(() => parse(extra))
   for (const [index,value] of [[0,'2026-11-31'],[0,'2026-02-27'],[1,3],[2,'1반'],[3,0],[3,1.5],[3,21],
-    [4,'국어\n'],[5,''],[5,' 도덕'],[6,'고사'],[6,'미분류']]) {
+    [4,'국어\n'],[5,''],[5,' 도덕'],[6,'자기주도학습'],[6,'미분류']]) {
     const bad = [...slot]
     bad[index] = value
     assert.throws(() => parse({rows:[bad, [date,2,'2-2',2,'수학','수학','수업·활동']]}))
+  }
+})
+
+await check('시수 과목이 없는 구형 고사를 추정하지 않고 자기주도학습을 교과로 올릴 수 없다',()=>{
+  const exam=[date,2,'1-1',1,'도덕','도덕','고사']
+  const legacy=[date,2,'1-1',2,'수학','','고사']
+  const parse=slot=>m.parseRegister({...response,coverageEnd:date,rows:[exam,slot]},member,year)
+  assert.deepEqual(parse(legacy).rows,[exam,legacy])
+  const report=m.computeHours(parse(legacy).rows,[],date)
+  assert.deepEqual(report.rows,[exam])
+  assert.equal(report.excluded,1)
+  for(const [source,subject,kind] of [['자기주도학습','도덕','고사'],['도덕','자기주도학습','고사'],['고사','고사','고사'],['도덕','수학','행사']]){
+    const bad=[date,2,'1-1',2,source,subject,kind]
+    assert.throws(()=>parse(bad))
+    assert.throws(()=>m.computeHours([bad],[],date))
   }
 })
 

@@ -107,6 +107,19 @@ check('보강은 같은 학급의 남은 초과분만 제안하며 맞교환은 
   assert.equal(makeSuggestions(report,item('1-1','도덕'),1).length,1)
   assert.deepEqual(report,before)
 })
+check('지필고사는 시수에 포함하고 보강·맞교환의 양쪽 후보에서는 제외한다',()=>{
+  const exam=(day,subject)=>[day,2,'1-1',1,subject,subject,'고사']
+  const data=[exam('2026-12-15','과학'),exam('2026-12-17','도덕'),lesson(cutoff,'1-1',2,'과학')]
+  const r=computeHours(data,targets,cutoff)
+  assert.equal(r.items.find(i=>i.className==='1-1'&&i.subject==='과학').delta,1)
+  assert.deepEqual(makeSuggestions(r,item('1-1','도덕')).map(s=>s.kind),['review'])
+  const earlier=computeHours([...data,lesson('2026-12-16','1-1',3,'과학')],targets,cutoff)
+  assert.deepEqual(makeSuggestions(earlier,item('1-1','도덕')).map(s=>s.date),['2026-12-16'])
+  assert.match(askHours(r,'1-1 12월 15일'),/과학 \(고사\)/)
+  assert.match(askHours(r,'1-1 지필고사 몇 시간?'),/교과 고사 합계 2시간/)
+  assert.match(askHours(r,'1-1 과학 고사 몇 시간?'),/교과 고사 합계 1시간/)
+  assert.match(askHours(r,'자기주도학습도 포함해?'),/지필고사.*포함.*자기주도학습은 제외/)
+})
 check('오늘과 자료 기준일을 구분해 지난 예정 수업과 토·일요일을 후보에서 제외한다', () => {
   const data = [...rows,lesson('2026-12-19','1-1',1,'과학'),lesson('2026-12-20','1-1',1,'과학'),lesson('2026-12-21','1-1',2,'도덕')]
   const r = computeHours(data,targets,cutoff,'2026-12-16')

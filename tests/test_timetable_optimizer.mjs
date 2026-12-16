@@ -26,6 +26,21 @@ function check(title, test) {
   console.log('  ✓ '+title)
 }
 
+check('고사 시수로 생긴 여유는 일반 수업에서만 쓰며 수동 선택·자동안·주간 참고안 모두 고사를 지킨다', () => {
+  const exam=[tomorrow,2,'1-1',1,'과학','과학','고사']
+  const report=make([exam,row(later)],goals('1-1',{과학:1,수학:2}))
+  const review=Object.assign(()=>possible,{weekly:()=>true})
+  const blocked=simulateMakeup(report,[{...original,date:tomorrow}],review)
+  assert.equal(blocked.errors.size,1)
+  assert.equal(blocked.totals.size,2)
+  const expected=[{...original,date:later}]
+  assert.deepEqual(optimizeMakeup(report,[],review).added,expected)
+  assert.deepEqual(simulateWeekly(report,review),expected)
+  const onlyExam=make([exam],goals('1-1',{과학:0,수학:1}))
+  assert.deepEqual(optimizeMakeup(onlyExam,[],review).added,[])
+  assert.deepEqual(simulateWeekly(onlyExam,review),[])
+})
+
 check('일찍 배정한 과목도 다시 옮겨 담당 교사의 공강이 하루뿐인 과목까지 채운다', () => {
   const review = p => p.to === '음악' && p.date !== today ? clash : free()
   const before = structuredClone(base)

@@ -68,21 +68,21 @@ check('학교 기준일이 바뀌면 전일까지의 편성 누계와 잔여만 
     code ? [[day,catalog[code-1][0],classes[Math.floor(i/periods)],i%periods+1,...catalog[code-1].slice(1)]] : []))
   const archive = Object.freeze(parseRegister({...raw,rows},member,2026))
   for (const [today,expected,completed,remaining] of [
-    ['2026-12-15','2026-12-14',9267,654],
-    ['2026-12-16','2026-12-15',9330,591],
-    ['2026-12-17','2026-12-16',9384,537],
-    ['2027-01-05','2027-01-04',9885,36],
-    ['2027-04-01','2027-01-06',9921,0],
+    ['2026-12-15','2026-12-14',9441,654],
+    ['2026-12-16','2026-12-15',9504,591],
+    ['2026-12-17','2026-12-16',9558,537],
+    ['2027-01-05','2027-01-04',10059,36],
+    ['2027-04-01','2027-01-06',10095,0],
   ]){
     const active = currentRegister(archive,today)
     assert.equal(active.cutoff,expected)
     assert.equal(archive.cutoff,raw.cutoff)
     assert.equal(active.rows,archive.rows)
     const report = computeHours(active.rows,[{className:'1-1',subject:'수학',hours:153}],active.cutoff,today,active.year)
-    assert.deepEqual([report.completed, report.remaining, report.projected],[completed,remaining,9921])
+    assert.deepEqual([report.completed, report.remaining, report.projected],[completed,remaining,10095])
     if(today==='2026-12-16'){
       const item = report.items.find(i=>i.className==='1-1'&&i.subject==='수학')
-      assert.deepEqual([item.completed,item.projected,item.target,item.delta],[148,156,153,3])
+      assert.deepEqual([item.completed,item.projected,item.target,item.delta],[150,158,153,5])
       assert.equal(canReviewPeriod(report,today),true)
       assert.equal(canReviewPeriod(report,expected),false)
     }

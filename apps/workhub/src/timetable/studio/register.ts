@@ -6,7 +6,13 @@ import type { HoursRow, HoursTarget } from './analysis'
 import { readCurriculum, type Curriculum } from './curriculum'
 
 export type Register = { curriculum?: Curriculum; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
-const kinds = new Set(['수업·활동', '휴업·방학', '행사', '자기주도학습', '고사', '학기 경계'])
+const excludedKinds = new Set(['휴업·방학', '행사', '자기주도학습', '학기 경계'])
+// 구형 자료의 고사는 집계 교과가 비어 있다. 원문만 보고 교과를 추정하지 않는다.
+export function validHoursKind(source:string, subject:string, kind:string) {
+  if (!subject) return kind === '고사' || excludedKinds.has(kind)
+  if (kind !== '수업·활동' && kind !== '고사') return false
+  return ![source,subject].some(s => ['자기주도학습','고사'].includes(s.replace(/\s/g,'')))
+}
 const text = (v: unknown): v is string => typeof v === 'string' && v.length <= 200 && !/[\x00-\x1f\x7f]/u.test(v)
 const day = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v
 export function parseRegister(input: unknown, member: Pick<Membership, 'schoolId'|'id'>, year: number): Register {
@@ -21,7 +27,7 @@ export function parseRegister(input: unknown, member: Pick<Membership, 'schoolId
     const [date, semester, group, period, source, subject, kind] = row
     if (!day(date) || date < term.from || date > r.coverageEnd || ![1,2].includes(semester) ||
         !text(group) || !/^[1-9]\d?-[1-9]\d?$/.test(group) || !Number.isInteger(period) || period < 1 || period > 20 ||
-        !text(source) || !source.trim() || !text(subject) || !kinds.has(kind) || subject.trim() !== subject || (kind === '수업·활동') !== !!subject) return fail()
+        !text(source) || !source.trim() || !text(subject) || subject.trim() !== subject || !validHoursKind(source,subject,kind)) return fail()
     const key = [date, group, period].join('/')
     if (seen.has(key)) return fail()
     seen.add(key)
@@ -89,10 +95,10 @@ const normalized = (s:string) => s.normalize('NFC').replace(/\s/g,'')
 export function compareDay(date:string, archive:HoursRow[], published:Published, current?:Lesson[]): Difference[] {
   if (published.date !== date) return fail()
   const weekday = new Date(date+'T00:00:00Z').getUTCDay() || 7
-  const entries = new Map<string,{group:string;period:number;published:string[];neis:string[];saved:string[];subject:string}>()
+  const entries = new Map<string,{group:string;period:number;published:string[];neis:string[];saved:string[];subject:string;exam:boolean}>()
   function slot(group:string,period:number) {
     const key = group+'/'+period
-    if (!entries.has(key)) entries.set(key,{group,period,published:[],neis:[],saved:[],subject:''})
+    if (!entries.has(key)) entries.set(key,{group,period,published:[],neis:[],saved:[],subject:'',exam:false})
     return entries.get(key)!
   }
   for (const [when,,group,period,raw,subject,kind] of archive) {
@@ -100,6 +106,7 @@ export function compareDay(date:string, archive:HoursRow[], published:Published,
     const value = slot(group,period)
     value.saved.push(raw || kind)
     value.subject = subject
+    value.exam = kind === '고사'
     if (!current) value.neis.push(raw || kind)
   }
   for (const lesson of current ?? []) {
@@ -118,7 +125,7 @@ export function compareDay(date:string, archive:HoursRow[], published:Published,
     const {group,period,published:plan,neis,saved,subject} = entry
     const original = saved.join(' · '), now = neis.join(' · '), base = plan.join(' · ')
     const status = plan.length > 1 || neis.length > 1 ? '여러 배치' : original && !subject ? '집계 제외' :
-      !base ? '기본표 없음' : !now ? '나이스 미확인' :
+      entry.exam ? '고사' : !base ? '기본표 없음' : !now ? '나이스 미확인' :
       normalized(base) === normalized(now) || (normalized(original) === normalized(now) && normalized(base) === normalized(subject)) ? '일치' : '교과 차이'
     return {group,period,published:base,neis:now,saved:original,status}
   }).sort((a,b)=>a.group.localeCompare(b.group,'ko',{numeric:true}) || a.period-b.period)

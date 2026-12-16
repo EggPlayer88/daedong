@@ -1,4 +1,4 @@
-"""python scripts/build-neis-class-hours.py dist/neis-check-1215
+"""python scripts/build-neis-class-hours.py dist/neis-check-1215 dist/hourreview16/live16.json
 
 학교가 확인한 학급 시수와 나이스 원문을 대조해 학급·교시별 공개 항목만 저장한다.
 DB 연결이나 API 호출은 없다. 입력 폴더와 교사별 배정 파일은 배포하지 않는다.
@@ -50,11 +50,12 @@ def classify(config, day, term, subject, exam=False):
     # 원문과 시수 과목 모두 검토한 명칭만 허용한다. 새 자유 입력 문자열은 내보내지 않는다.
     require(subject in config["subjects"] or subject in config["aliases"], "미분류 과목 확인 필요")
     if exam:
-        return "", "고사"
+        require(subject in config["exams"]["subjects"], "고사 과목 확인 필요")
+        return subject, "고사"
     return config["aliases"].get(subject, subject), "수업·활동"
 
 
-def collect(folder, config):
+def collect(folder, annual_file, config):
     archive = json.loads((folder / "hours-result/교사자동매칭_전체.json").read_text("utf-8"))
     info = archive["정보"]
     require(info["학교"] == config["schoolName"] and info["학년도"] == config["year"]
@@ -69,13 +70,24 @@ def collect(folder, config):
         term, raw = past.pop(key)
         require((term, raw) == (entry["학기"], entry["나이스 과목"]), "나이스 원문 불일치")
         counted, category = classify(config, key[0], term, raw, entry["분류"] == "고사")
-        require((counted, category, int(bool(counted))) ==
+        # 보관본은 고사를 0으로 기록했다. 원본 대조를 마치고 새 시수표에만 교과를 인정한다.
+        archived = "" if category == "고사" else counted
+        require((archived, category, int(bool(archived))) ==
                 (entry["시수 과목"], entry["분류"], entry["학급 시수"]), "학급 시수 불일치")
         cells[key] = (term, raw, counted, category)
     require(not past, "누락된 나이스 학급 교시")
     start = (date.fromisoformat(config["cutoff"]) + timedelta(days=1)).isoformat()
     future = json.loads((folder / "20261215-20270228.json").read_text("utf-8"))
-    for key, (term, raw) in public_slots(future, config, start, config["to"]).items():
+    plan = public_slots(future, config, start, config["to"])
+    annual = annual_file.read_bytes()
+    require(hashlib.sha256(annual).hexdigest() == config["refresh"]["sha256"], "갱신 원자료가 변경됐습니다")
+    latest = public_slots(json.loads(annual), config, config["from"], config["to"])
+    require(latest.keys() == cells.keys() | plan.keys(), "갱신 자료의 학급 교시 불일치")
+    require(all(latest[key] == cell[:2] for key, cell in cells.items()), "보관 기간의 나이스 원문 불일치")
+    changes = sum(latest[key] != previous for key, previous in plan.items())
+    require(changes == config["refresh"]["changes"], "갱신 교시 건수 불일치")
+    for key in plan:
+        term, raw = latest[key]
         cells[key] = (term, raw, *classify(config, key[0], term, raw))
     return cells
 
@@ -93,6 +105,7 @@ def build(cells, config):
         section = [row for row in rows if (row[0] <= config["cutoff"]) == (key == "history")]
         require(config[key] == {"slots": len(section), "lessons": sum(bool(row[5]) for row in section)},
                 "집계 건수 불일치")
+    require(sum(row[6] == "고사" for row in rows) == config["exams"]["slots"], "고사 교시 건수 불일치")
     require(rows[-1][0] == config["coverageEnd"], "마지막 제공일 불일치")
     snapshot = {"digest": hash_value([config, rows]), "catalog": catalog, "days": list(days.items())}
     require(unpack(config, snapshot) == rows, "압축 복원 불일치")
@@ -111,9 +124,10 @@ def serialize(snapshot):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("사용법: python scripts/build-neis-class-hours.py 자료폴더")
+    if len(sys.argv) != 3:
+        raise SystemExit("사용법: python scripts/build-neis-class-hours.py 보관자료폴더 연간나이스원문.json")
     rules = profile()
-    snapshot = build(collect(Path(sys.argv[1]), rules), rules)
+    snapshot = build(collect(Path(sys.argv[1]), Path(sys.argv[2]), rules), rules)
     (ASSETS / "class-hours-2026.json").write_bytes(serialize(snapshot).encode("utf-8"))
-    print(len(snapshot["days"]), "일분의 학급별 나이스 원문과 시수 분류 검증 완료")
+    print(f'{rules["refresh"]["date"]} 기준 {len(snapshot["days"])}일분 검증 완료 '
+          f'(과목 변경 {rules["refresh"]["changes"]}교시, 고사 인정 {rules["exams"]["slots"]}교시)')

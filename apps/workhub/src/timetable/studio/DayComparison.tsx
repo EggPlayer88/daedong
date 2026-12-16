@@ -75,12 +75,14 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
   const scope = rows.filter(r=>!group || r.group===group)
   const activeReason = !latest && reason==='원문 변동' ? '특이사항' : reason
   const visible = scope.filter(r=>activeReason==='전체 교시' || (activeReason==='특이사항' ? noteworthy(r) :
-    activeReason==='원문 변동' ? r.changed : activeReason==='확인 필요' ? !['교과 차이','일치','집계 제외'].includes(r.status) :
+    activeReason==='원문 변동' ? r.changed : activeReason==='확인 필요' ? !['교과 차이','일치','집계 제외','고사'].includes(r.status) :
       r.status===activeReason))
   const count = (label:string)=>scope.filter(r=>r.status===label).length
   const differences = count('교과 차이'), matched = count('일치'), excluded = count('집계 제외')
-  const summary = {'교과 차이':differences, '확인 필요':scope.length-differences-matched-excluded, '집계 제외':excluded, '일치':matched}
-  const reviewDay = !weekly && !visible.some(r=>key(r)===selected) && scope.some(r=>reviewable(r,today))
+  const exams = count('고사')
+  const summary = {'교과 차이':differences, '확인 필요':scope.length-differences-matched-excluded-exams, '집계 제외':excluded, ...(exams && {'고사':exams}), '일치':matched}
+  const reviewDay = !weekly && !visible.some(r=>key(r)===selected) &&
+    (activeReason==='특이사항'?scope:visible).some(r=>reviewable(r,today))
   const missing = plans?.filter(p=>!p.available || !p.plans.length)
   const shift = (delta:number) => {
     const d=addDays(day,delta*(weekly?7:1))
@@ -146,6 +148,7 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
               <b>{short(r.date)} · {r.group}반 {r.period}교시</b>
               <span>기본표 {r.published||'—'} · 나이스 {r.neis||'—'}{r.changed?' · 이전 '+(r.saved||'—'):''}</span>
               {r.status==='집계 제외'&&<span>{r.category} · 시수 제외</span>}
+              {r.status==='고사'&&<span>고사 · 교과 시수 포함 · 교환·변경 불가</span>}
               <div className="hr-controls">
                 {onWeek&&<button type="button" onClick={()=>onWeek(r.date,r.group)}>학급 주간표</button>}
                 {reviewable(r,today)&&<button type="button" disabled={busy} onClick={()=>onOpenExchange(r.date)}>교환·변경 검토 →</button>}

@@ -4,10 +4,13 @@ import time
 import json
 import base64
 import copy
+from collections import Counter
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'apps/main/api/workhub-ai'))
 import _school_policy as p
 import _hours_advisor as hours
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'apps/main/api/neis'))
+from _class_hours import profile, read_curriculum, read_hours
 
 SCHOOL,MEMBER,ACTOR='school-id','admin-id','actor-id'
 AUTH='Bearer '+'synthetic-auth-'*4
@@ -104,6 +107,38 @@ assert b['model']==p.ROUTING['models']['review']['id'] and 'tools' not in b and 
 assert json.loads(b['messages'][0]['content'])['register']['deficit']==2
 assert '제외 요일 · 5' in v['thread']['exchanges'][0]['segments'][1]['text']
 print('  ✓ 정밀 모델 단독 실행, 근거 최소화, 답변 유실 후 중복 과금 없는 결과 조회')
+
+# 원본과 학교 목표로 12월 16일 화면의 학급·교과 집계를 재현한다. 시험은 집계 과목에 한 번만 포함한다.
+config=profile()
+archive=read_hours(config)
+targets={(r['grade'],r['subject']):r['annual'] for r in read_curriculum(config)['rows']}
+projected=Counter((r[2],r[5]) for r in archive if r[5])
+completed=Counter((r[2],r[5]) for r in archive if r[5] and r[0]<=REQ['snapshot']['cutoff'])
+rows=[[g,s,completed[g,s],n,targets.get((int(g.split('-')[0]),s)),n] for (g,s),n in sorted(projected.items())]
+expected=[['1-1','진로탐색',1],['1-2','한문',1],['1-3','진로탐색',1],['2-1','역사',1],
+          ['2-2','국어',1],['2-3','국어',1],['2-3','체육',1]]
+def sent_register(rows,deficit,remaining):
+    request=copy.deepcopy(REQ)
+    request['question']='전체 부족 시수를 알려 줘'
+    request['snapshot'].update(rows=rows,preview={'ready':False,'added':0,'remaining':remaining,'slots':[],'weeklySamples':[]})
+    client=Stub()
+    client.answer={**ANSWER,'propose':False}
+    assert client.run(request)['state']=='completed'
+    assert client.sha==p.digest([hours.normalize(request)[0]['input'],
+                                 {**request['snapshot'],'deficit':deficit,'remainingAfterSelections':remaining}])
+    assert client.generated==client.counted and len(client.generated)==1
+    body=client.generated[0]
+    assert '자기주도학습은 제외' in body['system']
+    return json.loads(body['messages'][0]['content'])['register']
+register=sent_register(rows,7,7)
+assert register['rows']==rows and register['shortages']==expected
+assert register['shortCount']==register['deficit']==register['remainingAfterSelections']==7
+large=[['1-'+str(i),'국어',14,15,17,16] for i in range(1,12)]
+register=sent_register(large,22,11)
+assert 'shortages' not in register and register['rows']==large
+assert register['shortCount']==register['remainingAfterSelections']==11 and register['deficit']==22
+print('  ✓ 시험 반영 후 7개 학급·교과가 각 1시간 부족하며 큰 목록은 일부만 추려 보내지 않는다')
+
 s=Stub();s.deny=True;blocked(s,REQ,'BUDGET_EXCEEDED')
 assert 'workhub_ai_gateway_start' not in s.calls
 s=Stub();s.deny='inactive';blocked(s,REQ,'FORBIDDEN')
@@ -112,6 +147,7 @@ s=Stub();s.expire=True;blocked(s,REQ,'FORBIDDEN')
 assert s.calls[-1]=='workhub_ai_gateway_release'
 print('  ✓ 예약 차단과 계수 중 권한 철회 시 생성 금지')
 for bad in ({'requestKey':'normal-request'},{'input':{}},{'snapshot':{**REQ['snapshot'],'teacherName':'임의'}},
+            {'snapshot':{**REQ['snapshot'],'shortages':[]}},
             {'snapshot':{**REQ['snapshot'],'rows':REQ['snapshot']['rows']*2}},{'snapshot':{**REQ['snapshot'],'cutoff':'2026-12-16'}}):
     blocked(Stub(),{**REQ,**bad},'INVALID_INPUT')
 regular,_=hours.normalize(REQ)
