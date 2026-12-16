@@ -6,6 +6,12 @@ import { NeisError } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
 import { askHours, computeHours, hoursTotals, type HoursItem } from './analysis'
 import { download, keyOf, parseRegister, targetsOf, type Register, type Values } from './register'
+import { useReplacements } from './useReplacements'
+import { PlanApproval } from './PlanApproval'
+import { AdvisorPanel } from './AdvisorPanel'
+import { AutoProposal } from './AutoProposal'
+import type { OptimizerOptions } from './optimizer'
+import advisorStyles from './advisor.css?inline'
 import { useAvailability } from './useAvailability'
 import { Goals, goalsKey, readGoals } from './Goals'
 import { DayComparison } from './DayComparison'
@@ -20,7 +26,7 @@ import styles from './hours.css?inline'
 // 현재 검증을 마친 보관본의 학년도. 새 학년도의 날짜를 이 자료에 섞지 않는다.
 const archivalYear = 2026
 type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {memory?:MutableRefObject<StudioMemory|null>; onOpenExchange:(date?:string)=>void}
-type Loaded = Props & {register:Register; server:NeisServer; onAccessLost:()=>void}
+type Loaded = Props & {register:Register; server:NeisServer; onAccessLost:()=>void; current:boolean}
 const number = (n:number)=>n.toLocaleString('ko-KR')
 const short = (d:string)=>d.slice(5).replace('-','.')
 const pages = [['summary','교과별 시수'],['week','주간 시간표'],['compare','나이스 대조'],['makeup','보강 추천']] as const
@@ -32,7 +38,7 @@ type Page = typeof pages[number][0]
 
 export function HoursWorkspace(props: Props) {
   const scope = recoveryScope(props.member)
-  return <section className="hr-studio" aria-label="학급 시수 관리"><style>{styles}{gridStyles}</style>
+  return <section className="hr-studio" aria-label="학급 시수 관리"><style>{styles}{gridStyles}{advisorStyles}</style>
     <LoadRegister {...props} key={scope}/>
   </section>
 }
@@ -41,6 +47,7 @@ function LoadRegister(props:Props) {
   const [register,loaded]=useState<Register>(), [error,warn]=useState(''), [attempt,retry]=useState(0)
   const {member}=props
   const [stale,setStale]=useState(false)
+  const [checked,setChecked]=useState<{revision:Props['revision'];attempt:number}>()
   const generation=useRef(0)
   function clear(reason:string){
     generation.current++
@@ -52,7 +59,10 @@ function LoadRegister(props:Props) {
     // 창에 다시 포커스할 때 같은 소속의 목표 편집기를 내리지 않는다.
     warn('');setStale(false)
     void server.classHours(member,archivalYear).then(raw=>{
-      if(generation.current===seq) loaded(parseRegister(raw,member,archivalYear))
+      if(generation.current===seq) {
+        loaded(parseRegister(raw,member,archivalYear))
+        setChecked({revision:props.revision,attempt})
+      }
     }).catch(e=>{
       if (generation.current!==seq) return
       if (e instanceof NeisError && e.code==='QUERY_FAILED' && register) setStale(true)
@@ -63,13 +73,16 @@ function LoadRegister(props:Props) {
   if(error) return <div className="hr-card"><p role="alert">{error}</p><button type="button" onClick={()=>retry(v=>v+1)}>시수 다시 확인</button></div>
   if(!register)return <p role="status">{archivalYear}학년도 학급 시수를 계산하고 있습니다…</p>
   return <>{stale&&<div role="alert">재조회에 실패해 마지막 확인 자료를 표시합니다. <button type="button" onClick={()=>retry(v=>v+1)}>다시 확인</button></div>}
-    <HoursBoard {...props} register={register} server={server} onAccessLost={()=>clear('조회 권한이나 소속이 바뀌었습니다. 다시 확인해 주세요.')}/></>
+    <HoursBoard {...props} register={register} server={server} current={!stale&&checked?.revision===props.revision&&checked?.attempt===attempt}
+      onAccessLost={()=>clear('조회 권한이나 소속이 바뀌었습니다. 다시 확인해 주세요.')}/></>
 }
 
 function HoursBoard(props:Loaded) {
   const {member, date, onOpenExchange}=props
   const register=useMemo(()=>currentRegister(props.register,date),[props.register,date])
   const {rows,year,cutoff,coverageEnd,curriculum}=register
+  const approvals=useReplacements(props,register)
+  const allowPlan=props.current&&!approvals.busy&&!approvals.failed&&!approvals.conflicts
   const scope=recoveryScope(member)
   const prev=props.memory?.current?.scope===scope?props.memory.current:null
   const [page,open]=useState<Page>(prev?.page??'summary'), [editing,edit]=useState(false)
@@ -92,13 +105,21 @@ function HoursBoard(props:Loaded) {
   const custom=hasCustom && useCustom
   const values=curriculum?.termWeeks && !custom ? school : saved.values
   const [assist,showAssist]=useState(false)
+  const [paid,selectPaid]=useState(false)
+  const [auto,setAuto]=useState<OptimizerOptions>()
+  const [aiLock,setAiLock]=useState(false), [requestLock,setRequestLock]=useState(false)
+  const locked=aiLock||requestLock
+  const aiActive=paid&&assist&&(page==='summary'||page==='makeup')
+  const lock=useRef(props.onNavigationLockChange)
+  lock.current=props.onNavigationLockChange
+  useEffect(()=>{lock.current?.(locked);return ()=>{if(locked)lock.current?.(false)}},[locked])
   const [group,pickGroup]=useState(prev?.group??groups[0])
   useEffect(()=>{
     if(props.memory)props.memory.current={scope,page,day,group,filter,plan,course,focus,compareGroup,period,custom}
   },[props.memory,scope,page,day,group,filter,plan,course,focus,compareGroup,period,custom])
   const [query,setQuery]=useState(''), [question,ask]=useState('')
-  const report=useMemo(()=>computeHours(rows,targetsOf(values),cutoff,date,year),[rows,values,cutoff,date,year])
-  const resources=useAvailability(report, props, page==='makeup' && !editing)
+  const report=useMemo(()=>computeHours(approvals.rows,targetsOf(values),cutoff,date,year),[approvals.rows,values,cutoff,date,year])
+  const resources=useAvailability(report, props, (page==='makeup'||aiActive) && !editing)
   const totals=hoursTotals(report.items)
   const known=totals.count
   const rule=curriculum?.termWeeks
@@ -136,6 +157,8 @@ function HoursBoard(props:Loaded) {
   }
   if(editing)return <Goals curriculum={curriculum} focus={target} saveError={saveError} report={report} initial={saved.values} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
   return <>
+    {locked&&<small role="status">{aiLock?'시수 분석 요청을 확인하고 있습니다…':'변경 요청을 확인하고 있습니다…'}</small>}
+    <div ref={node=>{node?.toggleAttribute('inert',locked)}} className="ha-body">
     <header className="hr-line"><div><h2>{year}학년도 학급 시수</h2>
       <small>나이스 편성 기준 · {groups.length}학급{known>0?' · 목표 '+known+'건 기준':''}{custom?' · 내 설정':''}</small></div>
       <div className="hr-controls">
@@ -149,9 +172,13 @@ function HoursBoard(props:Loaded) {
           })
         ])}>시수 CSV</button>
         <button type="button" onClick={()=>setup()}>연간 목표 설정</button>
-        {page==='summary'&&<button type="button" className="hr-primary" aria-expanded={assist} onClick={()=>showAssist(!assist)}>시수 도우미</button>}
+        {(page==='summary'||page==='makeup')&&<button type="button" className="hr-primary" aria-expanded={assist} onClick={()=>showAssist(!assist)}>시수 도우미</button>}
       </div>
     </header>
+    {approvals.applied>0&&<small>승인된 과목 변경 {approvals.applied}건을 시수에 반영했습니다. 주간표와 나이스 대조는 원본을 유지합니다.</small>}
+    {!props.current?<small role="status">최신 시수 확인 전까지 자동 배정과 승인 요청을 보류합니다.</small>:!allowPlan&&<div className="hr-line"><small role="status">{approvals.busy?'승인 내역 확인 중…':approvals.failed?
+      '승인 내역을 불러오지 못했습니다. 나이스 원본만 표시합니다.':'승인 내역 중 '+approvals.conflicts+'건을 다시 확인해야 합니다. 자동 배정은 보류합니다.'}</small>
+      {!approvals.busy&&<button type="button" onClick={approvals.refresh}>승인 내역 다시 확인</button>}</div>}
     {saved.error&&<p role="alert">{saved.error}</p>}
     <div className="hr-metrics">
       <div><span>현재 누계</span><strong>{number(totals.current)}</strong><small>{short(cutoff)}까지 편성</small></div>
@@ -171,7 +198,15 @@ function HoursBoard(props:Loaded) {
         {rule&&<p>학교 목표 = 1학기 주당 시수 × {rule} + 2학기 주당 시수 × {rule}. 창체·스포츠는 교과별 목표에서 제외합니다.</p>}
         {curriculum&&<button type="button" className="hr-link" onClick={()=>setup()}>학교 기준과 비교</button>}
       </details></div>
-    {page==='summary'&&assist&&<div className="hr-assist">
+    <div className="hr-assist" hidden={!assist||page!=='summary'&&page!=='makeup'}>
+      <div className="hr-controls">
+        <button type="button" aria-pressed={!paid} onClick={()=>selectPaid(false)}>무료 계산</button>
+        <button type="button" aria-pressed={paid} onClick={()=>selectPaid(true)}>Sonnet 전용 AI</button>
+      </div>
+      <AdvisorPanel member={member} connection={props.connection} active={aiActive} report={report} resources={resources} plan={plan}
+        question={query} setQuestion={setQuery} allowPlan={allowPlan} custom={custom} onLock={setAiLock} onAccessLost={props.onAccessLost}
+        onDraft={o=>{setAuto(o);showAssist(false);makeup()}}/>
+      {assist&&!paid&&<>
       <form onSubmit={e=>{e.preventDefault();ask(query.trim())}}>
         <label htmlFor="hr-question"><span aria-hidden="true">✦ </span>시수 도우미</label>
         <input id="hr-question" autoFocus value={query} maxLength={500} placeholder={group+' 수학 몇 시간이야?'} onChange={e=>setQuery(e.target.value)}/>
@@ -180,7 +215,8 @@ function HoursBoard(props:Loaded) {
       <div className="hr-examples">{[group+' 과목별 시수',group.split('-')[0]+'학년 수학 비교','부족한 과목'].map(q=>
         <button type="button" key={q} onClick={()=>{setQuery(q);ask(q)}}>{q}</button>)}<small>시간표 내 검색 · 무료</small></div>
       {answer&&<div className="hr-answer"><div role="status">{answer}</div><button type="button" onClick={()=>ask('')}>답변 닫기</button></div>}
-    </div>}
+      </>}
+    </div>
     <nav ref={tabs} className="hr-controls hr-nav" aria-label="시수 보기">{pages.map(([id,label])=>
       <button type="button" key={id} aria-pressed={page===id} onClick={()=>show(id)}>{label}{id==='makeup'&&plan.length>0?' ('+plan.length+')':''}</button>)}</nav>
     {page==='summary'&&<HourGrid curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
@@ -189,7 +225,17 @@ function HoursBoard(props:Loaded) {
       onGroup={pickGroup} onCompare={compare} today={date} initialSubject={course} onInspect={inspect}/>}
     {page==='compare'&&<DayComparison register={register} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}
       onOpenExchange={onOpenExchange} initialGroup={compareGroup} initialPeriod={period} onWeek={week} onAccessLost={props.onAccessLost}/>}
+    {page==='makeup'&&<AutoProposal resources={resources} report={report} plan={plan} onChange={setPlan}
+      allow={allowPlan} options={auto} onOptions={setAuto}/>}
     {page==='makeup'&&<MakeupDesk resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}
+    </div>
+    {page==='makeup'&&plan.length>0&&<>
+      <div hidden={aiLock||!allowPlan||custom||!rule}>
+      <PlanApproval connection={props.connection} member={member} report={report} plan={plan} resources={resources}
+        onLockChange={setRequestLock} onOpenExchange={onOpenExchange} onAccessLost={props.onAccessLost}/>
+      </div>
+      {custom&&<small>실제 변경 요청은 학교 기준으로 복귀한 뒤 검토해 주세요.</small>}
+    </>}
   </>
 }

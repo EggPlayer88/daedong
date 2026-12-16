@@ -26,12 +26,19 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     info:()=>({basisDate:'2026-12-15',memberships:[member],schools:[{id:member.schoolId}]}),
     getIdentity:async()=>({userId:member.userId,approved:true,profile:{role:'superadmin',is_active:true,id:'u'}}),
     rpcVerified:async(name,params)=>{
+      if(name==='workhub_timetable_course_hours'){
+        window.hourReads.push({...params})
+        if(window.failHours)throw Error('승인 조회 중단')
+        return {contract:'timetable-interventions.v1',schoolId:member.schoolId,memberId:member.id,
+          data:{year:params.p_year,conflicts:0,rows:window.approvedHours||[]}}
+      }
       window.calls.push(name)
       if(name!=='workhub_teacher_roster_published')throw Error(name)
       return {contract:'teacher-roster.v1',schoolId:'school',memberId:'teacher',data:{date:params.p_date,timeZone:'Asia/Seoul',available:true,plans:[],myTeacherIds:[]}}
     }
   }
   window.calls=[]
+  window.hourReads=[]
   const memory={current:null}
   window.leave=()=>root.render(null)
   window.render=revision=>root.render(<><style>{theme}</style><TimetableStudioHeader mode="hours" locked={false} onOpenCore={()=>{}} onNavigate={()=>{}}/>
@@ -200,6 +207,14 @@ try{
   await button('확인 필요 7').click()
   assert.equal(await page.getByRole('button',{name:/분산 추천/}).count(),0)
   await button('전체 10').click()
+  await button('전체 보강안 만들기').click()
+  await button('검토안에 1시간 추가').waitFor()
+  await width(320)
+  await width(1240)
+  await screenshot('10-auto')
+  await button('검토안에 1시간 추가').click()
+  assert.equal(await button('승인 조건 확인').count(),0,'개인 목표에서는 운영 요청을 열지 않는다')
+  await button('자동 추가 취소').click()
   await choice.check()
   await page.getByLabel('선택한 보강 검토안').waitFor()
   await page.evaluate(()=>window.leave())
@@ -365,6 +380,57 @@ try{
   await width(320)
   await button('닫기').click()
   await width(1240)
+  const ai=[]
+  await page.route('**/api/workhub-ai/chat',async route=>{
+    const body=route.request().postDataJSON()
+    ai.push(body)
+    const {requestKey}=body
+    const payload=body.action==='hoursBudget'?{month:'2026-12',limitMicroUsd:5000000,usedMicroUsd:0,reservedMicroUsd:0}:
+      body.action==='hoursAsk'?{requestKey,state:'pending',reason:'in_progress'}:
+      {requestKey,state:'completed',thread:{id:'thread-1',mode:'school',version:1,title:'시수 분석',nextCursor:null,
+        exchanges:[{id:'exchange',requestKey,intent:'school_advice',prompt:'[시수 도우미] '+body.question,
+          segments:[{text:'도덕 시수가 부족한 반부터 확인할게요. 금요일은 제외했습니다.',citations:[]},
+            {text:'변경안 조건\n교과 · 도덕\n제외 요일 · 5',citations:[]}],createdAt:'2026-12-16T00:00:00Z',
+          studentContext:null,proposal:null,execution:{quality:'review',reviewOf:null,model:'claude-sonnet-5-5'}}]}}
+    return route.fulfill({json:{contract:'assistant.v1',schoolId:'school',memberId:'teacher',data:payload}})
+  })
+  await button('시수 도우미').click()
+  await button('Sonnet 전용 AI').click()
+  await page.getByLabel('시수 AI 질문').fill('금요일은 제외하고 도덕 보강을 잡아 줘')
+  await button('Sonnet 분석 요청').click()
+  await button('이전 답변 확인').click()
+  await button('조건대로 변경안 보기').waitFor()
+  assert.deepEqual(ai.filter(a=>a.action!=='hoursBudget').map(b=>b.action),['hoursAsk','hoursRecover'])
+  const ask=ai.find(a=>a.action==='hoursAsk')
+  assert.equal(ask.snapshot.rows.length,144)
+  assert.deepEqual(ai.find(a=>a.action==='hoursRecover'),{...ask,action:'hoursRecover'})
+  assert.doesNotMatch(JSON.stringify(ask.snapshot),/teacher|room|linked|another|schoolId|userId/)
+  await width(320)
+  await width(1240)
+  await screenshot('11-advisor')
+  await button('조건대로 변경안 보기').click()
+  await page.locator('.ha-proposal').filter({hasText:'도덕 · 금요일 제외'}).waitFor()
+  assert.equal(await page.getByLabel('선택한 보강 검토안').count(),0)
+  assert.equal(ai.filter(a=>a.action==='hoursAsk').length,1)
+  await button('교과별 시수').click()
+  await page.evaluate(()=>{window.failHours=true; window.render(923)})
+  await button('승인 내역 다시 확인').waitFor()
+  await button('보강 추천').click()
+  await button('미리보기 닫기').click()
+  assert.equal(await button('전체 보강안 만들기').isDisabled(),true)
+  await page.evaluate(()=>window.failHours=false)
+  await button('승인 내역 다시 확인').click()
+  await button('교과별 시수').click()
+  disconnect=true
+  await page.evaluate(()=>window.render(924))
+  await page.getByText(/최신 시수 확인 전까지/).waitFor()
+  await button('보강 추천').click()
+  assert.equal(await button('전체 보강안 만들기').isDisabled(),true)
+  await button('교과별 시수').click()
+  disconnect=false
+  await button('다시 확인').click()
+  await page.getByText(/최신 시수 확인 전까지/).waitFor({state:'hidden'})
+  console.log('  ✓ 여러 반 보강안·유료 요청 분리·원번호 조회·조건 전달·승인 이력 조회 실패 시 배정 차단')
   await page.evaluate(()=>window.blockReview=true)
   await button('보강 추천').click()
   await page.getByText(/조회 권한이나 소속이 바뀌었습니다/).waitFor()

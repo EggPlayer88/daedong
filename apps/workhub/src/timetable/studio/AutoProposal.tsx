@@ -1,0 +1,54 @@
+import { useMemo, useState } from 'react'
+import type { HoursReport } from './analysis'
+import type { MakeupPick } from './makeup-plan'
+import type { ResourceReview } from './useAvailability'
+import { optimizeMakeup, type OptimizerOptions } from './optimizer'
+
+function scope(o:OptimizerOptions){
+  return [o.className|| (o.grade?o.grade+'학년':'모든 학급'),o.subject||'모든 교과',
+    o.fromDate&&o.fromDate+'부터',o.untilDate&&o.untilDate+'까지',
+    o.excludeDates?.length&&o.excludeDates.join(', ')+' 제외',
+    o.excludeWeekdays?.length&&o.excludeWeekdays.map(d=>'일월화수목금토'[d]).join('·')+'요일 제외',
+    o.excludePeriods?.length&&o.excludePeriods.join('·')+'교시 제외',
+    o.limit&&'최대 '+o.limit+'시간'].filter(Boolean).join(' · ')
+}
+type Props={report:HoursReport;resources?:ResourceReview;plan:MakeupPick[];onChange:(p:MakeupPick[])=>void;
+  options?:OptimizerOptions; onOptions:(o?:OptimizerOptions)=>void; allow:boolean}
+
+export function AutoProposal({report,resources,plan,onChange,options,onOptions,allow}:Props){
+  const [batch,mark]=useState<MakeupPick[]>([])
+  const result=useMemo(()=>options&&allow&&!resources?.busy&&!resources?.failed?
+    optimizeMakeup(report,plan,resources?.check,options):undefined,[report,resources?.check,resources?.busy,resources?.failed,plan,options,allow])
+  const undo=batch.length>0&&batch.every(p=>plan.includes(p))
+  return <section className="ha-proposal hr-card" aria-label="보강 변경안 자동 생성">
+    <div className="hr-line">
+      <div><strong>시간표 변경안</strong><small>{options?scope(options):'공강 · 교실 · 초과 시수를 함께 확인합니다.'}</small></div>
+      <div className="hr-controls">
+        {undo&&<button type="button" onClick={()=>{onChange(plan.filter(p=>!batch.includes(p)));mark([])}}>자동 추가 취소</button>}
+        {options?<button type="button" onClick={()=>onOptions(undefined)}>미리보기 닫기</button>:
+          <button type="button" className="hr-primary" disabled={!allow||!!resources?.busy||!!resources?.failed}
+            onClick={()=>onOptions({})}>전체 보강안 만들기</button>}
+      </div>
+    </div>
+    {options&&resources?.busy&&<small role="status">교사와 교실을 다시 확인하고 있습니다.</small>}
+    {result&&(result.blocked?<small role="status">{result.blocked}</small>:<>
+      <div className="hr-line">
+        <div><b>추가 {result.added.length}시간</b> · 학교 전체 부족 {result.remaining+result.added.length} → {result.remaining}시간</div>
+        {!!result.added.length&&<button type="button" className="hr-primary" onClick={()=>{
+          mark(result.added);onChange(result.plan);onOptions(undefined)
+        }}>검토안에 {result.added.length}시간 추가</button>}
+      </div>
+      {!!result.added.length&&<div className="ha-slots" aria-label="자동 생성한 교시">
+        {result.added.map(p=><div key={[p.date,p.period,p.className].join('/')}>
+          <b>{p.className}</b><span>{p.date.slice(5)} · {p.period}교시</span><span>{p.from} → <b>{p.to}</b></span>
+        </div>)}
+      </div>}
+      {result.unresolved.length?<details open={!result.added.length}><summary>남은 부족과 사유 · {result.unresolved.length}건</summary>
+        <div className="ha-causes">{result.unresolved.map((row,i)=><div key={i}>
+          <b>{row.className} {row.subject} · {row.hours}시간</b><small>{row.reason}</small>
+        </div>)}</div></details>:<small>지정한 범위에서 남은 부족이 없습니다.</small>}
+      <small>현재 선택은 유지합니다. 검토안만으로 실제 수업이 바뀌지 않습니다.</small>
+    </>)}
+    {!options&&undo&&<small role="status">자동으로 추가한 {batch.length}시간을 아래 검토안에서 확인하세요.</small>}
+  </section>
+}
