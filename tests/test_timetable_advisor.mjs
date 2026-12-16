@@ -37,6 +37,9 @@ const packet=preview=>buildQuestion(report,[],preview,false,'수학이 부족해
 assert.deepEqual(packet(solution),{added:0,remaining:2,ready:true,slots:[],weeklySamples:[['1-1','2026-12-17',2,'과학','수학']]})
 assert.deepEqual(packet({...solution,added:[example]}).weeklySamples,[])
 assert.deepEqual(packet(null).weeklySamples,[])
+assert.deepEqual(packet('weekly'),packet(solution))
+assert.deepEqual(buildQuestion(report,[],'weekly',false,'기본표를 보여 줘',[]).snapshot.preview,
+  {ready:false,added:0,remaining:2,slots:[],weeklySamples:[]})
 console.log('  ✓ 합계·최근 두 대화만 보내고 자원 미확인을 배정 가능으로 표시하지 않는다')
 
 const member={id:'m',userId:'u',schoolId:'school',name:'시험',role:'school_admin',active:true,validFrom:'2026-03-01',

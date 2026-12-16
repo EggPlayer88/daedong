@@ -9,7 +9,7 @@ import type { ResourceReview } from './useAvailability'
 
 type Props = HoursAccess & {
   report:HoursReport; resources?:ResourceReview; plan:MakeupPick[]; custom:boolean
-  question:string; setQuestion:(v:string)=>void; active:boolean; allowPlan:boolean
+  question:string; setQuestion:(v:string)=>void; active:boolean; allowPlan:boolean; referenceOnly:boolean
   onDraft:(options:OptimizerOptions)=>void; onLock:(locked:boolean)=>void; onAccessLost:()=>void
 }
 const samples=['부족 시수가 가장 큰 반과 원인을 검토해 줘','2학년 수학, 금요일과 1교시를 빼고 변경안을 만들어 줘']
@@ -44,6 +44,7 @@ export function AdvisorPanel(props:Props){
   useEffect(()=>{if(active)void refresh();return()=>{sequence.current++}},[service,active,report.today])
   const room=budget?budget.limitMicroUsd-budget.usedMicroUsd-budget.reservedMicroUsd:0
   const ready=room>=reservation
+  const canCompare=props.referenceOnly&&!plan.length&&!!resources&&!resources.busy&&!resources.failed
   async function request(){
     if(running.current || !pending && (!ready || !question.trim()))return
     running.current=true
@@ -53,9 +54,9 @@ export function AdvisorPanel(props:Props){
       if(!input){
         const solution=props.allowPlan && resources && !resources.busy && !resources.failed?
           optimizeMakeup(report,plan,resources.check):null
-        const weekly=resources&&solution&&!solution.blocked&&!solution.added.length&&!plan.length
+        const weekly=resources&&!plan.length&&(canCompare||solution&&!solution.blocked&&!solution.added.length)
           ?simulateWeekly(report,resources.check):[]
-        input=buildQuestion(report,plan,solution,custom,question,turns,weekly)
+        input=buildQuestion(report,plan,canCompare?'weekly':solution,custom,question,turns,weekly)
       }
       const turn=await service.run(input,!!pending)
       if(!live.current)return
@@ -94,7 +95,7 @@ export function AdvisorPanel(props:Props){
     {last&&<div className="ha-turn" aria-live="polite">
       <b>{last.question}</b><p>{last.answer}</p>
       {last.conditions&&<div className="hr-line"><p>{last.conditions.replace(/제외 요일 · ([\d, ]+)/g,(_,s:string)=>'제외 요일 · '+s.split(', ').map(d=>' 일월화수목금토'[Number(d)+1]).join(' · '))}</p>
-        {options&&<button type="button" className="hr-primary" disabled={!props.allowPlan||busy||!!pending} onClick={()=>props.onDraft(options)}>조건대로 변경안 보기</button>}
+        {options&&<button type="button" className="hr-primary" disabled={(!props.allowPlan&&!canCompare)||busy||!!pending} onClick={()=>props.onDraft(options)}>{props.referenceOnly?'조건대로 참고안 보기':'조건대로 변경안 보기'}</button>}
       </div>}
     </div>}
     <form onSubmit={e=>{e.preventDefault();void request()}}>

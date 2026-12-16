@@ -22,18 +22,20 @@ export const reservation = Math.ceil((ASSISTANT_ROUTING.reserveInputTokens * mod
   ASSISTANT_ROUTING.maxOutputTokens * model.outputMicroUsdPerMtok)/1000000)
 
 // 대상은 학급·교과 집계와 조건이 확인된 표본뿐이다. 교사·교실 이름, 원문, 식별자는 담지 않는다.
-export function buildQuestion(report:HoursReport, plan:MakeupPick[], preview:OptimizerResult|null, custom:boolean,
+export function buildQuestion(report:HoursReport, plan:MakeupPick[], preview:OptimizerResult|null|'weekly', custom:boolean,
                               question:string, previous:Turn[], weekly:MakeupPick[]=[]) {
   const sim=simulateMakeup(report,plan)
-  const ready=!!preview && !preview.blocked
+  // 기본표만 비교한 경우 예시만 보내며 변경 가능 수와 남은 부족 시수는 조정하지 않는다.
+  const result=preview&&preview!=='weekly'&&!preview.blocked?preview:null
+  const ready=!!result||preview==='weekly'&&!plan.length&&weekly.length>0
   const rows=report.items.map(i=>[i.className,i.subject,i.completed,i.projected,i.target,
     sim.totals.get(keyOf(i.className,i.subject))?.after??i.projected])
   const snapshot={
     today:report.today,cutoff:report.cutoff,coverageEnd:report.coverageEnd,custom,rows,
-    preview:{ready,added:ready?preview.added.length:0,remaining:ready?preview.remaining:sim.remaining,
-      weeklySamples:ready&&!preview.added.length&&!plan.length
+    preview:{ready,added:result?.added.length??0,remaining:result?.remaining??sim.remaining,
+      weeklySamples:ready&&!result?.added.length&&!plan.length
         ?weekly.slice(0,40).map(i=>[i.className,i.date,i.period,i.from,i.to]):[],
-      slots:ready?preview.added.slice(0,40).map(i=>[i.className,i.date,i.period,i.from,i.to]):[]},
+      slots:result?result.added.slice(0,40).map(i=>[i.className,i.date,i.period,i.from,i.to]):[]},
     previous:previous.slice(-2).map(t=>[Array.from(t.question).slice(0,800).join(''),
       Array.from([t.answer,t.conditions].filter(Boolean).join('\n')).slice(0,800).join('')]),
   }
