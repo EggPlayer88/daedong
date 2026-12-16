@@ -18,6 +18,7 @@ const member={id:'teacher',userId:'u',schoolId:'school',name:'시험',role:'scho
 const data={schoolId:member.schoolId,memberId:member.id,contract:'class-hours.v1',year:profile.year,cutoff:profile.cutoff,coverageEnd:profile.coverageEnd,rows}
 const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   import {createRoot} from 'react-dom/client'
+  import {useState} from 'react'
   import {HoursWorkspace} from './apps/workhub/src/timetable/studio/HoursWorkspace'
   import {TimetableStudioHeader} from './apps/workhub/src/timetable/TimetableEntryNavigation'
   import theme from './apps/workhub/src/timetable/timetable-theme.css?inline'
@@ -50,9 +51,14 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   window.gateReads=[]
   const memory={current:null}
   window.leave=()=>root.render(null)
-  window.render=revision=>root.render(<><style>{theme}</style><TimetableStudioHeader mode="hours" locked={false} onOpenCore={()=>{}} onNavigate={()=>{}}/>
-    <HoursWorkspace memory={memory} connection={connection} member={{...member}} date={window.basisDay} revision={revision}
-      onNavigationLockChange={v=>window.locked=v} onOpenExchange={d=>window.opened=d}/></>)
+  function Studio({revision}){
+    const [requested,request]=useState(false),[locked,lock]=useState(false)
+    return <><style>{theme}</style><TimetableStudioHeader mode="hours" locked={locked} onOpenAdvisor={()=>request(true)} onOpenCore={()=>{}} onNavigate={()=>{}}/>
+      <HoursWorkspace memory={memory} connection={connection} member={{...member}} date={window.basisDay} revision={revision}
+        advisorRequested={requested} onAdvisorOpened={()=>request(false)}
+        onNavigationLockChange={v=>{window.locked=v;lock(v)}} onOpenExchange={d=>window.opened=d}/></>
+  }
+  window.render=revision=>root.render(<Studio revision={revision}/>)
   window.render(0)
 `},bundle:true,jsx:'automatic',format:'iife',loader:{'.css':'text'},write:false,plugins:[
   {name:'합성-로그인',setup(build){
@@ -132,7 +138,7 @@ try{
   await start()
   await visible('9,441');await visible('+654');await visible('10,095')
   await screenshot('01-hours')
-  await button('시수 도우미').click()
+  await button('빠른 계산').click()
   await page.getByLabel('시수 도우미').fill('1학년 1반 도덕 몇 시간?')
   await button('묻기').click()
   await page.locator('.hr-answer').filter({hasText:'누계 67시간'}).waitFor()
@@ -186,6 +192,7 @@ try{
   await goal.fill('71')
   await button('1학년 도덕 목표 복사').click()
   await page.waitForFunction(()=>window.locked)
+  assert.equal(await button('시수 AI').isDisabled(),true)
   await page.evaluate(()=>window.render(1))
   await page.waitForFunction(()=>performance.getEntriesByType('resource').filter(x=>x.name.endsWith('/api/neis/data')).length>1)
   assert.equal(await goal.inputValue(),'71')
@@ -425,6 +432,10 @@ try{
   await button('부족만 보기').click()
   await width(375)
   await screenshot('09-overview-mobile')
+  assert.equal(await page.getByLabel('시수 학급').isVisible(),false)
+  await button('필터').click()
+  assert.equal(await page.getByLabel('시수 학급').isVisible(),true)
+  await button('필터').click()
   await width(320)
   assert.equal(await overview.locator('table').evaluateAll(t=>t.every(el=>el.scrollWidth<=el.clientWidth+1)),true)
   await width(1240)
@@ -455,8 +466,39 @@ try{
           studentContext:null,proposal:null,execution:{quality:'review',reviewOf:null,model:'claude-sonnet-5-5'}}]}}
     return route.fulfill({json:{contract:'assistant.v1',schoolId:'school',memberId:'teacher',data:payload}})
   })
-  await button('시수 도우미').click()
-  await button('Sonnet 전용 AI').click()
+  await button('빠른 계산').click()
+  await page.getByLabel('시수 도우미').fill('무료 계산용 검색어')
+  await button('시수 AI').click()
+  const aiInput=page.getByLabel('시수 AI 질문')
+  await aiInput.waitFor()
+  assert.equal(await aiInput.inputValue(),'')
+  await button('도우미 닫기').click()
+  await short.getByRole('button').click()
+  await button('AI로 보강 검토').click()
+  assert.match(await aiInput.inputValue(),/^2-1 역사 /)
+  await button('도우미 닫기').click()
+  await row('2학년 2반',/2-2 국어 누계/).getByRole('button').click()
+  await button('AI로 보강 검토').click()
+  assert.match(await aiInput.inputValue(),/^2-2 국어 /)
+  await aiInput.fill('내가 쓰던 질문')
+  await button('도우미 닫기').click()
+  await short.getByRole('button').click()
+  await button('AI로 보강 검토').click()
+  assert.equal(await aiInput.inputValue(),'내가 쓰던 질문')
+  await aiInput.fill('')
+  await button('상세 닫기').click()
+  await button('보강안 만들기').click()
+  assert.match(await aiInput.inputValue(),/교사 공강과 교실/)
+  await button('무료 계산').click()
+  assert.equal(await page.getByLabel('시수 도우미').inputValue(),'무료 계산용 검색어')
+  await button('시수 AI').click()
+  assert.match(await aiInput.inputValue(),/교사 공강과 교실/)
+  await aiInput.fill('')
+  await width(320)
+  await width(1240)
+  await page.evaluate(()=>window.scrollTo(0,0))
+  await screenshot('13-hours-ai')
+  assert.equal(ai.filter(a=>a.action!=='hoursBudget').length,0)
   await page.getByLabel('시수 AI 질문').fill('금요일은 제외하고 국어 보강을 잡아 줘')
   await button('Sonnet 분석 요청').click()
   await button('이전 답변 확인').click()
@@ -478,7 +520,7 @@ try{
   assert.equal(await page.getByRole('button',{name:/검토안에 .*시간 추가|승인 조건 확인/}).count(),0)
   await button('미리보기 닫기').click()
   await button('교과별 시수').click()
-  await button('시수 도우미').click()
+  await button('시수 AI').click()
   await button('조건대로 참고안 보기').waitFor()
   await page.evaluate(()=>{window.gateReason=null;window.render(919)})
   await button('조건대로 참고안 보기').waitFor({state:'hidden'})

@@ -19,7 +19,15 @@
 .hr-studio .ha-causes small {flex:1 1 310px}
 .hr-studio .ha-body {min-inline-size:0;margin:0;border:0;padding:0;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .hr-studio .hr-assist[hidden] {display:none}
-.hr-studio .hr-assist>.hr-controls {display:flex;gap:4px;flex-wrap:wrap}
-.hr-studio .hr-assist>.hr-controls button[aria-pressed="true"] {background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.hr-studio .hr-assist>.hr-controls button[aria-pressed="false"] {color:var(--soft);background:transparent;border-color:transparent}
+.hr-studio .hr-assist {scroll-margin:16px;gap:10px;box-shadow:0 4px 20px #17357209}
+.hr-studio .hr-assist>.hr-line>.hr-controls {display:flex;gap:4px;flex-wrap:wrap}
+.hr-studio .hr-assist button[aria-pressed="true"] {background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.hr-studio .hr-assist button[aria-pressed="false"] {color:var(--soft);background:transparent;border-color:transparent}
+.hr-studio .hr-assist .ha-close {background:transparent;color:var(--soft);border-color:transparent;font-size:23px;min-width:36px;line-height:1;padding:4px}
+.hr-studio .hr-advisor {gap:10px;padding:0}
+.hr-studio .hr-advisor>.hr-line strong small {color:var(--blue);margin-inline-start:4px;font-weight:600}
+.hr-studio .hr-advisor details small {display:block;margin-top:6px}
+.hr-studio .hr-advisor .hr-examples button {padding:6px 12px;border-radius:20px;min-height:34px}
+.hr-studio .hr-assist .hr-advisor form {align-items:stretch}
+.hr-studio .hr-advisor form .hr-primary {padding-inline:18px}
 @media(max-width:580px){.hr-studio .hr-advisor form>button{flex:1 1 100%}.hr-studio .ha-proposal{padding:12px}.hr-studio .hr-advisor textarea{font-size:16px}}

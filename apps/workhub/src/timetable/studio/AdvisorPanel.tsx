@@ -12,7 +12,11 @@ type Props = HoursAccess & {
   question:string; setQuestion:(v:string)=>void; active:boolean; allowPlan:boolean; referenceOnly:boolean
   onDraft:(options:OptimizerOptions)=>void; onLock:(locked:boolean)=>void; onAccessLost:()=>void
 }
-const samples=['부족 시수가 가장 큰 반과 원인을 검토해 줘','2학년 수학, 금요일과 1교시를 빼고 변경안을 만들어 줘']
+const samples=[
+  ['부족 원인','부족 시수가 가장 큰 반과 원인을 검토해 줘.'],
+  ['보강안 만들기','교사 공강과 교실 사용 조건을 고려해 부족 시수를 최대한 채울 보강안을 제안해 줘.'],
+  ['우선순위','남은 기간에 보강이 어려운 학급과 교과를 우선순위별로 알려 줘.'],
+]
 const won=(v:number)=>Math.ceil(v*krwPerUsd/1000000).toLocaleString('ko-KR')+'원'
 const accessLost=(e:unknown)=>e instanceof AssistantError && ['CANCELLED','FORBIDDEN','INACTIVE_MEMBERSHIP'].includes(e.code)
 const statusError=(e:unknown)=> e instanceof AssistantError && e.code==='BUDGET_EXCEEDED'
@@ -84,7 +88,7 @@ export function AdvisorPanel(props:Props){
   const waiting=!!resources?.busy
   return <div className="hr-advisor">
     <div className="hr-line">
-      <strong>시수 분석 · {model.label}</strong>
+      <strong>시수 분석 · {model.label} <small>유료</small></strong>
       {budget?<small>{budget.month} · 사용 {won(budget.usedMicroUsd)}{budget.reservedMicroUsd?' · 예약 '+won(budget.reservedMicroUsd):''} / {won(budget.limitMicroUsd)}</small>
        :failure?<button type="button" disabled={busy} onClick={()=>void refresh()}>예산 다시 확인</button>:<small>예산 확인 중…</small>}
     </div>
@@ -107,9 +111,10 @@ export function AdvisorPanel(props:Props){
     </form>
     {notice&&<small role="status">{notice}</small>}
     {waiting&&<small role="status">교사 공강과 교실 사용 조건을 확인하고 있습니다.</small>}
-    {!turns.length&&!pending&&<div className="hr-examples">{samples.map(s=><button type="button" key={s} disabled={busy} onClick={()=>setQuestion(s)}>{s}</button>)}</div>}
+    {!turns.length&&!pending&&!question.trim()&&<div className="hr-examples">{samples.map(([label,text])=>
+      <button type="button" key={label} disabled={busy} onClick={()=>setQuestion(text)}>{label}</button>)}</div>}
     <div className="hr-line">
-      <small>유료 · 질문과 학급별 시수, 변경안 예시, 최근 대화 2건 전송 · 이름과 개인정보는 빼 주세요.</small>
+      <small>질문·학급별 시수·변경안 예시·최근 대화 2건 전송 · 개인정보 제외</small>
       {!!turns.length&&!pending&&<button type="button" disabled={busy} onClick={()=>{history([]);setQuestion('');say('')}}>새 분석</button>}
     </div>
     <details><summary>이용 기준</summary>

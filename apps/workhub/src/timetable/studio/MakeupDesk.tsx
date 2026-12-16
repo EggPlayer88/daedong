@@ -8,6 +8,7 @@ import styles from './makeup.css?inline'
 
 export type { MakeupPick } from './makeup-plan'
 type Props = {
+  onAskAI?: (item:{className:string;subject:string}) => void
   report: HoursReport
   resources?: ResourceReview
   initialKey?: string
@@ -32,7 +33,7 @@ function Conditions({ item }: { item: Availability }) {
   </span>
 }
 
-export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, onCompare, onOpenExchange, onEdit, onFocus }: Props) {
+export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, onCompare, onOpenExchange, onEdit, onFocus, onAskAI }: Props) {
   const [local,setLocal] = useState<MakeupPick[]>([])
   const [key,setKey] = useState(initialKey)
   const [source,setSource] = useState('')
@@ -82,7 +83,7 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
       <button type="button" onClick={() => change(picks.filter((_,i) => !errors.has(i)))}>제외한 선택만 지우기</button>
     </div>}
     {!focus ? <div className="mk-empty">
-      <strong>{known ? '목표를 입력한 교과에 부족한 시수가 없습니다.' : '학급별 연간 목표를 입력하면 보강 후보를 찾을 수 있습니다.'}</strong>
+      <strong>{known ? '목표가 있는 교과는 모두 충족했습니다.' : '먼저 학급별 연간 목표를 입력하세요.'}</strong>
       <small>목표 미설정 {report.items.length-known}건</small>
     </div> : <>
       <div className="mk-summary" role="status">
@@ -111,6 +112,7 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
           <div className="hr-line">
             <div><strong>{focus.className} {focus.subject} · {focus.before} → {focus.after}시간</strong>
               <small>목표 {focus.target}시간 · 후보 {choices.length}건 · 시수상 최대 {capacity}시간</small></div>
+            {onAskAI&&<button type="button" onClick={()=>onAskAI(focus)}>AI로 보강 검토</button>}
             {donors.length>1 && <select aria-label="기존 과목" value={filter} onChange={e=>{setSource(e.target.value);setStatus('all')}}>
               <option value="">모든 초과 과목</option>
               {donors.map(subject=><option key={subject}>{subject}</option>)}
@@ -153,7 +155,7 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
             </div>}
         </section>
       </div>
-      <small>같은 반의 초과 교과를 보강으로 바꾸는 검토안입니다. 맞교환 시 연간 시수는 그대로입니다. {resources?'확인 필요는 가안으로만 담고 자동 추천에서 제외합니다.':'교사·교실 일정은 따로 확인하세요.'}</small>
+      <details><summary>추천 기준</summary><small>같은 반의 초과 시수를 보강에 활용합니다. 맞교환은 연간 시수가 같습니다. {resources?'확인 필요는 가안으로만 담고 자동 추천에서 제외합니다.':'교사·교실 일정은 따로 확인하세요.'}</small></details>
     </>}
     {changes.length>0 && <section className="mk-results" aria-label="시수 변화">
       <strong>연간 예상 시수 변화</strong>

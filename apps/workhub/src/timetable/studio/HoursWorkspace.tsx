@@ -25,7 +25,12 @@ import styles from './hours.css?inline'
 
 // 현재 검증을 마친 보관본의 학년도. 새 학년도의 날짜를 이 자료에 섞지 않는다.
 const archivalYear = 2026
-type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {memory?:MutableRefObject<StudioMemory|null>; onOpenExchange:(date?:string)=>void}
+type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {
+  memory?:MutableRefObject<StudioMemory|null>
+  onOpenExchange:(date?:string)=>void
+  advisorRequested?:boolean
+  onAdvisorOpened?:()=>void
+}
 type Loaded = Props & {register:Register; server:NeisServer; onAccessLost:()=>void; current:boolean}
 const number = (n:number)=>n.toLocaleString('ko-KR')
 const short = (d:string)=>d.slice(5).replace('-','.')
@@ -110,7 +115,32 @@ function HoursBoard(props:Loaded) {
   const [auto,setAuto]=useState<OptimizerOptions>()
   const [aiLock,setAiLock]=useState(false), [requestLock,setRequestLock]=useState(false)
   const locked=aiLock||requestLock
-  const aiActive=paid&&assist&&(page==='summary'||page==='makeup')
+  const aiActive=paid&&assist&&!editing
+  const assistantRef=useRef<HTMLDivElement>(null)
+  const [focusTicket,focusAssistant]=useState(0)
+  // 무료 계산의 검색어를 유료 분석 요청에 섞지 않는다.
+  const [aiDraft,setAiDraft]=useState({text:'',automatic:false})
+  function openAI(item?:{className:string;subject:string}){
+    if(locked)return
+    edit(false);showAssist(true);selectPaid(true)
+    // 다른 과목을 누르면 자동 질문만 교체하고 사용자가 쓴 질문은 보존한다.
+    if(item)setAiDraft(current=>!current.automatic&&current.text.trim()?current:{
+      text:item.className+' '+item.subject+' 부족 시수와 보강 가능한 교시를 알려 줘.',automatic:true,
+    })
+    focusAssistant(n=>n+1)
+  }
+  useEffect(()=>{
+    if(props.advisorRequested&&!locked){
+      openAI()
+      props.onAdvisorOpened?.()
+    }
+  },[props.advisorRequested,locked])
+  useEffect(()=>{
+    if(!focusTicket)return
+    const panel=assistantRef.current
+    panel?.querySelector('textarea')?.focus({preventScroll:true})
+    panel?.scrollIntoView({block:'nearest'})
+  },[focusTicket])
   const lock=useRef(props.onNavigationLockChange)
   lock.current=props.onNavigationLockChange
   useEffect(()=>{lock.current?.(locked);return ()=>{if(locked)lock.current?.(false)}},[locked])
@@ -162,7 +192,7 @@ function HoursBoard(props:Loaded) {
     {locked&&<small role="status">{aiLock?'시수 분석 요청을 확인하고 있습니다…':'변경 요청을 확인하고 있습니다…'}</small>}
     <div ref={node=>{node?.toggleAttribute('inert',locked)}} className="ha-body">
     <header className="hr-line"><div><h2>{year}학년도 학급 시수</h2>
-      <small>나이스 편성 기준 · {groups.length}학급{known>0?' · 목표 '+known+'건 기준':''}{custom?' · 내 설정':''}</small></div>
+      <small>나이스 · {groups.length}학급 · {coverageEnd}까지{custom?' · 내 설정':''}</small></div>
       <div className="hr-controls">
         {hasCustom&&<button type="button" aria-pressed={custom} onClick={()=>setCustom(!custom)}>{custom?'학교 기준으로 복귀':'내 설정으로 비교'}</button>}
         <button type="button" onClick={()=>download(year+(custom?'_개인검토':'')+'_학급별시수',[
@@ -174,12 +204,12 @@ function HoursBoard(props:Loaded) {
           })
         ])}>시수 CSV</button>
         <button type="button" onClick={()=>setup()}>연간 목표 설정</button>
-        {(page==='summary'||page==='makeup')&&<button type="button" className="hr-primary" aria-expanded={assist} onClick={()=>showAssist(!assist)}>시수 도우미</button>}
+        <button type="button" aria-expanded={assist&&!paid} onClick={()=>{selectPaid(false);showAssist(!assist||paid)}}>빠른 계산</button>
       </div>
     </header>
-    {approvals.applied>0&&<small>승인된 과목 변경 {approvals.applied}건을 시수에 반영했습니다. 주간표와 나이스 대조는 원본을 유지합니다.</small>}
+    {approvals.applied>0&&<small>시수에 승인 {approvals.applied}건 반영 · 주간표와 대조는 원본 기준</small>}
     {!props.current?<small role="status">최신 시수 확인 전까지 자동 배정과 승인 요청을 보류합니다.</small>:!allowPlan&&<div className="hr-line"><small role="status">{approvals.busy?'승인 내역 확인 중…':referenceOnly?
-      '보강 승인에는 승인 담당자 2명이 필요합니다. 지금은 나이스 원본 기준으로 기본표 참고안만 볼 수 있습니다.':approvals.failed?
+      '보강 참고안만 가능 · 승인 담당자 2명 필요':approvals.failed?
       '승인 내역을 불러오지 못했습니다. 나이스 원본만 표시합니다.':'승인 내역 중 '+approvals.conflicts+'건을 다시 확인해야 합니다. 자동 배정은 보류합니다.'}</small>
       {!approvals.busy&&<button type="button" onClick={approvals.refresh}>승인 내역 다시 확인</button>}</div>}
     {saved.error&&<p role="alert">{saved.error}</p>}
@@ -192,7 +222,7 @@ function HoursBoard(props:Loaded) {
         {totals.short?<button className="hr-link" type="button" onClick={()=>makeup()}>{totals.short}건 보강 검토 →</button>
           :<small>{known?'비교 교과 충족':'목표 입력 후 비교'}</small>}</div>
     </div>
-    <div className="hr-basis"><small>자료 {coverageEnd}까지 · 차이 = 학년 말 예상 − 목표</small>
+    <div className="hr-basis">
       <details><summary>집계 기준</summary>
         <p>{cutoff}까지의 편성 누계입니다. 실제 수업 실시 여부와 {coverageEnd} 이후 일정은 별도 확인이 필요합니다.</p>
         <p>전체 편성 {number(report.completed)} + 예정 {number(report.remaining)} = {number(report.projected)}시간. 집계 교과가 있는 지필고사 {number(exams)}시간을 포함했습니다. 자기주도학습·행사·휴업 등 {number(report.excluded)}칸은 제외했습니다.</p>
@@ -201,13 +231,13 @@ function HoursBoard(props:Loaded) {
         {rule&&<p>학교 목표 = 1학기 주당 시수 × {rule} + 2학기 주당 시수 × {rule}. 창체·스포츠는 교과별 목표에서 제외합니다.</p>}
         {curriculum&&<button type="button" className="hr-link" onClick={()=>setup()}>학교 기준과 비교</button>}
       </details></div>
-    <div className="hr-assist" hidden={!assist||page!=='summary'&&page!=='makeup'}>
-      <div className="hr-controls">
+    <div className="hr-assist" ref={assistantRef} hidden={!assist}>
+      <div className="hr-line"><div className="hr-controls">
         <button type="button" aria-pressed={!paid} onClick={()=>selectPaid(false)}>무료 계산</button>
-        <button type="button" aria-pressed={paid} onClick={()=>selectPaid(true)}>Sonnet 전용 AI</button>
-      </div>
+        <button type="button" aria-pressed={paid} onClick={()=>openAI()}>Sonnet 전용 AI</button>
+      </div><button type="button" aria-label="도우미 닫기" className="ha-close" onClick={()=>showAssist(false)}>×</button></div>
       <AdvisorPanel member={member} connection={props.connection} active={aiActive} report={report} resources={resources} plan={plan}
-        question={query} setQuestion={setQuery} allowPlan={allowPlan} referenceOnly={referenceOnly} custom={custom} onLock={setAiLock} onAccessLost={props.onAccessLost}
+        question={aiDraft.text} setQuestion={text=>setAiDraft({text,automatic:false})} allowPlan={allowPlan} referenceOnly={referenceOnly} custom={custom} onLock={setAiLock} onAccessLost={props.onAccessLost}
         onDraft={o=>{setAuto(o);showAssist(false);makeup()}}/>
       {assist&&!paid&&<>
       <form onSubmit={e=>{e.preventDefault();ask(query.trim())}}>
@@ -222,7 +252,7 @@ function HoursBoard(props:Loaded) {
     </div>
     <nav ref={tabs} className="hr-controls hr-nav" aria-label="시수 보기">{pages.map(([id,label])=>
       <button type="button" key={id} aria-pressed={page===id} onClick={()=>show(id)}>{label}{id==='makeup'&&plan.length>0?' ('+plan.length+')':''}</button>)}</nav>
-    {page==='summary'&&<HourGrid curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
+    {page==='summary'&&<HourGrid onAskAI={openAI} curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
       onEdit={setup} onOpenExchange={onOpenExchange} onCompare={compare} onMakeup={makeup} onWeek={week}/>}
     {page==='week'&&<ClassWeek register={register} day={day} group={group} classes={groups} onDate={pickDay}
       onGroup={pickGroup} onCompare={compare} today={date} initialSubject={course} onInspect={inspect}/>}
@@ -230,7 +260,7 @@ function HoursBoard(props:Loaded) {
       onOpenExchange={onOpenExchange} initialGroup={compareGroup} initialPeriod={period} onWeek={week} onAccessLost={props.onAccessLost}/>}
     {page==='makeup'&&<AutoProposal resources={resources} report={report} plan={plan} onChange={setPlan}
       allow={allowPlan} referenceOnly={referenceOnly} options={auto} onOptions={setAuto}/>}
-    {page==='makeup'&&<MakeupDesk resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
+    {page==='makeup'&&<MakeupDesk onAskAI={openAI} resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}
     </div>
     {page==='makeup'&&plan.length>0&&<>
