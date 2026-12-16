@@ -4,7 +4,7 @@ import type { InterventionInput, InterventionCommand, InterventionPreview, Inter
 import { INTERVENTIONS_LIMITS } from './interventions-contracts'
 import limits from './operations-api-limits.json'
 
-export const interventionLabels = { substitute: '대강', cancel: '휴강', makeup: '보강', reopen: '휴업 취소' } as const
+export const interventionLabels = { substitute: '대강', cancel: '휴강', makeup: '보강', reopen: '휴업 취소', replace_course:'교과 보강' } as const
 export const interventionActionLabels: Record<RequestAction, string> = { accept: '수락', reject: '반려', withdraw: '철회', approve: '최종 승인', rejectApproval: '승인 반려' }
 export const interventionStateLabels: Record<RequestState, string> = { awaiting_consent: '교사 동의 대기', awaiting_approval: '담당자 승인 대기', applied: '반영 완료', rejected: '반려', withdrawn: '철회', expired: '기한 만료', stale: '수업 변경으로 재확인 필요' }
 function fail(): never { throw new ServiceError('INVALID_RESPONSE') }
@@ -93,7 +93,18 @@ export function interventionInput(raw: unknown): InterventionInput {
   return validateLocalInput(() => {
     if (!raw || typeof raw !== 'object' || !('kind' in raw)) fail()
     const value = raw as Record<string, unknown>
-    const kind = choice(value.kind, ['substitute', 'cancel', 'makeup', 'reopen'])
+    const kind = choice(value.kind, ['substitute', 'cancel', 'makeup', 'reopen', 'replace_course'])
+    if (kind === 'replace_course') {
+      exact(value,['kind','lessonId','expectedVersion','reason','courseId','teacherId','roomIds','pick'])
+      exact(value.pick,['className','date','period','from','to'])
+      const { className, date, period, from, to }=value.pick
+      const rooms=unique(rows(value.roomIds,limits.namesPerLesson).map(identifier))
+      if (!rooms.length || !same(rooms,[...rooms].sort()) || typeof className!=='string' ||
+          !/^[1-9]\d?-[1-9]\d?$/.test(className) || version(period)>20 || from===to) fail()
+      return {kind,lessonId:identifier(value.lessonId),expectedVersion:version(value.expectedVersion),
+        reason:text(value.reason,limits.reason,true),courseId:identifier(value.courseId),teacherId:identifier(value.teacherId),
+        roomIds:rooms,pick:{className,date:isoDate(date),period:version(period),from:text(from,100,true),to:text(to,100,true)}}
+    }
     if (kind === 'reopen') { exact(value, ['kind', 'schoolDayChangeId', 'reason']); return { kind, schoolDayChangeId: identifier(value.schoolDayChangeId), reason: text(value.reason, limits.reason, true) } }
     exact(value, ['kind', 'lessonId', 'expectedVersion', 'reason', ...(kind === 'substitute' ? ['substituteTeacherId'] : kind === 'makeup' ? ['target'] : [])])
     const base = { lessonId: identifier(value.lessonId), expectedVersion: version(value.expectedVersion), reason: text(value.reason, limits.reason, true) }
@@ -118,7 +129,7 @@ function checkMeaning(input: InterventionInput, list: OperationLessonChange[], s
   if (!list.length) return
   if (input.kind !== 'reopen' && list.length !== 1) fail()
   for (const { before, after } of list) {
-    if (before && !same(lessonIdentity(before), lessonIdentity(after))) fail()
+    if (before && input.kind !== 'replace_course' && !same(lessonIdentity(before), lessonIdentity(after))) fail()
     if (input.kind === 'makeup') {
       if (before || after.id === input.lessonId || after.state !== 'scheduled' || !same(after.time, input.target)) fail()
       const original = source?.lessons.find(row => row.id === input.lessonId)
@@ -127,6 +138,11 @@ function checkMeaning(input: InterventionInput, list: OperationLessonChange[], s
       if (!before) fail()
       if (input.kind !== 'reopen' && (before.id !== input.lessonId || before.version !== input.expectedVersion)) fail()
       if (!same(before.time, after.time)) fail()
+      if (input.kind === 'replace_course') {
+        if (before.state!=='scheduled'||after.state!=='scheduled'||before.groupNames.length!==1||
+            !same(before.groupNames,after.groupNames)||after.label===before.label||
+            after.teachers.length!==1||after.teachers[0].id!==input.teacherId||after.roomNames.length!==input.roomIds.length) fail()
+      }
       if (input.kind === 'substitute' && (before.state !== 'scheduled' || after.state !== 'scheduled' || after.teachers.length !== 1 || after.teachers[0].id !== input.substituteTeacherId || same(before.teachers, after.teachers))) fail()
       if (input.kind === 'cancel' && (before.state !== 'scheduled' || after.state !== 'cancelled' || !same(before.teachers, after.teachers))) fail()
       if (input.kind === 'reopen' && (before.state !== 'cancelled' || after.state !== 'scheduled' || !same(before.teachers, after.teachers))) fail()
