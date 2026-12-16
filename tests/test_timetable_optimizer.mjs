@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict'
+import { loadBrowserModule } from './helpers/load-browser-module.mjs'
+
+const { computeHours, optimizeMakeup, simulateMakeup, createAvailability } = await loadBrowserModule(`
+  export * from '../apps/workhub/src/timetable/studio/analysis'
+  export * from '../apps/workhub/src/timetable/studio/optimizer'
+  export * from '../apps/workhub/src/timetable/studio/makeup-plan'
+  export * from '../apps/workhub/src/timetable/studio/availability'
+`)
+
+const dates = ['2026-12-16', '2026-12-17', '2026-12-18']
+const [today, tomorrow, later] = dates
+const row = (date, c = '1-1', p = 1, s = '과학') => [date,2,c,p,s,s,'수업·활동']
+const goals = (c, values) => Object.entries(values).map(([subject, hours]) => ({ className:c, subject, hours }))
+const make = (rows, targets) => computeHours(rows, targets, '2026-12-15', today)
+const possible = { status:'available', teacherStatus:'available', roomStatus:'available', reason:'', teacher:'공강', room:'사용 가능' }
+const free = () => possible
+const clash = { ...possible, status:'conflict', teacherStatus:'conflict', reason:'교사 시간 충돌' }
+const unknown = { ...possible, status:'unknown', roomStatus:'unknown', reason:'교실 미확인' }
+const original = {className:'1-1', date:today, period:1, from:'과학', to:'수학'}
+const base = make(dates.map(d => row(d)), goals('1-1',{수학:2, 음악:1, 과학:0}))
+let count = 0
+function check(title, test) {
+  test()
+  count++
+  console.log('  ✓ '+title)
+}
+
+check('일찍 배정한 과목도 다시 옮겨 담당 교사의 공강이 하루뿐인 과목까지 채운다', () => {
+  const review = p => p.to === '음악' && p.date !== today ? clash : free()
+  const before = structuredClone(base)
+  const result = optimizeMakeup(base, [], review)
+  assert.equal(result.deficit,3)
+  assert.equal(result.remaining,0)
+  assert.deepEqual(result.unresolved,[])
+  assert.deepEqual(result.added.filter(p => p.to==='음악'), [{...original, to:'음악'}])
+  assert.deepEqual(base, before)
+  assert.deepEqual(result, optimizeMakeup(base, [], review))
+})
+
+check('세 교시와 두 부족 과목의 공강 조합 64가지를 전수 해와 비교한다', () => {
+  for (let mask = 0; mask < 64; mask++) {
+    const allowed = (i,to) => mask & (1 << (i + (to === '수학' ? 0 : 3)))
+    const review = p => allowed(dates.indexOf(p.date),p.to) ? free() : clash
+    const result = optimizeMakeup(base, [], review)
+    let best = 0
+    for (let code=0; code<27; code++) {
+      const selection = dates.map((_,i) => ['','수학','음악'][Math.floor(code/3**i)%3])
+      if (selection.some((s,i) => s && !allowed(i,s)) ||
+        selection.filter(s=>s==='수학').length>2 || selection.filter(s=>s==='음악').length>1) continue
+      best = Math.max(best,selection.filter(Boolean).length)
+    }
+    assert.equal(result.added.length,best,'공강 조합 '+mask)
+    assert.equal(simulateMakeup(base,result.plan,review).errors.size,0)
+    assert.equal(result.unresolved.reduce((sum,n)=>sum+n.hours,0),result.remaining)
+  }
+})
+
+check('초과분 한도와 일별 분산을 지키며 부족한 시수가 더 큰 과목을 우선한다', () => {
+  const report = make([row(today),row(today,'1-1',2),row(tomorrow),row(later),row(later,'1-1',2,'수학')],
+    goals('1-1',{수학:6, 도덕:1, 과학:2}))
+  const first = optimizeMakeup(report,[],free,{limit:1})
+  assert.deepEqual(first.added,[original])
+  const result = optimizeMakeup(report,[],free)
+  assert.equal(result.added.length,2)
+  assert.deepEqual(result.plan.map(p => p.date),[today,tomorrow])
+  assert.ok(result.plan.every(p=>p.to==='수학'))
+  assert.equal(result.remaining,4)
+  assert.equal(result.unresolved.length,2)
+})
+
+check('기간 양끝·제외 날짜·교시·대상 학급·과목과 추가 시수만 적용하고 수동 선택을 보존한다', () => {
+  const report = make([row(today),row(tomorrow),row(later),row(later,'1-1',2),row(later,'1-2')],
+    [...goals('1-1',{수학:5, 음악:4, 과학:0}),...goals('1-2',{수학:1,과학:0})])
+  const plan = [original], before = structuredClone(plan)
+  const result = optimizeMakeup(report,plan,free,{ className:'1-1', subject:'음악', fromDate:tomorrow,
+    untilDate:later, excludeDates:[tomorrow], excludePeriods:[1], limit:1 })
+  assert.deepEqual(result.plan,[original,{...original,to:'음악',date:later,period:2}])
+  assert.deepEqual(plan,before)
+  assert.equal(result.remaining,8)
+  assert.equal(result.unresolved.length,1)
+  assert.equal(result.unresolved[0].subject,'음악')
+  assert.deepEqual(optimizeMakeup(report,plan,free,{fromDate:tomorrow,untilDate:tomorrow}).added.map(p=>p.date),[tomorrow])
+  assert.equal(optimizeMakeup(report,plan,free,{limit:0}).added.length,0)
+})
+
+check('잘못된 조건·중복·수동안 충돌·조회 실패 시 정보를 무시한 임의 배정을 하지 않는다', () => {
+  for (const options of [{fromDate:'2026-02-29'}, {fromDate:tomorrow, untilDate:today}, {limit:-1}, {limit:2.1},
+    {excludeDates:['잘못된 날짜']}, {excludePeriods:[0]}, {excludePeriods:[1.5]}]) {
+    assert.ok(optimizeMakeup(base,[],free,options).blocked)
+  }
+  for (const [plan,review] of [[[original,original],free], [[original],()=>unknown], [[original],()=>clash],
+    [[],undefined], [[],()=>{throw Error()}]]) {
+    const result = optimizeMakeup(base,plan,review)
+    assert.ok(result.blocked)
+    assert.deepEqual(result.plan,plan)
+    assert.deepEqual(result.added,[])
+  }
+})
+
+check('교실 미확인·시작한 수업·학급 미확인인 교시를 추천에서 빼고 사유를 남긴다', () => {
+  const result = optimizeMakeup(base, [], p => p.date===today ? unknown : clash)
+  assert.equal(result.added.length,0)
+  assert.equal(result.unresolved.length,2)
+  assert.match(result.unresolved[0].reason,/교실 미확인/)
+  assert.match(result.unresolved[0].reason,/교사 시간 충돌/)
+  assert.equal(optimizeMakeup(base, [], ()=>({...possible, roomStatus:'unknown'})).added.length,0)
+  assert.equal(optimizeMakeup(base, [], ()=>({...possible, teacherStatus:'unknown'})).added.length,0)
+})
+
+check('다른 학급의 초과 시수와 과거·주말·행사·목표 미설정 교시를 대체에 쓰지 않는다', () => {
+  const report = make([row('2026-12-15'),row('2026-12-19'),row(today,'1-2'),row(today,'1-1',2,'동아리'),
+    [today,2,'1-1',1,'축제','','행사']], [...goals('1-1',{수학:3,과학:0}),...goals('1-2',{과학:0})])
+  const result = optimizeMakeup(report, [], free)
+  assert.deepEqual(result.added,[])
+  assert.match(result.unresolved[0].reason,/초과 교시/)
+})
+
+check('2학년 수학에서 금요일과 1교시를 제외하고 다른 학년·과목으로 확대하지 않는다', () => {
+  const groups = ['1-1','2-1','2-2','3-1']
+  const report = make(groups.flatMap(c => [row(today,c,1),row(tomorrow,c,2),row(later,c,3)]),
+    groups.flatMap(c => goals(c,{수학:2,미술:3,과학:0})))
+  const result = optimizeMakeup(report,[],free,{grade:2, subject:'수학', excludeWeekdays:[5], excludePeriods:[1]})
+  assert.deepEqual(result.added,['2-1','2-2'].map(className=>({...original, className, period:2, date:tomorrow})))
+  assert.equal(result.unresolved.length,2)
+  assert.equal(result.remaining,18)
+  for (const o of [{grade:2,className:'2-1'},{grade:-1},{grade:2.4},{excludeWeekdays:[0]},{excludeWeekdays:[6]}]) {
+    assert.ok(optimizeMakeup(report,[],free,o).blocked)
+  }
+})
+
+check('교사가 동시에 두 반을 맡게 되면 먼저 고른 반까지 다른 날로 옮겨 두 반을 모두 채운다', () => {
+  const report = make([row(today), row(tomorrow), row(today,'1-2')], ['1-1','1-2'].flatMap(c=>goals(c,{과학:0,수학:1})))
+  const teacher = (p, peers) => [...peers].some(other=>other.date===p.date) ? clash : free()
+  const result = optimizeMakeup(report, [], teacher)
+  assert.deepEqual(result.plan, [{...original,date:tomorrow},{...original,className:'1-2'}])
+  assert.equal(result.remaining,0)
+  const manual = optimizeMakeup(report, [original], teacher)
+  assert.deepEqual(manual.plan,[original])
+  assert.equal(manual.remaining,1)
+  const asymmetric = (p,peers) => p.className==='1-1' ? teacher(p,peers) : free()
+  assert.deepEqual(optimizeMakeup(report,[],asymmetric).plan,result.plan)
+})
+
+// 실제 판정기로 세 학급의 같은 시간 수업과 실습실 2학급 한도, 수업 고정을 함께 대조한다.
+function sharedRoom() {
+  const named = id => ({id, name:id})
+  const groups = ['1-1','1-2','1-3']
+  const report = make(groups.map(c=>row(today,c)),groups.flatMap(c=>goals(c,{과학:0,수학:1})))
+  const lessonSlot = {id:'s',day:3,period:1,start:540,end:585}
+  const plan = {
+    termId:'term', from:'2026-09-01', until:'2027-01-01',
+    teachers:[], classes:[], courses:[], lessons:[], slots:[lessonSlot, {...lessonSlot,id:'t',day:4}],
+  }
+  const basis = {
+    termId:'term', unsupportedFeatures:[], unavailable:[], fixed:[],
+    resources:[{id:'room',kind:'room',capacity:2}], lessons:[],
+    slots:plan.slots.map(s=>({id:s.id,day:s.day,periods:1,startMinute:s.start,endMinute:s.end})),
+  }
+  const day = {
+    roster:{date:today, available:true, timeZone:'Asia/Seoul',plans:[plan]},
+    members:new Map(), basis, complete:true, lessons:[], references:[], asOf:'2026-12-15T23:00:00.000Z',
+  }
+  for (const c of groups) {
+    const group = 'group'+c, teacher = '교사'+c
+    plan.classes.push({id:c,officialId:group,grade:1,number:Number(c.slice(2))})
+    basis.resources.push({id:group,kind:'class',capacity:1},{id:c,kind:'room',capacity:1})
+    day.lessons.push({id:c,version:1, label:'과학', state:'scheduled',teachers:[named(teacher+'s')],
+      time:{startsAt:today+'T00:00:00.000Z',endsAt:today+'T00:45:00.000Z'}})
+    day.references.push({lessonId:c,version:1,groups:[named(group)],rooms:[named(c)]})
+    for (const [slotId,subject] of [['s','과학'],['t','수학']]) {
+      const id = c+slotId, member = teacher+slotId
+      day.members.set(id,member)
+      plan.teachers.push({id,kind:'person'})
+      plan.courses.push({id,classId:c,name:subject,subject,teacherId:id})
+      plan.lessons.push({courseId:id,slotId})
+      basis.resources.push({id:member,kind:'teacher',capacity:1})
+      basis.lessons.push({id,courseId:id,label:subject,periods:1,resourceIds:[group,member,slotId==='s'?c:'room'],allowedSlotIds:['s','t']})
+    }
+  }
+  const run = () => optimizeMakeup(report, [], createAvailability(new Map([[today,day]])))
+  return {run,day,basis}
+}
+check('실제 자원 판정기로 교실 정원과 수업 고정·교사 불가·이미 시작한 교시를 차단한다', () => {
+  const {day,basis,run} = sharedRoom()
+  const first = run()
+  assert.equal(first.added.length,2)
+  assert.equal(first.remaining,1)
+  basis.resources[0].capacity = 3
+  assert.equal(run().added.length,3)
+  basis.fixed.push({lessonId:'1-1s',slotId:'s'})
+  basis.unavailable.push({resourceId:'교사1-2t',day:3,startMinute:540,endMinute:585})
+  assert.deepEqual(run().added,[{...original,className:'1-3'}])
+  day.asOf = day.lessons[0].time.startsAt
+  assert.deepEqual(run().added,[])
+  day.asOf = '2026-12-15T23:00:00.000Z'
+  day.complete = false
+  assert.deepEqual(run().added,[])
+})
+check('9학급이 공강 교시를 공유해도 반별 초과분 총 144시간을 모두 분산하고 18시간을 미해결로 남긴다',()=>{
+  const groups=Array.from({length:9},(_,i)=>[1+Math.floor(i/3),1+i%3].join('-'))
+  // 학급당 94시간 중 78시간은 원과목 목표다. 나머지 16시간만 다른 여섯 과목에 나눌 수 있다.
+  const targets=groups.flatMap(className=>Array.from({length:12},(_,i)=>({className,subject:'S'+i,hours:i<6?13:3})))
+  const rows=groups.flatMap(c=>Array.from({length:94},(_,i)=>{
+    const day=new Date(Date.parse(today)+86400000*Math.floor(i/7)).toISOString().slice(0,10)
+    return row(day,c,1+i%7,'S'+i%6)
+  }))
+  const report=make(rows,targets)
+  // 같은 과목은 한 교사가 아홉 반 모두 담당한다.
+  const review=(p,peers)=>[...peers].some(q=>q.date===p.date&&q.period===p.period&&q.to===p.to)?clash:free()
+  const result=optimizeMakeup(report,[],review)
+  assert.equal(result.deficit,162)
+  assert.equal(result.added.length,144)
+  assert.equal(result.remaining,18)
+  assert.equal(result.unresolved.reduce((sum,i)=>sum+i.hours,0),18)
+  for(const group of groups) assert.equal(result.plan.filter(p=>p.className===group).length,16)
+  assert.equal(new Set(result.plan.map(p=>[p.date,p.period,p.to].join('/'))).size,144)
+  assert.equal(new Set(result.plan.map(p=>[p.className,p.date,p.to].join('/'))).size,144)
+  const state=simulateMakeup(report,result.plan,review)
+  assert.equal(state.errors.size,0)
+  assert.ok(state.changes.every(i=>i.before>i.target?i.after===i.target:i.after<=i.target))
+})
+console.log('보강 최적화 '+count+'건 전부 통과')

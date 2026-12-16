@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { createAvailability, computeHours, simulateMakeup, makeupRows } = await loadBrowserModule(`
+const { createAvailability, computeHours, simulateMakeup, makeupRows, replacementInput } = await loadBrowserModule(`
   export * from '../apps/workhub/src/timetable/studio/availability'
   export * from '../apps/workhub/src/timetable/studio/analysis'
   export * from '../apps/workhub/src/timetable/studio/makeup-plan'
@@ -52,6 +52,20 @@ function sample() {
     addLesson(day, 'op' + n, group, 'm' + donor, ['room' + n])
   }
   return day
+}
+{
+  const day = sample()
+  const proposal = replacementInput(day, pick)
+  assert.deepEqual(proposal, {
+    kind: 'replace_course', lessonId: 'op1', expectedVersion: 1, courseId: 'courseb',
+    teacherId: 'mb', roomIds: ['room'], pick,
+    reason: '교과 시수 보강 · 1-1 2026-12-16 1교시 과학 → 도덕',
+  })
+  assert.equal(replacementInput(day, { ...pick, date: '2026-12-17' }), undefined)
+  assert.equal(replacementInput({ ...day, complete: false }, pick), undefined)
+  addLesson(day, 'other', 'else', 'mx', ['room'])
+  assert.equal(replacementInput(day, pick), undefined)
+  console.log('  ✓ 승인 요청은 실제 한 교시·담당·교실만 전달하고 불완전·불일치·중복 상태 제외')
 }
 const lookup = day => createAvailability(new Map([[date, day]]))
 const result = day => lookup(day)(pick, [])

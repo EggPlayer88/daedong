@@ -1,6 +1,7 @@
 import type { MakeupPick } from './makeup-plan'
 import type { AvailabilityDay, AvailabilitySource } from './availability-source'
 import type { ClassRow, Course } from '../../teacher-roster/contracts'
+import type { CourseReplacement } from '../interventions-contracts'
 
 type Status = 'available' | 'conflict' | 'unknown'
 export type Availability = {
@@ -177,6 +178,20 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
 
 type Resolution = ReturnType<typeof resolve>
 type Resolved = Exclude<Resolution, Availability>
+
+// 교과 보강 요청에는 운영표·기본표에서 다시 대조한 ID만 넣는다. 이 정보는 모델에 보내지 않는다.
+export function replacementInput(day: AvailabilityDay, pick: MakeupPick): CourseReplacement | undefined {
+  if (day.roster.date!==pick.date || !day.complete || !day.roster.available) return
+  const item=resolve(pick,day,datedLessons(day))
+  if ('status' in item || !item.member || !item.source || item.source.lesson.teachers.length!==1 ||
+      !item.rooms.length || assess(item,[],false).status!=='available') return
+  const lesson=item.source.lesson
+  return {
+    kind:'replace_course', lessonId:lesson.id, expectedVersion:lesson.version, pick:{...pick},
+    courseId:item.target.id, teacherId:item.member, roomIds:item.rooms.map(r=>r.id).sort(),
+    reason:`교과 시수 보강 · ${pick.className} ${pick.date} ${pick.period}교시 ${pick.from} → ${pick.to}`,
+  }
+}
 
 function assess(item: Resolved, peers: Resolved[], uncertain: boolean): Availability {
   const { slot, target, member, source, rooms, capacityKnown, sameTeacher } = item
