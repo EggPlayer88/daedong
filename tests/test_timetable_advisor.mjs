@@ -31,6 +31,12 @@ assert.equal(input.question,'수학 시수는?')
 assert.deepEqual(input.snapshot.previous,[['다음 질문','확인'],['마지막 질문','확인']])
 assert.equal(input.snapshot.preview.ready,false)
 assert.deepEqual(input.snapshot.rows,[['1-1','수학',105,117,119,117]])
+const example={date:'2026-12-17',period:2,className:'1-1',from:'과학',to:'수학',teacherId:'private'}
+const solution={added:[],blocked:'',remaining:2}
+const packet=preview=>buildQuestion(report,[],preview,false,'수학이 부족해',[],[example]).snapshot.preview
+assert.deepEqual(packet(solution),{added:0,remaining:2,ready:true,slots:[],weeklySamples:[['1-1','2026-12-17',2,'과학','수학']]})
+assert.deepEqual(packet({...solution,added:[example]}).weeklySamples,[])
+assert.deepEqual(packet(null).weeklySamples,[])
 console.log('  ✓ 합계·최근 두 대화만 보내고 자원 미확인을 배정 가능으로 표시하지 않는다')
 
 const member={id:'m',userId:'u',schoolId:'school',name:'시험',role:'school_admin',active:true,validFrom:'2026-03-01',

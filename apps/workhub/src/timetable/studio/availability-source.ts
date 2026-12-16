@@ -24,6 +24,7 @@ export type AvailabilityDay = {
   references?: OperationReferenceView['lessons']
   asOf?: string
   complete: boolean
+  weeklyOnly?: boolean
 }
 export type AvailabilitySource = ReadonlyMap<string, AvailabilityDay>
 
@@ -76,12 +77,17 @@ function attachOperations(days: Map<string, AvailabilityDay>, dates: string[], v
     day.asOf = view.asOf
     day.references = []
     day.complete = day.roster.timeZone === view.timeZone && view.publications.some(p => covers(date, p))
+    // 공개 기간에 포함된 빈 날은 휴업일일 수 있다. 정상 조회된 미공개 날짜만 기본표 참고에 사용한다.
+    day.weeklyOnly = day.roster.timeZone === view.timeZone && !day.complete
   }
   for (const lesson of view.lessons) {
     const start = timetableLocalDate(lesson.time.startsAt, view.timeZone)
     const end = timetableLocalDate(new Date(Date.parse(lesson.time.endsAt) - 1).toISOString(), view.timeZone)
     if (start !== end) {
-      for (const date of dates) if (start <= date && date <= end) days.get(date)!.complete = false
+      for (const date of dates) if (start <= date && date <= end) {
+        days.get(date)!.complete = false
+        days.get(date)!.weeklyOnly = false
+      }
       continue
     }
     if (!batch.has(start)) continue
@@ -89,7 +95,11 @@ function attachOperations(days: Map<string, AvailabilityDay>, dates: string[], v
     day.lessons.push(lesson)
     day.references!.push(references.get(lesson.id)!)
   }
-  for (const date of dates) if (!days.get(date)!.lessons.length) days.get(date)!.complete = false
+  for (const date of dates) {
+    const day=days.get(date)!
+    if (!day.lessons.length) day.complete=false
+    day.weeklyOnly=!!day.weeklyOnly&&!day.lessons.length&&!day.references?.length
+  }
 }
 
 export async function loadAvailability(

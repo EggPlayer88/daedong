@@ -251,4 +251,62 @@ check('공개 판 식별이 안 되는 고정·수업 불가 조건은 추천을
   day.draftConditions.fixed[0].slotId='t'
   assert.equal(result(day).status,'available')
 })
+function emptyOperations(day) {
+  return { ...day, complete:false, weeklyOnly:true, lessons:[], references:[], asOf:'2026-12-15T12:00:00.000Z' }
+}
+check('기본표 참고 판정은 완전 조회된 빈 날에만 가능하며 운영 배정·승인 판정을 바꾸지 않는다', day => {
+  const empty = emptyOperations(day)
+  const check = lookup(empty)
+  assert.equal(check.weekly(pick, []), true)
+  assert.equal(check(pick, []).status, 'unknown')
+  assert.equal(replacementInput(empty, pick), undefined)
+  for (const invalid of [day, {...empty,weeklyOnly:false}, {...empty,weeklyOnly:undefined},
+    {...empty,asOf:'2026-12-15T15:00:00.000Z'}, {...empty,asOf:undefined},
+    {...empty,lessons:day.lessons.slice(0,1)}, {...empty,references:day.references.slice(0,1)},
+    {...empty,references:undefined}, {...empty,lessons:[{...day.lessons[0],state:'cancelled'}]}]) {
+    assert.equal(lookup(invalid).weekly(pick,[]),false)
+  }
+  for (const candidate of [{...pick,period:2}, {...pick,from:'국어'}, {...pick,className:'1-9'}]) {
+    assert.equal(check.weekly(candidate, []), false)
+  }
+})
+check('기본표는 담당 교사 한 명과 공강을 확인한다. 운영 소속이 없어도 교사 명부로 대조한다', day => {
+  const empty = {...emptyOperations(day),basis:null,members:new Map()}
+  assert.equal(lookup(empty).weekly(pick, []),true)
+  for (const change of [
+    p => p.teachers[1].kind='vacancy',
+    p => p.courses.push({...p.courses[1],id:'duplicate',teacherId:'c'}),
+    p => p.courses[2].teacherId='b',
+    p => p.slots[1].day=3,
+    p => {p.slots[1].day=3;p.slots[1].start=600;p.slots[1].end=645;p.slots[1].period=2},
+  ]) {
+    const changed=structuredClone(empty)
+    change(changed.roster.plans[0])
+    assert.equal(lookup(changed).weekly(pick, []),false,String(change))
+  }
+  empty.roster.plans[0].courses[3].teacherId='b'
+  assert.equal(lookup(empty).weekly(otherPick, []),true)
+  assert.equal(lookup(empty).weekly(otherPick, [pick]),false)
+})
+check('기본표 참고안도 교실 동시 정원·정규 배정·고정 수업·교사·교실 불가 조건을 넘지 않는다', day => {
+  const empty=emptyOperations(day)
+  assert.equal(lookup(empty).weekly(otherPick, [pick]),false)
+  empty.basis.resources[0].capacity=2
+  assert.equal(lookup(empty).weekly(otherPick, [pick]),true)
+  empty.basis.resources[0].capacity=1
+  for (const change of [
+    d=>d.basis.lessons[2].resourceIds[2]='room',
+    d=>d.basis.lessons[1].allowedSlotIds=['t'],
+    d=>d.basis.fixed.push({slotId:'s',lessonId:'lessoncoursea'}),
+    d=>d.draftConditions={fixed:[{slotId:'s',lessonId:'lessoncoursea'}],unavailable:[]},
+    ...['mb','room','official1'].flatMap(resourceId=>{
+      const item={day:3,startMinute:539,endMinute:541,resourceId}
+      return [d=>d.basis.unavailable.push(item),d=>d.draftConditions={fixed:[],unavailable:[item]}]
+    }),
+  ]) {
+    const changed=structuredClone(empty)
+    change(changed)
+    assert.equal(lookup(changed).weekly(pick, []),false,String(change))
+  }
+})
 console.log('보강 교사·교실 대조 ' + count + '건 전부 통과')

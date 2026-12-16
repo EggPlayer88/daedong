@@ -17,7 +17,7 @@ BUDGET={'schoolId':SCHOOL,'memberId':MEMBER,'month':'2026-12','usedMicroUsd':100
 REQ={'action':'hoursAsk','memberId':MEMBER,'requestKey':KEY,'question':'금요일 빼고 보강안이 필요해',
      'snapshot':{'today':'2026-12-16','cutoff':'2026-12-15','coverageEnd':'2027-01-06','custom':False,
       'rows':[['1-1','수학',105,117,119,117],['1-1','과학',95,104,102,104]],
-      'preview':{'ready':True,'added':1,'remaining':1,'slots':[['1-1','2026-12-17',2,'과학','수학']]},'previous':[]}}
+      'preview':{'ready':True,'added':1,'remaining':1,'slots':[['1-1','2026-12-17',2,'과학','수학']],'weeklySamples':[]},'previous':[]}}
 ANSWER={'answer':'수학은 2시간 부족합니다.','propose':True,'className':'1-1','grade':0,'subject':'수학',
         'fromDate':'','untilDate':'','limit':2,'excludeDates':[],'excludePeriods':[1],'excludeWeekdays':[5]}
 def wrap(data):
@@ -88,6 +88,13 @@ s=Stub()
 v=s.run({'action':'hoursBudget','memberId':MEMBER})
 assert v['limitMicroUsd']==5000000 and not s.generated
 print('  ✓ 예산은 닫힌 응답 형식으로 조회하며 유료 호출이 없다')
+weekly=copy.deepcopy(REQ)
+preview=weekly['snapshot']['preview']
+preview.update(weeklySamples=preview['slots'],slots=[],remaining=2,added=0)
+assert hours.normalize(weekly)[1]['preview']['weeklySamples'][0][2]==2
+for bad in ({'added':1},{'ready':False},{'weeklySamples':[['1-1','2026-12-16',2,'과학','수학']]}):
+    blocked(Stub(),{**weekly,'snapshot':{**weekly['snapshot'],'preview':{**preview,**bad}}},'INVALID_INPUT')
+print('  ✓ 운영 수업이 없는 날의 기본표 참고 예시는 내일부터만 허용하고 실제 배정과 섞지 않는다')
 s.lost=True
 assert s.run()['state']=='pending'
 v=s.run({**REQ,'action':'hoursRecover'})

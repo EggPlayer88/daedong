@@ -4,7 +4,7 @@ import type { HoursReport } from './analysis'
 import type { MakeupPick } from './makeup-plan'
 import { advisorService, buildQuestion, model, parseOptions, reservation, krwPerUsd, Rejected, type AdvisorBudget,
   type HoursAccess, type HoursQuestion, type Turn } from './advisor'
-import { optimizeMakeup, type OptimizerOptions } from './optimizer'
+import { optimizeMakeup, simulateWeekly, type OptimizerOptions } from './optimizer'
 import type { ResourceReview } from './useAvailability'
 
 type Props = HoursAccess & {
@@ -53,7 +53,9 @@ export function AdvisorPanel(props:Props){
       if(!input){
         const solution=props.allowPlan && resources && !resources.busy && !resources.failed?
           optimizeMakeup(report,plan,resources.check):null
-        input=buildQuestion(report,plan,solution,custom,question,turns)
+        const weekly=resources&&solution&&!solution.blocked&&!solution.added.length&&!plan.length
+          ?simulateWeekly(report,resources.check):[]
+        input=buildQuestion(report,plan,solution,custom,question,turns,weekly)
       }
       const turn=await service.run(input,!!pending)
       if(!live.current)return

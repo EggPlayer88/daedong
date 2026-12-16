@@ -15,7 +15,9 @@ RULES = """당신은 중학교 시간표 담당자를 위한 시수 전문 분�
 rows 각 행은 [학급, 교과, 전날까지 누계, 학년말 예상, 연간 목표, 검토안 적용시 예상]이다. 목표 null과 0을 구별한다.
 학교 목표는 각 학기 주당 시수×17의 합이다. custom이면 개인 검토값이다. 학급별 교과별로 목표를 채워야 하며 다른 항목 초과와 상계하지 않는다.
 학년말 예상은 자료 종료일까지의 나이스 편성이고 실시 실적이 아니다. 휴업·행사·고사 제외 등을 추측하지 말고 미확인 사유를 표시한다.
-preview는 교사와 교실 조건까지 확인한 자동 변경안의 요약이며 slots는 [반,날짜,교시,기존 교과,보강 교과] 예시다.
+preview의 added와 slots는 교사와 교실 조건까지 확인한 자동 변경안 수와 [반,날짜,교시,기존 교과,보강 교과] 예시다.
+weeklySamples는 날짜별 운영표가 없는 날에 기본표상 담당자 공강만 확인한 별도 참고 예시다. 예시 수가 전체 건수라는 보장은 없다.
+이 예시를 배정 가능, 시수 확보 또는 교실 확인으로 표현하지 않는다. 날짜별 운영 수업과 교실 확인이 필요함을 먼저 알린다.
 검토안 반영·교사 동의·승인은 별도다. 권한이나 교사 이름을 추측하거나 실제 수업을 확정·변경했다고 답하지 않는다.
 일반 분석에는 propose=false를 쓴다. 변경안을 원할 때만 propose=true와 다음 제약을 채운다.
 className은 '1-1' 같은 한 반, grade는 학년 정수, subject는 표의 보강 교과. 학급과 학년은 둘 중 하나만 사용한다.
@@ -66,14 +68,17 @@ def snapshot(data):
             deficit+=max(0,number(target)-planned)
             remaining+=max(0,target-after)
     require(known)
-    info=exact(data['preview'],('ready','added','remaining','slots'))
+    info=exact(data['preview'],('ready','added','remaining','slots','weeklySamples'))
     require(type(info['ready']) is bool)
     number(info['added']); number(info['remaining'],600000)
-    for row in items(info['slots'],40):
+    weekly=items(info['weeklySamples'],40)
+    require(not weekly or (info['ready'] and info['added']==0))
+    for row in items(info['slots'],40)+weekly:
         require(isinstance(row,list) and len(row)==5)
         group,d,period,before,after=row
         require((group,before) in known and (group,after) in known and before!=after and
                 data['today']<=day(d)<=data['coverageEnd'] and number(period,20)>0)
+    require(all(r[1]>data['today'] for r in weekly))
     require(len(info['slots'])<=info['added'] and (info['ready'] or info['added']==0))
     for pair in items(data['previous'],2):
         require(isinstance(pair,list) and len(pair)==2)

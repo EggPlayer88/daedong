@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { computeHours, optimizeMakeup, simulateMakeup, createAvailability } = await loadBrowserModule(`
+const { computeHours, optimizeMakeup, simulateWeekly, simulateMakeup, createAvailability, replacementInput } = await loadBrowserModule(`
   export * from '../apps/workhub/src/timetable/studio/analysis'
   export * from '../apps/workhub/src/timetable/studio/optimizer'
   export * from '../apps/workhub/src/timetable/studio/makeup-plan'
@@ -179,8 +179,49 @@ function sharedRoom() {
     }
   }
   const run = () => optimizeMakeup(report, [], createAvailability(new Map([[today,day]])))
-  return {run,day,basis}
+  return {run,day,basis,report}
 }
+function preview() {
+  const {day,report}=sharedRoom()
+  const empty={...day,weeklyOnly:true,complete:false,references:[],lessons:[],asOf:'2026-12-15T12:00:00.000Z'}
+  const earlier=computeHours(report.rows,report.items.map(i=>({className:i.className,subject:i.subject,hours:i.target})),
+    '2026-12-14','2026-12-15')
+  const check=createAvailability(new Map([[today,empty]]))
+  return {empty,earlier,check,report}
+}
+check('기본표에서만 찾은 공강은 별도 예시이고 오늘·운영표·부분 조회·미확인 상태를 사용하지 않는다', () => {
+  const {empty,earlier,check,report}=preview()
+  const before=structuredClone(earlier)
+  const example=simulateWeekly(earlier,check)
+  assert.equal(example.length,2)
+  assert.equal(new Set(example.map(p=>p.className)).size,2)
+  assert.deepEqual(earlier,before)
+  assert.deepEqual(simulateWeekly(report,check),[])
+  assert.deepEqual(simulateWeekly(earlier,free),[])
+  assert.deepEqual(simulateWeekly(earlier,createAvailability(new Map())),[])
+  assert.deepEqual(simulateWeekly(earlier,createAvailability(new Map([[today,sharedRoom().day]]))),[])
+  assert.deepEqual(simulateWeekly(earlier,createAvailability(new Map([[today,{...empty,weeklyOnly:false}]]))),[])
+  assert.deepEqual(optimizeMakeup(earlier,[],check).added,[])
+  for(const candidate of example) {
+    assert.equal(check(candidate,[]).status,'unknown')
+    assert.equal(replacementInput(empty,candidate),undefined)
+    assert.ok(optimizeMakeup(earlier,[candidate],check).blocked)
+  }
+})
+check('기본표 예시도 학년·반·교과·기간·제외·목표 시수와 같은 날 중복 방지를 지킨다', () => {
+  const {earlier,check}=preview()
+  assert.deepEqual(simulateWeekly(earlier,check,{className:'1-1'}),[original])
+  assert.equal(simulateWeekly(earlier,check,{grade:1,subject:'수학',limit:1}).length,1)
+  for(const options of [{grade:2},{className:'1-2',grade:1},{subject:'국어'},{fromDate:tomorrow},
+    {untilDate:'2026-12-15'},{excludeDates:[today]},{excludeWeekdays:[3]},{excludePeriods:[1]},{limit:0}]) {
+    assert.deepEqual(simulateWeekly(earlier,check,options),[])
+  }
+  const sameDay=computeHours([row(today),row(today,'1-1',2,'수학')],goals('1-1',{수학:2,과학:0}),
+    '2026-12-14','2026-12-15')
+  assert.deepEqual(simulateWeekly(sameDay,check),[])
+  const noDonor=computeHours([row(today)],goals('1-1',{수학:1,과학:1}),'2026-12-14','2026-12-15')
+  assert.deepEqual(simulateWeekly(noDonor,check),[])
+})
 check('실제 자원 판정기로 교실 정원과 수업 고정·교사 불가·이미 시작한 교시를 차단한다', () => {
   const {day,basis,run} = sharedRoom()
   const first = run()

@@ -15,6 +15,7 @@ export type OptimizerResult = {
 }
 
 type Simulation = ReturnType<typeof simulateMakeup>
+type Fits = (pick: MakeupPick, peers: MakeupPick[]) => boolean
 type Need = { item: MakeupChange; count: number; choices: MakeupPick[]; reason: string }
 type Edge = { from: string; to: string; capacity: number; reverse: Edge }
 const available = (a?: Availability) =>
@@ -35,7 +36,7 @@ function validOptions(o: OptimizerOptions) {
 }
 
 // 지정한 기간과 제외 교시는 새로 추가할 교시에만 적용한다. 이미 선택한 수업은 그대로 둔다.
-function candidates(state: Simulation, item: MakeupChange, options: OptimizerOptions): Need {
+function candidates(state: Simulation, item: MakeupChange, options: OptimizerOptions, weekly?: Fits): Need {
   const { fromDate, untilDate, excludeDates, excludePeriods, excludeWeekdays } = options
   const choices: MakeupPick[] = []
   const reasons = new Set<string>()
@@ -46,7 +47,7 @@ function candidates(state: Simulation, item: MakeupChange, options: OptimizerOpt
         excludeWeekdays?.includes(new Date(pick.date + 'T00:00:00Z').getUTCDay())) {
       reasons.add('기간·제외 조건에 해당합니다.')
     } else if (sameDay) reasons.add('같은 날 이미 해당 과목이 있습니다.')
-    else if (!available(condition)) reasons.add(condition?.reason || '담당 교사와 교실 확인이 필요합니다.')
+    else if (weekly ? !weekly(pick, []) : !available(condition)) reasons.add(condition?.reason || '담당 교사와 교실 확인이 필요합니다.')
     else choices.push(pick)
   }
   const reason = [...reasons].slice(0, 2).join(' ') || '같은 반에 사용할 수 있는 초과 교시가 없습니다.'
@@ -123,12 +124,12 @@ function allocate(needs: Need[], state: Simulation, skip: Set<MakeupPick>, limit
 
 // 개별 공강이 서로 충돌할 수 있다. 실제 시작·종료 시각과 동시 사용 한도는 기존 판정기를 따른다.
 // 한 교시씩 추가하면서 같은 날의 앞선 선택도 역검증해 기존안을 무효화하지 않는다.
-function compatible(pick: MakeupPick, peers: MakeupPick[], check: AvailabilityCheck) {
-  return available(check(pick, peers)) &&
-    peers.every(row => available(check(row, [...peers.filter(x => x !== row), pick])))
+function compatible(pick: MakeupPick, peers: MakeupPick[], check: Fits) {
+  return check(pick, peers) &&
+    peers.every(row => check(row, [...peers.filter(x => x !== row), pick]))
 }
 
-function pack(proposed: MakeupPick[], plan: MakeupPick[], check: AvailabilityCheck) {
+function pack(proposed: MakeupPick[], plan: MakeupPick[], check: Fits) {
   const added: MakeupPick[] = [], refused: MakeupPick[] = [], alternatives: MakeupPick[] = []
   for (const pick of proposed) {
     const peers = [...plan, ...added].filter(row => row.date === pick.date)
@@ -148,7 +149,7 @@ function pack(proposed: MakeupPick[], plan: MakeupPick[], check: AvailabilityChe
 
 // 여러 학급이 같은 순서로 공강을 선택하면 충돌하는 교시가 한꺼번에 많아진다.
 // 남은 실제 공강을 하나씩 채워 보고, 수동 선택과 다른 반에서 먼저 잡은 보강을 보존한다.
-function fill(needs: Need[], state: Simulation, seed: MakeupPick[], check: AvailabilityCheck, limit: number) {
+function fill(needs: Need[], state: Simulation, seed: MakeupPick[], check: Fits, limit: number) {
   const byDate = new Map<string, MakeupPick[]>()
   const remaining = new Map(needs.map(n => [keyOf(n.item.className,n.item.subject), n.count]))
   const surplus = new Map([...state.totals].map(([k,n]) => [k,n.after-n.target]))
@@ -194,7 +195,7 @@ function rank(needs: Need[], added: MakeupPick[]) {
 
 // 자원 충돌은 학급별 배정이 끝나야 드러난다. 대체 경로를 제한 횟수 탐색하고
 // 해결한 시수가 많고, 동률이면 큰 부족이 덜 남는 안을 고른다. 전역 최적을 단정하지 않는다.
-function search(needs: Need[], state: Simulation, plan: MakeupPick[], check: AvailabilityCheck, limit: number) {
+function search(needs: Need[], state: Simulation, plan: MakeupPick[], check: Fits, limit: number) {
   const queue: Set<MakeupPick>[] = [new Set()]
   let best: MakeupPick[] = []
   const candidates = needs.flatMap(n => n.choices)
@@ -222,15 +223,35 @@ function search(needs: Need[], state: Simulation, plan: MakeupPick[], check: Ava
   return best.length < upper ? fill(needs,state,best,check,upper) : best
 }
 
+function inScope(state: Simulation, options: OptimizerOptions) {
+  return state.priorities.filter(item => item.after < item.target &&
+    (options.grade === undefined || item.className.startsWith(options.grade+'-')) &&
+    (options.className === undefined || item.className === options.className) &&
+    (options.subject === undefined || item.subject === options.subject))
+}
+
+// 운영표가 한 건도 없는 날짜의 기본표만 따로 계산한다. 확정 판정·검토안·승인 입력은 생성하지 않는다.
+export function simulateWeekly(report: HoursReport, check: AvailabilityCheck, options: OptimizerOptions = {}): MakeupPick[] {
+  const weekly = check.weekly
+  if (!weekly || !validOptions(options)) return []
+  try {
+    const state = simulateMakeup(report, [])
+    const fits: Fits = (pick, peers) => pick.date > report.today && weekly(pick, peers)
+    const needs = inScope(state, options).map(item => candidates(state, item, options, fits))
+    const rows = search(needs, state, [], fits, options.limit ?? state.remaining)
+    const verified = simulateMakeup(report, rows)
+    if (verified.errors.size || verified.selected.size !== rows.length ||
+        !rows.every(p => fits(p, rows.filter(r => r !== p && r.date === p.date)))) return []
+    return rows
+  } catch { return [] }
+}
+
 export function optimizeMakeup(
   report: HoursReport, plan: MakeupPick[], check?: AvailabilityCheck, options: OptimizerOptions = {},
 ): OptimizerResult {
   const initial = simulateMakeup(report, plan)
   const { deficit } = initial
-  const scope = initial.priorities.filter(item => item.after < item.target &&
-    (options.grade === undefined || item.className.startsWith(options.grade+'-')) &&
-    (options.className === undefined || item.className === options.className) &&
-    (options.subject === undefined || item.subject === options.subject))
+  const scope = inScope(initial, options)
   const stop = (blocked: string): OptimizerResult => ({
     plan: [...plan], added: [], deficit, remaining: initial.remaining, blocked,
     unresolved: scope.map(({className, subject, target, after}) => ({className, subject, hours:target-after, reason:blocked})),
@@ -245,7 +266,7 @@ export function optimizeMakeup(
     }
     const needs = scope.map(item => candidates(state, item, options))
     const limit = options.limit ?? state.remaining
-    const added = search(needs, state, plan, check, limit)
+    const added = search(needs, state, plan, (p, peers) => available(check(p, peers)), limit)
     const next = [...plan, ...added]
     const verified = simulateMakeup(report, next, check)
     if (verified.errors.size || verified.selected.size !== next.length ||

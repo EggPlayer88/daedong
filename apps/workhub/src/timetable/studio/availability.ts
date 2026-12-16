@@ -2,6 +2,7 @@ import type { MakeupPick } from './makeup-plan'
 import type { AvailabilityDay, AvailabilitySource } from './availability-source'
 import type { ClassRow, Course } from '../../teacher-roster/contracts'
 import type { CourseReplacement } from '../interventions-contracts'
+import { timetableLocalDate } from '../operations-calendar'
 
 type Status = 'available' | 'conflict' | 'unknown'
 export type Availability = {
@@ -9,7 +10,10 @@ export type Availability = {
   teacherStatus: Status; teacher: string
   roomStatus: Status; room: string
 }
-export type AvailabilityCheck = (pick: MakeupPick, selected: Iterable<MakeupPick>) => Availability
+export type AvailabilityCheck = ((pick: MakeupPick, selected: Iterable<MakeupPick>) => Availability) & {
+  // 운영표가 비어 있는 날의 참고 전용 판정이다. 운영표의 배정 가능 상태를 만들지 않는다.
+  weekly?: (pick: MakeupPick, selected: MakeupPick[]) => boolean
+}
 
 type Span = { start: number; end: number }
 const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end
@@ -133,7 +137,7 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
     one(resources.filter(r => r.kind === 'class'))?.id === groupId &&
     one(resources.filter(r => r.kind === 'teacher'))?.id === member
   const rooms = aligned ? resources.filter(r => r.kind === 'room') : []
-  let teacherUncertain = false
+  let teacherUncertain = false, draftConflict = false
   if (aligned) {
     const period = one(current.slots.filter(s => s.day === weekday && s.startMinute === slot.start &&
       s.endMinute === slot.end && s.periods === 1))
@@ -150,6 +154,7 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
       if (fixedSlot?.day !== weekday || !overlaps(slot, {start:fixedSlot.startMinute,end:fixedSlot.endMinute})) continue
       const block = current.lessons.find(l => l.id === lessonId)
       if (block?.courseId === original.course.id || block?.resourceIds.some(id=>id===groupId || id===member || rooms.some(r=>r.id===id))) {
+        draftConflict = true
         missing ||= '편성안의 고정 수업 조건을 확인해 주세요.'
         if (member && block.resourceIds.includes(member)) teacherUncertain = true
       }
@@ -158,6 +163,7 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
       if (item.day !== weekday || !overlaps(slot, {start:item.startMinute,end:item.endMinute})) continue
       if (item.resourceId===member) teacherUncertain=true
       if (item.resourceId===member || item.resourceId===groupId || rooms.some(r=>r.id===item.resourceId)) {
+        draftConflict = true
         missing ||= '편성안의 수업 불가 시간과 겹칩니다. 적용 판을 확인해 주세요.'
       }
     }
@@ -172,7 +178,29 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
   if (!capacityKnown) missing ||= '보강 과목의 교실 배정과 동시 사용 한도를 확인해 주세요.'
   const detail = capacityKnown ? (rooms.length>1 ? rooms.length+'개 공간 · ' : '') +
     '동시 사용 한도 '+rooms.map(r=>r.capacity+'학급').join(' / ') : ''
-  return { slot, target, member, source, detail, teacherUncertain, others, rooms, capacityKnown, covered, teacherConflict, roomConflict, blocked, missing,
+  // 기본표만 사용하는 경우에도 기존 교시·교과가 일치하고 한 명의 교사가 실제로 비어 있어야 한다.
+  // 같은 교실의 다른 정규 수업은 취소된 것으로 가정하지 않는다. 회차별 배정이 다르면 보수적으로 센다.
+  const weeklyRooms = () => {
+    if (!day.weeklyOnly || source || blocked || teacherConflict || roomConflict || draftConflict ||
+        original.course.teacherId === target.teacherId ||
+        !plan.teachers.some(t => t.id === original.course.teacherId && t.kind === 'person') ||
+        weekly.some(w => member && members.get(w.course.teacherId) === member) ||
+        plan.lessons.some(l => l.courseId === target.id && plan.slots.some(s => s.id === l.slotId && s.day === weekday))) return
+    if (basis && !current || blocks.length && (!aligned || rooms.length && !capacityKnown)) return
+    if (current) {
+      const fixed = current.fixed.some(f => current.slots.some(s => s.id === f.slotId && s.day === weekday &&
+        overlaps(slot, {start:s.startMinute,end:s.endMinute})) && current.lessons.some(l =>
+          l.id === f.lessonId && (l.courseId === original.course.id ||
+            l.resourceIds.some(id => id === groupId || id === member || rooms.some(r => r.id === id)))))
+      if (fixed) return
+    }
+    return rooms.map(room => ({
+      room,
+      uses: weekly.filter(w => w !== original && blocksOf(w.course).some(b => b.resourceIds.includes(room.id)))
+        .map(w => w.plan.slots.find(s => s.id === w.slotId)!),
+    }))
+  }
+  return { slot, target, member, source, detail, teacherUncertain, others, rooms, weeklyRooms:weeklyRooms(), capacityKnown, covered, teacherConflict, roomConflict, blocked, missing,
     sameTeacher: source && member ? source.lesson.teachers.some(t => t.id === member) : original.course.teacherId === target.teacherId }
 }
 
@@ -232,7 +260,7 @@ export function createAvailability(days: AvailabilitySource): AvailabilityCheck 
     if (!cache.has(id)) cache.set(id, resolve(pick, day, dated.get(pick.date)))
     return cache.get(id)!
   }
-  return (pick, selected = []) => {
+  const check: AvailabilityCheck = (pick, selected = []) => {
     try {
       const item = lookup(pick)
       if ('status' in item) return item
@@ -251,4 +279,31 @@ export function createAvailability(days: AvailabilitySource): AvailabilityCheck 
       return unverified('교사·교실 자료를 다시 확인해 주세요.')
     }
   }
+  const future = new Map<string, boolean>()
+  check.weekly = (pick, selected) => {
+    try {
+      const day = days.get(pick.date)
+      if (!day?.weeklyOnly || day.lessons.length || day.references?.length !== 0 || !day.asOf) return false
+      if (!future.has(pick.date)) future.set(pick.date, pick.date > timetableLocalDate(day.asOf, day.roster.timeZone))
+      if (!future.get(pick.date)) return false
+      const item = lookup(pick)
+      if ('status' in item || !item.weeklyRooms) return false
+      const peers: Resolved[] = []
+      for (const other of selected) {
+        if (pick.date !== other.date) continue
+        if (pick.className === other.className && clean(pick.to) === clean(other.to)) return false
+        const peer = lookup(other)
+        if ('status' in peer || !peer.weeklyRooms) return false
+        if (!overlaps(item.slot, peer.slot)) continue
+        if (pick.className === other.className || item.target.teacherId === peer.target.teacherId ||
+            item.member && item.member === peer.member) return false
+        peers.push(peer)
+      }
+      return item.weeklyRooms.every(({room,uses}) => {
+        const reserved = peers.filter(p => p.rooms.some(r => r.id === room.id)).map(p => p.slot)
+        return !full(item.slot, [...uses, ...reserved], room.capacity)
+      })
+    } catch { return false }
+  }
+  return check
 }

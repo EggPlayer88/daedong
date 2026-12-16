@@ -57,7 +57,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
           if(!dates.includes(date))continue
           const day=new Date(date).getUTCDay()
           const plan={from:'2026-08-01',until:'2027-02-01',termId:'term',
-            classes:[{id:'local',grade:1,number:1,officialId:'class'}],teachers:[{id:'teacher',kind:'person'}],
+            classes:[{id:'local',grade:1,number:1,officialId:'class'}],teachers:[{id:'teacher',kind:'person'},{id:'other',kind:'person'}],
             slots:[{id:'period',day,period,start:540,end:585}],
             courses:[{id:'from',classId:'local',name:'국어',subject:'국어',teacherId:'other'},
                      {id:'to',classId:'local',name:'도덕',subject:'도덕',teacherId:'teacher'}],
@@ -72,6 +72,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
             lessons:[{id:'source',version:1,label:'국어',teachers:[{id:'another'}],state:'scheduled',
               time:{startsAt:date+'T00:00:00.000Z',endsAt:date+'T00:45:00.000Z'}}],
             references:[{lessonId:'source',version:1,groups:[{id:'class'}],rooms:[]}]})
+          if(window.weeklyOnly)Object.assign(days.get(date),{weeklyOnly:true,complete:false,lessons:[],references:[],asOf:'2026-12-15T01:00:00.000Z'})
         }
         return active()?days:undefined
       }`}))
@@ -215,6 +216,21 @@ try{
   await button('검토안에 1시간 추가').click()
   assert.equal(await button('승인 조건 확인').count(),0,'개인 목표에서는 운영 요청을 열지 않는다')
   await button('자동 추가 취소').click()
+  await page.evaluate(()=>window.weeklyOnly=true)
+  await button('교사·교실 다시 확인').click()
+  await button('전체 보강안 만들기').click()
+  const tentative=page.getByRole('region',{name:'기본표 참고안'})
+  await tentative.getByText('12-17 · 4교시',{exact:true}).waitFor()
+  assert.equal(await tentative.locator('button').count(),0)
+  assert.equal(await page.getByRole('button',{name:/검토안에 .*시간 추가/}).count(),0)
+  assert.equal(await page.getByRole('button',{name:/승인 조건 확인/}).count(),0)
+  await width(320)
+  await width(1240)
+  await screenshot('12-weekly')
+  await button('미리보기 닫기').click()
+  await page.evaluate(()=>window.weeklyOnly=false)
+  await button('교사·교실 다시 확인').click()
+  await button('배정 가능 2').waitFor()
   await choice.check()
   await page.getByLabel('선택한 보강 검토안').waitFor()
   await page.evaluate(()=>window.leave())
