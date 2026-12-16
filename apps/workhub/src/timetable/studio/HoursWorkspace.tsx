@@ -83,6 +83,7 @@ function HoursBoard(props:Loaded) {
   const {rows,year,cutoff,coverageEnd,curriculum}=register
   const approvals=useReplacements(props,register)
   const allowPlan=props.current&&!approvals.busy&&!approvals.failed&&!approvals.conflicts
+  const referenceOnly=props.current&&approvals.missingApprovers
   const scope=recoveryScope(member)
   const prev=props.memory?.current?.scope===scope?props.memory.current:null
   const [page,open]=useState<Page>(prev?.page??'summary'), [editing,edit]=useState(false)
@@ -176,7 +177,8 @@ function HoursBoard(props:Loaded) {
       </div>
     </header>
     {approvals.applied>0&&<small>승인된 과목 변경 {approvals.applied}건을 시수에 반영했습니다. 주간표와 나이스 대조는 원본을 유지합니다.</small>}
-    {!props.current?<small role="status">최신 시수 확인 전까지 자동 배정과 승인 요청을 보류합니다.</small>:!allowPlan&&<div className="hr-line"><small role="status">{approvals.busy?'승인 내역 확인 중…':approvals.failed?
+    {!props.current?<small role="status">최신 시수 확인 전까지 자동 배정과 승인 요청을 보류합니다.</small>:!allowPlan&&<div className="hr-line"><small role="status">{approvals.busy?'승인 내역 확인 중…':referenceOnly?
+      '보강 승인에는 승인 담당자 2명이 필요합니다. 지금은 나이스 원본 기준으로 기본표 참고안만 볼 수 있습니다.':approvals.failed?
       '승인 내역을 불러오지 못했습니다. 나이스 원본만 표시합니다.':'승인 내역 중 '+approvals.conflicts+'건을 다시 확인해야 합니다. 자동 배정은 보류합니다.'}</small>
       {!approvals.busy&&<button type="button" onClick={approvals.refresh}>승인 내역 다시 확인</button>}</div>}
     {saved.error&&<p role="alert">{saved.error}</p>}
@@ -204,7 +206,7 @@ function HoursBoard(props:Loaded) {
         <button type="button" aria-pressed={paid} onClick={()=>selectPaid(true)}>Sonnet 전용 AI</button>
       </div>
       <AdvisorPanel member={member} connection={props.connection} active={aiActive} report={report} resources={resources} plan={plan}
-        question={query} setQuestion={setQuery} allowPlan={allowPlan} custom={custom} onLock={setAiLock} onAccessLost={props.onAccessLost}
+        question={query} setQuestion={setQuery} allowPlan={allowPlan} referenceOnly={referenceOnly} custom={custom} onLock={setAiLock} onAccessLost={props.onAccessLost}
         onDraft={o=>{setAuto(o);showAssist(false);makeup()}}/>
       {assist&&!paid&&<>
       <form onSubmit={e=>{e.preventDefault();ask(query.trim())}}>
@@ -226,7 +228,7 @@ function HoursBoard(props:Loaded) {
     {page==='compare'&&<DayComparison register={register} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}
       onOpenExchange={onOpenExchange} initialGroup={compareGroup} initialPeriod={period} onWeek={week} onAccessLost={props.onAccessLost}/>}
     {page==='makeup'&&<AutoProposal resources={resources} report={report} plan={plan} onChange={setPlan}
-      allow={allowPlan} options={auto} onOptions={setAuto}/>}
+      allow={allowPlan} referenceOnly={referenceOnly} options={auto} onOptions={setAuto}/>}
     {page==='makeup'&&<MakeupDesk resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}
     </div>

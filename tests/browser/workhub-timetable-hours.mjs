@@ -29,8 +29,16 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       if(name==='workhub_timetable_course_hours'){
         window.hourReads.push({...params})
         if(window.failHours)throw Error('승인 조회 중단')
+        if(window.gateReason)return {contract:'timetable-interventions.v1',schoolId:member.schoolId,memberId:member.id,
+          error:{code:'NOT_READY'}}
         return {contract:'timetable-interventions.v1',schoolId:member.schoolId,memberId:member.id,
           data:{year:params.p_year,conflicts:0,rows:window.approvedHours||[]}}
+      }
+      if(name==='workhub_timetable_interventions_readiness'){
+        window.gateReads.push({...params})
+        if(window.gateReason==='failed')throw Error('승인 조건 조회 중단')
+        return {contract:'timetable-interventions.v1',schoolId:member.schoolId,memberId:member.id,
+          data:{available:!window.gateReason,reason:window.gateReason||null}}
       }
       window.calls.push(name)
       if(name!=='workhub_teacher_roster_published')throw Error(name)
@@ -39,6 +47,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   }
   window.calls=[]
   window.hourReads=[]
+  window.gateReads=[]
   const memory={current:null}
   window.leave=()=>root.render(null)
   window.render=revision=>root.render(<><style>{theme}</style><TimetableStudioHeader mode="hours" locked={false} onOpenCore={()=>{}} onNavigate={()=>{}}/>
@@ -228,6 +237,30 @@ try{
   await width(1240)
   await screenshot('12-weekly')
   await button('미리보기 닫기').click()
+  // 기존 운영표가 없고 승인 담당자 수만 부족할 때만 기본표 기준으로 별도 조회한다.
+  await page.evaluate(()=>{window.gateReason='approvers_missing';window.render(730)})
+  await page.getByText(/승인 담당자/).first().waitFor()
+  await button('기본표 참고안 만들기').click()
+  await visible('기본표 참고안 · 1교시')
+  await tentative.getByText('12-17 · 4교시',{exact:true}).waitFor()
+  assert.equal(await tentative.locator('button').count(),0)
+  assert.equal(await page.getByRole('button',{name:/검토안에 .*시간 추가|승인 조건 확인/}).count(),0)
+  assert.equal(await page.getByLabel('선택한 보강 검토안').count(),0)
+  await button('미리보기 닫기').click()
+  for(const [revision,reason] of [[731,'not_allowed'],[732,'failed']]){
+    await page.evaluate(({revision,reason})=>{window.gateReason=reason;window.render(revision)},{revision,reason})
+    await page.waitForFunction(n=>window.gateReads.length===n,revision-729)
+    await button('승인 내역 다시 확인').waitFor()
+    await button('전체 보강안 만들기').waitFor()
+    assert.equal(await button('전체 보강안 만들기').isDisabled(),true)
+    assert.equal(await button('기본표 참고안 만들기').count(),0)
+    assert.equal(await tentative.count(),0)
+  }
+  assert.deepEqual(await page.evaluate(()=>window.gateReads.map(p=>p.p_member_id)),['teacher','teacher','teacher'])
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(n=>n!=='workhub_teacher_roster_published')),[])
+  await page.evaluate(()=>{window.gateReason=null;window.render(733)})
+  await button('승인 내역 다시 확인').waitFor({state:'hidden'})
+  console.log('  ✓ 승인 담당자 부족만 기본표 참고 허용·교사 미허용과 조회 실패 시 차단·실제 쓰기 0건')
   await page.evaluate(()=>window.weeklyOnly=false)
   await button('교사·교실 다시 확인').click()
   await button('배정 가능 2').waitFor()
@@ -424,6 +457,20 @@ try{
   await width(320)
   await width(1240)
   await screenshot('11-advisor')
+  // 이미 받은 AI 답변을 읽기 전용 조건으로 전환해도 유료 요청을 다시 보내지 않는다.
+  await page.evaluate(()=>{window.gateReason='approvers_missing';window.render(918)})
+  await button('조건대로 참고안 보기').waitFor()
+  assert.equal(await button('조건대로 변경안 보기').count(),0)
+  await button('조건대로 참고안 보기').click()
+  await page.locator('.ha-proposal').filter({hasText:'도덕 · 금요일 제외'}).waitFor()
+  assert.equal(await page.getByRole('button',{name:/검토안에 .*시간 추가|승인 조건 확인/}).count(),0)
+  await button('미리보기 닫기').click()
+  await button('교과별 시수').click()
+  await button('시수 도우미').click()
+  await button('조건대로 참고안 보기').waitFor()
+  await page.evaluate(()=>{window.gateReason=null;window.render(919)})
+  await button('조건대로 참고안 보기').waitFor({state:'hidden'})
+  assert.deepEqual(ai.filter(a=>a.action!=='hoursBudget').map(b=>b.action),['hoursAsk','hoursRecover'])
   await button('조건대로 변경안 보기').click()
   await page.locator('.ha-proposal').filter({hasText:'도덕 · 금요일 제외'}).waitFor()
   assert.equal(await page.getByLabel('선택한 보강 검토안').count(),0)
