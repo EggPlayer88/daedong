@@ -15,7 +15,8 @@ const bundle = await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     validFrom:'2026-03-01',validThrough:'2027-02-28',gradeIds:[],departmentIds:[],subjectIds:[]}
   const register={year:2026,cutoff:'2026-12-14',coverageEnd:'2027-01-06',rows:[
     [day,2,'1-1',1,'국어','국어','수업·활동'],
-    [day,2,'1-1',2,'과학','','고사'],
+    [day,2,'1-1',2,'과학','과학','고사'],
+    [day,2,'1-1',3,'자기주도학습','','자기주도학습'],
     [day,2,'1-2',1,'사회','사회','수업·활동'],
     ['2026-12-16',2,'1-1',1,'영어','영어','수업·활동'],
     ['2027-01-06',2,'1-1',1,'종업식','','행사'],
@@ -82,10 +83,16 @@ try {
   await button('학급 주간표').click()
   await button('교환·변경 검토 →').click()
   assert.deepEqual(await page.evaluate(()=>[window.week,window.opened,window.calls]),[[date,'1-1'],date,[date]])
+  await button('고사 1').click()
+  assert.equal(await reason.inputValue(),'고사')
+  assert.equal(await button('교환·변경 검토 →').count(),0)
+  await row(date,'1-1',2).click()
+  await page.getByText('고사 · 교과 시수 포함 · 교환·변경 불가').waitFor()
+  assert.equal(await button('교환·변경 검토 →').count(),0)
   await button('집계 제외 1').click()
   assert.equal(await reason.inputValue(),'집계 제외')
-  await row(date,'1-1',2).click()
-  await page.getByText('고사 · 시수 제외').waitFor()
+  await row(date,'1-1',3).click()
+  await page.getByText('자기주도학습 · 시수 제외').waitFor()
   assert.equal(await button('교환·변경 검토 →').count(),0)
   await group.selectOption('1-2')
   await reason.selectOption('기본표 없음')

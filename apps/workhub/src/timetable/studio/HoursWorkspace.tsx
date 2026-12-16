@@ -120,6 +120,7 @@ function HoursBoard(props:Loaded) {
   },[props.memory,scope,page,day,group,filter,plan,course,focus,compareGroup,period,custom])
   const [query,setQuery]=useState(''), [question,ask]=useState('')
   const report=useMemo(()=>computeHours(approvals.rows,targetsOf(values),cutoff,date,year),[approvals.rows,values,cutoff,date,year])
+  const exams=useMemo(()=>report.rows.filter(r=>r[6]==='고사').length,[report])
   const resources=useAvailability(report, props, (page==='makeup'||aiActive) && !editing)
   const totals=hoursTotals(report.items)
   const known=totals.count
@@ -194,7 +195,7 @@ function HoursBoard(props:Loaded) {
     <div className="hr-basis"><small>자료 {coverageEnd}까지 · 차이 = 학년 말 예상 − 목표</small>
       <details><summary>집계 기준</summary>
         <p>{cutoff}까지의 편성 누계입니다. 실제 수업 실시 여부와 {coverageEnd} 이후 일정은 별도 확인이 필요합니다.</p>
-        <p>전체 편성 {number(report.completed)} + 예정 {number(report.remaining)} = {number(report.projected)}시간. 고사·행사·휴업 등 {number(report.excluded)}칸은 제외했습니다.</p>
+        <p>전체 편성 {number(report.completed)} + 예정 {number(report.remaining)} = {number(report.projected)}시간. 집계 교과가 있는 지필고사 {number(exams)}시간을 포함했습니다. 자기주도학습·행사·휴업 등 {number(report.excluded)}칸은 제외했습니다.</p>
         <p>같은 학급·날짜·교시는 한 번만 셉니다. 목표가 있는 교과끼리 비교하며 부족분에서 다른 과목이나 반의 초과분을 빼지 않습니다.</p>
         {curriculum&&<p>{curriculum.source} · {curriculum.weeklySource} · {known}개 목표 적용 중</p>}
         {rule&&<p>학교 목표 = 1학기 주당 시수 × {rule} + 2학기 주당 시수 × {rule}. 창체·스포츠는 교과별 목표에서 제외합니다.</p>}

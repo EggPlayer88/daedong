@@ -1,10 +1,12 @@
 """학급 시수 원문 보존과 나이스 권한 경계. 로그인·운영 DB·외부 요청은 합성한다."""
 from collections import Counter
 from datetime import date
+import hashlib
 import json
 from pathlib import Path
 import runpy
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -99,6 +101,7 @@ class ClassHours(unittest.TestCase):
 
     def test_each_class_target_uses_both_semesters(self):
         data = request(StatusOnly())["data"]["curriculum"]
+        self.assertEqual(data["weeklySource"], "1·2학기 교사별 시수표")
         self.assertTrue(all("annual" not in row for row in json.loads(
             (ASSETS / "class-targets-2026.json").read_text("utf-8"))["rows"]))
         targets = {}
@@ -113,6 +116,12 @@ class ClassHours(unittest.TestCase):
         self.assertEqual(targets["1-2", "주제선택"], 5 * 17)
         self.assertEqual(targets["2-3", "기술·가정"], 3 * 17 + 4 * 17)
         self.assertEqual(targets["3-3", "기술·가정"], 3 * 17 + 2 * 17)
+        actual = Counter((r[2], r[5]) for r in self.rows if r[5])
+        self.assertEqual(sum(actual[k] for k in targets), 9298)
+        self.assertEqual(Counter(targets) - actual, {
+            ("1-1", "진로탐색"): 1, ("1-2", "한문"): 1, ("1-3", "진로탐색"): 1,
+            ("2-1", "역사"): 1, ("2-2", "국어"): 1, ("2-3", "국어"): 1, ("2-3", "체육"): 1,
+        })
 
     def test_weekly_targets_require_two_complete_terms(self):
         row = {"grade": 1, "subject": "수학", "firstWeekly": 3, "weekly": 4}
@@ -206,28 +215,89 @@ class ClassHours(unittest.TestCase):
             self.assertRegex(group, r"^[1-3]-[1-3]$")
             self.assertIn(period, range(1, 8))
             self.assertEqual((subject, kind), BUILD["classify"](CONFIG, day, term, raw, kind == "고사"))
-            self.assertEqual(bool(subject), kind == "수업·활동")
+            self.assertEqual(bool(subject), kind in ("수업·활동", "고사"))
         rebuilt = BUILD["build"]({(d,c,p):(t,r,s,k) for d,t,c,p,r,s,k in self.rows}, CONFIG)
         self.assertEqual(BUILD["serialize"](rebuilt), (ASSETS / "class-hours-2026.json").read_text("utf-8"))
-        self.assertEqual(rebuilt["digest"], "203b60ae639ef26ef463bb6fb9f782a7fade67fcf34c1f6a94b7e0671830b83d")
+        self.assertEqual(rebuilt["digest"], "0cf96b3d676e0b43d2b58b6669884f921ea680c433a97d7eb84f5bafe5283018")
 
     def test_class_hours_and_future_separate(self):
         self.assertEqual(len(self.past), 12225)
         self.assertEqual(len(self.plan), 981)
-        for rows, hours in ((self.past, (1053, 1008, 1028)), (self.plan, (74, 78, 66))):
+        for rows, hours in ((self.past, (1065, 1032, 1050)), (self.plan, (74, 78, 66))):
             counts = Counter(r[2] for r in rows if r[5])
             self.assertEqual(counts, {f"{g}-{c}":h for g,h in enumerate(hours,1) for c in range(1,4)})
         self.assertEqual(Counter(r[6] for r in self.plan), {"수업·활동":654, "행사":111, "휴업·방학":216})
         self.assertEqual(max(r[0] for r in self.plan if r[5]), "2027-01-05")
         self.assertEqual(max(r[0] for r in self.plan), "2027-01-06")
+        updated = {(r[0], r[2], r[3]): r[4] for r in self.plan}
+        self.assertEqual(updated["2026-12-15", "2-1", 6], "국어")
+        self.assertEqual(updated["2026-12-16", "3-3", 6], "체육")
+        self.assertEqual(updated["2026-12-31", "3-1", 5], "음악")
 
     def test_exams_and_free_semester_not_double_counted(self):
         counts = Counter(r[5] for r in self.past)
-        self.assertEqual((counts["도덕"], counts["주제선택"], counts["진로탐색"]), (386, 249, 48))
-        self.assertEqual(sum(r[6] == "고사" for r in self.past), 174)
-        self.assertEqual(sum(r[6] == "고사" and r[4] == "도덕" and not r[5] for r in self.past), 9)
+        self.assertEqual((counts["도덕"], counts["주제선택"], counts["진로탐색"]), (395, 249, 48))
+        exams = [r for r in self.past if r[6] == "고사"]
+        self.assertEqual(len(exams), 174)
+        self.assertTrue(all(r[4] == r[5] for r in exams))
+        self.assertEqual(Counter(r[5] for r in exams), {
+            "영어": 27, "국어": 27, "과학": 27, "수학": 27, "역사": 21,
+            "사회": 15, "기술·가정": 12, "도덕": 9, "한문": 9,
+        })
+        self.assertEqual(Counter(r[2] for r in exams),
+                         {f"{g}-{c}": n for g, n in enumerate((12, 24, 22), 1) for c in range(1, 4)})
+        self.assertEqual(Counter(r[5] for r in self.rows if r[4] == "자기주도학습"), {"": 162})
+        self.assertEqual(BUILD["classify"](CONFIG, "2026-04-28", 1, "자기주도학습", True),
+                         ("", "자기주도학습"))
+        with self.assertRaisesRegex(ValueError, "고사 과목"):
+            BUILD["classify"](CONFIG, "2026-04-28", 1, "동아리활동", True)
         self.assertEqual(Counter(r[6] for r in self.past if r[0] == "2026-08-13"),
                          {"수업·활동":36, "학기 경계":27})
+
+    def test_refresh_preserves_archive_and_checks_new_source(self):
+        exam = {"grade": 1, "className": "1", "session": "주간", "date": "2026-04-28",
+                "semester": 1, "period": 2, "subject": "도덕"}
+        old = {**exam, "semester": 2, "date": "2026-12-15", "subject": "과학"}
+        new = {**old, "subject": "수학"}
+        record = {"날짜": exam["date"], "학기": 1, "학급": "1-1", "교시": 2, "나이스 과목": "도덕",
+                  "분류": "고사", "시수 과목": "", "학급 시수": 0}
+
+        def save(path, data):
+            content = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            path.write_bytes(content)
+            return hashlib.sha256(content).hexdigest()
+
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            archive = folder / "hours-result/교사자동매칭_전체.json"
+            archive.parent.mkdir()
+            info = {"학교": CONFIG["schoolName"], "학년도": CONFIG["year"],
+                    "대상기간": [CONFIG["from"], CONFIG["cutoff"]],
+                    "원자료_sha256": save(folder / "20260301-20261214.json", [exam])}
+            save(archive, {"정보": info, "기록": [record]})
+            save(folder / "20261215-20270228.json", [old])
+            annual = folder / "annual.json"
+
+            def collect(rows, changes=1, digest=None):
+                sha = save(annual, rows)
+                rules = {**CONFIG, "refresh": {"sha256": digest or sha, "changes": changes}}
+                return BUILD["collect"](folder, annual, rules)
+
+            self.assertEqual(collect([exam, new]), {
+                ("2026-04-28", "1-1", 2): (1, "도덕", "도덕", "고사"),
+                ("2026-12-15", "1-1", 2): (2, "수학", "수학", "수업·활동"),
+            })
+            with self.assertRaisesRegex(ValueError, "갱신 원자료"):
+                collect([exam, new], digest="잘못된 지문")
+            with self.assertRaisesRegex(ValueError, "보관 기간"):
+                collect([{**exam, "subject": "국어"}, new])
+            with self.assertRaisesRegex(ValueError, "학급 교시"):
+                collect([exam])
+            with self.assertRaisesRegex(ValueError, "갱신 교시 건수"):
+                collect([exam, old])
+            save(archive, {"정보": info, "기록": [{**record, "학급 시수": 1, "시수 과목": "도덕"}]})
+            with self.assertRaisesRegex(ValueError, "학급 시수 불일치"):
+                collect([exam, new])
 
     def test_duplicate_and_ambiguous_input(self):
         day = CONFIG["termChange"]

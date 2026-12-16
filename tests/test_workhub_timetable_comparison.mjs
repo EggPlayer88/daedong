@@ -65,7 +65,7 @@ await check('취소·잘못된 적용일·권한 거절 시 다음 날짜를 불
   for (const code of ['FORBIDDEN','CANCELLED','INACTIVE_MEMBERSHIP','NOT_READY']) assert.ok(m.lostAccess({code}))
   assert.equal(m.lostAccess({code:'QUERY_FAILED'}),false)
 })
-await check('고사·행사·방학·휴업과 주제선택 원문은 과목 변경으로 세지 않는다',()=>{
+await check('구형 고사·행사·방학·휴업과 주제선택 원문은 과목 변경으로 세지 않는다',()=>{
   const rows=m.compareRange(register,[published(date)])
   assert.equal(rows[0].period,2)
   assert.equal(rows.filter(r=>r.status==='교과 차이').length,1)
@@ -73,6 +73,18 @@ await check('고사·행사·방학·휴업과 주제선택 원문은 과목 변
   assert.deepEqual(rows.filter(m.noteworthy).map(r=>r.period),[2])
   assert.deepEqual(rows.filter(r=>m.reviewable(r,date)).map(r=>r.period),[2,1,7])
   assert.equal(rows.filter(r=>m.reviewable(r,'2026-12-16')).length,0)
+})
+await check('교과가 있는 고사는 기본표와 달라도 고사로 분리하고 교환·변경을 열지 않는다',()=>{
+  const counted={...register,rows:register.rows.map(r=>r[6]==='고사'?[...r.slice(0,5),r[4],r[6]]:r)}
+  const plan=published(date,['수학','수학','국어'])
+  const exam=latest=>m.compareRange(counted,[plan],latest).find(r=>r.period===3)
+  assert.equal(exam().status,'고사')
+  assert.equal(m.noteworthy(exam()),false)
+  const changed=exam([lesson('국어',3)])
+  assert.equal(changed.status,'고사')
+  assert.equal(m.noteworthy(changed),true)
+  assert.equal(m.reviewable(changed,date),false)
+  assert.deepEqual(m.comparisonCsv([changed],true)[1],[date,'1','1',3,'국어','영어','국어','변동','고사',''])
 })
 await check('최신 비교의 미분류 원문과 미제공 기간은 차이 건수에서 빼고 고사는 보존한다',()=>{
   const original=JSON.stringify(register)

@@ -19,7 +19,9 @@ export function simulateMakeup(report: HoursReport, plan: MakeupPick[], check?: 
     if (target !== null) totals.set(keyOf(className, subject), { className, subject, target, before: projected, after: projected })
   }
   const sources = new Map<string, Source>()
-  for (const [date,,className,period,,from] of report.rows) {
+  for (const [date,,className,period,,from,kind] of report.rows) {
+    // 고사는 교과 누계에만 포함한다. 수동 선택·자동 최적화·기본표 참고안 모두 같은 기준으로 보호한다.
+    if (kind !== '수업·활동') continue
     const subject = totals.get(keyOf(className, from))
     if (!subject || subject.before <= subject.target || !canReviewPeriod(report, date)) continue
     const source = { className, date, period, from }

@@ -1,5 +1,5 @@
 import { addDays, iso, range } from '../../neis/contracts'
-import { keyOf, validGoal } from './register'
+import { keyOf, validGoal, validHoursKind } from './register'
 
 export type HoursRow = [date: string, semester: 1 | 2, className: string, period: number, source: string, subject: string, kind: string]
 export type HoursTarget = { className: string; subject: string; hours: number }
@@ -56,7 +56,7 @@ export function computeHours(rows: HoursRow[], targets: HoursTarget[], cutoff: s
     if (iso(date) < from || date > yearEnd) throw new Error('다른 학년도의 시간표가 섞여 있습니다.')
     if (!validClass(className) || (semester !== 1 && semester !== 2) || !Number.isSafeInteger(period) || period < 1 || period > maxPeriod ||
         typeof source !== 'string' || !validName(kind) || (subject !== '' && !validName(subject)) ||
-        (kind === '수업·활동') !== (subject !== '')) throw new Error('학기·학급·교시와 집계 과목을 확인해 주세요.')
+        !validHoursKind(source,subject,kind)) throw new Error('학기·학급·교시와 집계 과목을 확인해 주세요.')
     const id = [date, className, period].join('/')
     const prior = slots.get(id)
     if (prior) {
@@ -93,7 +93,7 @@ export function computeHours(rows: HoursRow[], targets: HoursTarget[], cutoff: s
   }
 }
 
-const when = (row: HoursRow) => `${row[0]} ${row[3]}교시 ${row[5]}`
+const when = (row: HoursRow) => `${row[0]} ${row[3]}교시 ${row[5]}${row[6] === '고사' ? ' (고사)' : ''}`
 const upcoming = (report: HoursReport, day: string) => day > report.cutoff && day >= report.today
 const weekday = (day: string) => {
   const dayOfWeek = new Date(day + 'T00:00:00Z').getUTCDay()
@@ -128,7 +128,7 @@ export function makeSuggestions(report: HoursReport, item: HoursItem, limit = 3)
   const review = (text: string): HoursSuggestion[] => [{ kind: 'review', text }]
   if (!current || current.delta === null) return review('연간 목표 시수를 입력하면 부족한 시수와 보강 후보를 확인할 수 있습니다.')
   if (current.delta >= 0) return review(`${current.className} ${current.subject} · ${statusText(current)}. 현재 편성 기준으로 보강할 시수가 없습니다.`)
-  const future = report.rows.filter(row => row[2] === current.className && canReviewPeriod(report, row[0]))
+  const future = report.rows.filter(row => row[2] === current.className && row[6] === '수업·활동' && canReviewPeriod(report, row[0]))
   const surplus = new Map(report.items.filter(i => i.className === current.className && (i.delta ?? 0) > 0).map(i => [i.subject, i.delta!]))
   const suggestions: HoursSuggestion[] = []
   const label = current.className + ' ' + current.subject
@@ -239,24 +239,29 @@ export function askHours(report: HoursReport, question: string): string {
   const surplus = /초과|넘치/.test(query)
   const unset = /미입력|미설정|목표없/.test(query)
   const suggest = /보강|해소|추천|제안|맞교환|교체|앞당/.test(query)
+  const exams = /고사|시험|지필평가/.test(query)
+  if (/자기주도학습/.test(query) || (exams && (suggest || /포함|제외|인정|산입|교환/.test(query)))) {
+    return '집계 교과가 있는 지필고사는 해당 교과 시수에 포함합니다. 자기주도학습은 제외합니다. 고사 교시는 보강이나 교환 대상으로 쓸 수 없습니다.'
+  }
   const topic = query.match(/^([가-힣]+?)(?:은|는|이|가|의)?(?:몇시간|몇차시|시수|수업|보강|부족|초과)/)?.[1]
-  if (topic && !subjects.length && !/전체|총|모든|남은|예정|이수|학급|현재|연간|예상|합계|목표|과목|교과|학년|이번|누적|누계|부족|초과|우리|지금|오늘|내일|모레|어제/.test(topic)) {
+  if (topic && !subjects.length && !/^(?:(?:지필)?(?:고사|시험)|지필평가)$/.test(topic) &&
+      !/전체|총|모든|남은|예정|이수|학급|현재|연간|예상|합계|목표|과목|교과|학년|이번|누적|누계|부족|초과|우리|지금|오늘|내일|모레|어제/.test(topic)) {
     return '과목명을 확인하지 못했습니다. ' + howToAsk
   }
-  if (!classes.size && !grades.size && !subjects.length && !prefix && !period && !semester && !shortage && !surplus && !unset &&
+  if (!exams && !classes.size && !grades.size && !subjects.length && !prefix && !period && !semester && !shortage && !surplus && !unset &&
       !/전체|학급별|과목별|교과별/.test(query)) return howToAsk
   const items = report.items.filter(item => accepts(item.className, item.subject))
   if (!items.length) return '조건에 맞는 학급과 과목이 없습니다. ' + howToAsk
 
   const showDates = /언제|몇교시/.test(query)
   const onlyFuture = /앞으로|남은수업|남은시수/.test(query) || (showDates && !prefix && !semester && !/지난|이전/.test(query))
-  if (prefix || semester || period || showDates || (onlyFuture && !shortage && !surplus && !unset && !suggest)) {
+  if (exams || prefix || semester || period || showDates || (onlyFuture && !shortage && !surplus && !unset && !suggest)) {
     if (shortage || surplus || unset || suggest) return '부족·초과와 보강 후보는 학년도 전체로 계산합니다. 기간과 교시를 빼고 질문해 주세요.'
-    const rows = report.rows.filter(([date, term, c, slot, , s]) => accepts(c, s) && date.startsWith(prefix) &&
+    const rows = report.rows.filter(([date, term, c, slot, , s, kind]) => (!exams || kind==='고사') && accepts(c, s) && date.startsWith(prefix) &&
       (!semester || term === semester) && (!period || slot === period) && (!onlyFuture || upcoming(report, date)))
     if (!rows.length) return '해당 조건에 집계된 수업이 없습니다. ' + coverage
     const past = rows.filter(row => row[0] <= report.cutoff).length
-    const header = `합계 ${rows.length}시간 · 누계 ${past}시간 · 예정 ${rows.length - past}시간`
+    const header = (exams ? '교과 고사 ' : '') + `합계 ${rows.length}시간 · 누계 ${past}시간 · 예정 ${rows.length - past}시간`
     if (prefix.length === 10 || showDates) {
       return [header, ...displays(rows.map(row => row[2] + ' ' + when(row))), coverage].join('\n')
     }

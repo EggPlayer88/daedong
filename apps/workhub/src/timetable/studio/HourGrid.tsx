@@ -121,6 +121,7 @@ function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange
   useEffect(()=>{panel.current?.focus({preventScroll:true});panel.current?.scrollIntoView({block:'nearest'})},[])
   const group=item.className, subject=item.subject
   const rows=report.rows.filter(r=>r[2]===group&&r[5]===subject)
+  const exams=rows.filter(r=>r[6]==='고사').length
   const months=new Map<string,number>()
   for (const [d] of rows) {const m=d.slice(0,7);months.set(m,(months.get(m)??0)+1)}
   const max=Math.max(1,...months.values())
@@ -131,12 +132,13 @@ function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange
       <button type="button" onClick={()=>onEdit(item)}>목표 {item.target===null?'설정':item.target+'시간 수정'}</button>
       {item.target!==null&&<strong className={'hr-'+item.status}>{balance(item)}</strong>}</div>
     {formula(curriculum,item)&&<small>{formula(curriculum,item)}</small>}
+    {exams>0&&<small>지필고사 {exams}시간 포함 · 고사 교시는 교환하거나 보강으로 바꿀 수 없습니다.</small>}
     {!!rows.length&&<div className="hr-months" aria-label="월별 편성 시수">{Array.from(months,([m,v])=><button type="button" key={m}
       aria-label={m+' 수업 '+v+'시간'} aria-expanded={month===m} onClick={()=>pick(month===m?'':m)}>
       <b>{v}</b><span style={{height:Math.max(3,Math.round(44*v/max))+'px'}}/><small>{Number(m.slice(-2))}월</small></button>)}</div>}
     {month&&<div className="hr-slots"><b>{Number(month.slice(-2))}월 수업</b>
-      {rows.filter(r=>r[0].startsWith(month)).map(([d,,,p,source])=>
-        <div className="hr-line" key={d+p}><span>{d.slice(5).replace('-','/')} · {p}교시 · {source}</span>
+      {rows.filter(r=>r[0].startsWith(month)).map(([d,,,p,source,,kind])=>
+        <div className="hr-line" key={d+p}><span>{d.slice(5).replace('-','/')} · {p}교시 · {source}{kind==='고사'&&' (고사)'}</span>
           <div className="hr-controls"><button type="button" onClick={()=>onWeek(d,group,subject)}>주간표</button>
             <button type="button" onClick={()=>onCompare(d,group,p)}>나이스 대조</button></div></div>)}</div>}
     {makeSuggestions(report,item).map(s=><div key={s.text} className="hr-line"><span>{s.text}</span>
