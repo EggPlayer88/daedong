@@ -43,6 +43,23 @@ await test('T3 함수 부재만 NOT_READY로 구분하고 통신·권한 오류�
   }
 })
 await test('대강은 기존 수업·시수와 전체 당사자 동의를 보존', () => assert.deepEqual(api.parseInterventionPreview(preview(), input(), source(), now), preview()))
+await test('교과 보강은 확인한 교시·담당 교사와 두 교사 동의, 같은 반과 시간 유지', () => {
+  const p = preview()
+  p.input = { kind: 'replace_course', lessonId: 'l1', expectedVersion: 1, reason: '보강 검토',
+    courseId: 'c2', teacherId: 'm2', roomIds: ['r2'],
+    pick: { className: '1-1', date: '2026-10-21', period: 2, from: '국어', to: '수학' } }
+  Object.assign(p.changes[0].after, { label: '수학 1회', roomNames: ['수학실'] })
+  assert.deepEqual(api.parseInterventionPreview(p, p.input, source(), now), p)
+  assert.deepEqual(api.interventionCommand(api.interventionSubmit(p)).preview.input, p.input)
+  for (const patch of [{ teachers: [teacher()] }, { groupNames: ['1-2'] }, { time: nextSpan }, { roomNames: [] }, { label: '국어 1회' }]) {
+    const bad = structuredClone(p)
+    Object.assign(bad.changes[0].after, patch)
+    invalid(() => api.parseInterventionPreview(bad, p.input, source(), now))
+  }
+  for (const patch of [{ roomIds: [] }, { roomIds: ['r2','r2'] }, { pick: { ...p.input.pick, period: 0 } }, { pick: { ...p.input.pick, to: '국어' } }]) {
+    assert.throws(() => api.interventionCommand(api.interventionSubmit({ ...p, input: { ...p.input, ...patch } })))
+  }
+})
 await test('조회용 권한 플래그와 미리보기 권한 플래그 차이는 내용 변경으로 보지 않음', () => {
   assert.equal(source().lessons[0].canRequest, true)
   assert.equal(api.parseInterventionPreview(preview(), input(), source(), now).changes[0].before.canRequest, false)

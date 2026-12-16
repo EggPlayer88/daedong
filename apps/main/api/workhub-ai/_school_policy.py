@@ -7,13 +7,14 @@ import re
 from pathlib import Path
 
 import _assistant as legacy
+import _hours_advisor as hours
 from _assistant import CheckError, AiClient, LIMITS, _token, exact, identifier, integer, parse_json
 
 ROUTING = json.loads((Path(__file__).parent / '_assets/model-routing.json').read_text(encoding='utf-8'))
 CONTRACT = 'ai-gateway.v1'
 RPCS = frozenset('workhub_ai_gateway_' + name for name in ('prepare', 'start', 'finish', 'recover', 'release')) | frozenset((
     'workhub_ai_school_status', 'workhub_ai_school_key_save', 'workhub_ai_school_key_recover', 'workhub_ai_school_key_close',
-    'workhub_ai_server_readiness',
+    'workhub_ai_server_readiness', 'workhub_ai_hours_budget', 'workhub_ai_hours_prepare',
 ))
 KNOWN_ERRORS = legacy.ERRORS | frozenset(('KEY_MISSING', 'KEY_UNAVAILABLE', 'COUNT_FAILED', 'INPUT_TOO_LARGE'))
 
@@ -267,7 +268,7 @@ def count_tokens(body, key, deadline, connection_factory=None):
             connection.close()
 
 
-def checked_output(result, claim, configuration):
+def checked_output(result, claim, configuration, hours_context=None):
     if result.get('rejected') is True:
         return legacy.checked_output(result, claim)
     response = result.get('response')
@@ -293,6 +294,8 @@ def checked_output(result, claim, configuration):
             if len(texts) != 1 or not isinstance(texts[0], str):
                 raise ValueError()
             answer = parse_json(texts[0].encode('utf-8'))
+            if hours_context is not None:
+                answer = hours.answer(answer, hours_context)
         except (CheckError, ValueError, UnicodeError):
             return {**usage_result(response), 'state': 'rejected', 'code': 'OUTPUT_INVALID'}
         converted.update(stop_reason='tool_use', content=[{'type': 'tool_use', 'name': legacy.TOOL['name'], 'input': answer}])
@@ -347,10 +350,22 @@ def public_result(data, key, original):
 
 
 def execute(payload, authorization, environ=None, client=None, provider=None, counter=None):
-    payload = parse_request(payload); authorization = _token(authorization)
+    special = isinstance(payload, dict) and payload.get('action') in hours.ACTIONS
+    context = None
+    if special:
+        payload, context = hours.normalize(payload)
+    else:
+        payload = parse_request(payload)
+        if payload.get('requestKey', '').startswith(hours.PREFIX):
+            raise CheckError('INVALID_INPUT', 400)
+    authorization = _token(authorization)
     env = os.environ if environ is None else environ
     client = client or SchoolClient(environ=env)
     actor = client.user(authorization)
+    if special:
+        initial = hours.budget(client, actor, payload['memberId'])
+        if payload['action'] == 'hoursBudget':
+            return initial
     if payload['action'] == 'readiness':
         from _school_settings import status_result
         state = status_result(client.rpc('workhub_ai_school_status', {'p_actor_user_id': actor, 'p_member_id': payload['memberId']}), payload['memberId'])
@@ -373,14 +388,16 @@ def execute(payload, authorization, environ=None, client=None, provider=None, co
     value, key = payload['input'], payload['requestKey']
     original = {k: v for k, v in value.items() if k not in ('quality', 'reviewOf')}
     common = {'p_actor_user_id': actor, 'p_feature': 'assistant', 'p_member_id': payload['memberId'], 'p_request_key': key}
-    arguments = {**common, 'p_payload_sha256': digest(value)}
+    arguments = {**common, 'p_payload_sha256': digest([value, context] if special else value)}
     if payload['action'] == 'close':
         response = client.rpc('workhub_ai_gateway_release', {**common, 'p_lease_token': None, 'p_reason': 'CANCELLED'})
     elif payload['action'] == 'recover':
         response = client.rpc('workhub_ai_gateway_recover', arguments)
     else:
-        response = client.rpc('workhub_ai_gateway_prepare', {**arguments, 'p_quality': value.get('quality', 'quick'), 'p_input': original, 'p_review_of': value.get('reviewOf')})
-    data = unwrap(response, actor, key)
+        response = client.rpc('workhub_ai_hours_prepare' if special else 'workhub_ai_gateway_prepare', {**arguments, 'p_quality': value.get('quality', 'quick'), 'p_input': original, 'p_review_of': value.get('reviewOf')})
+    # 소속 확인 전 거절하면 학교 ID가 없다. 성공 응답은 반드시 최초 확인한 학교와 같아야 한다.
+    unidentified_error = isinstance(response, dict) and 'error' in response and response.get('schoolId') is None
+    data = unwrap(response, actor, key, initial['schoolId'] if special and not unidentified_error else None)
     school = response['schoolId']
     if not isinstance(data, dict):
         raise CheckError('INVALID_RESPONSE', 502)
@@ -406,14 +423,20 @@ def execute(payload, authorization, environ=None, client=None, provider=None, co
             raise CheckError('INVALID_RESPONSE', 502)
         api_key = decrypt_key(school, data.get('credential'), env)
         body = attach_context(provider_body(claim, data['policy']), data, value)
+        if special:
+            body = hours.specialize(body, context, value)
         counted = (counter or count_tokens)(body, api_key, client.deadline)
         if type(counted) is not int or not 0 < counted <= data['policy']['maxInputTokens']:
             raise CheckError('INPUT_TOO_LARGE', 400)
+        if special:
+            hours.budget(client, actor, payload['memberId'], school)
     except CheckError as problem:
         reason = problem.code if problem.code in ('COUNT_FAILED', 'INPUT_TOO_LARGE', 'KEY_UNAVAILABLE') else 'KEY_UNAVAILABLE'
         released = unwrap(client.rpc('workhub_ai_gateway_release', {**lease, 'p_reason': reason if reason != 'KEY_UNAVAILABLE' else 'CANCELLED'}), actor, key, school)
         if released.get('state') not in ('failed', 'closed'):
             return legacy.public_envelope(school, payload['memberId'], {'state': 'pending', 'requestKey': key, 'reason': 'provider_unknown'})
+        if special and problem.code in ('FORBIDDEN','INACTIVE_MEMBERSHIP','NOT_READY'):
+            raise
         raise CheckError('INVALID_INPUT' if reason == 'INPUT_TOO_LARGE' else reason, 422) from None
     started = unwrap(client.rpc('workhub_ai_gateway_start', {**lease, 'p_counted_input_tokens': counted, 'p_provider_body_sha256': digest(body)}), actor, key, school)
     if started != {'started': True}:
@@ -421,7 +444,7 @@ def execute(payload, authorization, environ=None, client=None, provider=None, co
             raise CheckError('INVALID_RESPONSE', 502)
         return legacy.public_envelope(school, payload['memberId'], {'state': 'pending', 'requestKey': key, 'reason': 'in_progress'})
     try:
-        answer = checked_output((provider or legacy.anthropic)(body, api_key, client.deadline - 3), claim, data['policy'])
+        answer = checked_output((provider or legacy.anthropic)(body, api_key, client.deadline - 3), claim, data['policy'], context)
         if answer['state'] == 'completed':
             result = {'state': 'completed', 'response': answer, 'usage': answer['usage'], 'providerMessageId': answer['providerMessageId']}
         else:

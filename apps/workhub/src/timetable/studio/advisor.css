@@ -1,0 +1,25 @@
+.hr-studio :is(.hr-advisor,.ha-proposal) {display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.hr-studio .hr-advisor {padding:8px 0;grid-template-columns:minmax(0,1fr)}
+.hr-studio .hr-advisor textarea {border:1px solid var(--hair);font:inherit;font-size:15px;flex:1 1 310px;resize:vertical;border-radius:12px;min-height:74px;padding:12px 15px;background:var(--paper);color:var(--ink);line-height:1.6;min-width:0}
+.hr-studio .hr-advisor textarea:focus-visible {outline:2px solid var(--blue)}
+.hr-studio .hr-advisor summary,.hr-studio .ha-proposal summary {font-size:14px;cursor:pointer;font-weight:600}
+.hr-studio .ha-turn {background:var(--paper);border-radius:12px;padding:16px;font-size:15px;display:grid;gap:10px}
+.hr-studio .ha-turn p {margin:0;white-space:pre-wrap;line-height:1.65}
+.hr-studio .ha-turn>b {color:var(--blue)}
+.hr-studio .ha-turn .hr-line {padding-top:10px;border-top:1px solid var(--hair);font-size:14px}
+.hr-studio .ha-proposal {grid-template-columns:minmax(0,1fr);padding:18px}
+.hr-studio .ha-proposal .hr-line small {display:block}
+.hr-studio .ha-weekly {display:grid;gap:8px;padding:14px;background:var(--wash);border-radius:12px}
+.hr-studio .ha-weekly .ha-slots {background:var(--paper)}
+.hr-studio :is(.ha-slots,.ha-causes) {max-height:270px;overflow:auto;border:1px solid var(--hair);border-radius:12px}
+.hr-studio :is(.ha-slots,.ha-causes)>div {display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap;padding:11px 16px;font-size:14px}
+.hr-studio :is(.ha-slots,.ha-causes)>div+div {border-top:1px solid var(--hair)}
+.hr-studio .ha-slots b {color:var(--blue)}
+.hr-studio .ha-causes {margin-top:10px}
+.hr-studio .ha-causes small {flex:1 1 310px}
+.hr-studio .ha-body {min-inline-size:0;margin:0;border:0;padding:0;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.hr-studio .hr-assist[hidden] {display:none}
+.hr-studio .hr-assist>.hr-controls {display:flex;gap:4px;flex-wrap:wrap}
+.hr-studio .hr-assist>.hr-controls button[aria-pressed="true"] {background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.hr-studio .hr-assist>.hr-controls button[aria-pressed="false"] {color:var(--soft);background:transparent;border-color:transparent}
+@media(max-width:580px){.hr-studio .hr-advisor form>button{flex:1 1 100%}.hr-studio .ha-proposal{padding:12px}.hr-studio .hr-advisor textarea{font-size:16px}}

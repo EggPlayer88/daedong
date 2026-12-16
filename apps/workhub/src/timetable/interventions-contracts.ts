@@ -2,8 +2,14 @@ import type { OperationBlocker, OperationConsentView, OperationLesson, Operation
 
 export const INTERVENTIONS_CONTRACT = 'timetable-interventions.v1' as const
 export const INTERVENTIONS_LIMITS = { reopenedLessons: 500, summaryItems: 20 } as const
-export type InterventionKind = 'substitute' | 'cancel' | 'makeup' | 'reopen'
+export type InterventionKind = 'substitute' | 'cancel' | 'makeup' | 'reopen' | 'replace_course'
+export type CourseReplacement = {
+  kind:'replace_course'; lessonId:string; expectedVersion:number; reason:string
+  courseId:string; teacherId:string; roomIds:string[]
+  pick:{className:string; date:string; period:number; from:string; to:string}
+}
 export type InterventionInput =
+  | CourseReplacement
   | { kind: 'substitute'; lessonId: string; expectedVersion: number; substituteTeacherId: string; reason: string }
   | { kind: 'cancel'; lessonId: string; expectedVersion: number; reason: string }
   | { kind: 'makeup'; lessonId: string; expectedVersion: number; target: OperationTime; reason: string }

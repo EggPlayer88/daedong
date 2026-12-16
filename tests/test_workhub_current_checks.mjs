@@ -84,6 +84,45 @@ try {
   test('CLI는 실행·접속 옵션을 거절한다', () => {
     assert.throws(() => execFileSync(process.execPath, ['scripts/export-workhub-current-checks.mjs', '--execute'], { encoding:'utf8', windowsHide:true, stdio:'pipe' }), /SQL 실행 옵션은 없습니다/)
   })
+  test('TA1 설치 후 옵션에서만 INT-22·HA1-02·TA1-02의 읽기 전용 원문을 내보낸다', () => {
+    const run = (...args) => JSON.parse(execFileSync(process.execPath,
+      ['scripts/export-workhub-current-checks.mjs', ...args], { encoding:'utf8', windowsHide:true, stdio:'pipe' }))
+    const check = run('--after-ta1')
+    assert.equal(check.postcheck, 'INT-22')
+    assert.equal(check.executedSql, false)
+    assert.deepEqual(check.files.map(row => row.file), [
+      'INT-22_시수도우미와보강승인_통합점검.sql', 'HA1-02_사후점검.sql', 'TA1-02_사후점검.sql',
+    ])
+    assert.equal(run().postcheck, 'INT-20')
+    const result = run('--after-ta1', '--output-parent', temporary)
+    assert.deepEqual(result.files, check.files)
+    assert.deepEqual(readdirSync(result.output).sort(), [...check.files.map(row => row.file), 'README.txt', 'SHA256SUMS'].sort())
+    const readme = readFileSync(join(result.output,'README.txt'),'utf8')
+    assert.match(readme, /HA1-02.+5행/)
+    assert.match(readme, /TA1-02.+6행/)
+    assert.match(readme, /TA1이 설치되기 전에는 이 묶음을 사용하지 않습니다/)
+    assert.throws(() => run('--after-ta1','--execute'), /SQL 실행 옵션은 없습니다/)
+  })
+  test('TA1 점검 묶음에서도 행 수 변조·설치 원문 혼입·내용 변경 시 내보내기를 거부한다', () => {
+    const inventory = 'database/workhub-current/int22/sql-package.json'
+    const pack = JSON.parse(readFileSync(inventory, 'utf8'))
+    const sql = currentChecks(undefined, { afterTa1:true })
+    for (const [index, row] of pack.files.entries()) {
+      mkdirSync(dirname(join(fixtures, row.source)), { recursive:true })
+      writeFileSync(join(fixtures, row.source), sql[index].bytes)
+    }
+    const before = readdirSync(temporary)
+    const save = files => writeFileSync(join(fixtures, inventory), JSON.stringify({ ...pack, files }))
+    const output = () => exportCurrentChecks(temporary, fixtures, { afterTa1:true })
+    save(pack.files.map((row,index) => index === 1 ? { ...row, rows:6 } : row))
+    assert.throws(output, /행 기록/)
+    save([...pack.files, { source:'database/workhub-timetable/ta1/TA1-01_교과보강_승인.sql' }])
+    assert.throws(output, /허용 경로/)
+    save(pack.files)
+    writeFileSync(join(fixtures,pack.files[0].source),sql[0].bytes.toString('utf8').replace('INT-22','INT-20'))
+    assert.throws(output, /파일 내용/)
+    assert.deepEqual(readdirSync(temporary), before)
+  })
 } finally {
   assert.equal(dirname(resolve(temporary)), resolve(tmpdir()), '시험 전용 임시 폴더의 범위를 확인합니다.')
   rmSync(temporary, { recursive: true, force: true })

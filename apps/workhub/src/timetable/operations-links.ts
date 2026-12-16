@@ -11,7 +11,7 @@ export interface VerifiedLessonChange {
   lessonId: string; kind: InterventionKind; label: string
   before: OperationLesson | null; after: OperationLesson; originalLessonId: string
 }
-const labels: Record<InterventionKind, string> = { substitute: '대강 반영', cancel: '휴강 반영', makeup: '보강 반영', reopen: '휴업 취소 반영' }
+const labels: Record<InterventionKind, string> = { substitute: '대강 반영', cancel: '휴강 반영', makeup: '보강 반영', reopen: '휴업 취소 반영', replace_course: '교과 보강 반영' }
 export function sameOperationLesson(left: OperationLesson, right: OperationLesson) {
   const snapshot = ({ canRequest: _allowed, allowedTargets: _targets, ...lesson }: OperationLesson) => lesson
   return canonical(snapshot(left)) === canonical(snapshot(right))

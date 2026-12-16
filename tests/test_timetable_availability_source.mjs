@@ -80,6 +80,18 @@ await check('날짜를 정렬·중복 제거하고 학교 시각으로 구분하
   assert.equal('requests' in days.get(date),false)
 })
 
+await check('공개 이력과 운영 수업이 모두 없는 날만 기본표 참고용으로 구분한다',async()=>{
+  for (const state of ['미공개','이력만 있음','부분 수업','조회 실패']) {
+    const source=fixture((key,r)=>{
+      if(key==='timetable_operations_get'&&state==='조회 실패'){delete r.data;r.error={code:'NOT_READY'};return}
+      if(key==='timetable_operations_get'&&state!=='이력만 있음')r.data.publications=[]
+      if(['timetable_operations_get','timetable_operations_references'].includes(key)&&state!=='부분 수업')r.data.lessons=[]
+    })
+    const day=(await source.load()).get(date)
+    assert.equal(!!day.weeklyOnly,state==='미공개')
+    assert.equal(day.complete,false)
+  }
+})
 const fixed = {lessonId:'practice-lesson-c1',slotId:'practice-2-1'}
 const teacher = {resourceId:memberId,day:2,startMinute:540,endMinute:585}
 const room = {...teacher,resourceId:'practice-room'}

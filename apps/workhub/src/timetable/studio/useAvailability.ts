@@ -16,7 +16,7 @@ const unknown: AvailabilityCheck = () => ({
   teacher:'교사 미확인', room:'교실 미확인', reason:'교사·교실 조회를 다시 시도해 주세요.',
 })
 
-// 보강 탭에서만 필요한 날짜를 조회한다. 응답이 늦어도 이전 소속·학급 자료를 섞지 않는다.
+// 보강 탭과 시수 AI에서 필요한 날짜만 조회한다. 응답이 늦어도 이전 소속·학급 자료를 섞지 않는다.
 export function useAvailability(report: HoursReport, props: Props, active: boolean): ResourceReview | undefined {
   const { connection, member, revision, onAccessLost } = props
   const scope = recoveryScope(member)
