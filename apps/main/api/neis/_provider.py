@@ -115,6 +115,19 @@ def normalize(kind,row,school,start,end,year):
     return {**item,"identity":hash_value(identity),"contentHash":hash_value(item),"loadedOn":loaded}
 
 
+def _transition_lesson(config, school, year, prior, incoming):
+    # 시수 원본과 같은 예외만 허용한다. 같은 학기에서 과목이 다르면 순서로 고르지 않는다.
+    first, second = sorted((prior, incoming), key=lambda row: row["semester"])
+    group = f'{second["grade"]}-{second["className"]}'
+    if (year == config["year"] and all(school[k] == config[k] for k in ("officeCode", "schoolCode"))
+            and second["date"] == config["termChange"] and second["session"] == "주간"
+            and group in config["classes"] and second["period"] <= config["periods"]
+            and first["semester"] == 1 and first["subject"] == "여름방학" and second["semester"] == 2
+            and (second["subject"] in config["subjects"] or second["subject"] in config["aliases"])):
+        return second
+    raise NeisError("AMBIGUOUS_SOURCE")
+
+
 class Provider:
     def __init__(self,key,connection_factory=http.client.HTTPSConnection,clock=time.monotonic):
         if not isinstance(key,str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}",key):
@@ -124,7 +137,8 @@ class Provider:
 
     def read(self,kind,school,start,end,year):
         args=query(kind,school,start,end,year)
-        rows,expected,seen,received=[],None,{},0
+        rows,expected,received={},None,0
+        timetable_config=None
         for page in range(1,LIMITS["maxPages"]+1):
             remaining=self.deadline-self.clock()
             if remaining<=0:
@@ -160,19 +174,24 @@ class Provider:
                 for row in batch:
                     value=normalize(kind,row,school,start,end,year)
                     identity=value["identity"]
-                    if identity in seen:
-                        if seen[identity]!=value["contentHash"]:
-                            raise NeisError("AMBIGUOUS_SOURCE")
+                    if identity in rows:
                         if identity not in page_ids:
                             raise NeisError("UPSTREAM_CHANGED")
-                        # 한 페이지의 완전히 같은 원본 중복만 하나로 표시한다. 받은 행 수는 별도로 검증한다.
+                        if rows[identity]["contentHash"]!=value["contentHash"]:
+                            if kind!="timetable":
+                                raise NeisError("AMBIGUOUS_SOURCE")
+                            if timetable_config is None:
+                                from _class_hours import profile
+                                timetable_config=profile()
+                            rows[identity]=_transition_lesson(timetable_config,school,year,rows[identity],value)
+                        # 중복을 합쳐도 수신한 원문 행 수로 마지막 페이지까지 검증한다.
                         continue
-                    page_ids.add(identity);seen[identity]=value["contentHash"];rows.append(value)
+                    page_ids.add(identity);rows[identity]=value
                 received+=len(batch)
                 if received>expected:
                     raise NeisError("INVALID_RESPONSE")
                 if received==expected:
-                    return rows
+                    return list(rows.values())
                 if len(batch)!=LIMITS["pageSize"]:
                     raise NeisError("INCOMPLETE_RESPONSE")
             except NeisError:

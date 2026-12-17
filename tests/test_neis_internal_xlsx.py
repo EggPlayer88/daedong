@@ -101,6 +101,15 @@ class InternalWorkbookTest(unittest.TestCase):
             CONFIG["classes"], ["디지털 리터러시(중)", "(자)진로탐색활동", "동아리활동", "(창)자율·자치활동",
                                 "[보강]영어", "(자)주제선택활동", "캠프", "수학", "도덕"])])
 
+    def test_teachers_only_for_explicit_preview(self):
+        parts = workbook()
+        parts[SST] = parts[SST].replace("수학(교사갑)", "수학(교사갑_중복)").replace("도덕(교사을)", "도덕(교사을),도덕")
+        raw = pack(parts)
+        items = parse_isolated(raw, CONFIG, include_teachers=True)["rows"]
+        self.assertEqual([r[:4] for r in items], parse_workbook(raw, CONFIG)["rows"])
+        self.assertEqual([r[4] for r in items[:3]], [["교사갑"], ["교사을"], ["교사갑", "교사을"]])
+        self.assertEqual([r[4] for r in items[-3:]], [[], [], []])
+
     def test_nonmatching_header_or_school_classes(self):
         self.refuse_edits((SHEET, "전체시간표 (강의실)", "전체시간표 (교사)"),
                           (SHEET, "2026 학년도", "2025 학년도"), (SHEET, "1 학기", "3 학기"),

@@ -58,6 +58,40 @@ class ClientFake:
         return self.objects[path]
 
 
+class StaffPreview(unittest.TestCase):
+    def test_admin_reference_never_enters_storage_or_receipt(self):
+        client = ClientFake()
+        payload = {"kind": "internal_preview", "memberId": "m", "year": CONFIG["year"],
+                   "files": [base64.b64encode(pack(workbook())).decode()], "includeTeachers": True}
+
+        def send(params):
+            return service.execute(params, AUTH, client=client)["data"]
+
+        first = send(payload)
+        self.assertEqual(client.objects, {})
+        self.assertEqual(first["assignments"][1][3:], ["진로탐색", ["교사을"]])
+        self.assertEqual(first["assignments"][2][4], ["교사갑", "교사을"])
+        confirm = dict(payload, kind="internal_confirm", token=first["token"])
+        with self.assertRaises(service.NeisError):
+            send(confirm)
+        confirm.pop("includeTeachers")
+        response = send(confirm)
+        self.assertNotIn("assignments", response)
+        self.assertNotIn("교사갑", next(iter(client.objects.values())).decode())
+        self.assertNotIn("assignments", send(READ))
+        repeated = send(payload)
+        self.assertTrue(repeated["locked"])
+        self.assertEqual(first["assignments"], repeated["assignments"])
+        self.assertEqual(len(client.objects), 1)
+        with patch.object(service, "_manager", side_effect=[True, False]):
+            with self.assertRaises(service.CheckError):
+                send(payload)
+        client.admin = False
+        with self.assertRaises(service.CheckError):
+            send(payload)
+        self.assertEqual(len(client.objects), 1)
+
+
 class InternalService(unittest.TestCase):
     def setUp(self):
         self.client = ClientFake()

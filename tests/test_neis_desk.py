@@ -174,6 +174,85 @@ class DeskTest(unittest.TestCase):
             self.assertEqual(self.send(READ)["rows"], self.base)
         self.assertEqual(self.client.objects, {})
 
+    def test_refresh_window_distinguishes_missing_days_periods_holidays_and_empty_breaks(self):
+        self.api = items(MON) + items(TUE, second=None) + items(WED, "도덕")
+        result = self.desk("refresh_window")
+        self.assertEqual(result, {"schoolId":"s", "memberId":"m", "year":2026,
+            "contract":"desk.window.v1", **WINDOW, "days":{
+                MON:"updated", TUE:"kept", WED:"exam", "2026-12-17":"empty",
+                "2026-12-18":"empty", "2026-12-19":"empty", "2026-12-20":"empty"}})
+        current = self.send(READ)["rows"]
+        self.assertEqual(subject(current), "영어")
+        self.assertEqual(subject(current, TUE), "사회")
+        self.assertEqual(subject(current, TUE, period=2), "과학")
+        self.assertEqual(subject(current, WED), "수학")
+        self.api = []
+        before = dict(self.client.objects)
+        days = self.desk("refresh_window")["days"]
+        self.assertTrue(all(days[d] == "kept" for d in (MON,TUE,WED)))
+        self.assertEqual(days["2026-12-20"], "empty")
+        self.assertEqual(self.client.objects, before)
+        self.api = items("2026-12-19", "토요휴업일", None)
+        self.assertEqual(self.desk("refresh_window")["days"]["2026-12-19"], "updated")
+        self.assertFalse(any(r[5] for r in self.send(READ)["rows"] if r[0] == "2026-12-19"))
+        self.api = items("2026-12-19", "토요휴업일", "사회")
+        self.client.clock = "2026-12-17T04:31:00Z"
+        self.assertEqual(self.desk("refresh_window")["days"]["2026-12-19"], "kept")
+        self.assertFalse(any(r[5] for r in self.send(READ)["rows"] if r[0] == "2026-12-19"))
+
+    def test_window_preserves_confirmed_decisions_and_teacher_copy_and_rechecks_scope(self):
+        self.excel()
+        self.desk("refresh")
+        self.apply(decisions=[[MON, GROUP, 1, "keep"], [MON, OTHER, 1, "api"]])
+        self.publish(MON, MON)
+        visible = self.teacher()
+        self.client.recent = True
+        previous = self.desk()
+        self.assertEqual(self.desk("refresh_window")["days"][MON], "recent")
+        self.assertEqual(self.desk(), previous)
+        self.client.recent = False
+        self.client.clock = "2026-12-17T04:31:00Z"
+        self.api = items(first="사회")
+        self.assertEqual(self.desk("refresh_window")["days"][MON], "updated")
+        changed = self.desk()["changes"]
+        self.assertIn([MON, GROUP, 1, "국어", "사회", "excel", True], changed)
+        self.assertIn([MON, OTHER, 1, "영어", "사회", "manual", True], changed)
+        self.assertEqual(self.teacher(), visible)
+        before = list(self.client.claims)
+        for span in ({"from":MON,"to":"2026-12-28"},{"from":"2027-02-28","to":"2027-03-01"}):
+            with self.assertRaises(service.NeisError):
+                self.desk("refresh_window", span)
+        self.client.t1 = False
+        with self.assertRaises(service.CheckError):
+            self.desk("refresh_window")
+        self.assertEqual(self.client.claims, before)
+
+    def test_window_conflict_is_not_reported_as_empty_or_saved(self):
+        self.api = items() + items(first="미술")
+        self.assertEqual(set(self.desk("refresh_window")["days"].values()), {"failed"})
+        self.assertEqual(self.client.objects, {})
+
+    def test_term_change_preserves_archive_but_publishes_only_actual_second_term_lessons(self):
+        d = CONFIG["termChange"]
+        boundary = [[d, 1, c, 2, "여름방학", "", "학기 경계"] for c in CONFIG["classes"]]
+        self.base[:] = rows(d, "수학", None) + boundary
+        span = {"from":d, "to":d}
+        self.api = items(d, "영어", None) + [
+            dict(item, semester=1, subject="여름방학") for item in items(d)]
+        self.assertEqual(self.desk("refresh_window", span)["days"][d], "updated")
+        self.assertEqual([r for r in self.send(READ)["rows"] if r[6]=="학기 경계"], boundary)
+        teacher = {"kind":"teacher_publication","year":2026,"memberId":"teacher",**span}
+        self.assertEqual(self.send(teacher)["rows"], [])
+        self.assertEqual(self.publish(d, d)["count"], len(CONFIG["classes"]))
+        visible = self.send(teacher)["rows"]
+        self.assertEqual(visible, [[d,c,1,"영어","수업·활동"] for c in CONFIG["classes"]])
+        self.assertEqual(self.desk()["publicationChanges"], [])
+        self.client.clock = "2026-12-17T04:31:00Z"
+        self.api = items(d)
+        self.desk("refresh_window", span)
+        self.assertEqual(self.send(teacher)["rows"], visible)
+        self.assertEqual(self.desk()["publicationChanges"], [[d,c,2,"","과학"] for c in CONFIG["classes"]])
+
     def test_unprotected_refresh_then_excel_and_day_release_are_independent(self):
         self.desk("refresh")
         self.assertEqual(subject(self.send(READ)["rows"]), "영어")

@@ -174,7 +174,7 @@ def publication_changes(config, state, working):
         return []
     dates = set(desk["dates"])
     published = {_position(config, slot): v[0] for slot, v in desk["released"].items()}
-    current = {_key(r): r[4] for r in working if r[0] in dates}
+    current = {_key(r): r[4] for r in working if r[0] in dates and r[6] != "학기 경계"}
     return [[*k, published.get(k, ""), current.get(k, "")] for k in sorted(published.keys() | current.keys())
             if published.get(k) != current.get(k)]
 

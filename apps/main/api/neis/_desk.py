@@ -43,15 +43,34 @@ def _periods(config, items, start, end):
     return groups
 
 
-def receive(client, config, base, school_id, start, end, items, fetched_at, before_save=None):
+def _window_results(config, start, end, previous, days):
+    # 기존 수업이 통째로 사라지거나 일부 교시만 빠지면 단축수업으로 추정하지 않는다.
+    results = dict.fromkeys(_days(start, end), "empty")
+    for key, row in previous.items():
+        d = key[0]
+        if d not in results or key in days.get(d, {}) or row[6] == "학기 경계":
+            continue
+        if d in days or row[6] != "휴업·방학":
+            results[d] = "kept"
+    # 한 반에 휴업과 수업이 동시에 제공된 날짜는 학급표를 덮어쓰지 않는다.
+    holidays = set(config["exclusions"]["휴업·방학"])
+    for d, rows in days.items():
+        closed = {group for (_, group, _), raw in rows.items() if raw in holidays}
+        if any(group in closed and raw not in holidays for (_, group, _), raw in rows.items()):
+            results[d] = "kept"
+    return results
+
+
+def receive(client, config, base, school_id, start, end, items, fetched_at, before_save=None,
+            *, report=None, cached=False):
     # 빈 응답이나 일부 반만 도착한 날로 기존 자료를 지우지 않는다.
-    if not items:
+    if not items and report is None:
         return "empty"
     _check(isinstance(items, list) and isinstance(fetched_at, str))
     moment = datetime.fromisoformat(fetched_at.replace("Z", "+00:00"))
     _check(moment.tzinfo is not None)
     days = _periods(config, items, start, end)
-    if not days:
+    if not days and report is None:
         return "empty"
     school = school_key(school_id, config)
     state = load(client, config, school)
@@ -59,23 +78,30 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
     desk = fields(candidate)
     source = _index(base)
     previous = _index(views(config, base, state)[0])
+    results = _window_results(config, start, end, previous, days) if report is not None else {}
     incomplete = False
     updated = False
     for d, rows in days.items():
+        if {k[1] for k in rows} != set(config["classes"]) or results.get(d) == "kept":
+            incomplete = True
+            results[d] = "kept"
+            continue
         last = desk["received"].get(d)
         if last and datetime.fromisoformat(last.replace("Z", "+00:00")) >= moment:
+            results[d] = "recent"
             continue
-        if {k[1] for k in rows} != set(config["classes"]):
-            incomplete = True
-            continue
+        results[d] = "recent" if cached else "updated"
         for group in config["classes"]:
             for period in range(1, config["periods"] + 1):
                 key = (d, group, period)
                 slot = _slot(config, key)
                 raw = rows.get(key, "")
                 row = source.get(key)
+                if not raw and row and row[6] == "학기 경계":
+                    continue
                 if row and row[6] == "고사" and row[4] != raw:
                     incomplete = True
+                    results[d] = "exam"
                 if raw == _raw(row):
                     desk["api"].pop(slot, None)
                 else:
@@ -88,6 +114,8 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
         if before_save:
             before_save()
         append(client, config, candidate)
+    if report is not None:
+        report.update(results)
     return "kept" if incomplete else "updated" if updated else "recent"
 
 
@@ -146,7 +174,9 @@ def _publish(config, candidate, data, working):
     start, end = _span(config, data)
     selected = set(_days(start, end))
     desk = fields(candidate)
-    entries = {_slot(config, _key(r)): [r[4], r[6]] for r in working if r[0] in selected}
+    # 개학일에 남은 전 학기 방학 표시는 시수 보관본에서만 유지하고 교사에게는 빈칸으로 공개한다.
+    entries = {_slot(config, _key(r)): [r[4], r[6]] for r in working
+               if r[0] in selected and r[6] != "학기 경계"}
     _check(entries and any(v[1] in ("수업·활동", "고사") for v in entries.values()))
     # 한 번 승인한 기간은 새 기간과 겹치는 부분만 교체한다. 이후 입력·동기화는 사본을 건드리지 않는다.
     old = desk["released"]
@@ -161,9 +191,18 @@ def _publish(config, candidate, data, working):
 
 def run(client, config, base, school_id, member, action, body, verify, sync):
     _check(isinstance(body, dict) and isinstance(action, str))
-    shape = {"inspect": {"from","to"}, "refresh": {"from","to"},
+    shape = {"inspect": {"from","to"}, "refresh": {"from","to"}, "refresh_window": {"from","to"},
              "apply": {"token","decisions","edits"}, "publish": {"token","from","to"}}
     _check(action in shape and set(body) == shape[action])
+    scope = {"schoolId": school_id, "memberId": member, "year": config["year"]}
+    # 전체 갱신도 매번 기존 N1 범위·권한·최근 조회 검사를 통과한다.
+    # 큰 연간 차이 목록은 모든 구간이 끝난 뒤 inspect로 한 번만 읽는다.
+    if action == "refresh_window":
+        a, b = _span(config, body)
+        report = dict.fromkeys(_days(a, b), "failed")
+        sync(a, b, report)
+        verify()
+        return {"data": {**scope, "contract": "desk.window.v1", "from": a, "to": b, "days": report}}
     school = school_key(school_id, config)
     status = "none"
     if action in ("refresh", "inspect"):
@@ -174,7 +213,6 @@ def run(client, config, base, school_id, member, action, body, verify, sync):
     latest, working = views(config, base, state)
     changes = differences(config, state, latest, working)
     token = _token(state, member, school, base)
-    scope = {"schoolId": school_id, "memberId": member, "year": config["year"]}
     desk = fields(state)
     if action in ("refresh", "inspect"):
         verify()

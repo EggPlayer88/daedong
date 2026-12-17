@@ -1,4 +1,4 @@
-"""나이스 전체시간표(강의실) 전용 XLSX 판독. 교사명·통합문서 원문은 반환하지 않는다."""
+"""나이스 전체시간표(강의실) 전용 XLSX 판독. 보강 비교용 담당은 명시한 경우에만 분리한다."""
 import importlib.util
 import io
 import json
@@ -151,7 +151,18 @@ def _subject(value, allowed):
     return subjects.pop()
 
 
-def _parse(archive, config):
+def _teachers(value, subject):
+    # 과목 자체의 괄호를 이름으로 읽지 않는다. 공동 담당을 일부만 알아낸 경우에도 공강으로 추정하지 않는다.
+    people = set()
+    for item in value.split(","):
+        match = re.fullmatch(re.escape(subject) + r"\s*\(([가-힣A-Za-z][가-힣A-Za-z ]{1,29})\)", item.strip())
+        if not match or match[1].strip() != match[1] or match[1] in people:
+            return []
+        people.add(match[1])
+    return sorted(people) if len(people) <= 8 else []
+
+
+def _parse(archive, config, include_teachers):
     semester, columns, lines = _sheet(archive, config)
     allowed = set(config["subjects"]) | set(config["aliases"])
     for names in config["exclusions"].values():
@@ -181,12 +192,16 @@ def _parse(archive, config):
             _require(isinstance(value, str))
             if value:
                 _require(period <= config["periods"])
-                rows.append([iso, group, period, _subject(value, allowed)])
+                subject = _subject(value, allowed)
+                row = [iso, group, period, subject]
+                if include_teachers:
+                    row.append(_teachers(value, subject))
+                rows.append(row)
     _require({row[1] for row in rows} == set(config["classes"]))
     return {"semester": semester, "from": first.isoformat(), "to": iso, "rows": sorted(rows)}
 
 
-def parse_workbook(raw, config):
+def parse_workbook(raw, config, *, include_teachers=False):
     try:
         _require(isinstance(raw, bytes) and 0 < len(raw) <= MAX_FILE_BYTES)
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -198,12 +213,12 @@ def parse_workbook(raw, config):
                     _require(all(r.get("TargetMode", "Internal") == "Internal" for r in _xml(archive.read(name))))
                 if name.startswith("xl/worksheets/") and name.endswith(".xml"):
                     _require(name == "xl/worksheets/sheet1.xml")
-            return _parse(archive, config)
+            return _parse(archive, config, include_teachers)
     except Exception:
         raise NeisError("INVALID_INPUT") from None
 
 
-def parse_isolated(raw, config):
+def parse_isolated(raw, config, *, include_teachers=False):
     # 기존 수합 검사처럼 요청 토큰·서버 키를 제외한 별도 프로세스에서 실행한다.
     if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_FILE_BYTES:
         raise NeisError("INVALID_INPUT")
@@ -217,7 +232,7 @@ def parse_isolated(raw, config):
     try:
         result = subprocess.run(
             [sys.executable, str(Path(__file__).resolve())], env=env, timeout=7, check=False,
-            input=json.dumps(config, ensure_ascii=True).encode() + b"\n" + raw,
+            input=json.dumps([config, include_teachers], ensure_ascii=True).encode() + b"\n" + raw,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
         _require(not result.returncode and 0 < len(result.stdout) <= 2 * 1024 * 1024)
@@ -234,6 +249,6 @@ if __name__ == "__main__":
         for key, cap in ((resource.RLIMIT_AS, 512 * 1024**2), (resource.RLIMIT_CPU, 6), (resource.RLIMIT_CORE, 0)):
             _, hard = resource.getrlimit(key)
             resource.setrlimit(key, (cap if hard == resource.RLIM_INFINITY else min(cap, hard), hard))
-    settings = json.loads(sys.stdin.buffer.readline(65536))
-    result = parse_workbook(sys.stdin.buffer.read(MAX_FILE_BYTES + 1), settings)
+    settings, teachers = json.loads(sys.stdin.buffer.readline(65536))
+    result = parse_workbook(sys.stdin.buffer.read(MAX_FILE_BYTES + 1), settings, include_teachers=teachers)
     sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode())

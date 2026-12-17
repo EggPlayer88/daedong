@@ -52,6 +52,25 @@ class NeisTests(unittest.TestCase):
         finally:LIMITS["pageSize"]=old
     def test_identical_duplicate(self):
         self.assertEqual(len(self.read(provider(Response(page([schedule(),schedule()]))))),1)
+    def test_timetable_term_change_only(self):
+        base = dict(ATPT_OFCDC_SC_CODE=school["officeCode"], SD_SCHUL_CODE=school["schoolCode"],
+                    AY="2026", LOAD_DTM="20260813", ALL_TI_YMD="20260813", DGHT_CRSE_SC_NM="주간",
+                    GRADE="1", CLASS_NM="1", PERIO="1")
+        summer = dict(base, SEM="1", ITRT_CNTNT="여름방학")
+        lesson = dict(base, SEM="2", ITRT_CNTNT="영어")
+        def read(rows):
+            response = Response({"misTimetable":page(rows)["SchoolSchedule"]})
+            return provider(response).read("timetable", school, "2026-08-10", "2026-08-20", 2026)
+        for rows in ([summer, lesson, summer, lesson], [lesson, summer, summer], [lesson, lesson]):
+            result = read(rows)
+            self.assertEqual([(r["semester"], r["subject"]) for r in result], [(2, "영어")])
+            self.assertEqual(result[0], read([lesson])[0])
+        for rows in ([summer, lesson, dict(lesson, ITRT_CNTNT="수학")],
+                     [summer, dict(lesson, ITRT_CNTNT="미분류")],
+                     [dict(summer, ITRT_CNTNT="수학"), lesson],
+                     [dict(item, ALL_TI_YMD="20260814") for item in (summer, lesson)]):
+            with self.assertRaisesRegex(NeisError, "AMBIGUOUS_SOURCE"):
+                read(rows)
     def test_input_text(self):
         for value in ["bad\x00value","bad\ud800value",["list"]]:
             with self.assertRaises(NeisError):self.read(provider(Response(page([schedule(EVENT_NM=value)]))))
