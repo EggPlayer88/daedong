@@ -23,7 +23,7 @@ import {
   type MessageDraft,
 } from './composer'
 import { restoreSentDelivery, sentDeliveryRecord, type SentDeliveryRecord } from './deliveries'
-import { command as checkedCommand } from './validation'
+import { canonical, command as checkedCommand } from './validation'
 import { currentDraftRecipients, parseDraftRecipients } from './draft-recipients'
 import { createMessageFileServer } from './files'
 import { requestBlobDownload } from '../files/download'
@@ -78,11 +78,13 @@ export function useMessagingWorkspace({
     if (!recovery.request) return restored?.pending ?? null
     try {
       const command = checkedCommand(recovery.request.command, member.id)
+      const snapshot = restored?.pending?.key === recovery.request.key ? restored.pending : null
       return {
         key: recovery.request.key,
         command,
-        recipientNames: restored?.pending?.recipientNames ?? [],
-        recipientSnapshots: restored?.pending?.recipientSnapshots,
+        recipientNames: snapshot?.recipientNames ?? [],
+        recipientSnapshots: snapshot?.recipientSnapshots,
+        attachments: snapshot?.attachments,
         ...(command.kind === 'start' && recovery.request.composeId ? { composeId: recovery.request.composeId } : {}),
       }
     } catch {
@@ -92,9 +94,10 @@ export function useMessagingWorkspace({
   const [draft, setDraft] = useState<MessageDraft>(restored?.draft ?? blankMessageDraft())
   const [composing, setComposing] = useState(restored?.composing ?? false)
   const [pending, setPending] = useState<MessageAttempt | null>(restoredPending)
-  const [folded, setFolded] = useState(Boolean(restoredPending) || restored?.folded === true)
+  const [folded, setFolded] = useState(Boolean(restoredPending || restored?.draft.thread) || restored?.folded === true)
   const [preview, setPreview] = useState<MessageAttempt | null>(null)
-  const [discardConfirm, setDiscardConfirm] = useState(false)
+  const [discardTarget, setDiscardTarget] = useState<MessageDraft | null>(null)
+  const discardConfirm = discardTarget === draft
   const [conflict, setConflict] = useState(false)
   const [fileLocked, setFileLocked] = useState(false)
   const [tab, setTab] = useState<'messages' | 'inbox'>(() => restored?.composing || restoredPending || composeRequest || openRequest ? 'messages' : initialTab)
@@ -157,6 +160,12 @@ export function useMessagingWorkspace({
     const field = target === 'body' ? composerInput : composerHeading
     field.current?.focus()
   })
+  const threadMatches = Boolean(selected && selected.id === openedId &&
+    messages.every(message => message.threadId === selected.id))
+  const replyUnavailable = Boolean(draft.thread && (conflict || !draft.thread.canSend ||
+    (selected?.id === draft.thread.id && (!selected.canSend || selected.version !== draft.thread.version))))
+  const replyBlocked = Boolean(draft.thread && (replyUnavailable || !threadMatches ||
+    draft.thread.id !== openedId || loadingMessages || messageError || checking))
   const navigationLocked =
     busy || fileLocked || Boolean(preview) || (!folded && (dirty || Boolean(pending)))
   const hasAnyDraft = dirty || Boolean(pending)
@@ -292,18 +301,40 @@ export function useMessagingWorkspace({
     openThread(openRequest.id)
   }, [usable, openRequest?.key, openRequest?.id, handledOpenKey, navigationLocked])
   useEffect(() => {
-    if (!usable || !openedId) return
+    if (!usable || !openedId || tab !== 'messages') return
     void loadMessages(openedId, false)
     return () => {
       messageGeneration.current++
     }
-  }, [server, usable, openedId, refresh, revision])
+  }, [server, usable, openedId, refresh, revision, tab])
   useEffect(() => {
     if (!usable || loadingMessages || (!selected && !messageError) || !focusThread.current) return
     threadHeading.current?.focus()
     focusThread.current = false
   }, [usable, loadingMessages, selected, messageError])
+  // 답장은 처음 선택한 대화에만 속한다. 다른 대화로 이동해도 수신자를 바꾸지 않는다.
+  function leaveReply() {
+    if (!draft.thread || folded) return
+    if (dirty || pending) setFolded(true)
+    else {
+      setDraft(blankMessageDraft())
+      setComposing(false)
+    }
+  }
+  function changeTab(next: 'messages' | 'inbox') {
+    if (next === tab || fileLocked || busy || preview) return
+    if (next === 'inbox') leaveReply()
+    setTab(next)
+  }
+  function resumeReply(id: string) {
+    if (openedId !== id || tab !== 'messages') openThread(id)
+  }
+  function resumeDraft() {
+    if (draft.thread) resumeReply(draft.thread.id)
+    setFolded(false)
+  }
   function openThread(threadId: string) {
+    if (threadId !== draft.thread?.id) leaveReply()
     messageGeneration.current++
     setTab('messages')
     setOpenedId(threadId)
@@ -313,9 +344,10 @@ export function useMessagingWorkspace({
     setMessageError('')
     focusThread.current = true
     // 같은 대화를 다시 요청한 경우에도 현재 권한과 내용을 다시 확인한다.
-    if (openedId === threadId) void loadMessages(threadId, false)
+    if (openedId === threadId && tab === 'messages') void loadMessages(threadId, false)
   }
   function closeThread() {
+    leaveReply()
     messageGeneration.current++
     setOpenedId(null)
     setSelected(null)
@@ -393,11 +425,6 @@ export function useMessagingWorkspace({
     const generation = ++messageGeneration.current
     setLoadingMessages(true)
     setMessageError('')
-    if (!more) {
-      setMessages([])
-      setSelected(null)
-      setMessageCursor(null)
-    }
     try {
       const result = await server.messages(
         member.id,
@@ -405,17 +432,26 @@ export function useMessagingWorkspace({
         more ? (messageCursor ?? undefined) : undefined,
       )
       if (!alive.current || generation !== messageGeneration.current) return
+      if (result.thread.id !== threadId || result.items.some(item => item.threadId !== threadId))
+        throw new MessagingError('INVALID_RESPONSE')
+      // 같은 대화의 최신 쪽과 이어지는 경우에만 이전에 펼친 글과 그 위치를 보존한다.
+      const keepHistory = !more && selected?.id === threadId && messages.length > 0 && result.items.length > 0 &&
+        messages[0].sequence < result.items[0].sequence &&
+        messages[messages.length - 1].sequence + 1 >= result.items[0].sequence
       setSelected(result.thread)
-      setMessages((previous) =>
-        more
-          ? mergePage(result.items, previous, (item) => item.id).sort(
-              (a, b) => a.sequence - b.sequence,
-            )
-          : result.items,
-      )
-      setMessageCursor(result.nextCursor)
+      setMessages(more || keepHistory
+        ? mergePage(messages, result.items, item => item.id).sort((a, b) => a.sequence - b.sequence)
+        : result.items)
+      setMessageCursor(keepHistory ? messageCursor : result.nextCursor)
+      return result.thread
     } catch (failure) {
-      if (generation === messageGeneration.current) report(failure, setMessageError)
+      if (!alive.current || generation !== messageGeneration.current) return
+      if (errorOf(failure).code === 'NOT_FOUND') {
+        setSelected(null)
+        setMessages([])
+        setMessageCursor(null)
+      }
+      report(failure, setMessageError)
     } finally {
       if (alive.current && generation === messageGeneration.current) setLoadingMessages(false)
     }
@@ -454,11 +490,18 @@ export function useMessagingWorkspace({
     setFolded(false)
     setError('')
     setNotice('')
-    setDiscardConfirm(false)
+    setDiscardTarget(null)
     setConflict(false)
   }
   function editPreview() {
     if (!preview || busy) return
+    // 조회로 미접수가 확인된 요청만 편집 상태로 되돌릴 수 있다.
+    if (pending?.key === preview.key) {
+      recovery.remove(pending.key)
+      setPending(null)
+      resumeDraft()
+      setNotice('')
+    }
     composerFocus.current = 'body'
     setPreview(null)
   }
@@ -467,7 +510,7 @@ export function useMessagingWorkspace({
       !canUseAiDraft || !offeredDraft || !chosenRecipients || offerInFlight.current ||
       (offeredDraft.basisDate && handledDraft.current === offeredDraft.id) ||
       typeof offeredDraft.body !== 'string' || !offeredDraft.body.trim() ||
-      Array.from(offeredDraft.body).length > 50000
+      offeredDraft.body.length > 50000
     ) return
     const generation = serverGeneration.current
     const current = () => alive.current && generation === serverGeneration.current &&
@@ -490,7 +533,7 @@ export function useMessagingWorkspace({
         : !matches ? '받는 사람 정보가 바뀌었습니다. 본문은 유지했으니 받는 사람을 다시 선택해 주세요.'
         : presentation === 'assistant' ? '' : offeredDraft.basisDate ? '메시지 초안을 불러왔습니다. 받는 사람과 내용을 확인해 주세요.'
         : 'AI 초안을 불러왔습니다. 받는 사람과 내용을 확인한 뒤 전송해 주세요.')
-      setDiscardConfirm(false)
+      setDiscardTarget(null)
       setConflict(false)
       onComposeRequestConsumed?.(offeredDraft.id)
     } catch (failure) {
@@ -510,36 +553,65 @@ export function useMessagingWorkspace({
   function closeComposer() {
     if (locked) return
     if (dirty && !discardConfirm) {
-      setDiscardConfirm(true)
+      setDiscardTarget(draft)
       return
     }
     setComposing(false)
     setDraft(blankMessageDraft())
     setPreview(null)
-    setDiscardConfirm(false)
+    setDiscardTarget(null)
     memory.remove()
     heading.current?.focus()
   }
   function prepare(event: FormEvent) {
     event.preventDefault()
-    if (locked) return
+    if (locked || replyBlocked) return
     try {
       if (
         !readiness?.limits ||
-        Array.from(draft.body).length > readiness.limits.bodyCharacters ||
-        Array.from(draft.title).length > readiness.limits.titleCharacters ||
+        draft.body.length > readiness.limits.bodyCharacters ||
+        (draft.mode === 'group' && draft.title.length > readiness.limits.titleCharacters) ||
         draft.recipients.length > readiness.limits.recipients
       )
         throw new MessagingError('INVALID_INPUT')
       setPreview(messageAttempt(draft, member.id, newMessageKey()))
       setError('')
-      setDiscardConfirm(false)
+      setDiscardTarget(null)
     } catch (failure) {
       report(failure, setError)
     }
   }
-  async function send(attempt: MessageAttempt, recovering = false) {
+  // 미확정 요청은 일반 초안보다 오래 남을 수 있다. 수신자와 첨부를 같은 원문에서 복원할 때만 재전송한다.
+  function reviewMissingReceipt(saved: MessageAttempt) {
+    const command = saved.command
+    if (command.kind !== 'start' && command.kind !== 'reply') return
+    let original: MessageAttempt | undefined
+    if (composing) {
+      try {
+        const current = messageAttempt(draft, member.id, saved.key)
+        if (canonical(current.command) === canonical(command)) original = current
+      } catch { /* 원문과 대조할 수 없으면 수신자를 다시 선택하게 한다. */ }
+    }
+    if (!original) {
+      recovery.remove(saved.key)
+      setPending(null)
+      if (!composing) {
+        setDraft({ ...blankMessageDraft(), body: command.body })
+        setComposing(true)
+        setFolded(false)
+      }
+      setNotice('접수 기록이 없고 원래 받는 사람과 첨부를 확인하지 못했습니다. 다시 선택해 주세요.')
+      return
+    }
+    if (command.kind === 'reply') resumeReply(command.threadId)
+    setNotice('접수 기록이 없습니다. 받는 사람과 내용을 확인한 뒤 다시 보내거나 수정해 주세요.')
+    setPreview(original)
+  }
+  async function send(attempt: MessageAttempt, lookup = false) {
     if (inFlight.current) return
+    if (lookup && pending?.key !== attempt.key) return
+    if (!lookup && pending && (attempt.key !== pending.key || preview?.key !== pending.key)) return
+    if (!lookup && attempt.command.kind === 'reply' && (replyBlocked || attempt.command.threadId !== openedId)) return
     inFlight.current = true
     setBusy(true)
     setError('')
@@ -552,12 +624,11 @@ export function useMessagingWorkspace({
       ...(saved.command.kind === 'start' && saved.composeId ? { composeId: saved.composeId } : {}) })
     setPreview(null)
     try {
-      // 연결 복원 후에는 대화 권한을 먼저 다시 조회한다. 요청 번호와 원본 버전은 바꾸지 않는다.
-      if (saved.command.kind === 'read_thread' && usable)
+      // 접수 조회는 다른 조회의 NOT_FOUND와 섞지 않고, 연결이 정상이어도 쓰기를 금지한다.
+      if (!lookup && saved.command.kind === 'read_thread' && usable)
         await server.messages(member.id, saved.command.threadId)
       const result = await server.mutate(member.id, saved.command, saved.key, {
-        recovering,
-        replayOnly: recovering && !usable,
+        recovering: lookup, replayOnly: lookup,
       })
       if (!alive.current || generation !== serverGeneration.current) return
       const confirmed =
@@ -566,8 +637,8 @@ export function useMessagingWorkspace({
           : null
       setPending(null)
       recovery.remove(saved.key)
-      setFolded(false)
       if (saved.command.kind === 'start' || saved.command.kind === 'reply') {
+        setFolded(false)
         setDelivered(confirmed)
         setDraft(blankMessageDraft())
         setComposing(false)
@@ -592,16 +663,27 @@ export function useMessagingWorkspace({
     } catch (failure) {
       if (!alive.current || generation !== serverGeneration.current) return
       const problem = errorOf(failure)
-      if (
-        ![
-          'RESULT_UNKNOWN',
-          'QUERY_FAILED',
-          'INVALID_RESPONSE',
-          'IDEMPOTENCY_CONFLICT',
-          'CANCELLED',
-          'NOT_READY',
-        ].includes(problem.code)
-      ) {
+      if (lookup) {
+        if (problem.code !== 'NOT_FOUND') {
+          report(problem, setError)
+          return
+        }
+        if (saved.command.kind === 'start' || saved.command.kind === 'reply') {
+          if (!usable) {
+            setNotice('접수 기록이 없습니다. 연결을 복구한 뒤 다시 확인해 주세요.')
+            return
+          }
+          reviewMissingReceipt(saved)
+          return
+        }
+        setPending(null)
+        recovery.remove(saved.key)
+        setNotice('읽음 처리 기록이 없습니다. 원본을 다시 확인한 뒤 읽음 표시를 눌러 주세요.')
+        setRefresh(value => value + 1)
+        return
+      }
+      // NOT_READY는 접수 전 거절이다. 통신 실패와 달리 초안을 바로 고칠 수 있다.
+      if (!['RESULT_UNKNOWN', 'QUERY_FAILED', 'INVALID_RESPONSE', 'IDEMPOTENCY_CONFLICT', 'CANCELLED'].includes(problem.code)) {
         setPending(null)
         recovery.remove(saved.key)
       }
@@ -619,6 +701,8 @@ export function useMessagingWorkspace({
   }
   function mark(command: MessageCommand) {
     if (locked || inFlight.current) return
+    if (command.kind === 'read_thread' && (!threadMatches || command.threadId !== openedId ||
+      command.throughSequence !== selectedSequence || loadingMessages || messageError)) return
     void send({ key: newMessageKey(), command, recipientNames: [] })
   }
   async function openNoticeSource(item: InboxNotice) {
@@ -653,19 +737,19 @@ export function useMessagingWorkspace({
     }
   }
   async function refreshReplyParticipants() {
-    if (!draft.thread || locked) return
+    if (!draft.thread || draft.thread.id !== openedId || locked || loadingMessages) return
     setBusy(true)
+    setError('')
+    setNotice('')
     try {
-      const latest = await server.messages(member.id, draft.thread.id)
-      if (!alive.current) return
-      setDraft((value) => ({ ...value, thread: latest.thread }))
-      setSelected(latest.thread)
-      setConflict(false)
-      setNotice(
+      // 본문 조회의 순서 검사도 거쳐 제목과 본문을 한 번에 바꾼다.
+      const latest = await loadMessages(draft.thread.id, false)
+      if (!latest) return
+      setDraft(value => ({ ...value, thread: latest }))
+      setConflict(!latest.canSend)
+      if (latest.canSend) setNotice(
         '현재 참여자를 다시 불러왔습니다. 작성한 내용은 유지했습니다. 받는 사람을 확인하고 다시 전송해 주세요.',
       )
-    } catch (failure) {
-      report(failure, setError)
     } finally {
       if (alive.current) setBusy(false)
     }
@@ -699,7 +783,9 @@ export function useMessagingWorkspace({
     }
   }
   const selectedSequence = messages.reduce((max, item) => Math.max(max, item.sequence), 0)
-  const canRead = selected && selectedSequence > selected.readSequence
+  const canRead = threadMatches && selected && selectedSequence > selected.readSequence
+  const hasNewMessages = Boolean(selected && Math.max(selected.latestSequence,
+    threads.items.find(row => row.id === openedId)?.latestSequence ?? 0) > selectedSequence)
   // 서버는 지정한 순번 이하 전체를 읽음 처리한다. 내가 쓴 글은 미읽음 수에 포함되지 않는다.
   // 이전 쪽을 읽는 동안 새 글이 도착했다면 현재 화면보다 뒤의 미읽음 수는 추정하지 않는다.
   const unreadOutsidePage = selected && messageCursor && messages.length > 0 &&
@@ -745,6 +831,7 @@ export function useMessagingWorkspace({
     focusThread,
     folded,
     heading,
+    hasNewMessages,
     id,
     inbox,
     inboxError,
@@ -784,6 +871,9 @@ export function useMessagingWorkspace({
     recipientQuery,
     recipients,
     refreshReplyParticipants,
+    replyBlocked,
+    replyUnavailable,
+    resumeDraft,
     selected,
     selectedSequence,
     send,
@@ -798,7 +888,7 @@ export function useMessagingWorkspace({
     setRecipientSearch,
     setRefresh,
     setSearch,
-    setTab,
+    changeTab,
     setUnreadOnly,
     sourceError,
     start,

@@ -103,7 +103,8 @@ export function createSupabaseMessagingServer(connection: SupabaseConnection, op
     async mutate(memberId, command, requestKey, mutationOptions = {}) {
       const scope = scopeFor(memberId), [sent, key] = input(() => [validate.command(command, memberId), validate.identifier(requestKey)] as const)
       const ready = readyStates.get(scopeKey(scope))
-      const replayOnly = mutationOptions.recovering === true && (mutationOptions.replayOnly === true || !ready?.available || !ready.limits)
+      // 접수 조회가 새 발송으로 바뀌지 않도록 서버 연결 여부와 무관하게 조회만 요청한다.
+      const replayOnly = mutationOptions.recovering === true || mutationOptions.replayOnly === true
       if ((!ready?.available || !ready.limits) && !replayOnly) throw new MessagingError('NOT_READY')
       const knownKey = `${scopeKey(scope)}:${'threadId' in sent ? sent.threadId : ''}`, context = knownThreads.get(knownKey)
       if (!replayOnly && sent.kind === 'read_thread' && !context) throw new MessagingError('INVALID_INPUT')
