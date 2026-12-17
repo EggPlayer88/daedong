@@ -1,0 +1,10 @@
+.wh-live-count{background:#174ca2;color:white;border-radius:12px;padding:1px 6px;font:600 12px/1.55 system-ui}
+.ws-shell .ws-header-messages:has(.wh-live-count),.ws-shell .ws-menu-button:has(.wh-live-count){position:relative}
+.ws-shell .ws-header-messages .wh-live-count{position:absolute;top:0;right:0}
+@media(max-width:720px){.ws-shell .ws-menu-button .wh-live-count{position:absolute;top:0;right:0}}
+.wh-live-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.86rem;margin:6px 0}
+.wh-live-notice{position:fixed;z-index:120;bottom:calc(86px + env(safe-area-inset-bottom));right:16px;width:min(340px,calc(100% - 32px));box-sizing:border-box;padding:16px;background:var(--wh-surface,#fff);color:var(--wh-text,#172947);border:1px solid #99b5dc;border-radius:15px;box-shadow:0 6px 26px #142c492b}
+.wh-live-notice p{margin:4px 0;font-size:.88rem}
+.wh-live-notice div{display:flex;gap:8px;margin-top:10px}
+.wh-live-notice button{min-height:42px;padding:6px 12px;border-radius:9px;border:1px solid #bbcce4;background:transparent;color:inherit}
+.wh-live-notice button:first-child{background:#174ca2;color:white}

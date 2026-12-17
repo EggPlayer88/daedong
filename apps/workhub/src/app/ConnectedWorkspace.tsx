@@ -5,6 +5,7 @@ import {guidedSetupOrigin,guidedSetupSuggestion,type GuidedSetupAiOrigin,type Gu
 import { assistantDocumentDraft, documentAssistantRequest, studentAssistantRequest } from './pilot-handoff'
 import type { AssistantContextRequest } from '../assistant/contracts'
 import type { DocumentAiDraft } from '../documents/contracts'
+import { MessageLiveProvider } from '../messaging/MessageLive'
 import type { MessageComposeRequest } from '../messaging/MessagingWorkspace'
 import type { CollectionComposeRequest } from '../collections/collection-editor-model'
 import type { GeneratedDocument } from '../documents/guided-contracts'
@@ -728,6 +729,8 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       <button type="button" onClick={() => restoreInputs()}>보관한 입력 이어쓰기</button>
       {!restorePending && <button type="button" onClick={() => {editDrafts.discardRestore(currentScope);setRestoreEpoch(value => value + 1)}}>보관한 입력 버리기</button>}
     </main> :
+      <MessageLiveProvider connection={connection} member={connectedPages.includes('messages') ? member : undefined}
+        locked={navigationLocked || pendingCount > 0} open={id => resource.openMessage(id)}>
       <WorkspaceShell navigationModules={teacherPilot ? displayModules : undefined} onOpenAssistant={openAssistant} assistantOpen={assistantOpen || page === 'assistant'} sidePanel={assistantPanel} mode="connected" page={page} onNavigate={navigate} schoolName={school.name} memberName={member.name}
         serviceTools={!teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
         storageLabel={page === 'timetable' ? '학교 서버에서 확인' : page === 'collections' ? '학교 계정으로 연결' : '현재 학교 서버에 저장'} locked={navigationLocked} notice={navigation.announcement}
@@ -778,7 +781,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
               homeExtras={<ModuleBoundary moduleName="내 업무" resetKey={resetKey}><TaskPanel key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} compact onNavigationLockChange={setTaskNavigationLocked} onOpenTasks={resource.openTasks} /></ModuleBoundary>}
               homeSupplementary={<ModuleBoundary moduleName="학교 급식" resetKey={resetKey}><Suspense fallback={null}><NeisMeals connection={connection} member={member} date={context.basisDate}/></Suspense></ModuleBoundary>} />}
         </ModuleBoundary>
-      </WorkspaceShell>}
+      </WorkspaceShell></MessageLiveProvider>}
     {connectionUnavailable && !teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
   </StyleBoundary></PendingRequestsProvider></EditDraftsProvider>
 }
