@@ -1,5 +1,6 @@
 // 실제 React 메신저의 확인·복구·읽음·파일 동선을 합성 서버로 검사한다. 운영 DB에는 연결하지 않는다.
 import assert from 'node:assert/strict'
+import { checkMessagingStability } from './workhub-messaging-stability.mjs'
 import { buildSync } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -16,11 +17,16 @@ const clone=value=>structuredClone(value),now='2026-10-16T12:00:00+09:00';
 const member={id:'teacher',userId:'user',schoolId:'school',name:'나',role:'teacher',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};
 const recipients=[{memberId:'kim',schoolId:'school',name:'김교사',department:'교무부',version:1},{memberId:'lee',schoolId:'school',name:'이교사',department:'연구부',version:1}];
 const thread={id:'thread',schoolId:'school',kind:'direct',title:'김교사와의 대화',participants:[{memberId:'teacher',schoolId:'school',name:'나',department:'',version:1},recipients[0]],version:1,latestSequence:2,readSequence:0,unreadCount:1,updatedAt:now,canSend:true};
+const conversations=new Map([[thread.id,thread]]);
 const message={id:'message',schoolId:'school',threadId:'thread',senderMemberId:'kim',senderName:'김교사',sequence:2,body:'회의자료를 확인해 주세요.',createdAt:now,attachments:[]};
 const notifications=[{id:'notice',schoolId:'school',ownerMemberId:'teacher',title:'수합 제출 기한',body:'학급 자료를 제출해 주세요.',createdAt:now,readAt:null,version:1,source:{module:'collections',id:'collection-one'}},{id:'student-notice',schoolId:'school',ownerMemberId:'teacher',title:'학생 확인',body:'학생 기록 원본을 확인해 주세요.',createdAt:now,readAt:null,version:1,source:{module:'students',id:'student-one'}},{id:'cooperation-notice',schoolId:'school',ownerMemberId:'teacher',title:'협업 요청 도착',body:'최신 담당자와 상태를 원본에서 확인해 주세요.',createdAt:now,readAt:null,version:1,source:{module:'cooperation',id:'cooperation-one'}}];
 window.calls=[];window.delivered=0;window.readWrites=0;window.sourceError=null;window.sourceDeferred=false;window.fileCalls=[];window.fileUploaded=false;window.fileFailed=false;window.sources=[];window.listFailed=false;window.saved=new Map();window.pending=createPendingRequests();window.drafts=createEditDrafts();window.readinessCalls=0;window.replayOptions=[];
 function receipt(command,key){return{requestKey:key,kind:command.kind,recordedAt:now,deliveries:command.kind==='start'?(command.mode==='individual'?command.recipients.map((r,i)=>({threadId:'thread-'+i,messageId:'sent-'+i,recipientMemberIds:[r.memberId],sequence:3})):[{threadId:'thread',messageId:'sent',recipientMemberIds:command.recipients.map(r=>r.memberId),sequence:3}]):command.kind==='reply'?[{threadId:'thread',messageId:'sent',recipientMemberIds:command.recipientMemberIds,sequence:3}]:[],threadId:['reply','read_thread'].includes(command.kind)?command.threadId:null,throughSequence:command.kind==='read_thread'?command.throughSequence:null,noticeId:command.kind==='read_notice'?command.noticeId:null,version:command.kind==='read_notice'?command.expectedVersion+1:null}}
-const server={async readiness(){window.readinessCalls++;if(window.forceDisabled)return{available:false,reason:'disabled',limits:null,attachments:'not_configured'};if(window.scenario==='missing')throw new MessagingError('QUERY_FAILED');return{available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:window.recipientLimit ?? 50},attachments:window.scenario==='files'?'hwpx_basic_v1':'not_configured'}},async recipients(member,query,cursor){if(window.recipientQueryFail)throw new MessagingError('QUERY_FAILED');return{items:clone(recipients.filter(r=>(r.name+r.department).includes(query))),nextCursor:null}},async threads(){if(window.listFailed)throw new MessagingError('QUERY_FAILED');return{items:[clone(thread)],nextCursor:null}},async messages(){return{thread:clone(thread),items:[clone(message)],nextCursor:null}},async inbox(member,unread){return{items:clone(notifications.filter(n=>!unread||!n.readAt)),nextCursor:null}},async mutate(member,command,key,options){window.replayOptions.push(clone(options));window.calls.push(clone({member,command,key}));if(window.scenario==='conflict'&&command.kind==='reply'&&thread.version===1){thread.version=2;thread.kind='group';thread.participants.push(recipients[1]);throw new MessagingError('CONFLICT')}if(window.saved.has(key))return clone(window.saved.get(key));if(window.scenario==='notice_conflict'&&command.kind==='read_notice'&&!window.readConflict){window.readConflict=true;notifications.find(n=>n.id===command.noticeId).version=2;throw new MessagingError('CONFLICT')}const result=receipt(command,key);if(command.kind==='start'||command.kind==='reply')window.delivered++;if(command.kind==='read_thread')thread.readSequence=command.throughSequence;if(command.kind==='read_notice'){window.readWrites++;const n=notifications.find(n=>n.id===command.noticeId);n.readAt=now;n.version++}window.saved.set(key,result);if((window.scenario==='unknown'||window.scenario==='notice_unknown')&&!window.failed){window.failed=true;throw new MessagingError('RESULT_UNKNOWN')}return clone(result)}};
+const server={async readiness(){window.readinessCalls++;if(window.forceDisabled)return{available:false,reason:'disabled',limits:null,attachments:'not_configured'};if(window.scenario==='missing')throw new MessagingError('QUERY_FAILED');return{available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:window.recipientLimit ?? 50},attachments:window.scenario==='files'?'hwpx_basic_v1':'not_configured'}},async recipients(member,query,cursor){if(window.recipientQueryFail)throw new MessagingError('QUERY_FAILED');return{items:clone(recipients.filter(r=>(r.name+r.department).includes(query))),nextCursor:null}},async threads(){if(window.listFailed)throw new MessagingError('QUERY_FAILED');return{items:[clone(thread)],nextCursor:null}},async messages(){return{thread:clone(thread),items:[clone(message)],nextCursor:null}},async inbox(member,unread){return{items:clone(notifications.filter(n=>!unread||!n.readAt)),nextCursor:null}},async mutate(member,command,key,options){window.replayOptions.push(clone(options));window.calls.push(clone({member,command,key}));if(window.scenario==='conflict'&&command.kind==='reply'&&thread.version===1){thread.version=2;thread.kind='group';thread.participants.push(recipients[1]);throw new MessagingError('CONFLICT')}if(window.saved.has(key))return clone(window.saved.get(key));if(window.scenario==='notice_conflict'&&command.kind==='read_notice'&&!window.readConflict){window.readConflict=true;notifications.find(n=>n.id===command.noticeId).version=2;throw new MessagingError('CONFLICT')}const result=receipt(command,key);if(command.kind==='start'||command.kind==='reply')window.delivered++;if(command.kind==='read_thread'){
+    const target=conversations.get(command.threadId);
+    target.readSequence=command.throughSequence;
+    if(target.latestSequence===target.readSequence)target.unreadCount=0;
+  }if(command.kind==='read_notice'){window.readWrites++;const n=notifications.find(n=>n.id===command.noticeId);n.readAt=now;n.version++}window.saved.set(key,result);if((window.scenario==='unknown'||window.scenario==='notice_unknown')&&!window.failed){window.failed=true;throw new MessagingError('RESULT_UNKNOWN')}return clone(result)}};
 if(window.scenario==='paged'){
   Object.assign(thread,{latestSequence:60,readSequence:0,unreadCount:59});
   window.setPagedThread=changes=>Object.assign(thread,changes);
@@ -31,6 +37,32 @@ if(window.scenario==='paged'){
     return {thread:clone(thread),items,nextCursor:start>1?String(start-1):null}
   };
   window.newMessage=()=>{thread.latestSequence++;thread.unreadCount++};
+}
+window.expireDrafts=()=>{window.drafts=createEditDrafts()};
+if(['two','blocked'].includes(window.scenario)){
+  const other={...thread,id:'other',title:'이교사와의 대화',participants:[thread.participants[0],recipients[1]],latestSequence:3};
+  conversations.set(other.id,other);
+  const otherMessage={...message,id:'other-message',threadId:other.id,senderMemberId:'lee',senderName:'이교사',sequence:3,body:'이교사 세 번째 글'};
+  server.threads=async()=>({items:clone([thread,other]),nextCursor:null});
+  server.messages=async(_,id)=>{
+    if(window.missing===id)throw new MessagingError('NOT_FOUND');
+    if(window.delay===id)await new Promise(resolve=>{window.finishLate=resolve});
+    return id===other.id?{thread:clone(other),items:[clone(otherMessage)],nextCursor:null}:{thread:clone(thread),items:[clone(message)],nextCursor:null};
+  };
+  window.enableReply=()=>{thread.canSend=true};
+}
+if(['blocked','notReceived','notReady'].includes(window.scenario)){
+  const mutate=server.mutate;
+  server.mutate=async(member,command,key,options)=>{
+    const fail=code=>{window.calls.push(clone({member,command,key}));window.replayOptions.push(clone(options));throw new MessagingError(code)};
+    if(window.scenario==='notReady')fail('NOT_READY');
+    if(window.scenario==='blocked'&&command.kind==='reply'&&!window.calls.length){thread.canSend=false;fail('CONFLICT')}
+    if(window.scenario==='notReceived'){
+      if(!window.calls.length)fail('RESULT_UNKNOWN');
+      if(options.replayOnly)fail(window.calls.length===1?'QUERY_FAILED':'NOT_FOUND');
+    }
+    return mutate(member,command,key,options);
+  };
 }
 const ref={id:'message-file',name:'학급자료.hwpx',bytes:7,sha256:'a'.repeat(64),profile:'hwpx_basic_v1'};
 const fileServer={async readiness(){return{available:true,reason:'ready',policy:{extensions:['hwpx'],maxFileBytes:1024,maxFiles:2}}},async prepare(member,file,policy,key,options){window.fileCalls.push({options,kind:'prepare',key,name:file.name});return{fileId:ref.id,bucket:'workhub-message-files',path:'school/teacher/message-file/original.hwpx',expiresAt:'2099-10-16T12:00:00Z',state:'awaiting_upload'}},async upload(){window.fileCalls.push({kind:'upload'});window.fileUploaded=true},async complete(member,fileId,key){window.fileCalls.push({kind:'complete',key,fileId});if(!window.fileUploaded)return{fileId,state:'awaiting_upload',file:null,storageObjectId:null};if(!window.fileFailed){window.fileFailed=true;throw new MessagingError('RESULT_UNKNOWN')}return{fileId,state:'ready',file:ref,storageObjectId:'object'}},async status(){window.fileCalls.push({kind:'status',fileId:ref.id});return{fileId:ref.id,state:'ready',file:ref,storageObjectId:'object'}},async download(){return new Blob(['파일'])}};
@@ -49,6 +81,7 @@ async function start(scenario = '', presentation = 'page') { await page.goto('ht
 async function test(name, run, scenario = '', presentation = 'page') { await start(scenario,presentation); try { await run() } catch (error) { console.error('실패 화면:', await page.locator('body').innerText()); console.error('입력 상태:', await page.locator('textarea').evaluateAll(items => items.map(i => ({html:i.outerHTML,labels:[...i.labels].map(l=>l.outerHTML)})))); throw error } passed.push(name); console.log('  ✓ ' + name) }
 async function compose() { await page.getByRole('button', { name: '새 메시지', exact: true }).click(); await page.getByLabel('김교사 · 교무부', { exact: true }).check(); await page.getByLabel('메시지', { exact: true }).fill('확인 부탁드립니다.') }
 try {
+  await checkMessagingStability({ page, test, compose })
   await test('AI 메시지 초안은 사용자 선택 뒤 불러오고 받는 사람은 자동 선택하지 않는다',async()=>{
     await page.evaluate(()=>window.proposeMessage({}));assert.equal(await page.getByLabel('메시지',{exact:true}).count(),0)
     await page.getByRole('button',{name:'전달받은 메시지 초안 사용',exact:true}).click()
@@ -326,6 +359,8 @@ try {
     await page.locator('.messaging-attachment-editor>summary').click()
     await page.getByLabel('첨부할 HWPX 파일',{exact:true}).setInputFiles({name:'학급자료.hwpx',mimeType:'application/hwp+zip',buffer:Buffer.from([80,75,3,4,1,2,3])})
     await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).waitFor()
+    assert.equal(await page.locator('.messaging-attachment-editor>summary').isVisible(),false)
+    assert.equal(await page.getByRole('button',{name:'입력 보관하고 접기'}).isDisabled(),true)
     assert.equal(await page.getByRole('button',{name:'받는 사람과 내용 확인'}).isDisabled(),true)
     assert.equal(await page.evaluate(()=>window.calls.length),0)
     await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).click()

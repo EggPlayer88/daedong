@@ -56,7 +56,7 @@ try {
     await page.evaluate(() => { window.qa.unknown = true }); await compose(); await send(); await page.getByRole('button', { name: '이전 요청 그대로 다시 확인' }).waitFor()
     assert.equal(await result().count(), 0); await page.evaluate(() => window.qa.unmount()); await page.getByRole('heading', { name: '메시지와 알림' }).waitFor({ state: 'detached' }); await page.evaluate(() => window.qa.remount())
     await page.getByRole('button', { name: '이전 요청 그대로 다시 확인' }).click(); await result().waitFor()
-    const calls = await writes(); assert.deepEqual(calls[0].args, calls[1].args); assert.equal(await page.evaluate(() => window.qa.writes), 1)
+    const calls = await writes(); assert.equal(calls[0].args.p_replay_only, false); assert.deepEqual(calls[1].args, { ...calls[0].args, p_replay_only: true }); assert.equal(await page.evaluate(() => window.qa.writes), 1)
     assert.equal(await result().getByRole('button', { name: /recipient-a.*대화 열기/ }).count(), 1)
     assert.equal(await result().getByRole('button', { name: /recipient-b.*대화 열기/ }).count(), 1)
     assert.equal(await page.evaluate(() => window.qa.pending.count()), 0)
@@ -87,7 +87,7 @@ try {
     await page.evaluate(() => window.qa.replaceConnection()); await page.waitForFunction(() => window.qa.calls.filter(c => c.name === 'workhub_messaging_readiness').length >= 3)
     await page.evaluate(() => window.qa.release()); await page.getByRole('button', { name: '이전 요청 그대로 다시 확인' }).waitFor()
     assert.equal(await result().count(), 0); await page.getByRole('button', { name: '이전 요청 그대로 다시 확인' }).click(); await result().waitFor()
-    const calls = await writes(); assert.deepEqual(calls[0].args, calls[1].args); assert.equal(await page.evaluate(() => window.qa.writes), 1)
+    const calls = await writes(); assert.equal(calls[0].args.p_replay_only, false); assert.deepEqual(calls[1].args, { ...calls[0].args, p_replay_only: true }); assert.equal(await page.evaluate(() => window.qa.writes), 1)
   })
   assert.deepEqual(errors, []); assert.deepEqual(external, []); if (output) writeFileSync(join(output, 'messaging-deliveries-results.json'), JSON.stringify({ passed: count, errors, external }, null, 2)); console.log(`메시지 발송 결과 브라우저 ${count}건 통과 · 실제 RPC/외부 접속 0`)
 } finally { await context.close(); await browser.close() }

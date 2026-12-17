@@ -102,7 +102,7 @@ try {
     await button('이전 요청 그대로 다시 확인').click(); await sent().waitFor()
     assert.equal((await eventList()).length, 1)
     const state = await page.evaluate(() => ({ writes: window.qa.writes, calls: window.qa.calls.filter(call => call.name === 'workhub_message_mutate'), pending: window.qa.pending.count(), result: window.qa.workflowResults[0] }))
-    assert.equal(state.writes, 1); assert.equal(state.pending, 0); assert.deepEqual(state.calls[0].args, state.calls[1].args); assert.equal(state.result.key, state.calls[0].args.p_request_key)
+    assert.equal(state.writes, 1); assert.equal(state.pending, 0); assert.equal(state.calls[0].args.p_replay_only, false); assert.deepEqual(state.calls[1].args, { ...state.calls[0].args, p_replay_only: true }); assert.equal(state.result.key, state.calls[0].args.p_request_key)
   })
   await test('message', '결과 표시 콜백의 오류는 이미 성공한 전송을 미확정으로 되돌리지 않는다', async () => {
     await composeMessage(); await page.evaluate(() => { window.qa.resultThrows = true }); await sendMessage(); await sent().waitFor()
@@ -121,7 +121,7 @@ try {
     await page.evaluate(() => window.qa.unmount()); await page.getByRole('heading', { name: '메시지와 알림', exact: true }).waitFor({ state: 'detached' }); await page.evaluate(() => window.qa.remount())
     await button('이전 요청 그대로 다시 확인').click(); await sent().waitFor()
     const [result] = await eventList(); assert.equal(result.composeId, 'compose-message-1')
-    const calls = await page.evaluate(() => window.qa.calls.filter(call => call.name === 'workhub_message_mutate')); assert.deepEqual(calls[0].args, calls[1].args); assert.equal('composeId' in calls[0].args.p_command, false)
+    const calls = await page.evaluate(() => window.qa.calls.filter(call => call.name === 'workhub_message_mutate')); assert.equal(calls[0].args.p_replay_only, false); assert.deepEqual(calls[1].args, { ...calls[0].args, p_replay_only: true }); assert.equal('composeId' in calls[0].args.p_command, false)
     assert.equal(await page.evaluate(() => window.qa.writes), 1)
   }, true)
   await test('message', 'AI 메시지 초안을 폐기한 뒤 새 수동 전송을 이전 AI 업무로 연결하지 않는다', async () => {
