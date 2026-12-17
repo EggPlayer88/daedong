@@ -21,6 +21,7 @@ const PublishedRoster = lazy(() => import('../teacher-roster/PublishedRoster').t
 const TimetableOperationsWorkspace = lazy(() => import('./TimetableOperationsWorkspace').then(module => ({ default: module.TimetableOperationsWorkspace })))
 const TimetablePilotPanel = lazy(() => import('./pilot/TimetablePilotPanel').then(module => ({ default: module.TimetablePilotPanel })))
 const TimetableImportPanel = lazy(() => import('./TimetableImportPanel').then(module => ({ default: module.TimetableImportPanel })))
+const TeacherPublication = lazy(() => import('./studio/TeacherPublication').then(module => ({ default: module.TeacherPublication })))
 const HoursWorkspace = lazy(() => import('./studio/HoursWorkspace').then(module => ({ default: module.HoursWorkspace })))
 
 const timetableAssistantHttp: AssistantHttpPort = { async send(payload, expectedUserId, writing) { const { legacyAssistantHttp } = await import('../assistant/legacy-http'); return legacyAssistantHttp.send(payload, expectedUserId, writing) } }
@@ -29,7 +30,9 @@ export function TimetableWorkspace(props: WorkspaceProps) {
 }
 function TimetableWorkspaceEntry(props: WorkspaceProps) {
   const studioMemory = useRef<StudioMemory | null>(null)
+  const [entryStep, setEntryStep] = useState<WorkspaceProps['initialPreparationStep']>(props.initialPreparationStep)
   const [advisorRequested, requestAdvisor] = useState(false)
+  const [agentRequested, requestAgent] = useState(false)
   const server = useMemo(() => createTimetableServer(props.connection), [props.connection])
   const assistantServer = useMemo(() => createAssistantServer(props.connection, timetableAssistantHttp, {policyReads:true}), [props.connection])
   const preparationServer = useMemo(() => createPreparationServer(props.connection), [props.connection])
@@ -53,21 +56,36 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
   // 기존 관리 권한과 미저장 입력 잠금을 그대로 적용한다. 버튼은 질문창만 연다.
   function openAdvisor() {
     if (!studio || !canManage || locked) return
-    requestAdvisor(true)
+    requestAgent(false);requestAdvisor(true)
     navigate('hours')
   }
   const content = <><style>{themeStyles}</style>{inConversation && <style>{assistantStyles}</style>}
     {studio ? <TimetableStudioHeader mode={canManage ? selectedMode : undefined} locked={locked} onOpenCore={props.onOpenCore}
-      onOpenAdvisor={openAdvisor} onNavigate={next=>{requestAdvisor(false);navigate(next)}} />
+      onOpenAdvisor={openAdvisor} onOpenAgent={()=>{
+        if(canManage&&!locked){requestAdvisor(false);requestAgent(true);navigate('hours')}
+      }} onNavigate={next=>{requestAdvisor(false);requestAgent(false);setEntryStep(undefined);navigate(next)}} />
     : <header className="timetable-entry-header ws-page-intro"><div>{inConversation ? <h3>시간표 업무</h3> : selectedMode === 'editor' ? <strong>시간표</strong> : <h1>시간표</h1>}</div>
       <TimetableEntryNavigation mode={selectedMode} locked={locked} canManage={canManage} coreOnly={coreOnly} onOpenStudio={props.onOpenStudio} editorRecovery={hasEditorRecovery} importRecovery={hasImportRecovery} managementError={management.status === 'error'} onRetry={management.retry} onNavigate={navigate} />
     </header>}
-    {selectedMode === 'hours' ? <Suspense fallback={<p role="status">학급별 시수를 확인하고 있습니다.</p>}>
+    {selectedMode === 'classes' ? <Suspense fallback={<p role="status">학급 시간표를 확인하고 있습니다.</p>}>
+      <TeacherPublication connection={props.connection} member={props.member} date={props.date} revision={props.revision}/>
+    </Suspense> : selectedMode === 'hours' ? <Suspense fallback={<p role="status">학급별 시수를 확인하고 있습니다.</p>}>
       <HoursWorkspace memory={studioMemory} connection={props.connection} member={props.member} date={props.date} revision={props.revision}
         advisorRequested={advisorRequested} onAdvisorOpened={()=>requestAdvisor(false)}
+        agentRequested={agentRequested} onAgentOpened={()=>requestAgent(false)}
+        onAdminTool={(destination,date)=>{
+          if(destination==='roster')return openBasicTimetable(date??props.date)
+          if(destination==='setup'||destination==='assignment'){
+            setEntryStep(destination==='assignment'?'setup':'preparation')
+            navigate('editor')
+          } else {
+            setEntryStep(undefined)
+            navigate(destination)
+          }
+        }}
         onNavigationLockChange={notifyLock} onOpenExchange={openExchange} />
     </Suspense> : selectedMode === 'roster' ? <Suspense fallback={<p role="status">기본 시간표를 여는 중…</p>}><PublishedRoster key={rosterDate} connection={props.connection} member={props.member} date={rosterDate}/></Suspense> : selectedMode === 'editor'
-      ? <TimetableWorkspacePanel {...props} server={server} assistantServer={assistantServer} preparationServer={preparationServer} setupServer={setupServer} targetServer={targetServer} onOpenOperations={openPublication} onOpenPublished={props.onOpenCore ?? (() => navigate('operations'))} onNavigationLockChange={notifyLock} />
+      ? <TimetableWorkspacePanel {...props} initialPreparationStep={entryStep} server={server} assistantServer={assistantServer} preparationServer={preparationServer} setupServer={setupServer} targetServer={targetServer} onOpenOperations={openPublication} onOpenPublished={props.onOpenCore ?? (() => navigate('operations'))} onNavigationLockChange={notifyLock} />
       : selectedMode === 'pilot' ? <Suspense fallback={<p role="status">학교 운영 연습을 준비하는 중…</p>}><TimetablePilotPanel scope={JSON.stringify([props.member.schoolId, props.member.userId])} member={props.member} connection={props.connection} onNavigationLockChange={notifyLock} /></Suspense>
       : selectedMode === 'import' ? <Suspense fallback={<p role="status">시간표 가져오기를 준비하는 중…</p>}><TimetableImportPanel onWorkflowResult={props.onWorkflowResult} server={importServer} member={props.member} correctionContext={{ connection: props.connection, date: props.date, revision: props.revision }} onLockChange={notifyLock} onOpenPublish={openPublication} onOpenSchoolAdmin={props.onOpenSchoolAdmin} onOpenTeaching={props.onOpenTeaching} /></Suspense>
       : <Suspense fallback={<p role="status">시간표 운영 화면을 준비하는 중…</p>}><TimetableOperationsWorkspace embeddedHeader {...props}

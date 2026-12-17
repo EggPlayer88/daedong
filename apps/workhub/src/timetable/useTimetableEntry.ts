@@ -38,6 +38,7 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
   const canManage = management.status === 'allowed'
   function canOpen(next: TimetableMode) {
     if (next === 'operations' || next === 'roster') return true
+    if (next === 'classes') return !studio
     if (next === 'hours') return studio && canManage
     if (next === 'editor' && hasEditorRecovery || next === 'import' && importRecovery.request) return true
     return canManage && !coreOnly
