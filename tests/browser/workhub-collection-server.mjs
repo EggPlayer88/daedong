@@ -18,7 +18,7 @@ window.inspectForm=inspectForm;window.prompts=[];
 const ai={async ask(member,input,requestKey){
   window.prompts.push(input);
   const writing=input.prompt.includes('교사 답변');
-  const text=writing?'교내 활동을 진행했습니다.':JSON.stringify({mode:'form',reason:'활동을 작성합니다.',questions:[{id:'p0_1',label:'활동',kind:'long',required:true}]});
+  const text=writing?'교내 활동을 진행했습니다.':JSON.stringify({mode:'form',reason:'활동을 작성합니다.',questions:input.prompt.startsWith('파일 없이 화면에서') ? [{id:'B',label:'참가 인원',kind:'count',required:true}]:[{id:'p0_1',label:'활동',kind:'long',required:true}]});
   return {state:'completed',thread:{exchanges:[{requestKey,prompt:input.prompt,intent:input.intent,segments:[{text}]}]}}
 }};
 const clone=value=>structuredClone(value),memory=createEditDrafts(),pending=createPendingRequests();
@@ -101,6 +101,89 @@ function unzipStored(bytes) {
   return entries
 }
 try {
+  await test('간편 수합 기존 답변과 빈 시트가 있는 엑셀은 항목과 선택지만 가져오고 원본을 전송하지 않는다',async()=>{
+    const files=unzipSync(formFile('xlsx'))
+    const key='xl/worksheets/sheet1.xml'
+    const book='xl/workbook.xml',rels='xl/_rels/workbook.xml.rels'
+    const sheet=strFromU8(files[key])
+    const parts=sheet.replace('학급','이름').replace('1반','과거담당').replace('활동','참석 여부').replace('</row><row r="3">','<c r="C2" t="inlineStr"><is><t>과거 응답</t></is></c></row><row r="3">')
+      .replace('</worksheet>','<dataValidations count="1"><dataValidation sqref="C2:C3" type="list"><formula1>"예,아니오"</formula1></dataValidation></dataValidations></worksheet>')
+    files[key]=strToU8(parts)
+    files[book]=strToU8(strFromU8(files[book]).replace('</sheets>','<sheet name="빈 종이" sheetId="2" r:id="rId2"/></sheets>'))
+    files[rels]=strToU8(strFromU8(files[rels]).replace('</Relationships>','<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>'))
+    files['xl/worksheets/sheet2.xml']=strToU8(sheet.replace(/<sheetData>.*<\/sheetData>/,'<sheetData/>'))
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const idle=()=>page.waitForFunction(()=>document.querySelector('[data-lock]')?.textContent==='false')
+    const actor=async i=>{await idle();await page.evaluate(i=>window.setActor(i),i);await page.getByRole('button',{name:/항목 복사/}).click();await idle()}
+    await button('새 수합 만들기').click()
+    await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('항목 복사.xlsx'),buffer:Buffer.from(zipSync(files))})
+    await page.getByLabel('제출 기한',{exact:true}).fill('2026-10-31')
+    await page.getByRole('checkbox',{name:'일반교사',exact:true}).check()
+    await page.getByLabel('안내 내용',{exact:true}).fill('수합 예시')
+    await page.getByRole('checkbox',{name:'이름은 제출 단위 이름으로 자동 입력'}).check()
+    assert(await button('수합 초안 저장').isDisabled())
+    await button('항목만 가져와 새로 받기').click()
+    assert.equal(await page.getByLabel('답변 형식 3').inputValue(),'choice')
+    await button('AI로 질문 다듬기').click()
+    const initial=await page.evaluate(()=>window.prompts.length)
+    await button('내용 확인 후 요청').click()
+    await button('제안 반영').click()
+    const prompts=await page.evaluate(()=>window.prompts.slice(-1))
+    assert.equal(await page.evaluate(()=>window.prompts.length),initial+1)
+    assert.match(prompts[0].prompt,/참가/)
+    assert.doesNotMatch(prompts[0].prompt,/과거담당|과거 응답|일반교사|이름|참석 여부|아니오/)
+    assert.equal(await page.getByLabel('답변 형식 1').inputValue(),'unit')
+    assert.equal(await page.getByLabel('답변 형식 3').inputValue(),'choice')
+    await button('수합 초안 저장').click()
+    await button('대상 교사에게 공개').click()
+    await button('대상·양식 확인 후 공개').click()
+    await actor(1)
+    assert.equal(await page.evaluate(()=>window.uploadCalls.length),0)
+    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(window.state.request)),/과거담당|과거 응답/)
+    await button('내 답변 작성').click()
+    await page.getByText('필수 0 / 2',{exact:true}).waitFor()
+    await page.getByLabel('참가 인원',{exact:true}).fill('0')
+    await page.getByLabel('참석 여부',{exact:true}).selectOption('아니오')
+    await page.getByText('필수 2 / 2',{exact:true}).waitFor()
+    await button('저장하고 제출 내용 확인').click()
+    await button('확인한 답변 최종 제출').click()
+    await actor(0)
+    const download=page.waitForEvent('download')
+    await button('응답표 엑셀 받기').click()
+    const archive=unzipSync(readFileSync(await(await download).path()))
+    assert.doesNotMatch(Object.values(archive).map(entry=>strFromU8(entry)).join(''),/과거담당|과거 응답/)
+    assert.match(strFromU8(archive[key]),/<v>0<\/v>.*아니오/)
+  },'lifecycle')
+  await test('간편 수합 한글 반복 표는 과정명과 행을 고르고 선택하지 않은 칸과 원래 글을 남긴다',async()=>{
+    const files=unzipSync(formFile('hwpx')),path='Contents/section0.xml'
+    const row=(a,b)=>'<hp:tr>'+[a,b].map(v=>'<hp:tc><hp:p><hp:run><hp:t>'+v+'</hp:t></hp:run></hp:p></hp:tc>').join('')+'</hp:tr>'
+    const table=body=>'<hp:p><hp:run><hp:tbl>'+body+'</hp:tbl></hp:run></hp:p>'
+    const xml=strFromU8(files[path]).replace(/<hp:p>.*<\/hp:p>/,table(row('과정 명','교내 연수'))+table(row('회차','활동 내용')+row('','')+row('','')))
+    files[path]=strToU8(xml)
+    const data=Array.from(zipSync(files))
+    const result=await page.evaluate(async data=>{
+      const doc=await window.inspectForm(new Blob([new Uint8Array(data)]),'hwpx')
+      const source=doc.source,lines=source.tableLines
+      try{doc.render({...source,fields:[lines[0].fields[0],lines[1].fields[1]]},[{row:0,values:['1','2']}]);return null}catch{}
+      const payload=doc.render({...source,fields:lines[1].fields},[{row:0,values:['2회','협력 수업']}])
+      return {lines,bytes:Array.from(new Uint8Array(await payload.arrayBuffer()))}
+    },data)
+    assert.ok(result)
+    assert.deepEqual(result.lines.map(v=>[v.table,v.row,v.title]),[[2,2,'교내 연수'],[2,3,'교내 연수']])
+    const filled=strFromU8(unzipSync(new Uint8Array(result.bytes))[path])
+    const lines=filled.split('<hp:tr>')
+    assert.match(lines[1],/교내 연수/)
+    assert.doesNotMatch(lines[3],/2회|협력 수업/)
+    assert.match(lines[4],/2회.*협력 수업/)
+    await page.getByRole('button',{name:'새 수합 만들기',exact:true}).click()
+    await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('과정별 운영.hwpx'),buffer:Buffer.from(data)})
+    await page.getByLabel('채울 행',{exact:true}).selectOption({label:'3행'})
+    await page.getByRole('button',{name:'이 행만 간편 작성으로 받기'}).click()
+    assert.equal(await page.getByLabel('질문 2',{exact:true}).inputValue(),'활동 내용')
+    await page.getByText('교내 연수 · 2번째 표 · 3행',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'다른 위치 선택'}).click()
+    assert.equal(await page.getByLabel('채울 행',{exact:true}).inputValue(),'1')
+  },'lifecycle')
   await test('간편 수합 두 학급의 0명과 다른 학급의 응답을 구분하고 복잡한 양식과 잘못된 행은 거절한다',async()=>{
     const bytes=formFile('xlsx')
     const files=unzipSync(bytes),name='xl/worksheets/sheet1.xml'
