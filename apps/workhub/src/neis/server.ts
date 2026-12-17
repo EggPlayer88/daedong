@@ -44,8 +44,8 @@ export function createNeisServer(connection:SupabaseConnection,http:RefreshHttp,
    const {from,to}=range('schedule',year+'-03-01',year)
    return call(member,false,async()=>record(await http({memberId:member.id,kind:'class_hours',year,from,to},member.userId)).data)
   },
-  previewInternal(member:Membership,year:number,files:string[]){
-   return call(member,false,async()=>record(await http({memberId:member.id,kind:'internal_preview',year,files},member.userId)).data)
+  previewInternal(member:Membership,year:number,files:string[],includeTeachers=false){
+   return call(member,false,async()=>record(await http({memberId:member.id,kind:'internal_preview',year,files,...(includeTeachers&&{includeTeachers})},member.userId)).data)
   },
   confirmInternal(member:Membership,year:number,files:string[],token:string){
    if(!/^[0-9a-f]{64}$/.test(token))throw new NeisError('INVALID_INPUT')

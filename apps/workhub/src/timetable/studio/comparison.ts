@@ -2,6 +2,7 @@ import type { Membership } from '../../contracts'
 import { addDays, NeisError, range, type Lesson, type Snapshot } from '../../neis/contracts'
 import type { Published } from '../../teacher-roster/published'
 import { compareDay, type Difference, type Register } from './register'
+import { subjectKey } from './subject-aliases'
 
 export type Comparison = Difference & {date:string; category:string; changed:boolean}
 export const comparisonReasons = ['교과 차이','여러 배치','분류 미확인','나이스 미확인','기본표 없음','집계 제외','고사','일치']
@@ -85,7 +86,7 @@ export function compareRange(register:Register, plans:Published[], current?:Less
         status = '분류 미확인'
       } else {
         category = '수업·활동'
-        status = !r.published ? '기본표 없음' : clean(r.published) === subject ? '일치' : '교과 차이'
+        status = !r.published ? '기본표 없음' : subjectKey(r.published) === subjectKey(subject) ? '일치' : '교과 차이'
       }
     }
     return {...r,date,status,category,changed}

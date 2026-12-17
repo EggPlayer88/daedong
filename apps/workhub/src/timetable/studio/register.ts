@@ -5,6 +5,7 @@ import type { HoursRow, HoursTarget } from './analysis'
 
 import { readCurriculum, type Curriculum } from './curriculum'
 import { internalState, timestamp, type InternalState } from './internal'
+import { subjectKey } from './subject-aliases'
 
 type DeskStatus = {pending:number; unpublished?:number; receivedAt:string|null; publishedAt:string|null}
 export type Register = { curriculum?: Curriculum; internal?:InternalState; desk?:DeskStatus; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
@@ -136,7 +137,7 @@ export function compareDay(date:string, archive:HoursRow[], published:Published,
     const original = saved.join(' · '), now = neis.join(' · '), base = plan.join(' · ')
     const status = plan.length > 1 || neis.length > 1 ? '여러 배치' : original && !subject ? '집계 제외' :
       entry.exam ? '고사' : !base ? '기본표 없음' : !now ? '나이스 미확인' :
-      normalized(base) === normalized(now) || (normalized(original) === normalized(now) && normalized(base) === normalized(subject)) ? '일치' : '교과 차이'
+      subjectKey(base) === subjectKey(now) || (normalized(original) === normalized(now) && subjectKey(base) === subjectKey(subject)) ? '일치' : '교과 차이'
     return {group,period,published:base,neis:now,saved:original,status}
   }).sort((a,b)=>a.group.localeCompare(b.group,'ko',{numeric:true}) || a.period-b.period)
 }

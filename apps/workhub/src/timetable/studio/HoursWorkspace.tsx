@@ -20,7 +20,7 @@ import { currentRegister, fillSchoolGoals } from './curriculum'
 import { HourGrid } from './HourGrid'
 import { MakeupDesk, type MakeupPick } from './MakeupDesk'
 import { InternalTimetable, Coverage } from './InternalTimetable'
-import { localTime } from './internal'
+import { localTime, matchesRegister, type StaffPreview } from './internal'
 import { ControlDesk } from './ControlDesk'
 import type { DeskIntent } from './desk'
 import { TimetableAgent, type AgentDestination } from './TimetableAgent'
@@ -41,7 +41,9 @@ type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavi
   advisorRequested?:boolean
   onAdvisorOpened?:()=>void
 }
-type Loaded = Props & {register:Register; server:NeisServer; onAccessLost:()=>void; current:boolean; onRefresh:(version?:number)=>void; confirmed:boolean}
+type Loaded = Props & {register:Register; server:NeisServer; onAccessLost:()=>void; current:boolean
+  onRefresh:(version?:number,staff?:StaffPreview)=>void; confirmed:boolean
+  staff?:StaffPreview; setStaff:(value?:StaffPreview)=>void}
 const number = (n:number)=>n.toLocaleString('ko-KR')
 const short = (d:string)=>d.slice(5).replace('-','.')
 const pages = [['summary','교과별 시수'],['week','주간 시간표'],['compare','나이스 대조'],['makeup','보강 추천']] as const
@@ -65,7 +67,9 @@ function LoadRegister(props:Props) {
   const [checked,setChecked]=useState<{revision:Props['revision'];attempt:number}>()
   const [confirmed,setConfirmed]=useState<number>()
   const generation=useRef(0)
-  function refresh(version?:number){
+  const [staff,setStaff]=useState<StaffPreview>()
+  function refresh(version?:number, assignments?:StaffPreview){
+    setStaff(assignments)
     // 확정 직후 이전 보강안이나 시간표가 잠깐이라도 재사용되지 않게 새로 조회한다.
     generation.current++
     if(props.memory)props.memory.current=null
@@ -74,7 +78,7 @@ function LoadRegister(props:Props) {
   function clear(reason:string){
     generation.current++
     if(props.memory)props.memory.current=null
-    setStale(false);loaded(undefined);warn(reason)
+    setStaff(undefined);setStale(false);loaded(undefined);warn(reason)
   }
   useEffect(()=>{
     const seq=++generation.current
@@ -87,6 +91,7 @@ function LoadRegister(props:Props) {
           clear('방금 확정한 시간표를 아직 불러오지 못했습니다. 시수를 다시 확인해 주세요.')
           return
         }
+        setStaff(old=>old&&next.desk&&matchesRegister(old,next.rows,next.internal)?old:undefined)
         loaded(next)
         setChecked({revision:props.revision,attempt})
       }
@@ -101,6 +106,7 @@ function LoadRegister(props:Props) {
   if(!register)return <p role="status">{confirmed!==undefined?'내부 시간표 확정 · ':''}{archivalYear}학년도 학급 시수를 계산하고 있습니다…</p>
   return <>{stale&&<div role="alert">재조회에 실패해 마지막 확인 자료를 표시합니다. <button type="button" onClick={()=>retry(v=>v+1)}>다시 확인</button></div>}
     <HoursBoard {...props} register={register} server={server} onRefresh={refresh} confirmed={confirmed!==undefined&&register.internal?.version===confirmed}
+      staff={staff} setStaff={setStaff}
       current={!stale&&checked?.revision===props.revision&&checked?.attempt===attempt}
       onAccessLost={()=>clear('조회 권한이나 소속이 바뀌었습니다. 다시 확인해 주세요.')}/></>
 }
@@ -195,7 +201,8 @@ function HoursBoard(props:Loaded) {
   const [query,setQuery]=useState(''), [question,ask]=useState('')
   const report=useMemo(()=>computeHours(approvals.rows,targetsOf(values),cutoff,date,year),[approvals.rows,values,cutoff,date,year])
   const exams=useMemo(()=>report.rows.filter(r=>r[6]==='고사').length,[report])
-  const resources=useAvailability(report, props, (page==='makeup'||aiActive) && !editing)
+  const staff=canEdit&&props.current&&props.staff?.version===version?props.staff:undefined
+  const resources=useAvailability(report, props, (page==='makeup'||aiActive) && !editing, staff)
   const totals=hoursTotals(report.items)
   const known=totals.count
   const rule=curriculum?.termWeeks
@@ -269,6 +276,10 @@ function HoursBoard(props:Loaded) {
     {importing&&<InternalTimetable member={member} server={props.server} year={year} hasPlan={!!plan.length}
       school={props.connection.info().schools.find(s=>s.id===member.schoolId)?.name||'현재 학교'}
       status={internal} current={props.current} onAccessLost={props.onAccessLost}
+      onStaff={canEdit?assignments=>{
+        if(!props.current||!matchesRegister(assignments,rows,internal))return props.onRefresh()
+        props.setStaff(assignments);showUpload(false);setAuto({});makeup()
+      }:undefined}
       onBack={()=>showUpload(false)} onRefresh={props.onRefresh}/>}
     {(aiLock||requestLock)&&<small role="status">{aiLock?'시수 분석 요청을 확인하고 있습니다…':'변경 요청을 확인하고 있습니다…'}</small>}
     <div ref={node=>{node?.toggleAttribute('inert',locked||covered)}} className="ha-body" style={covered?{display:'none'}:undefined}>
@@ -361,7 +372,14 @@ function HoursBoard(props:Loaded) {
       onGroup={pickGroup} onCompare={compare} today={date} initialSubject={course} onInspect={inspect}/>}
     {page==='compare'&&<DayComparison register={register} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}
       onOpenExchange={onOpenExchange} initialGroup={compareGroup} initialPeriod={period} onWeek={week} onAccessLost={props.onAccessLost}/>}
-    {page==='makeup'&&<AutoProposal resources={resources} report={report} plan={plan} onChange={setPlan}
+    {page==='makeup'&&canEdit&&<div className="hr-line hr-staff">
+      <small>{staff?'엑셀 담당 적용 중 · '+staff.ranges.map(r=>short(r.from)+'~'+short(r.to)).join(' · '):'기본표 담당 기준'}</small>
+      <div className="hr-controls">
+        {staff&&<button type="button" disabled={locked} onClick={()=>{props.setStaff();setAuto(undefined)}}>엑셀 담당 해제</button>}
+        <button type="button" disabled={locked||!props.current} onClick={()=>go('excel')}>{staff?'엑셀 다시 선택':'엑셀 담당 불러오기'}</button>
+      </div>
+    </div>}
+    {page==='makeup'&&<AutoProposal resources={resources} report={report} plan={plan} onChange={setPlan} staff={!!staff}
       allow={allowPlan} referenceOnly={referenceOnly} options={auto} onOptions={setAuto}/>}
     {page==='makeup'&&<MakeupDesk onAskAI={openAI} resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}

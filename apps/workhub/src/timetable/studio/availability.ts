@@ -1,8 +1,13 @@
 import type { MakeupPick } from './makeup-plan'
 import type { AvailabilityDay, AvailabilitySource } from './availability-source'
+import type { HoursReport } from './analysis'
+import { excelLookup, type ExcelAllocation, type ExcelLookup, type ExcelTeachers } from './excel-availability'
+import { subjectKey } from './subject-aliases'
 import type { ClassRow, Course } from '../../teacher-roster/contracts'
 import type { CourseReplacement } from '../interventions-contracts'
 import { timetableLocalDate } from '../operations-calendar'
+
+export type { ExcelAllocation } from './excel-availability'
 
 type Status = 'available' | 'conflict' | 'unknown'
 export type Availability = {
@@ -13,6 +18,7 @@ export type Availability = {
 export type AvailabilityCheck = ((pick: MakeupPick, selected: Iterable<MakeupPick>) => Availability) & {
   // 운영표가 비어 있는 날의 참고 전용 판정이다. 운영표의 배정 가능 상태를 만들지 않는다.
   weekly?: (pick: MakeupPick, selected: MakeupPick[]) => boolean
+  excel?: (pick: MakeupPick) => ExcelTeachers | undefined
 }
 
 type Span = { start: number; end: number }
@@ -61,7 +67,7 @@ function full(slot: Span, uses: Span[], capacity: number) {
   return events.some(event => (count += event.delta) >= capacity)
 }
 
-function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeof datedLessons>) {
+function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeof datedLessons>, reference?: { excel?: ExcelLookup }) {
   const { roster, members, basis } = day
   const weekday = new Date(pick.date + 'T00:00:00Z').getUTCDay() || 7
   const matches = roster.plans.flatMap(plan => plan.classes
@@ -71,7 +77,9 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
   const { plan, group } = match
   const slot = one(plan.slots.filter(s => s.day === weekday && s.period === pick.period))
   if (!slot) return unverified('기본표의 교시 시각을 확인할 수 없습니다.')
-  const target = one(plan.courses.filter(c => c.classId === group.id && clean(c.subject) === clean(pick.to)))
+  // 약칭은 참고안에서만 비교한다. 승인용 교과·수업명은 종전대로 원문과 대조한다.
+  const subject = reference ? subjectKey : clean
+  const target = one(plan.courses.filter(c => c.classId === group.id && subject(c.subject) === subject(pick.to)))
   if (!target || !plan.teachers.some(t => t.id === target.teacherId && t.kind === 'person')) {
     return unverified('보강 과목의 담당 교사를 한 명으로 확인할 수 없습니다.')
   }
@@ -85,7 +93,7 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
     }).map(l => ({ plan: p, course: courses.get(l.courseId)!, slotId: l.slotId }))
   })
   const original = one(weekly.filter(r => r.plan === plan && r.course.classId === group.id))
-  if (!original || original.slotId !== slot.id || clean(original.course.subject) !== clean(pick.from)) {
+  if (!original || original.slotId !== slot.id || subject(original.course.subject) !== subject(pick.from)) {
     return unverified('기본표와 나이스의 기존 교과·교시를 대조해 주세요.')
   }
 
@@ -178,10 +186,12 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
   if (!capacityKnown) missing ||= '보강 과목의 교실 배정과 동시 사용 한도를 확인해 주세요.'
   const detail = capacityKnown ? (rooms.length>1 ? rooms.length+'개 공간 · ' : '') +
     '동시 사용 한도 '+rooms.map(r=>r.capacity+'학급').join(' / ') : ''
+  const excel = reference?.excel?.(pick, roster.plans, slot, original.course, target)
   // 기본표만 사용하는 경우에도 기존 교시·교과가 일치하고 한 명의 교사가 실제로 비어 있어야 한다.
   // 같은 교실의 다른 정규 수업은 취소된 것으로 가정하지 않는다. 회차별 배정이 다르면 보수적으로 센다.
   const weeklyRooms = () => {
-    if (!day.weeklyOnly || source || blocked || teacherConflict || roomConflict || draftConflict ||
+    if (!reference || !day.weeklyOnly || source || blocked || teacherConflict || roomConflict || draftConflict ||
+        reference.excel && !excel ||
         original.course.teacherId === target.teacherId ||
         !plan.teachers.some(t => t.id === original.course.teacherId && t.kind === 'person') ||
         weekly.some(w => member && members.get(w.course.teacherId) === member) ||
@@ -194,13 +204,22 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
             l.resourceIds.some(id => id === groupId || id === member || rooms.some(r => r.id === id)))))
       if (fixed) return
     }
-    return rooms.map(room => ({
-      room,
-      uses: weekly.filter(w => w !== original && blocksOf(w.course).some(b => b.resourceIds.includes(room.id)))
-        .map(w => w.plan.slots.find(s => s.id === w.slotId)!),
-    }))
+    // 엑셀에서 다른 반 수업이 바뀌어도 기본표상 예약은 유지한다. 같은 반·교시에
+    // 중복된 공간은 한 번만 세고 변경 수업의 공간을 대조할 수 없으면 보류한다.
+    const actual = rooms.length && excel ? excel.others.map(row => ({
+      ...row, courses:row.plan.courses.filter(c => c.classId === row.classId && subject(c.subject) === subject(row.subject)),
+    })) : []
+    if (actual.some(row => !row.courses.length || row.courses.some(c => !blocksOf(c).length))) return
+    return rooms.map(room => {
+      const usesRoom = (c: Course) => blocksOf(c).some(b => b.resourceIds.includes(room.id))
+      const regular = weekly.filter(w => w !== original && usesRoom(w.course))
+      const extra = actual.filter(row => row.courses.some(usesRoom) && !regular.some(w =>
+        row.plan === w.plan && row.classId === w.course.classId && row.slot.id === w.slotId))
+      return { room, uses:[...regular.map(w => w.plan.slots.find(s => s.id === w.slotId)!), ...extra.map(row => row.slot)] }
+    })
   }
-  return { slot, target, member, source, detail, teacherUncertain, others, rooms, weeklyRooms:weeklyRooms(), capacityKnown, covered, teacherConflict, roomConflict, blocked, missing,
+  return { slot, target, member, source, detail, teacherUncertain, others, rooms, weeklyRooms:weeklyRooms(), teachers:excel?.teachers,
+    capacityKnown, covered, teacherConflict, roomConflict, blocked, missing,
     sameTeacher: source && member ? source.lesson.teachers.some(t => t.id === member) : original.course.teacherId === target.teacherId }
 }
 
@@ -246,18 +265,19 @@ function assess(item: Resolved, peers: Resolved[], uncertain: boolean): Availabi
 }
 
 // 날짜별 원자료만 재사용한다. 선택이 바뀔 때마다 동시 사용량을 다시 계산한다.
-export function createAvailability(days: AvailabilitySource): AvailabilityCheck {
+export function createAvailability(days: AvailabilitySource, excel?: ExcelAllocation, report?: HoursReport): AvailabilityCheck {
   const dated = new Map<string, ReturnType<typeof datedLessons>>()
   const cache = new Map<string, Resolution>()
-  function lookup(pick: MakeupPick) {
+  const reference = { excel: excel && excelLookup(excel, report) }
+  function lookup(pick: MakeupPick, weekly = false) {
     const day = days.get(pick.date)
     if (!day) return unverified('이 날짜의 교사·교실을 조회해 주세요.')
     const { roster } = day
     if (!roster.available || roster.date !== pick.date || !roster.plans.length ||
         roster.plans.some(p => pick.date < p.from || pick.date >= p.until)) return unverified('이 날짜의 확정 기본표가 없습니다.')
-    const id = key(pick)
+    const id = (weekly ? 'weekly/' : '') + key(pick)
     if (!dated.has(pick.date)) dated.set(pick.date, datedLessons(day))
-    if (!cache.has(id)) cache.set(id, resolve(pick, day, dated.get(pick.date)))
+    if (!cache.has(id)) cache.set(id, resolve(pick, day, dated.get(pick.date), weekly ? reference : undefined))
     return cache.get(id)!
   }
   const check: AvailabilityCheck = (pick, selected = []) => {
@@ -283,16 +303,16 @@ export function createAvailability(days: AvailabilitySource): AvailabilityCheck 
   check.weekly = (pick, selected) => {
     try {
       const day = days.get(pick.date)
-      if (!day?.weeklyOnly || day.lessons.length || day.references?.length !== 0 || !day.asOf) return false
+      if (!day?.weeklyOnly || day.complete || day.lessons.length || day.references?.length !== 0 || !day.asOf) return false
       if (!future.has(pick.date)) future.set(pick.date, pick.date > timetableLocalDate(day.asOf, day.roster.timeZone))
       if (!future.get(pick.date)) return false
-      const item = lookup(pick)
+      const item = lookup(pick, true)
       if ('status' in item || !item.weeklyRooms) return false
       const peers: Resolved[] = []
       for (const other of selected) {
         if (pick.date !== other.date) continue
-        if (pick.className === other.className && clean(pick.to) === clean(other.to)) return false
-        const peer = lookup(other)
+        if (pick.className === other.className && subjectKey(pick.to) === subjectKey(other.to)) return false
+        const peer = lookup(other, true)
         if ('status' in peer || !peer.weeklyRooms) return false
         if (!overlaps(item.slot, peer.slot)) continue
         if (pick.className === other.className || item.target.teacherId === peer.target.teacherId ||
@@ -304,6 +324,12 @@ export function createAvailability(days: AvailabilitySource): AvailabilityCheck 
         return !full(item.slot, [...uses, ...reserved], room.capacity)
       })
     } catch { return false }
+  }
+  // 교사명은 별도 조회로만 표시하고 보강 교시·CSV·AI 요청에는 넣지 않는다.
+  if (excel) check.excel = pick => {
+    if (!check.weekly?.(pick, [])) return
+    const item = lookup(pick, true)
+    return 'status' in item ? undefined : item.teachers
   }
   return check
 }

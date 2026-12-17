@@ -40,6 +40,25 @@ for(const bad of [{version:1},{token:'a'.repeat(64)},{locked:false},{confirmedAt
   assert.throws(()=>m.verifyConfirmation(checked(preview),checked({...accepted,...bad})))
 console.log('  ✓ 다른 학교, 미리보기 밖의 날짜, 중복 교시, 잘못된 수치 및 확인 번호가 다른 응답을 거부한다')
 
+const staffRange=[{...ranges[0],count:1}]
+const assignments=[[day,'3-1',1,'도덕',['합성교사']]]
+const withStaff={...accepted,ranges:staffRange,assignments}
+const excel=m.staffPreview(checked(withStaff))
+const rows=[[day,1,'3-1',1,'도덕','도덕','수업·활동']]
+const ready={...status,version:2}
+assert.equal(m.matchesRegister(excel,rows,ready),true)
+assert.equal(m.matchesRegister(excel,rows,status),false)
+assert.equal(m.matchesRegister(excel,rows,{...ready,canConfirm:false}),false)
+assert.equal(m.matchesRegister(excel,[...rows,[day,1,'3-1',2,'영어','영어','수업·활동']],ready),false)
+assert.equal(m.matchesRegister(excel,[[day,1,'3-1',1,'영어','영어','수업·활동']],ready),false)
+assert.equal(m.staffPreview(checked(accepted)),undefined)
+for(const names of [null,['합성교사','합성교사'],['가나다_중복'],['교사\n갑'],['<script>']]){
+  assert.throws(()=>checked({...withStaff,assignments:[[day,'3-1',1,'도덕',names]]}))
+}
+assert.throws(()=>checked({...withStaff,assignments:[]}))
+assert.throws(()=>checked({...withStaff,ranges:[{...ranges[0],count:2}],assignments:[...assignments,...assignments]}))
+console.log('  ✓ 같은 판·범위의 확정 수업에서만 담당을 사용하며 중복·담당 형식 오류·빈 교시 차이를 거른다')
+
 const raw=Uint8Array.from([0,1,127,128,255])
 const file={name:'sample.XLSX',size:raw.length,arrayBuffer:async()=>raw.buffer}
 assert.equal(m.invalidFiles([file,file]),false)

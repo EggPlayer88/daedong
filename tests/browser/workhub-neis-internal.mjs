@@ -26,7 +26,20 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     revision={revision} onNavigationLockChange={locked=>window.locked=locked} onOpenExchange={()=>{}}/>)
   window.render(0)
 `},bundle:true,jsx:'automatic',format:'iife',loader:{'.css':'text'},write:false,plugins:[
-  {name:'합성-세션',setup(b){b.onLoad({filter:/legacy-client\.ts$/},()=>({
+  {name:'합성-세션',setup(b){
+    b.onLoad({filter:/availability-source\.ts$/},()=>({contents:`
+      export async function loadAvailability(){
+        const date='2026-12-30',plan={
+          from:'2026-08-13',until:'2027-03-01',termId:'term',classes:[{id:'g',grade:1,number:1}],
+          teachers:[{id:'a',name:'합성갑',kind:'person'},{id:'b',name:'합성을',kind:'person'}],
+          slots:[{id:'p',day:3,period:1,start:525,end:570}],
+          courses:[{id:'x',classId:'g',name:'리터',subject:'리터',teacherId:'a'},
+                   {id:'y',classId:'g',name:'진로주',subject:'진로주',teacherId:'b'}],
+          lessons:[{slotId:'p',courseId:'x'}]}
+        return new Map([[date,{complete:false,weeklyOnly:true,roster:{date,available:true,timeZone:'Asia/Seoul',plans:[plan]},
+          basis:null,lessons:[],references:[],members:new Map(),asOf:'2026-12-17T00:00:00Z'}]])
+      }`}))
+    b.onLoad({filter:/legacy-client\.ts$/},()=>({
     contents:"export const legacyServices={getSession:async()=>({user:{id:'u'},access_token:'synthetic'})}",
   }))}},
 ]})
@@ -48,6 +61,17 @@ await page.route('**/*',async route=>{
   const body=request.postDataJSON()
   bodies.push(body)
   const ok=data=>route.fulfill({json:{data}})
+  if(scenario==='staff'){
+    const assignments=[['2026-12-14','1-1',1,'진로탐색',['합성을']],['2026-12-16','1-1',1,'디지털 리터러시',['합성갑']],
+      ['2026-12-30','1-1',1,'디지털 리터러시',['합성갑']]]
+    const info={...state(),ranges:[{semester:2,from:'2026-12-14',to:'2026-12-30',count:3}]}
+    if(body.kind==='class_hours')return ok({...base,contract:'class-hours.v1',cutoff:'2026-12-17',coverageEnd:'2026-12-30',
+      rows:assignments.map(([d,c,p,s])=>[d,2,c,p,s,s,'수업·활동']),internal:{...info,canConfirm:true},
+      desk:{pending:0,unpublished:0,publishedAt:null,receivedAt:null}})
+    if(body.kind==='internal_preview'&&body.includeTeachers===true)return ok({...base,contract:'internal.v1',...info,
+      token:'b'.repeat(64),changes:[],changed:0,difference:0,locked:true,assignments})
+    urls.push(body.kind);return route.abort()
+  }
   if(body.kind==='class_hours'){
     const title=saved?'도덕':'수학'
     return ok({...base,contract:'class-hours.v1',cutoff:'2026-12-10',coverageEnd:'2026-12-17',
@@ -70,6 +94,8 @@ await page.route('**/*',async route=>{
 const by=name=>page.getByRole('button',{name,exact:true})
 const start=async()=>{
   await page.goto('http://127.0.0.1:5188/')
+  if(scenario==='staff')await page.evaluate(()=>localStorage.setItem('workhub.class-hours.v1:s:m:2026',
+    JSON.stringify({'1-1/진로탐색':'2','1-1/디지털 리터러시':'1'})))
   await page.addScriptTag({content:bundle.outputFiles[0].text})
   await page.getByText(/내부 시간표 보호 중/).waitFor()
 }
@@ -159,4 +185,33 @@ try{
   assert.deepEqual(faults,[])
   assert.deepEqual(urls,[])
   console.log('  ✓ 다른 관리자의 변경·권한 철회에 쓰기를 막고 비관리자는 보호 상태만 본다')
+  scenario='staff'
+  const n=bodies.length
+  await start()
+  await by('보강 추천').click()
+  await by('엑셀 담당 불러오기').click()
+  await input.setInputFiles([file(2)])
+  await by('차이 비교').click()
+  await by('엑셀 담당으로 보강 추천').click()
+  await page.getByText('엑셀 · 합성갑 → 합성을',{exact:true}).waitFor()
+  await page.getByText('12-30 · 1교시',{exact:true}).first().waitFor()
+  assert.equal(await page.getByRole('button',{name:/검토안에 .*시간 추가|승인 조건 확인/}).count(),0)
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/합성갑|합성을/)
+  await page.setViewportSize({width:350,height:800})
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await screenshot('neis-staff-narrow')
+  await by('엑셀 담당 해제').click()
+  assert.doesNotMatch(await page.locator('body').innerText(),/합성갑|합성을/)
+  await by('엑셀 담당 불러오기').click()
+  await input.setInputFiles([file(2)])
+  await by('차이 비교').click()
+  await by('엑셀 담당으로 보강 추천').click()
+  await by('엑셀 담당 해제').waitFor()
+  version++
+  await page.evaluate(()=>window.render(75))
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='엑셀 담당 불러오기'&&!b.disabled))
+  assert.equal(await by('엑셀 담당 해제').count(),0)
+  assert.deepEqual(bodies.slice(n).map(r=>r.kind),['class_hours','internal_preview','internal_preview','class_hours'])
+  assert.deepEqual(faults,[]);assert.deepEqual(urls,[])
+  console.log('  ✓ 동일 엑셀로 담당 대조·별칭 보강 참고안·모바일 폭·해제와 새 판 전환, 저장·승인·AI 호출 없음')
 }finally{await browser.close()}

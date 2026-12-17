@@ -25,6 +25,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   const register={year:2026,cutoff:'2026-12-16',coverageEnd:tomorrow,internal:{version:3,canConfirm:true},
     rows:[[date,2,'1-1',1,'수학','수학','수업·활동'],[date,2,'1-1',2,'영어','영어','고사'],
       [date,2,'2-1',1,'사회','사회','수업·활동'],[tomorrow,2,'1-1',3,'과학','과학','수업·활동'],
+      ['2026-08-13',2,'1-1',1,'국어','국어','수업·활동'],['2026-08-13',1,'1-1',2,'여름방학','','학기 경계'],
       ['2026-03-12',1,'3-1',7,'수학','수학','수업·활동']]}
   const connection={info:()=>({basisDate:date,schools:[{id:'s'}],memberships:[member]}),
     getIdentity:async()=>({userId:'u',approved:true})}
@@ -32,6 +33,17 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     window.calls.push(payload)
     if(payload.kind!=='desk')throw Error('unexpected')
     const {action,body}=payload
+    if(action==='refresh_window'){
+      const n=window.calls.filter(c=>c.action==='refresh_window').length
+      if(window.scenario==='annual-stop'&&n===1)await new Promise(resolve=>window.finishWindow=resolve)
+      if(window.scenario==='annual-denied'&&n===2)throw new NeisError('FORBIDDEN')
+      if(window.scenario==='annual'&&n===2)throw new NeisError('QUERY_FAILED')
+      const days={}
+      for(let d=body.from;d<=body.to;d=new Date(Date.parse(d)+86400000).toISOString().slice(0,10))
+        days[d]=n===3?'empty':'updated'
+      if(window.scenario==='annual'&&n===5)days[body.to]='kept'
+      return {data:{...scope,...body,contract:'desk.window.v1',days}}
+    }
     if(action==='inspect'||action==='refresh')return {data:{
       ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:window.scenario==='stale'?4:3,
       fetchedAt:'2026-12-17T05:17:00+00:00',refreshStatus:action==='refresh'?'updated':'none',
@@ -48,7 +60,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     if(window.scenario==='lost')throw Error('lost')
     if(window.scenario==='conflict')throw new NeisError('CONFLICT')
     if(window.scenario==='denied')throw new NeisError('FORBIDDEN')
-    const count=action==='publish'?register.rows.filter(r=>r[0]>=body.from&&r[0]<=body.to).length:
+    const count=action==='publish'?register.rows.filter(r=>r[0]>=body.from&&r[0]<=body.to&&r[6]!=='학기 경계').length:
       body.decisions.length+body.edits.length
     return {data:{...scope,contract:'desk.receipt.v1',action,count,version:4}}
   }
@@ -154,6 +166,7 @@ try{
   await by('2026-12-17 1-1반 1교시 나이스 반영').click()
   await page.waitForFunction(()=>window.locked)
   assert.equal(await by('최신 자료 조회').isDisabled(),true)
+  assert.equal(await by('나이스 학년도 전체 갱신').isDisabled(),true)
   assert.equal(await by('교사 공개').isDisabled(),true)
   await shot('sync')
   await page.setViewportSize({width:350,height:840})
@@ -169,6 +182,38 @@ try{
   assert.deepEqual((await calls())[1].body,{token:'b'.repeat(64),decisions:[
     ['2026-03-12','3-1',7,'keep'],['2026-12-17','1-1',1,'api']],edits:[]})
   console.log('  ✓ 나이스 14일 단일 조회, 학년도 전체 차이, 보호 칸과 필터 밖 선택 유지, 모바일, 명시적 반영')
+  await start({tab:'sync'},'annual')
+  assert.deepEqual((await calls()).map(r=>r.action),['inspect'])
+  await by('나이스 학년도 전체 갱신').click()
+  await by('남은 2구간 다시 조회').waitFor()
+  const annual=await calls()
+  assert.equal(annual.length,29)
+  assert.deepEqual([annual[0].action,annual.at(-1).action],['inspect','inspect'])
+  const windows=annual.slice(1,-1)
+  assert.ok(windows.every(r=>r.action==='refresh_window'))
+  assert.deepEqual(windows[0].body,{from:'2026-03-01',to:'2026-03-14'})
+  assert.deepEqual(windows.at(-1).body,{from:'2027-02-28',to:'2027-02-28'})
+  await page.getByText(/누락 1일 · 확인 실패 14일/).waitFor()
+  await page.getByText(/자료 없음 14일/).waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await shot('annual-retry')
+  await by('남은 2구간 다시 조회').click()
+  await page.getByText('학년도 전체 조회 완료').waitFor()
+  assert.deepEqual((await calls()).slice(29),[windows[1],windows[4],annual[0]])
+  await start({tab:'sync'},'annual-stop')
+  await by('나이스 학년도 전체 갱신').click()
+  await page.waitForFunction(()=>window.locked&&typeof window.finishWindow==='function')
+  assert.equal(await by('교사 공개').isDisabled(),true)
+  assert.equal(await by('시수표로 돌아가기').isDisabled(),true)
+  await by('현재 구간 후 중단').click()
+  await page.evaluate(()=>window.finishWindow())
+  await by('남은 26구간 다시 조회').waitFor()
+  assert.deepEqual((await calls()).map(r=>r.action),['inspect','refresh_window','inspect'])
+  await start({tab:'sync'},'annual-denied')
+  await by('나이스 학년도 전체 갱신').click()
+  await page.waitForFunction(()=>window.closedDesk==='lost')
+  assert.deepEqual((await calls()).map(r=>r.action),['inspect','refresh_window','refresh_window'])
+  console.log('  ✓ 학년도 전체 명시 실행, 27구간 중 실패·누락만 재조회, 중단·권한 회수·공개 잠금')
   const edit={tab:'edit',action:'swap',date:'2026-12-17',group:'1-1',period:1,otherDate:'2026-12-18',otherPeriod:3}
   await start(edit)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
@@ -215,6 +260,15 @@ try{
   await by('새 시간표 확인').waitFor()
   assert.deepEqual((await calls())[1],{kind:'desk',action:'publish',memberId:'m',year:2026,body:{token:'b'.repeat(64),from:'2026-12-17',to:'2026-12-17'}})
   console.log('  ✓ 교사 공개 전 지난 수업·오늘·내일부터 범위 분리, 기존 공개 겹침 고지, 최종 확인')
+  await start({tab:'publish',date:'2026-08-13'})
+  await by('공개 범위 검토').click()
+  await page.getByText(/편성 1일 · 1칸/).waitFor()
+  await page.getByText('날짜별 공개 내용 보기').click()
+  const dayTable=page.locator('.hd-preview table')
+  assert.deepEqual((await dayTable.locator('tbody tr').first().locator('td').allTextContents()).slice(0,2),['국어','–'])
+  await final('교사에게 공개')
+  await page.getByText(/학급표를 교사에게 공개했습니다/).waitFor()
+  console.log('  ✓ 전환일 공개 미리보기·확정 건수는 2학기 실제 수업만 포함')
   await start({tab:'publish',date:'2026-03-12',to:'2026-12-17'},'bulk')
   await by('공개 범위 검토').click()
   assert.equal(await compared.locator('tbody tr').count(),40)

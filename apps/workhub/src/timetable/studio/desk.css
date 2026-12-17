@@ -1,5 +1,10 @@
 .hr-studio .hr-desk{--hd-space:16px;container-type:inline-size;container-name:desk}
 .hr-studio .hr-desk h2:focus{outline:none}
+.hr-studio .hr-desk :is(.hd-annual,.hd-progress){display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.hr-studio .hr-desk .hd-annual{border-top:1px solid var(--hair);margin-top:6px;padding-top:12px}
+.hr-studio .hr-desk .hd-annual summary{color:var(--risk)}
+.hr-studio .hr-desk .hd-progress{background:var(--tint);border-radius:12px;padding:12px}
+.hr-studio .hr-desk .hd-progress progress{width:100%;accent-color:var(--blue)}
 .hr-studio .hr-desk .hd-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--hd-space);margin:0;border:0;padding:0;min-width:0}
 .hr-studio .hr-desk .hd-table{max-height:44vh}
 .hr-studio .hr-desk .hd-table table :is(th,td){text-align:left}

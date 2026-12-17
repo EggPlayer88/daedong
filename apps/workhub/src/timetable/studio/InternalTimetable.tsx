@@ -3,12 +3,13 @@ import type { Membership } from '../../contracts'
 import { NeisError } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
 import { download } from './register'
-import { encodeFile, internalReview, invalidFiles, localTime, verifyConfirmation, type InternalReview, type InternalState } from './internal'
+import { encodeFile, internalReview, invalidFiles, localTime, staffPreview, verifyConfirmation, type InternalReview, type InternalState, type StaffPreview } from './internal'
 
 type Props = {
   year:number; member:Membership; school:string; server:NeisServer
   status:InternalState; current:boolean; hasPlan:boolean
-  onBack:()=>void; onRefresh:(version?:number)=>void; onAccessLost:()=>void
+  onBack:()=>void; onRefresh:(version?:number,staff?:StaffPreview)=>void; onAccessLost:()=>void
+  onStaff?:(staff:StaffPreview)=>void
 }
 type Ready = { bytes:string[]; preview:InternalReview }
 const number=(n:number)=>n.toLocaleString('ko-KR')
@@ -23,12 +24,13 @@ export function Coverage({ranges}:{ranges:InternalState['ranges']}) {
   </div>
 }
 
-export function InternalTimetable({year,member,school,server,status,current,hasPlan,onBack,onRefresh,onAccessLost}:Props){
+export function InternalTimetable({year,member,school,server,status,current,hasPlan,onBack,onRefresh,onAccessLost,onStaff}:Props){
   const [files,choose]=useState<File[]>([]), [ready,review]=useState<Ready>()
   const [busy,progress]=useState(''), [error,warn]=useState(''), [uncertain,unknown]=useState(false)
   const [checked,check]=useState(false), [stale,outdated]=useState(false)
   const inflight=useRef(false), generation=useRef(0)
   const preview=ready?.preview
+  const staff=preview&&onStaff&&staffPreview(preview)
   const changed=stale || !!preview&&preview.version!==status.version
   const title=useRef<HTMLHeadingElement>(null)
   useEffect(()=>{
@@ -62,14 +64,15 @@ export function InternalTimetable({year,member,school,server,status,current,hasP
       if(id!==generation.current)return
       const response=confirm
         ?await server.confirmInternal(member,year,bytes,ready!.preview.token)
-        :await server.previewInternal(member,year,bytes)
+        :await server.previewInternal(member,year,bytes,!!onStaff)
       if(id!==generation.current)return
       const result=internalReview(response,member,year,files.length)
       if(confirm){
-        onRefresh(verifyConfirmation(ready!.preview,result))
+        const version=verifyConfirmation(ready!.preview,result)
+        onRefresh(version,staffPreview(ready!.preview,version))
       }else if(uncertain&&result.locked){
         // 전송 결과가 끊겨도 새 쓰기는 하지 않는다. 같은 파일의 보호 상태만 조회한다.
-        onRefresh(result.version)
+        onRefresh(result.version,staffPreview(result))
       }else{
         unknown(false)
         review({bytes,preview:result})
@@ -118,6 +121,12 @@ export function InternalTimetable({year,member,school,server,status,current,hasP
         <button type="button" disabled={!current||!!busy} onClick={()=>void send(false)}>확정 여부 확인</button></div>:
       preview&&<>
         <header><h3>{preview.locked?'이미 확정한 시간표입니다':'확정할 기간'}</h3><Coverage ranges={preview.ranges}/></header>
+        {staff&&onStaff&&<div className="hr-line">
+          <small>담당 표기 {number(staff.rows.filter(r=>r[4].length).length)}칸 · 이 화면에서만 보강 추천에 사용</small>
+          {preview.locked&&<button type="button" className="hr-primary" disabled={!current||!!busy}
+            onClick={()=>onStaff(staff)}>엑셀 담당으로 보강 추천</button>}
+        </div>}
+        {preview.assignments&&!staff&&<small>담당 교사를 확인할 수 없어 기본표로 보강을 검토합니다.</small>}
         <ReviewTable preview={preview}/>
         {!preview.locked&&<div className="hr-internal-confirm">
           <div>
