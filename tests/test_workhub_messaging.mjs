@@ -257,7 +257,8 @@ await check('이미 시작된 전송의 늦은 응답은 기존 번호로만 확
   assert.equal((await server.mutate(member.id, start(), 'late-receipt', { recovering: true })).requestKey, 'late-receipt')
   assert.equal(saved, 1)
   const calls = h.calls.filter(call => call.name === 'workhub_message_mutate')
-  assert.deepEqual(calls[0].args, calls[1].args)
+  assert.equal(calls[0].args.p_replay_only, false)
+  assert.deepEqual(calls[1].args, { ...calls[0].args, p_replay_only: true })
 })
 console.log(`메신저·알림 계약과 화면 ${count}건 통과`)
 
