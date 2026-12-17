@@ -14,6 +14,9 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   import { NeisError } from './apps/workhub/src/neis/contracts'
   import { ControlDesk } from './apps/workhub/src/timetable/studio/ControlDesk'
   import { HoursWorkspace } from './apps/workhub/src/timetable/studio/HoursWorkspace'
+  import { TimetableWorkspace } from './apps/workhub/src/timetable/TimetableWorkspace'
+  import { createPendingRequests, PendingRequestsProvider } from './apps/workhub/src/app/pending-requests'
+  import { createEditDrafts, EditDraftsProvider } from './apps/workhub/src/app/edit-drafts'
   import css from './apps/workhub/src/timetable/studio/hours.css?inline'
   const member={id:'m',schoolId:'s',userId:'u',role:'school_admin',name:'합성',active:true,
     validFrom:'2026-03-01',validThrough:'2027-02-28'}
@@ -61,7 +64,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         onAccessLost={()=>window.closedDesk='lost'}/>
     </main></StrictMode>)
   }
-  window.mountHours=()=>{
+  window.mountHours=(studio=false)=>{
     window.calls=[];window.scenario='ok';window.summary=0
     const subjects=['국어','영어','과학','수학','사회']
     const sample=register.rows.slice()
@@ -86,8 +89,22 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       return Response.json(await request(body))
     }
     connection.rpcVerified=async (name,params)=>{
+      if(name==='workhub_timetable_readiness')return {contract:'timetable.v1',schoolId:'s',memberId:'m',data:{available:true}}
+      if(name==='workhub_teacher_roster_get'){
+        window.rosterReads++
+        return {contract:'teacher-roster.v1',schoolId:'s',memberId:'m',data:{
+          revision:0,terms:[{id:'sample',name:'합성 학기',from:'2026-08-01',until:'2027-03-01'}],
+          teachers:[],members:[],classes:[],plans:[],links:[]}}
+      }
       if(name!=='workhub_timetable_course_hours')throw Error(name)
       return {contract:'timetable-interventions.v1',schoolId:'s',memberId:'m',data:{year:params.p_year,conflicts:0,rows:[]}}
+    }
+    if(studio){
+      window.rosterReads=0
+      return root.render(<EditDraftsProvider store={createEditDrafts()}><PendingRequestsProvider store={createPendingRequests()}>
+        <TimetableWorkspace connection={connection} member={member} date={date} revision={1}
+          surface="studio" onOpenSchoolAdmin={()=>{throw Error('학교 관리로 이동하지 않음')}}/>
+      </PendingRequestsProvider></EditDraftsProvider>)
     }
     root.render(<HoursWorkspace connection={connection} member={member} date={date} revision={1}
       onNavigationLockChange={value=>window.locked=value} onOpenExchange={()=>{}}/>)
@@ -261,4 +278,16 @@ try{
   assert.deepEqual((await calls()).map(r=>r.action),['inspect','refresh','inspect','inspect'])
   assert.deepEqual(faults,[])
   console.log('  ✓ 시수표 바로가기 → 나이스 갱신·시수 재조회 → 편집 잠금 → 교사 공개 검토, 자동 확정 없음')
+  await page.evaluate(()=>window.mountHours(true))
+  await by('교사 배정').click()
+  await page.getByLabel('준비한 명부·시간표 가져오기').waitFor()
+  await by('시수표로 돌아가기').click()
+  await by('시간표 AI').click()
+  await by('담당 교사 교사 배정 확인하기').click()
+  await by('교사 배정').click()
+  await page.getByLabel('준비한 명부·시간표 가져오기').waitFor()
+  assert.equal(await page.evaluate(()=>window.rosterReads),2)
+  assert.deepEqual(await calls(),[])
+  assert.deepEqual(faults,[])
+  console.log('  ✓ 관리실과 AI에서 학교 관리자용 담임·담당 교사 편집기를 열고 읽기만 수행')
 }finally{await browser.close()}

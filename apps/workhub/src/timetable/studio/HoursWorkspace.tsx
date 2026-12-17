@@ -34,6 +34,7 @@ const archivalYear = 2026
 type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {
   memory?:MutableRefObject<StudioMemory|null>
   onOpenExchange:(date?:string)=>void
+  onOpenRoster?:()=>void
   onAdminTool?:(destination:Exclude<AgentDestination,Page|'excel'|'exchange'>,date?:string)=>void
   agentRequested?:boolean
   onAgentOpened?:()=>void
@@ -240,6 +241,11 @@ function HoursBoard(props:Loaded) {
       case 'makeup':makeup();return
       case 'excel':if(internal?.canConfirm){setShowNotice(false);showUpload(true)}return
       case 'exchange':onOpenExchange(when);return
+      case 'assignment':
+        // 학교 관리자로 확인된 경우에만 기존 명부 편집기를 사용한다. 그 외에는 수업 연결 상태를 연다.
+        if(canEdit&&props.onOpenRoster)props.onOpenRoster()
+        else props.onAdminTool?.('assignment',when)
+        return
       default:props.onAdminTool?.(destination,when)
     }
   }
