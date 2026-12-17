@@ -4,7 +4,6 @@ import type { SupabaseConnection } from '../connection/supabase-connection'
 import { recoveryScope } from '../app/pending-requests'
 import { createPublishedRosterServer, type Published } from '../teacher-roster/published'
 import { personalRosterDay } from '../teacher-roster/calendar'
-import { timetableClock } from './designer-model'
 import styles from './operations-agenda.css?inline'
 
 interface Props {
@@ -38,7 +37,6 @@ export function BasicTimetableDay({ connection, member, date, revision = 0, onOp
         <span className="ttagenda-period">{row.period}교시</span>
         <strong>{row.subject}</strong>
         <span>{row.className}</span>
-        <span className="ttagenda-time">{timetableClock(row.start)}–{timetableClock(row.end)}</span>
       </li>)}</ol>
       : <p>이 날짜의 기본 배치에는 내 수업이 없습니다.</p>}
     {data?.available && onOpenWeekly && <button type="button" className="ttagenda-all" disabled={locked} onClick={() => onOpenWeekly(date)}>이 날짜의 기본 주간표 보기</button>}

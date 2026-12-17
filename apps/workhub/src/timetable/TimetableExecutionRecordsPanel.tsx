@@ -1,4 +1,5 @@
 import { timetableCode } from './display-labels'
+import { timetableLocalDate } from './operations-calendar'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Membership } from '../contracts'
 import type { OperationLesson } from './operations-contracts'
@@ -134,6 +135,8 @@ export function TimetableExecutionRecordsPanel(props: Props) {
     } catch (failure) { if (epoch === readEpoch.current && scope === current.current.selection) setError(errorText(failure)) }
     finally { if (scope === current.current.selection) setHistoryBusy(false) }
   }
+  const firstDay = view && timetableLocalDate(view.lesson.startsAt, view.timeZone)
+  const lastDay = view && timetableLocalDate(view.lesson.endsAt, view.timeZone)
   const date = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: view?.timeZone ?? 'UTC', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   return <><style>{executionStyles}</style><details className="timetable-execution-records" open={expanded || Boolean(draft || pending)} onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>실시 기록 · 선택한 수업 확인</summary>
@@ -150,7 +153,7 @@ export function TimetableExecutionRecordsPanel(props: Props) {
       {activeDraft && !view && <div className="execution-notice"><p>보관한 입력: {executionOutcomeLabels[activeDraft.outcome]}{timetableCode(activeDraft.lessonId)}</p><p className="execution-note">{activeDraft.note}</p>{activeDraft.correctionReason && <p className="execution-note">정정 사유: {activeDraft.correctionReason}</p>}<button type="button" className="secondary" disabled={busy || Boolean(pending)} onClick={() => { store(undefined); setConfirmed(false) }}>보관한 실시 기록 입력 취소</button></div>}
       {draft?.kind === 'saved' && <p role="status">접수증은 보관했습니다. 현재 기록을 다시 확인하기 전에는 새 기록을 보내지 않습니다.</p>}
       {view && <>
-        <h3>{view.lesson.label}{timetableCode(view.lesson.id)}</h3><p>예정: {date(view.lesson.startsAt)} ~ {date(view.lesson.endsAt)} · 시간표 판 {view.lesson.version}</p>
+        <h3>{view.lesson.label}{timetableCode(view.lesson.id)}</h3><p>예정일 {firstDay}{lastDay !== firstDay && ` ~ ${lastDay}`} · 시간표 판 {view.lesson.version}</p>
         {props.lesson && props.lesson.version !== view.lesson.version && <p className="execution-notice">시간표 목록과 수업의 판이 다릅니다. 아래는 서버에서 새로 읽은 수업 기준입니다. 시간표 목록도 다시 확인해 주세요.</p>}
         <p><strong>현재 기록: {view.current ? executionOutcomeLabels[view.current.outcome] : '아직 확인하지 않음'}</strong>{view.current && ` · 기록 판 ${view.current.version} · ${view.current.recordedBy.name} · ${date(view.current.recordedAt)}`}</p>
         {view.current && <p className="execution-note">{view.current.note || '추가 메모 없음'}</p>}

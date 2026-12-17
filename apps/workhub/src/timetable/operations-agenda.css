@@ -1,4 +1,4 @@
-.ttagenda{border:1px solid var(--border,#d7dfe8);border-radius:12px;padding:18px;background:var(--surface,#fff);color:var(--text,#202630);margin:16px 0}.ttagenda *{box-sizing:border-box}.ttagenda-header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}.ttagenda h3{font-size:17px;margin:0}.ttagenda-header>span,.ttagenda p,.ttagenda small{font-size:13px;color:var(--text-muted,#586575)}.ttagenda ol{list-style:none;padding:0;margin:0}.ttagenda li+li{border-top:1px solid var(--border,#d7dfe8)}.ttagenda button{font:inherit;cursor:pointer;min-height:44px;max-width:100%;overflow-wrap:anywhere;border:1px solid var(--border,#d7dfe8);border-radius:7px;padding:9px 12px;background:var(--surface,#fff);color:var(--text,#202630)}.ttagenda li button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-radius:4px;padding:12px 0}.ttagenda li button>span{flex:1;min-width:0}.ttagenda li button span span{display:block;font-size:12px;color:var(--text-muted,#586575);margin-top:3px}.ttagenda time{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}.ttagenda strong{font-size:14px}.ttagenda .ttagenda-all{margin-top:12px;width:100%}.ttagenda button:focus-visible{outline:3px solid var(--accent,#2f65ac);outline-offset:3px}@media(max-width:420px){.ttagenda{padding:14px 12px}.ttagenda li button{flex-wrap:wrap;gap:6px}.ttagenda time{width:100%}.ttagenda small{flex-shrink:0}}
+.ttagenda{border:1px solid var(--border,#d7dfe8);border-radius:12px;padding:18px;background:var(--surface,#fff);color:var(--text,#202630);margin:16px 0}.ttagenda *{box-sizing:border-box}.ttagenda-header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}.ttagenda h3{font-size:17px;margin:0}.ttagenda-header>span,.ttagenda p,.ttagenda small{font-size:13px;color:var(--text-muted,#586575)}.ttagenda ol{list-style:none;padding:0;margin:0}.ttagenda li+li{border-top:1px solid var(--border,#d7dfe8)}.ttagenda button{font:inherit;cursor:pointer;min-height:44px;max-width:100%;overflow-wrap:anywhere;border:1px solid var(--border,#d7dfe8);border-radius:7px;padding:9px 12px;background:var(--surface,#fff);color:var(--text,#202630)}.ttagenda li button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-radius:4px;padding:12px 0}.ttagenda li button>span{flex:1;min-width:0}.ttagenda li button span span{display:block;font-size:12px;color:var(--text-muted,#586575);margin-top:3px}.ttagenda strong{font-size:14px}.ttagenda .ttagenda-all{margin-top:12px;width:100%}.ttagenda button:focus-visible{outline:3px solid var(--accent,#2f65ac);outline-offset:3px}@media(max-width:420px){.ttagenda{padding:14px 12px}.ttagenda li button{flex-wrap:wrap;gap:6px}.ttagenda small{flex-shrink:0}}
 
 /* 홈에서는 중첩 카드를 없애고 확인된 빈 상태와 준비 상태를 짧게 구분한다. */
 .ws-shell .ui-home-main .ttagenda{margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--ui-text)}
@@ -7,25 +7,21 @@
 .ws-shell .ui-home-main .ttagenda strong{font-size:var(--ui-body-size);font-weight:600}
 .ws-shell .ui-home-main .ttagenda button{background:transparent;color:var(--ui-text);border-color:var(--ui-line);font-size:var(--ui-small-size)}
 .ws-shell .ui-home-main .ttagenda li+li{border-color:var(--ui-line)}
-.ws-shell .ui-home-main .ttagenda time{font-size:var(--ui-small-size)}
 .ws-shell .ui-home-main .ttagenda .ttagenda-all{width:auto;margin-top:8px;border:0;padding:8px 0;color:var(--ui-accent)}
 .ws-shell .ui-home-main :is(.ttagenda-empty,.ttagenda-unavailable,.ttagenda-loading) .ttagenda-header{margin-bottom:4px}
 .ws-shell .ui-home-main :is(.ttagenda-empty,.ttagenda-unavailable,.ttagenda-loading) p{margin:4px 0}
 .ws-shell .ui-home-main .ttagenda-error [role="alert"]{color:var(--ui-danger,#b42332)}
 .ttagenda-basic ol{container-type:inline-size}
-.ttagenda-basic li{display:grid;grid-template-columns:4em minmax(0,1.5fr) minmax(0,1fr) auto;align-items:center;gap:3px 12px;padding:11px 0;overflow-wrap:anywhere;min-width:0}
+.ttagenda-basic li{display:grid;grid-template-columns:4em minmax(0,1.5fr) minmax(0,1fr);align-items:center;gap:3px 12px;padding:11px 0;overflow-wrap:anywhere;min-width:0}
 .ttagenda-basic li>span{font-size:13px;color:var(--ui-muted,var(--text-muted,#586575))}
 .ttagenda-basic li>.ttagenda-period{justify-self:start;padding:4px 8px;border-radius:8px;color:var(--ui-accent,var(--accent,#2f65ac));background:var(--ui-accent-soft,#edf4ff);font-weight:600}
-.ttagenda-basic .ttagenda-time{font-variant-numeric:tabular-nums}
 .ttboard-schedule .ttagenda-basic,.ttagenda>.ttagenda-basic{border:0;margin:0;padding:8px 0;background:transparent;color:inherit}
 @container (max-width:420px){
-  .ttagenda-basic li{grid-template-columns:auto minmax(0,1fr) minmax(0,max-content);column-gap:8px}
-  .ttagenda-basic .ttagenda-period{grid-row:1/3}
-  .ttagenda-basic .ttagenda-time{grid-area:1/3/3/4}
+  .ttagenda-basic li{grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);column-gap:8px}
 }
 @container (max-width:240px){
   .ttagenda-basic li{grid-template-columns:auto minmax(0,1fr)}
-  .ttagenda-basic .ttagenda-time{grid-area:3/2}
+  .ttagenda-basic .ttagenda-period{grid-row:1/3}
 }
 
 /* 첫 화면에서 수업 전체와 요약을 전환해도 일정·할 일은 그대로 둔다. */
@@ -36,5 +32,4 @@
 .ws-shell .ui-home-main .ttagenda li button:hover{background:var(--ui-surface-muted)}
 @media(max-width:420px){
  .ws-shell .ui-home-main .ttagenda li button{gap:8px}
- .ws-shell .ui-home-main .ttagenda time{width:auto}
 }

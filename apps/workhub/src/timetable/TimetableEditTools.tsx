@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { TimetableBasis } from './contracts'
 import { slotLabel, type DraftSession } from './designer-model'
+import { timetablePeriods } from './display-labels'
 import { placementChanges, readHistory, type HistoryAction } from './edit-history'
 import limits from './adjustments-limits.json'
 
@@ -60,7 +61,8 @@ export function TimetableEditHistory({ session, basis, disabled, navigate }: {
   const changes = useMemo(()=>placementChanges(original,session.placements ?? []),[original,session.placements])
   const lessons = new Map(basis.lessons.map(lesson => [lesson.id,lesson]))
   const resources = new Map(basis.resources.map(row=>[row.id,row.label]))
-  const location = (id?:string) => id ? slotLabel(basis,id) : '미배정'
+  const periods = useMemo(() => timetablePeriods(basis.slots), [basis.slots])
+  const location = (id?:string) => id ? slotLabel(basis,id,periods) : '미배정'
   return <div className="tte-history">
     <div className="timetable-actions">
       <button type="button" className="secondary" disabled={disabled || !past.length} onClick={()=>navigate('undo')}

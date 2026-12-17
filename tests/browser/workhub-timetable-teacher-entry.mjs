@@ -35,12 +35,13 @@ try{
   await page.getByRole('heading',{name:'날짜별 미확정',exact:true}).waitFor();
   assert.equal(await page.locator('.ttboard-week, .ttboard-days, .ttops-publications').count(),0);
   assert.match(await basic.locator('.ttagenda-period').first().innerText(),/^\d+교시$/);
-  assert.match(await basic.locator('.ttagenda-time').first().innerText(),/^\d+:\d+–\d+:\d+$/);
+  assert.doesNotMatch(await basic.innerText(), /\d{1,2}:\d{2}/);
   assert.equal(await button('편성 관리').count(),0);assert.equal(await page.getByText('시간표 관리 도구',{exact:true}).count(),0);
   await button('다음 주').click();await basic.getByText('2026-11-23',{exact:true}).waitFor();await button('이 날짜의 기본 주간표 보기').click();
   await page.getByLabel('적용 기준일',{exact:true}).waitFor();assert.equal(await page.getByLabel('적용 기준일',{exact:true}).inputValue(),'2026-11-23');
+  await page.locator('.rv-week article').first().waitFor();assert.match(await page.locator('.rv-week').innerText(), /\d+교시/);assert.doesNotMatch(await page.locator('.rv-week').innerText(), /\d{1,2}:\d{2}/);
  })
- await test('좁은 화면에서도 내 기본표의 교시·시각을 자르지 않고 빈 하루 목록을 중복해 보이지 않는다',async()=>{
+ await test('좁은 화면에서도 내 기본표의 교시·과목을 자르지 않고 빈 하루 목록을 중복해 보이지 않는다',async()=>{
   const viewport=page.viewportSize()
   try{
    await page.setViewportSize({width:360,height:820});await start()

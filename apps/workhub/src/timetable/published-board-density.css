@@ -1,4 +1,4 @@
-/* 조회 범위·날짜·실제 시각은 유지하고 칸마다 반복되던 정보만 줄인다. */
+/* 주간표의 날짜와 순서는 표 머리글에 한 번만 표시한다. */
 .ttboard-display-tools{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:8px 0 12px}
 .ttboard-display-tools .ttboard-range{margin:0}
 .timetable-operations .ttboard-display-tools button{font-size:12px;padding:6px 10px;min-height:36px}
@@ -7,8 +7,7 @@
 .timetable-operations .ttboard-week[data-compact=true] button.ttboard-lesson,.ws-shell .timetable-operations .ttboard-week[data-compact=true] button.ttboard-lesson{min-height:56px;padding:9px 8px;margin:0 0 3px}
 .ttboard-week[data-compact=true] .ttboard-lesson strong{line-height:1.35;margin:0 0 5px}
 .ttboard-week .ttboard-cross-day{color:var(--ui-warning,var(--text));font-weight:650}
-.ttboard-week[data-compact=true] th:first-child{width:88px;white-space:normal}
-.ws-shell[data-text-size=large] .ttboard-week[data-compact=true] th:first-child{width:110px}
+.ttboard .ttboard-week th:first-child,.ws-shell .ttboard .ttboard-week th:first-child{width:3.8em;white-space:normal}
 @media(max-width:650px){.ttboard-display-tools{gap:8px}.ttboard-display-tools .ttboard-range{font-size:12px}}
 
 /* 대상·날짜·보기 방식을 한 줄에 두고 조회 범위 설명은 필터 안에서 확인한다. */
@@ -33,13 +32,14 @@
 @media(max-width:650px){.ttboard .ttboard-main-heading{gap:12px}.ttboard .ttboard-current-target{flex:1 1 120px}.ttboard .ttboard-main-heading .ttboard-current-target p{font-size:1.1rem}.ttboard .ttboard-main-heading .ttboard-navigation{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:5px}.ttboard .ttboard-main-heading .ttboard-navigation strong{order:0;font-size:.75rem}.ttboard .ttboard-main-heading .ttboard-navigation button{padding:8px 7px}.ttboard .ttboard-main-heading .ttboard-mode{max-width:100%}.ttboard .ttboard-toolbar>.ttboard-filters:not([open]){width:auto;max-width:100%}.ttboard .ttboard-density-toggle{margin-left:0}}
 @media(max-width:380px){.ttboard .ttboard-main-heading .ttboard-navigation{grid-template-columns:repeat(3,minmax(0,1fr))}.ttboard .ttboard-main-heading .ttboard-navigation strong{grid-column:1/-1;grid-row:1;text-align:center;padding:4px 0}}
 
-/* 하루 목록은 날짜를 머리말에 두고 수업 시간과 학급을 먼저 읽는다. */
+/* 하루 목록은 날짜를 머리말에 두고 수업·학급·교사를 함께 표시한다. */
 .ttboard .ttboard-days button.ttboard-lesson{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:baseline;gap:3px 10px;min-height:54px;padding:10px 12px}
 .ttboard .ttboard-days .ttboard-lesson>strong{margin:0;font-size:var(--ui-body-size,15px)}
 .ttboard .ttboard-days .ttboard-lesson>small{grid-column:2;grid-row:1;font-size:var(--ui-small-size,13px);font-variant-numeric:tabular-nums}
+.ttboard .ttboard-days .ttboard-lesson>span:not(.ttboard-lesson-teachers){grid-column:1}
 .ttboard .ttboard-days .ttboard-lesson>span{font-size:var(--ui-small-size,13px)}
 .ttboard .ttboard-days .ttboard-lesson>.ttboard-lesson-teachers{grid-column:2;grid-row:2;text-align:right}
-.ttboard .ttboard-days .ttboard-lesson>.ttboard-status{grid-column:1/-1;justify-self:start}
+.ttboard .ttboard-days .ttboard-lesson>span.ttboard-status{grid-column:1/-1;justify-self:start}
 .ttboard .ttboard-days .ttboard-lesson>:is(small,span,strong){min-width:0;overflow-wrap:anywhere;white-space:normal}
 .ttboard .ttboard-days button.ttboard-lesson>small,.ttboard .ttboard-days button.ttboard-lesson>.ttboard-lesson-teachers{max-width:10em;justify-self:end}
 /* 작은 휴대폰의 하루 목록도 수업 한 건은 하단 메뉴 위에서 볼 수 있게 한다. */

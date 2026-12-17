@@ -67,7 +67,6 @@ export function TimetableAgendaContent({ title, date, state, onRetry, onOpen, ho
         const badge = item.state === 'cancelled' ? '취소' : item.state === 'performed' ? '진행 완료' :
           item.id === preview?.current ? '지금' : item.id === preview?.next ? '다음' : preview && Date.parse(item.endsAt) <= now ? '시간 지남' : '예정'
         return <li key={item.id}><button type="button" onClick={() => onOpen(item.lessonId, item.startDate)}>
-          <time dateTime={item.startsAt}>{item.startTime}–{item.endTime}</time>
           <span><strong>{item.title}</strong><span>{item.groupNames.join(' · ')}{item.location ? ' · ' + item.location : ''}</span></span>
           <small className={item.id === preview?.current || item.id === preview?.next ? 'ttagenda-highlight' : undefined}>{badge}</small>
         </button></li>

@@ -5,7 +5,7 @@ import { useEditDraft } from '../app/edit-drafts'
 import { recoveryScope } from '../app/pending-requests'
 import { canonical, ServiceError } from '../services/service-values'
 import type { ExchangeInput, ExchangePreview, ExchangeRequestView, OperationCommand, OperationReceipt, OperationTime, OperationsView, RequestAction, RequestState, TimetableOperationsServer } from './operations-contracts'
-import { OperationChangeList, OperationLessonLabel } from './OperationChangeList'
+import { OperationChangeList, OperationLessonLabel, operationDate } from './OperationChangeList'
 import styles from './timetable-exchanges.css?inline'
 import inboxStyles from './timetable-exchange-inbox.css?inline'
 import apiLimits from './operations-api-limits.json'
@@ -233,7 +233,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const candidateOptions = selectOperationLessons(candidates, candidateQuery, draft.otherLessonId, view?.timeZone ?? 'UTC')
   const peopleLabels = operationTeacherLabels(view?.lessons.flatMap(lesson => lesson.teachers) ?? [])
   const lessonNames = timetableLabels(view?.lessons ?? [])
-  const lessonOption = (lesson: OperationsView['lessons'][number]) => [lessonNames.get(lesson.id) ?? lesson.label, lesson.groupNames.join('·'), lesson.teachers.map(person => peopleLabels.get(person.id)).join('·'), formatTime(lesson.time, view!.timeZone)].filter(Boolean).join(' · ')
+  const lessonOption = (lesson: OperationsView['lessons'][number]) => [lessonNames.get(lesson.id) ?? lesson.label, lesson.groupNames.join('·'), lesson.teachers.map(person => peopleLabels.get(person.id)).join('·'), operationDate(lesson.time.startsAt, view!.timeZone)].filter(Boolean).join(' · ')
   const selectedCandidate = candidates.find(lesson => lesson.id === draft.otherLessonId)
   const requests = view?.requests ?? [], shownRequests = selectExchangeRequests(requests, requestFilter, requestQuery, clock)
   const attentionCounts = requests.reduce((counts, request) => { const attention = exchangeAttention(request, clock); return { consent: counts.consent + Number(attention.consent), approval: counts.approval + Number(attention.approval), requested: counts.requested + Number(request.requesterIsViewer) } }, { consent: 0, approval: 0, requested: 0 })

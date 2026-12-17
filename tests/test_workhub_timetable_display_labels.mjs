@@ -19,6 +19,16 @@ const first = '11111111-2222-4333-8444-555555555555'
 const second = '22222222-3333-4444-8555-666666666666'
 const rows = [{ id: second, name: '김교사' }, { id: first, name: '김교사' }, { id: first, name: '김교사' }]
 const names = m.timetableLabels(rows)
+const slots = [
+  { id: 'late', day: 1, label: '2교시 (10:00~10:45)', startMinute: 600, endMinute: 645 },
+  { id: 'early', day: 1, label: '2교시', startMinute: 540, endMinute: 585 },
+  { id: 'other', day: 2, label: '2교시', startMinute: 570, endMinute: 615 },
+  { id: 'csv', day: 2, label: '11:00–11:45', startMinute: 660, endMinute: 705 },
+]
+const before = structuredClone(slots)
+assert.deepEqual([...m.timetablePeriods(slots)], [['early', '2교시 (1)'], ['late', '2교시 (2)'], ['other', '2교시'], ['csv', '순서 2']])
+assert.deepEqual(slots, before)
+console.log('  ✓ 교시 이름에 붙은 시각과 CSV의 시각을 숨기고 동명 교시는 요일 안에서 구분한다')
 assert.equal(names.size, 2)
 assert.equal(names.get(first), '김교사 (1)')
 assert.equal(names.get(second), '김교사 (2)')
@@ -38,9 +48,9 @@ const html = m.board({ view, references, memberId: first, date: view.from, locke
 assert.ok(html.includes('value="' + second + '"'))
 assert.match(html, /같은 이름 \(2\)/)
 assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /11111111|22222222/)
-assert.equal(m.originalLessonLabel(first, [{ ...view.lessons[0], id: first, label: '국어' }], view.timeZone), '2026-10-19 · 09:00 · 국어 · 같은 학급')
+assert.equal(m.originalLessonLabel(first, [{ ...view.lessons[0], id: first, label: '국어' }], view.timeZone), '2026-10-19 · 국어 · 같은 학급')
 assert.equal(m.originalLessonLabel(first, [], view.timeZone), '조회 범위 밖')
-console.log('  ✓ 확정표 선택값은 보존하고 원수업은 날짜·시각·수업·학급으로 표시한다')
+console.log('  ✓ 확정표 선택값은 보존하고 원수업은 날짜·수업·학급으로 표시한다')
 
 const plan = JSON.parse(readFileSync(new URL('./fixtures/teacher-roster/nine-classes.json', import.meta.url), 'utf8')).plan
 for (const [index, id] of [first, second].entries()) {

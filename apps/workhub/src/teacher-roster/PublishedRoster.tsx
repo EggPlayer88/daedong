@@ -17,7 +17,6 @@ function PublishedScope({ connection, member, date: initial }: Props) {
   const options = [...new Map((data?.plans ?? []).flatMap<{ id: string; name: string }>(p => mode === 'class' ? p.classes : p.teachers).map(x => [x.id, x])).values()]
   const id = options.some(x => x.id === selected) ? selected : options[0]?.id
   const rows = (data?.plans ?? []).flatMap(p => p.lessons.map(l => ({ plan: p, lesson: l, course: p.courses.find(c => c.id === l.courseId)!, slot: p.slots.find(s => s.id === l.slotId)! }))).filter(r => mode === 'class' ? r.course.classId === id : mode === 'teacher' ? r.course.teacherId === id : data?.myTeacherIds.includes(r.course.teacherId))
-  const clock = (v: number) => `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`
   const classes = timetableLabels((data?.plans ?? []).flatMap(p => p.classes))
   const teachers = timetableLabels((data?.plans ?? []).flatMap(p => p.teachers))
   const days = [1, 2, 3, 4, 5, 6, 7].filter(day => rows.some(r => r.slot.day === day))
@@ -56,7 +55,7 @@ function PublishedScope({ connection, member, date: initial }: Props) {
               const lessons = rows.filter(r => r.slot.day === day && r.slot.period === period).sort((a,b)=>a.slot.start-b.slot.start)
               return <div key={period} className="rv-period">{lessons.map(({plan,lesson,slot,course}) =>
                 <article key={plan.id+':'+lesson.id}>
-                  <small>{slot.period}교시 · {clock(slot.start)}–{clock(slot.end)}</small>
+                  <small>{slot.period}교시</small>
                   <strong>{course.subject}</strong>
                   <span>{mode==='class' ? teachers.get(course.teacherId) : classes.get(course.classId)}</span>
                 </article>)}</div>
