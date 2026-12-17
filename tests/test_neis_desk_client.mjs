@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { loadBrowserModule } from './helpers/load-browser-module.mjs'
+
+const m=await loadBrowserModule(`
+  import { renderToStaticMarkup } from 'react-dom/server'
+  import { ControlDesk } from '../apps/workhub/src/timetable/studio/ControlDesk'
+  export * from '../apps/workhub/src/timetable/studio/desk'
+  export function render(props) { return renderToStaticMarkup(<ControlDesk {...props}/>) }
+`)
+const term=m.termFor(2026), schoolId='test', member={id:'teacher',schoolId}
+const from='2026-12-17',to='2026-12-18'
+assert.deepEqual(term,{from:'2026-03-01',to:'2027-02-28'})
+assert.deepEqual(m.syncSpan(from,term),{from:'2026-12-14',to:'2026-12-27'})
+assert.equal(m.syncSpan(term.from,term).from,term.from)
+assert.equal(m.syncSpan(term.to,term).to,term.to)
+assert.equal(m.validSpan({from:to,to:from},term),false)
+assert.equal(m.validSpan({from,to:'2026-12-31'},term,14),false)
+assert.equal(m.validSpan({from,to:'2026-12-30'},term,14),true)
+assert.equal(m.validSpan({from:'2026-04-31',to},term),false)
+assert.deepEqual(m.publishSpans(from,term).slice(0,3).map(r=>[r.from,r.to]),[
+  [term.from,'2026-12-16'],[from,from],[to,term.to],
+])
+assert.equal(m.publishSpans(term.from,term).some(r=>r.title==='지난 수업'),false)
+console.log('  ✓ 나이스 기간은 학년도 내 14일, 지난 수업·오늘·내일부터의 공개 범위를 분리한다')
+
+const scope={memberId:member.id,schoolId,year:2026}
+const token='a'.repeat(64)
+const changes=[['2026-03-12','3-1',7,'수학','역사','excel',true],[to,'1-2',2,'국어','','manual',false]]
+const subjects=['수학','국어','역사','영어']
+const data={...scope,contract:'desk.v1',token,version:4,from,to,subjects,changes,
+  publishedAt:'2026-12-17T10:05:00+00:00',published:[[from,to]],approvedCount:17,refreshStatus:'recent',fetchedAt:null}
+const read=update=>m.readDesk({...data,...update},member,2026,{from,to})
+assert.deepEqual(read().changes,changes)
+const exam=[to,'1-2',2,'영어','사회','exam',false]
+assert.deepEqual(read({changes:[exam]}).changes,[exam])
+assert.throws(()=>read({changes:[[...exam.slice(0,6),true]]}))
+assert.throws(()=>m.selectedChanges([exam],new Map([[to+'/1-2/2','api']])))
+assert.equal(m.selectedChanges([exam],new Map([[to+'/1-2/2','keep']])).rows[0][5],'고사 보호')
+for(const bad of [{memberId:'other'},{schoolId:'other'},{version:'4'},{token:'a'},{from:to},{year:2027},
+  {refreshStatus:'skip'},{fetchedAt:'2026-12-13'},{publishedAt:[]},{published:[[to,from]]},{approvedCount:-1},
+  {subjects:null},{subjects:['수학',null]},{changes:null},{changes:[...changes,changes[0]]},{changes:[null]},
+  {changes:[['2026-03-12','3-1',7,'수학','수학','excel',true]]},{changes:[[to,'1-2',2,'국어','','manual','true']]}])
+  assert.throws(()=>read(bad))
+const choices=new Map([['2026-03-12/3-1/7','api'],[to+'/1-2/2','keep']])
+assert.deepEqual(m.selectedChanges(changes,choices).decisions,[['2026-03-12','3-1',7,'api'],[to,'1-2',2,'keep']])
+assert.throws(()=>m.selectedChanges(changes,new Map(choices).set(to+'/1-2/2','api')))
+assert.throws(()=>m.selectedChanges(changes,new Map(choices).set(to+'/2-1/3','keep')))
+const receipt={...scope,contract:'desk.receipt.v1',version:5,action:'apply',count:2}
+assert.equal(m.verifyDeskReceipt(receipt,member,2026,4,'apply'),2)
+for(const bad of [{action:'publish'},{memberId:'other'},{version:6},{version:4},{count:-1}])
+  assert.throws(()=>m.verifyDeskReceipt({...receipt,...bad},member,2026,4,'apply'))
+console.log('  ✓ 학년도 전체 차이와 선택, 보호 칸, 소속·판·처리 종류·회신을 검산한다')
+
+const publicationChanges=[[from,'1-1',2,'수학','영어'],[from,'1-1',3,'수학',''],[from,'1-1',4,'','과학'],[to,'1-1',3,'','국어']]
+assert.deepEqual(m.publicationDelta(read({publicationChanges}).publicationChanges,{from,to:from}),{
+  rows:publicationChanges.slice(0,3),cleared:1,added:1,changed:1,
+})
+assert.equal(m.publicationDelta(read().publicationChanges,term),undefined)
+assert.deepEqual(m.publicationDelta(read({publicationChanges:[]}).publicationChanges,term),{rows:[],added:0,cleared:0,changed:0})
+for(const invalid of [null,'',[[to,'1-1',3,'영어','영어']],[[to,'1-1',0,'','영어']],[[to,'1-1',2,'수학',null]],
+  [['2026-12-16','1-1',3,'수학','국어']],[...publicationChanges,publicationChanges[2]]])
+  assert.throws(()=>read({publicationChanges:invalid}))
+const bulk=Array.from({length:13000},(_,n)=>[
+  new Date(Date.UTC(2026,2,1+Math.floor(n/63))).toISOString().slice(0,10),
+  '1-'+(Math.floor(n/7)%9+1),n%7+1,'수학','영어',
+])
+assert.equal(m.publicationDelta(read({published:[[term.from,term.to]],publicationChanges:bulk}).publicationChanges,term).changed,13000)
+console.log('  ✓ 공개 기간 내 변경·비우기·추가 구분, 구버전·일치 구분, 중복·범위 밖 거부, 13,000개 변경 처리')
+
+const group='1-2',rows=[[from,2,group,1,'수학','수학','수업·활동'],[from,2,group,2,'영어','영어','고사'],
+  [to,2,group,2,'국어','국어','수업·활동'],['2026-12-21',2,group,1,'방학','','휴업·방학']]
+const plan=update=>m.editPlan(rows,subjects,{date:from,group,period:1,action:'change',subject:'국어',...update},term,7)
+assert.deepEqual(plan().edits,[[from,group,1,'국어']])
+assert.deepEqual(plan({action:'makeup',period:3}).edits,[[from,group,3,'국어']])
+assert.deepEqual(plan({action:'swap',otherDate:to,otherPeriod:2}).edits,[[from,group,1,'국어'],[to,group,2,'수학']])
+assert.deepEqual(plan({subject:''}).edits,[[from,group,1,'']])
+for(const bad of [{period:2},{period:8},{group:'3-3'},{subject:'미등록'},{subject:'수학'},{date:'2026-12-21'},
+  {date:'2026-12-20'},{action:'swap',otherDate:from,otherPeriod:2},{action:'makeup',subject:''}])
+  assert.equal(typeof plan(bad),'string')
+const html=m.render({register:{year:2026,rows,cutoff:from},date:from,member,initial:{tab:'edit'},school:'시험중'})
+assert.match(html,/학급표 관리 권한이 없습니다/)
+assert.doesNotMatch(html,/교사에게 공개/)
+console.log('  ✓ 과목 변경·같은 반 두 교시 교환·보강·비우기 검토, 휴업·고사·권한 없음 차단')
