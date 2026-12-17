@@ -49,9 +49,11 @@ async function openDetail() { await keyboardActivate(page.getByRole('button', { 
 async function openAnswer() { await openDetail(); await page.getByRole('button', { name: '내 제출 파일 작성', exact: true }).click(); await focused(page.getByRole('heading', { name: '내 학급 · 제출 준비', exact: true })) }
 const guide = () => page.getByRole('complementary', { name: '제출 준비 안내', exact: true })
 try {
-  await test('키보드로 새 수합을 열면 제목으로 이동하고 취소하면 원래 버튼으로 돌아온다', async () => {
+  await test('키보드로 새 수합의 양식과 질문 선택을 거쳐 제목으로 이동하고 취소하면 원래 버튼으로 돌아온다', async () => {
     const create = page.getByRole('button', { name: '새 수합 만들기', exact: true }); await keyboardActivate(create)
     const heading = page.getByRole('heading', { name: '새 수합 초안', exact: true }); await focused(heading); assert.equal(await heading.getAttribute('tabindex'), '-1')
+    await page.keyboard.press('Tab'); await focused(page.getByLabel('양식 파일 선택', { exact: true }))
+    await page.keyboard.press('Tab'); await focused(page.getByRole('button', { name:'파일 없이 질문 만들기', exact: true }))
     await page.keyboard.press('Tab'); await focused(page.getByLabel('수합 제목', { exact: true }))
     await keyboardActivate(page.getByRole('button', { name: '작성 취소', exact: true })); await focused(create)
     assert.equal(await page.evaluate(() => window.calls.length), 0)

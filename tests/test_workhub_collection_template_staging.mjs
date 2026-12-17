@@ -38,7 +38,7 @@ test('화면은 처음부터 양식 선택과 비공개 안내를 보여주고 �
   const html = render().replace(/<style>[\s\S]*?<\/style>/g, '')
   for (const text of ['수합 내용', '제출 대상', '나눠 줄 양식', '저장해도 교사에게 공개되지 않습니다.', '양식 파일 선택']) assert(html.includes(text))
   assert(html.indexOf('<h4>수합 내용') < html.indexOf('<h4>제출 대상'))
-  assert(html.indexOf('<h4>제출 대상') < html.indexOf('<h4>나눠 줄 양식'))
+  assert(html.indexOf('<h4>나눠 줄 양식') < html.indexOf('<h4>수합 내용'))
   assert.match(html, /type="file"[^>]*multiple=""/)
   assert.doesNotMatch(html, /먼저 초안을 저장한 뒤/)
   const sections = [...html.matchAll(/<details([^>]*)>\s*<summary>([\s\S]*?)<\/summary>/g)]
