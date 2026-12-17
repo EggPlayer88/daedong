@@ -10,7 +10,7 @@ export type InternalReview = {
 }
 
 const count = (n:unknown):n is number => typeof n==='number' && Number.isSafeInteger(n) && n>=0
-function timestamp(value:unknown) {
+export function timestamp(value:unknown) {
   if(typeof value!=='string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) ||
       !Number.isFinite(Date.parse(value)))return fail()
   iso(value.slice(0,10))
@@ -38,8 +38,8 @@ export function internalState(input:unknown,year:number):InternalState {
   const r=record(input)
   if(!count(r.version))return fail()
   const canConfirm=r.canConfirm===true
-  if(r.version===0&&r.confirmedAt===null&&Array.isArray(r.ranges)&&!r.ranges.length)
-    return {version:0, confirmedAt:null, ranges:[], canConfirm}
+  if(r.confirmedAt===null&&Array.isArray(r.ranges)&&!r.ranges.length)
+    return {version:r.version, confirmedAt:null, ranges:[], canConfirm}
   return {version:r.version, confirmedAt:timestamp(r.confirmedAt), ranges:coverage(r.ranges,year), canConfirm}
 }
 

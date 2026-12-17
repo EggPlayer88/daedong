@@ -36,7 +36,7 @@ export interface DraftSession {
   conditionBatch?: ConditionBatchState
   savedDraft?: SavedTimetableDraft
 }
-export type TimetableMode = 'editor' | 'operations' | 'pilot' | 'import' | 'roster' | 'hours'
+export type TimetableMode = 'editor' | 'operations' | 'pilot' | 'import' | 'roster' | 'hours' | 'classes'
 export interface WorkspaceProps {
   presentation?: 'page' | 'assistant'
   surface?: 'core' | 'studio'

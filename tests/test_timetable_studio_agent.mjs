@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import {loadBrowserModule} from './helpers/load-browser-module.mjs'
+
+const {answerAgent,computeHours,render}=await loadBrowserModule(
+  "export * from '../apps/workhub/src/timetable/studio/agent'\n"+
+  "export {computeHours} from '../apps/workhub/src/timetable/studio/analysis'\n"+
+  "import {TimetableAgent} from '../apps/workhub/src/timetable/studio/TimetableAgent'\n"+
+  "import {renderToStaticMarkup} from 'react-dom/server'\n"+
+  "export const render=(props)=>renderToStaticMarkup(<TimetableAgent {...props}/>)"
+)
+const today='2026-12-17', d1='2026-12-18', d2='2026-12-21'
+const lesson=(date,p,s,c='1-1')=>[date,2,c,p,s,s,'수업·활동']
+const rows=[lesson(today,1,'영어'),lesson(d1,1,'수학'),lesson(d1,2,'국어'),lesson(d1,3,'사회','1-2'),
+  [d1,2,'1-1',4,'학년 행사','','행사'],[d1,2,'1-1',5,'지필고사','수학','고사'],
+  [d1,2,'1-1',7,'학년 행사','','행사'],
+  lesson(d2,2,'영어'),lesson(d2,3,'과학'),lesson('2027-01-04',2,'영어')]
+const target=(subject,hours)=>({className:'1-1',subject,hours})
+const report=computeHours(rows,[target('수학',5),target('영어',1)],today,today)
+const source={date:today,report,register:{rows,cutoff:today,coverageEnd:report.coverageEnd,year:report.year},
+  current:true,canConfirm:true}
+const untouched=structuredClone(source)
+const ask=(text,previous)=>answerAgent(source,text,previous)
+const intent=reply=>reply.links?.find(a=>a.desk)?.desk
+const desk=q=>intent(ask(q))
+const destinations=q=>ask(q).links?.map(v=>v.destination)
+let count=0
+function test(label,fn){
+  fn()
+  console.log('  ✓ '+label)
+  count++
+}
+test('무료 대화에서 교과 누계·부족분과 고사 포함 기준을 보여 준다',()=>{
+  assert.match(ask('1학년 1반 수학 시수').text,/목표 5시간 · 3시간 부족/)
+  assert.match(ask('1-1 수학').text,/목표 5시간 · 3시간 부족/)
+  assert.match(ask('부족한 과목을 알려줘').title,/목표 대비 3시간 부족/)
+  assert.match(ask('부족한 과목을 알려줘').text,/3시간 부족/)
+  assert.match(ask('고사 시수 인정돼?').text,/지필고사/)
+  assert.match(ask('12/18 수학 몇 시간?').text,/합계 2시간/)
+  assert.match(ask('1-1 오늘 수업').text,/영어/)
+  assert.match(ask('내일 1-1 시간표').text,/학년 행사 · 집계 제외/)
+  assert.match(ask('내일 1-1 5교시').text,/지필고사 · 수학 인정/)
+  assert.match(ask('1-2 12월 18일 금요일 시간표').text,/사회/)
+  assert.match(ask('1-2 내일 6교시').text,/공강으로 판단하지 않아요/)
+})
+test('오늘·내일·요일·ISO·연도 경계와 학급 표기를 구분한다',()=>{
+  for(const day of ['내일','12월 18일','2026-12-18','2026.12.18','12/18','이번 주 금요일','금요일','18일']) {
+    assert.deepEqual(desk(day+' 1학년 1반 1교시 수학을 영어로 바꿔줘'),
+      {tab:'edit',action:'change',date:d1,group:'1-1',period:1,subject:'영어'},day)
+  }
+  assert.equal(desk('다음 주 월요일 1-1 3교시 국어로 변경').date,d2)
+  assert.equal(desk('1월 4일 1-1 2교시 국어로 바꿔줘').date,'2027-01-04')
+})
+test('같은 반 두 교시 교환과 보강 초안을 분리한다',()=>{
+  assert.deepEqual(desk('1-1 내일 1, 2교시 교환해 줘'),
+    {tab:'edit',action:'swap',date:d1,group:'1-1',period:1,otherDate:d1,otherPeriod:2})
+  assert.deepEqual(desk('1-1 12월 18일 1교시랑 21일 3교시 맞바꿔줘'),
+    {tab:'edit',action:'swap',date:d1,group:'1-1',period:1,otherDate:d2,otherPeriod:3})
+  assert.deepEqual(desk('1-1 12월 18일 1교시 국어 보강'),
+    {tab:'edit',action:'makeup',date:d1,group:'1-1',period:1,subject:'국어'})
+  assert.match(ask('1-1 내일 1교시와 2교시 교환').text,/수학 → 국어[\s\S]*국어 → 수학/)
+})
+test('과목 변경에 빠진 값만 이어서 묻는다',()=>{
+  const first=ask('과목 바꿔줘')
+  assert.ok(first.pending)
+  const next=ask('1-1 내일 1교시',first.pending)
+  assert.ok(next.pending)
+  assert.equal(intent(next),undefined)
+  assert.deepEqual(intent(ask('국어로',next.pending)),
+    {tab:'edit',action:'change',date:d1,group:'1-1',period:1,subject:'국어'})
+  assert.ok(ask('내일 1-1 1교시 수학을 바꿔야 해').pending)
+})
+test('날짜 오류·없는 반·과목 혼동·조건부·보호 교시에는 편집 초안을 제시하지 않는다',()=>{
+  for(const q of ['13월 2일 1-1 1교시 영어로 변경','내일 목요일 1-1 1교시 영어로 변경',
+    '2027-03-01 1-1 1교시 국어로 변경','내일 1-3 1교시 영어로 바꿔줘','내일 1-1 8교시 영어로 변경',
+    '내일 1-1 1교시 1-2 3교시 교환','내일 1-1 1교시 중국어로 변경','내일 1-1 1교시 영어로 바꾸지 마',
+    '내일 1-1 2교시 수학을 과학으로 바꿔줘','내일 1-1 1교시 수학으로 바꿔','내일 1-1 4교시 수학 보강',
+    '내일 1-1 5교시와 2교시 교환','내일 1-1 1교시와 7교시 교환','내일 1-1 1교시와 1교시 교환',
+    '내일 1-1 1교시 영어로 바꾸면 어때?','내일 1-1 1교시 바이올린으로 바꿔줘',
+    '내일 1-1 1교시 영어회화로 바꿔줘','내일 1-1 2교시 수학여행으로 변경'])assert.equal(desk(q),undefined,q)
+})
+test('관리실 메뉴 전부와 검토용 조회·공개 범위를 연결한다',()=>{
+  for(const [q,name] of Object.entries({'전체 시수':'summary','주간 시간표':'week','나이스 대조':'compare',
+    '보강 추천':'makeup','나이스 내부 엑셀':'excel','교환 요청 모니터링':'exchange','편성 관리':'editor',
+    '기본 주간표':'roster','시간표 가져오기':'import','학사 변경':'operations','운영 연습':'pilot',
+    '학기 준비':'setup','담당 교사 확인':'assignment'}))assert.ok(destinations(q)?.includes(name),q)
+  assert.deepEqual(desk('12/18~12/21 나이스 최신화'),{tab:'sync',date:d1,to:d2})
+  assert.deepEqual(desk('다음 주 나이스 새로고침'),{tab:'sync',date:d2,to:'2026-12-27'})
+  assert.deepEqual(desk('학년도 전체 공개'),{tab:'publish',date:'2026-03-01',to:'2027-02-28'})
+  assert.deepEqual(desk('내일부터 교사에게 공개'),{tab:'publish',date:d1,to:'2027-02-28'})
+  assert.equal(desk('1-1만 내일 공개'),undefined)
+  assert.deepEqual(desk('12월 18일부터 21일까지 시간표 공개'),{tab:'publish',date:d1,to:d2})
+  assert.deepEqual(desk('나이스 차이 반영'),{tab:'sync'})
+  assert.equal(desk('12/01~12/21 나이스 최신화'),undefined)
+  assert.equal(desk('12/21~12/17 시간표 공개'),undefined)
+  assert.equal(desk('수정하고 공개해줘'),undefined)
+  const deskState={...source,register:{...source.register,desk:{pending:4,receivedAt:'2026-12-17T01:00:00Z',publishedAt:null}}}
+  assert.match(answerAgent(deskState,'차이 확인').title,/4건/)
+  assert.match(answerAgent(deskState,'교사 공개 상태').text,/아직/)
+  assert.equal(intent(answerAgent(deskState,'나이스 차이 몇 건?')).refresh,undefined)
+})
+test('현재 권한·최신 상태를 벗어난 제안과 자동 저장은 없다',()=>{
+  for(const text of ['교사 시간표 공개','시간표 공개','나이스 새로고침','내일 1-1 2교시 영어로 바꿔줘','나이스 내부 시간표']){
+    assert.equal(intent(answerAgent({...source,canConfirm:false},text)),undefined)
+    assert.equal(answerAgent({...source,current:false},text).links,undefined)
+  }
+  assert.equal(answerAgent({...source,canConfirm:false},'내부 엑셀').links,undefined)
+  assert.deepEqual(source,untouched)
+})
+test('무료 대화 진입과 명시적 Sonnet 전환을 구분해 렌더링한다',()=>{
+  const html=render(source)
+  assert.match(html,/현재 시간표 조회 · 무료/)
+  assert.match(html,/Sonnet 시수 분석 · 유료/)
+  assert.match(html,/aria-label="시간표 질문"/)
+  assert.doesNotMatch(render({...source,current:false}),/<textarea/)
+  assert.doesNotMatch(render({...source,canConfirm:false}),/과목 바꾸기/)
+})
+console.log('시간표 도우미 '+count+'건 전부 통과')
