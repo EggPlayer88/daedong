@@ -1,5 +1,6 @@
 // 실제 React 화면의 비동기 수합·파일 복구를 합성 서버로 검증한다. 운영 DB에는 연결하지 않는다.
 import assert from 'node:assert/strict'
+import {zipSync,unzipSync,strToU8,strFromU8} from 'fflate'
 import { buildSync } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -12,6 +13,14 @@ import{CollectionServerPanel}from'./apps/workhub/src/collections/CollectionServe
 import{CollectionServerError}from'./apps/workhub/src/collections/contracts';
 import{createEditDrafts,EditDraftsProvider}from'./apps/workhub/src/app/edit-drafts';
 import{createPendingRequests,PendingRequestsProvider,recoveryScope}from'./apps/workhub/src/app/pending-requests';
+import {inspectForm} from './apps/workhub/src/collections/form-package';
+window.inspectForm=inspectForm;window.prompts=[];
+const ai={async ask(member,input,requestKey){
+  window.prompts.push(input);
+  const writing=input.prompt.includes('교사 답변');
+  const text=writing?'교내 활동을 진행했습니다.':JSON.stringify({mode:'form',reason:'활동을 작성합니다.',questions:[{id:'p0_1',label:'활동',kind:'long',required:true}]});
+  return {state:'completed',thread:{exchanges:[{requestKey,prompt:input.prompt,intent:input.intent,segments:[{text}]}]}}
+}};
 const clone=value=>structuredClone(value),memory=createEditDrafts(),pending=createPendingRequests();
 const members=['담당교사','검토교사','다른학교 교사','공동교사','관리교사'].map((name,index)=>({id:'member-'+index,userId:'user-'+index,schoolId:index===2?'school-other':'school',name,role:'calendar_manager',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]}));
 const policy={extensions:['xlsx','lifecycle'].includes(window.initial)?['hwpx','xlsx']:['hwpx'],maxFileBytes:1024*1024,maxFiles:3},state={request:null,unit:null,draft:null,submissions:[],reviews:[],supplements:[],withdrawals:[]},receipts=new Map(),uploads=new Map(),gates=[];
@@ -48,7 +57,7 @@ const lifecycleOperations={
  async get(member){const unit=state.unit,current=unit?.currentSubmissionId,review=state.reviews.find(r=>r.submissionId===current),status=!current?'missing':unit.effectiveSubmissionId===current?'accepted':review?.decision==='changes_requested'?'changes_requested':'submitted';return {requestId:'request-1',version:window.operationVersion,phase:window.operationPhase,dueDate:state.request.dueDate,canManage:member===state.request.managerMemberId,totals:{total:1,missing:Number(status==='missing'),submitted:Number(status==='submitted'),accepted:Number(status==='accepted'),changesRequested:Number(status==='changes_requested')},units:member===state.request.managerMemberId?[{id:unit.id,label:unit.label,responsibleMemberId:unit.responsibleMemberId,version:unit.version,state:status}]:[]}},
  async mutate(member,command,key){if(member!==state.request.managerMemberId||command.kind!=='close'||command.expectedVersion!==window.operationVersion)throw Error('예상하지 않은 수합 운영 명령');window.operationCalls.push(clone({member,command,key}));window.operationPhase='closed';window.operationVersion++;return {requestKey:key,requestId:'request-1',version:window.operationVersion,recordedAt:now}}
 };
-function App(){const[visible,setVisible]=useState(true),[actor,setActor]=useState(0),[locked,setLocked]=useState(false),[revision,setRevision]=useState(0);window.refresh=()=>setRevision(value=>value+1);window.setVisible=setVisible;window.setActor=value=>{memory.clear();memory.activate(recoveryScope(members[value]));pending.clear();setActor(value)};return <><output data-lock>{String(locked)}</output><EditDraftsProvider store={memory}><PendingRequestsProvider store={pending}>{visible&&<CollectionServerPanel server={server} operations={window.initial==='lifecycle'?lifecycleOperations:['closed','archived'].includes(window.initial)?{get:async()=>({requestId:'request-1',version:2,phase:window.operationPhase,dueDate:'2026-10-31',canManage:true,totals:{total:1,missing:1,submitted:0,accepted:0,changesRequested:0},units:[]} )}:undefined} member={members[actor]} members={members} date="2026-10-15" revision={revision} onNavigationLockChange={setLocked}/>}</PendingRequestsProvider></EditDraftsProvider></>}
+function App(){const[visible,setVisible]=useState(true),[actor,setActor]=useState(0),[locked,setLocked]=useState(false),[revision,setRevision]=useState(0);window.refresh=()=>setRevision(value=>value+1);window.setVisible=setVisible;window.setActor=value=>{memory.clear();memory.activate(recoveryScope(members[value]));pending.clear();setActor(value)};return <><output data-lock>{String(locked)}</output><EditDraftsProvider store={memory}><PendingRequestsProvider store={pending}>{visible&&<CollectionServerPanel ai={window.initial==='lifecycle'?ai:undefined} server={server} operations={window.initial==='lifecycle'?lifecycleOperations:['closed','archived'].includes(window.initial)?{get:async()=>({requestId:'request-1',version:2,phase:window.operationPhase,dueDate:'2026-10-31',canManage:true,totals:{total:1,missing:1,submitted:0,accepted:0,changesRequested:0},units:[]} )}:undefined} member={members[actor]} members={members} date="2026-10-15" revision={revision} onNavigationLockChange={setLocked}/>}</PendingRequestsProvider></EditDraftsProvider></>}
 createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
 `, resolveDir: fileURLToPath(new URL('../../', import.meta.url)), loader: 'tsx' }, bundle: true, write: false, format: 'iife', jsx: 'automatic', loader: { '.css': 'text' }, define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"development"' }, logLevel: 'silent' })
 const browser = await launchBrowser(), context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true }), page = await context.newPage()
@@ -69,6 +78,18 @@ async function test(name, action, initial = '') { if(process.env.COLLECTION_TEST
 async function createInput() { await page.getByRole('button', { name: '새 수합 만들기' }).click(); await page.getByLabel('수합 제목', { exact: true }).fill('학급 운영계획'); await page.getByLabel('제출 기한', { exact: true }).fill('2026-10-31'); await page.getByRole('checkbox', { name: '담당교사', exact: true }).check() }
 async function openRequest() { await page.getByRole('button', { name: /서버 수합/ }).click(); await page.getByRole('region', { name: '수합 상세', exact: true }).waitFor() }
 async function remount() { await page.evaluate(() => window.setVisible(false)); await settle(); await page.evaluate(() => window.setVisible(true)); await page.getByRole('heading', { name: '문서 수합', exact: true }).waitFor(); await settle() }
+function formFile(format) {
+  const bytes=values=>Buffer.from(zipSync(Object.fromEntries(Object.entries(values).map(([k,v])=>[k,strToU8(v)]))))
+  if(format==='hwpx')return bytes({mimetype:'application/hwp+zip','Contents/content.hpf':'<manifest/>','META-INF/container.xml':'<container/>',
+    'Contents/section0.xml':'<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"><hp:p><hp:run><hp:t>활동</hp:t></hp:run></hp:p><hp:p><hp:run><hp:t/></hp:run></hp:p></hs:sec>'})
+  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const cell=(r,v)=>'<c r="'+r+'" t="inlineStr"><is><t>'+v+'</t></is></c>'
+  return bytes({'xl/workbook.xml':'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="참가" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml':'<worksheet xmlns="'+ns+'"><sheetData><row r="1">'+cell('A1','학급')+cell('B1','참가')+cell('C1','활동')+'</row><row r="2">'+cell('A2','1반')+'</row><row r="3">'+cell('A3','2반')+'<c r="B3" s="0"/></row><row r="4">'+cell('A4','합계')+'<c r="B4"><f>SUM(B2:B3)</f><v>999</v></c></row></sheetData></worksheet>',
+    '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>',
+    '_rels/.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'})
+}
 function unzipStored(bytes) {
   const entries=[];let offset=0
   while(offset+30<=bytes.length&&bytes.readUInt32LE(offset)===0x04034b50){
@@ -80,6 +101,169 @@ function unzipStored(bytes) {
   return entries
 }
 try {
+  await test('간편 수합 두 학급의 0명과 다른 학급의 응답을 구분하고 복잡한 양식과 잘못된 행은 거절한다',async()=>{
+    const bytes=formFile('xlsx')
+    const files=unzipSync(bytes),name='xl/worksheets/sheet1.xml'
+    files[name]=strToU8(strFromU8(files[name]).replace('<sheetData>','<sheetProtection sheet="1"/><sheetData>'))
+    const merged=await page.evaluate(async ([valid,invalid])=>{
+      const doc=await window.inspectForm(new Blob([new Uint8Array(valid)]),'xlsx')
+      const data=[{row:3,values:['0','확인']},{row:2,values:['12','별도 활동']}]
+      for(const row of [3,4,1]){
+        try{doc.render(doc.source,[data[0],{...data[1],row}]);return null}catch{}
+      }
+      try{await window.inspectForm(new Blob([new Uint8Array(invalid)]),'xlsx');return null}catch{}
+      return Array.from(new Uint8Array(await doc.render(doc.source,data).arrayBuffer()))
+    },[Array.from(bytes),Array.from(zipSync(files))])
+    assert.ok(merged)
+    const content=strFromU8(unzipSync(new Uint8Array(merged))[name])
+    assert.match(content,/r="B2" t="n"><v>12<.*별도 활동.*r="B3" s="0" t="n"><v>0<.*확인/)
+  },'lifecycle')
+  await test('간편 수합 한글 표의 빈 run은 서식을 보존하며 두 줄로 채우고 서명란은 파일로 받는다',async()=>{
+    const files=unzipSync(formFile('hwpx')),path='Contents/section0.xml'
+    const xml=strFromU8(files[path]).replace(/<hp:p>.*<\/hp:p>/,
+      '<hp:p><hp:run><hp:tbl><hp:tr><hp:tc><hp:p><hp:run><hp:t>부서명</hp:t></hp:run></hp:p></hp:tc><hp:tc><hp:p><hp:run charPrIDRef="7"/></hp:p></hp:tc></hp:tr></hp:tbl></hp:run></hp:p>')
+    const bytes=value=>Array.from(zipSync({...files,[path]:strToU8(value)}))
+    const result=await page.evaluate(async ([valid,signature])=>{
+      const inspect=raw=>window.inspectForm(new Blob([new Uint8Array(raw)]),'hwpx')
+      try{await inspect(signature);return null}catch{}
+      const doc=await inspect(valid)
+      return Array.from(new Uint8Array(await doc.render(doc.source,[{row:0,values:['교무부\n교육부']}]).arrayBuffer()))
+    },[bytes(xml),bytes(xml.replace('부서명','본인 서명'))])
+    assert.ok(result)
+    assert.match(strFromU8(unzipSync(new Uint8Array(result))[path]),/charPrIDRef="7"><hp:t>교무부<hp:lineBreak\/>교육부/)
+  },'lifecycle')
+  await test('간편 수합 여러 교사의 엑셀 행을 한 번에 연결하고 이미 배정된 행은 중복 선택하지 않는다', async()=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    await button('새 수합 만들기').click()
+    await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('교내 체험.xlsx'),buffer:formFile('xlsx')})
+    await button('간편 작성으로 받기').click()
+    for(const name of ['일반교사','공동교사'])await page.getByRole('checkbox',{name,exact:true}).check()
+    await button('남은 2개 행을 선택 순서로 연결').click()
+    const first=page.getByLabel('일반교사 엑셀 행'),second=page.getByLabel('공동교사 엑셀 행')
+    const row=await first.inputValue()
+    assert.deepEqual([row,await second.inputValue()].sort(),['2','3'])
+    assert.equal(await second.locator('option[value="'+row+'"]').evaluate(option=>option.disabled&&option.matches(':disabled')),true)
+    await page.getByRole('checkbox',{name:'공동교사',exact:true}).uncheck()
+    assert.equal(await first.inputValue(),row)
+  },'lifecycle')
+  for(const format of ['xlsx','hwpx','form'])await test('간편 수합 '+format+' 양식에서 교사 답변과 담당자 완성본까지',async()=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const idle=()=>page.waitForFunction(()=>document.querySelector('[data-lock]')?.textContent==='false')
+    const actor=async i=>{await idle();await page.evaluate(i=>window.setActor(i),i);await page.getByRole('button',{name:/교내 체험/}).click();await idle()}
+    const capture=async name=>{if(output)await page.screenshot({path:join(output,'quick-'+format+'-'+name+'.png'),fullPage:true,style:'[data-lock]{display:none}'})}
+    const answer='=활동 & <확인>'
+    await page.setViewportSize({width:1280,height:940})
+    await button('새 수합 만들기').click()
+    if(format!=='form'){
+      await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('교내 체험.'+format),buffer:formFile(format)})
+      if(format==='hwpx'){
+        await button('AI로 방식과 질문 추천받기').click()
+        assert.equal(await page.evaluate(()=>window.prompts.length),0)
+        await button('내용 확인 후 요청').click()
+        await button('제안 반영').click()
+        const prompts=await page.evaluate(()=>window.prompts)
+        assert.equal(prompts[0].intent,'guided_collection')
+        assert.doesNotMatch(prompts[0].prompt,/일반교사|담당교사|교내 체험/)
+      }else{
+        await button('작성한 파일로 받기').click()
+        await button('받는 방식 다시 선택').click()
+        await button('간편 작성으로 받기').click()
+      }
+    }else{
+      await page.getByLabel('수합 제목',{exact:true}).fill('교내 체험')
+      await button('파일 없이 질문 만들기').click()
+      await page.getByLabel('질문 1',{exact:true}).fill('활동')
+      await page.getByLabel('답변 형식 1').selectOption('long')
+    }
+    await page.getByLabel('제출 기한',{exact:true}).fill('2026-10-31')
+    await page.getByLabel('안내 내용',{exact:true}).fill('우리 반만 입력')
+    await page.getByRole('checkbox',{name:'일반교사',exact:true}).check()
+    if(format==='xlsx'){
+      assert(await button('수합 초안 저장').isDisabled())
+      await page.getByLabel('일반교사 엑셀 행').selectOption('3')
+    }
+    await capture('setup')
+    await page.setViewportSize({width:320,height:800})
+    await capture('mobile-setup')
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    await page.setViewportSize({width:1280,height:940})
+    await button('수합 초안 저장').click()
+    await button('대상 교사에게 공개').click()
+    if(format!=='form')await button('예시 파일 확인').waitFor()
+    assert.equal(await page.evaluate(()=>window.state.request.status),'draft')
+    await capture('publish')
+    await button('대상·양식 확인 후 공개').click()
+    await actor(1)
+    await page.setViewportSize({width:320,height:800})
+    assert.equal(await button('같은 양식으로 새 수합').count(),0)
+    assert.equal(await button('새 수합 만들기').count(),0)
+    await capture('start')
+    assert((await button('내 답변 작성').boundingBox()).y < 540)
+    await button('내 답변 작성').click()
+    assert.equal(await page.getByLabel('제출 파일 선택').count(),0)
+    assert.doesNotMatch(await page.locator('body').innerText(),/quick-form|간편 작성 답변/)
+    if(format==='xlsx'){
+      await page.getByLabel('참가',{exact:true}).fill('-5')
+      await page.getByText(/0 이상의 정수/).waitFor()
+      await page.getByLabel('참가',{exact:true}).fill('0')
+    }
+    await page.getByLabel('활동',{exact:true}).fill(answer)
+    if(format==='hwpx'){
+      await button('AI로 문장 다듬기').click()
+      await button('내용 확인 후 요청').click()
+      await page.getByText('교내 활동을 진행했습니다.',{exact:true}).waitFor()
+      assert.equal(await page.getByLabel('활동',{exact:true}).inputValue(),answer)
+      await button('제안 반영').click()
+      assert.equal(await page.getByLabel('활동',{exact:true}).inputValue(),'교내 활동을 진행했습니다.')
+      await page.getByLabel('활동',{exact:true}).fill(answer)
+    }
+    await page.getByLabel('활동',{exact:true}).fill('학교 정원에서 봄꽃을 관찰했습니다.')
+    await capture('answer')
+    await page.getByLabel('활동',{exact:true}).fill(answer)
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    await button('저장하고 제출 내용 확인').click()
+    await button('확인한 답변 최종 제출').waitFor()
+    await capture('confirm')
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    await button('답변 수정').click()
+    assert.equal(await page.getByLabel('활동',{exact:true}).inputValue(),answer)
+    await button('최종 제출 내용 확인').click()
+    assert.equal(await page.evaluate(()=>window.state.submissions.length),0)
+    await button('확인한 답변 최종 제출').click()
+    await idle()
+    assert.deepEqual(await page.evaluate(()=>window.state.submissions[0].files),[])
+    await page.getByRole('region',{name:'내 답변',exact:true}).getByText(/제출 완료/).waitFor()
+    await capture('done')
+    await actor(0)
+    await page.setViewportSize({width:1100,height:900})
+    await page.getByText('항목별 답변 보기').click()
+    await capture('results')
+    const download=page.waitForEvent('download')
+    await button(format==='xlsx'?'취합 엑셀 받기':format==='hwpx'?'완성 HWPX 모아 받기':'응답표 CSV 받기').click()
+    const result=readFileSync(await(await download).path())
+    if(output&&format==='xlsx')writeFileSync(join(output,'quick-result.xlsx'),result)
+    if(format==='xlsx'){
+      const entries=unzipSync(result)
+      const body=strFromU8(entries['xl/worksheets/sheet1.xml'])
+      assert.match(body,/r="B3" s="0" t="n"><v>0<\/v>/)
+      assert.match(body,/SUM\(B2:B3\)/);assert.doesNotMatch(body,/<v>999<\/v>/)
+      assert.match(body,/=활동 &amp; &lt;확인&gt;/)
+      assert.equal((body.match(/<f>/g)??[]).length,1)
+      assert.equal((body.match(/r="C2"/g)??[]).length,0)
+    }else if(format==='hwpx'){
+      const item=unzipStored(result).find(v=>v.name.endsWith('.hwpx'))
+      if(output)writeFileSync(join(output,'quick-result.hwpx'),item.bytes)
+      const files=unzipSync(item.bytes)
+      assert.match(strFromU8(files['Contents/section0.xml']),/=활동 &amp; &lt;확인&gt;/)
+      assert.equal(strFromU8(files.mimetype),'application/hwp+zip')
+    }else assert.match(result.toString(),/'=활동 & <확인>/)
+    await button('같은 양식으로 새 수합').click()
+    await page.getByLabel('수합 제목',{exact:true}).waitFor()
+    assert.equal(await page.getByLabel('제출 기한',{exact:true}).inputValue(),'')
+    assert.equal(await page.getByLabel('안내 내용',{exact:true}).inputValue(),'우리 반만 입력')
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command.kind==='create').length),1)
+    await page.setViewportSize({width:390,height:844})
+  },'lifecycle')
 
   await test('담당자와 일반 교사가 HWPX·XLSX 양식부터 마감 후 보완·재제출·완료본 ZIP까지 같은 수합을 끝낸다',async()=>{
     const button=name=>page.getByRole('button',{name,exact:true})
