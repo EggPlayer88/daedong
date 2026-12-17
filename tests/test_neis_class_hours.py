@@ -51,6 +51,9 @@ class StatusOnly:
         self.calls, self.changes = [], list(changes)
 
     def public_rpc(self, name, args, authorization):
+        if name == "workhub_school_admin_readiness":
+            return {"kind": "workhub-school-admin", "schemaVersion": 1, "schoolId": "s", "memberId": "m",
+                    "data": {"available": False}}
         self.calls.append((name, args, authorization))
         return {"contract":"neis.v1", "memberId":"m", "schoolId":"s", "configured":True,
                 "canManage":True, "source":SOURCE, "rows":["권한조회 응답은 반환하지 않음"],
@@ -59,7 +62,8 @@ class StatusOnly:
 
 
 def request(client, payload=REQUEST, token=TOKEN):
-    return execute(payload, token, client=client, provider=object(), environ={})
+    with patch("_internal_store.load", return_value={"version":0,"confirmedAt":None,"ranges":[],"rows":[]}):
+        return execute(payload, token, client=client, provider=object(), environ={})
 
 
 class ClassHours(unittest.TestCase):
@@ -76,7 +80,8 @@ class ClassHours(unittest.TestCase):
         self.assertEqual(client.calls, [("workhub_neis_status", {"p_member_id":"m", "p_kind":"timetable",
                 "p_year":2026, "p_from":"2026-03-01", "p_to":"2026-03-01"}, TOKEN)] * 2)
         self.assertEqual(result, {"data":{"contract":"class-hours.v1", "schoolId":"s", "memberId":"m",
-                "year":2026, "cutoff":"2026-12-14", "coverageEnd":"2027-01-06", "rows":self.rows}})
+                "year":2026, "cutoff":"2026-12-14", "coverageEnd":"2027-01-06", "rows":self.rows,
+                "internal":{"version":0,"confirmedAt":None,"ranges":[],"canConfirm":False}}})
         self.assertLess(len(json.dumps(result, ensure_ascii=False).encode("utf-8")), 1_000_000)
 
     def test_school_plan_totals(self):

@@ -37,7 +37,7 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         def action():
             sizes=self.headers.get_all("Content-Length",[])
-            if self.headers.get("Transfer-Encoding") or len(sizes)!=1 or not sizes[0].isdigit() or not 0<int(sizes[0])<=4096:
+            if self.headers.get("Transfer-Encoding") or len(sizes)!=1 or not sizes[0].isdigit() or not 0<int(sizes[0])<=2_801_000:
                 raise CheckError("INVALID_INPUT",400)
             if self.headers.get("Content-Type","").split(";")[0].strip().lower()!="application/json":
                 raise CheckError("INVALID_INPUT",400)
@@ -45,5 +45,9 @@ class handler(BaseHTTPRequestHandler):
             data=self.rfile.read(int(sizes[0]))
             if len(data)!=int(sizes[0]):
                 raise CheckError("INVALID_INPUT",400)
-            return execute(parse_json(data,"INVALID_INPUT",400),self.headers.get("Authorization"))
+            payload=parse_json(data,"INVALID_INPUT",400)
+            if not isinstance(payload,dict) or (
+                    len(data)>4096 and payload.get("kind") not in ("internal_preview","internal_confirm")):
+                raise CheckError("INVALID_INPUT",400)
+            return execute(payload,self.headers.get("Authorization"))
         return self.run_action(action)
