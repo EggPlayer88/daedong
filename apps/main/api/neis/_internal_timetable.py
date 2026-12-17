@@ -163,10 +163,10 @@ def incoming(config, books, base):
     return dates, list(result.values())
 
 
-def preview(config, base, current, books, school_id, member):
+def preview(config, base, current, books, school_id, member, working=None):
     school = school_key(school_id, config)
     version = current["version"]
-    before = effective(base, current)
+    before = effective(base, current) if working is None else working
     dates, rows = incoming(config, books, before)
     prev, new, public = _index(before), _index(rows), _index(base)
     changes, changed, difference = [], 0, 0
