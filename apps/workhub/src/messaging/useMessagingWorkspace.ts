@@ -35,6 +35,7 @@ import {
   sourceLabels,
   mergePage,
 } from './workspace-model'
+import { useMessageLive } from './message-live-context'
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
@@ -58,6 +59,7 @@ export function useMessagingWorkspace({
   server: provided,
   fileServer: providedFiles,
 }: MessagingWorkspaceProps) {
+  const live = useMessageLive()
   const server = useMemo(
     () => provided ?? createSupabaseMessagingServer(connection),
     [connection, provided],
@@ -421,7 +423,24 @@ export function useMessagingWorkspace({
       if (alive.current && generation === inboxGeneration.current) setLoadingInbox(false)
     }
   }
-  async function loadMessages(threadId: string, more: boolean) {
+  // 새 글이 답장 위에 추가될 때 사용자가 편집하던 위치를 유지한다.
+  const composeTop = useRef<number>()
+  useBrowserLayoutEffect(() => {
+    const before = composeTop.current
+    composeTop.current = undefined
+    const field = composerInput.current
+    if (before === undefined || !field?.matches(':focus')) return
+    const delta = field.getBoundingClientRect().top - before
+    if (Math.abs(delta) < 1) return
+    for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+      if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+        parent.scrollTop += delta
+        return
+      }
+    }
+    window.scrollBy(0, delta)
+  }, [messages])
+  async function loadMessages(threadId: string, more: boolean, liveUpdate = false) {
     const generation = ++messageGeneration.current
     setLoadingMessages(true)
     setMessageError('')
@@ -438,6 +457,10 @@ export function useMessagingWorkspace({
       const keepHistory = !more && selected?.id === threadId && messages.length > 0 && result.items.length > 0 &&
         messages[0].sequence < result.items[0].sequence &&
         messages[messages.length - 1].sequence + 1 >= result.items[0].sequence
+      if (liveUpdate && composerInput.current?.matches(':focus')) {
+        const bounds = composerInput.current.getBoundingClientRect()
+        if (bounds.bottom > 0 && bounds.top < window.innerHeight) composeTop.current = bounds.top
+      }
       setSelected(result.thread)
       setMessages(more || keepHistory
         ? mergePage(messages, result.items, item => item.id).sort((a, b) => a.sequence - b.sequence)
@@ -659,6 +682,7 @@ export function useMessagingWorkspace({
           // 보조 작업 표시 실패가 이미 확인한 메시지 전송을 미확정으로 바꾸지 않는다.
         }
       }
+      if (saved.command.kind === 'read_thread') live?.refresh()
       onUpdated?.()
     } catch (failure) {
       if (!alive.current || generation !== serverGeneration.current) return
@@ -783,8 +807,29 @@ export function useMessagingWorkspace({
     }
   }
   const selectedSequence = messages.reduce((max, item) => Math.max(max, item.sequence), 0)
+  const liveItems = live?.items
+  const incoming = liveItems?.find(row => row.threadId === openedId)?.sequence ?? 0
+  const lastList = useRef(liveItems)
+  useEffect(() => {
+    if (!usable || !liveItems || loadingThreads || lastList.current === liveItems ||
+        tab !== 'messages' || (presentation === 'assistant' && !showThreadList)) return
+    lastList.current = liveItems
+    void loadThreads(false)
+  }, [usable, liveItems, loadingThreads, tab, presentation, showThreadList])
+  // 새 글은 작성·읽음·업무실 전체 갱신과 분리한다. 조회 중 도착한 신호도 완료 후 한 번 더 확인한다.
+  const checked = useRef<{ id: string; sequence: number }>()
+  useEffect(() => {
+    if (!usable || !openedId || !threadMatches || tab !== 'messages' || incoming <= selectedSequence) {
+      checked.current = undefined
+      return
+    }
+    if (loadingMessages || busy || messageError || preview || fileLocked ||
+        (checked.current?.id === openedId && checked.current.sequence === incoming)) return
+    checked.current = { id: openedId, sequence: incoming }
+    void loadMessages(openedId, false, true)
+  }, [usable, openedId, threadMatches, tab, incoming, selectedSequence, loadingMessages, busy, messageError, preview, fileLocked])
   const canRead = threadMatches && selected && selectedSequence > selected.readSequence
-  const hasNewMessages = Boolean(selected && Math.max(selected.latestSequence,
+  const hasNewMessages = Boolean(selected && Math.max(incoming, selected.latestSequence,
     threads.items.find(row => row.id === openedId)?.latestSequence ?? 0) > selectedSequence)
   // 서버는 지정한 순번 이하 전체를 읽음 처리한다. 내가 쓴 글은 미읽음 수에 포함되지 않는다.
   // 이전 쪽을 읽는 동안 새 글이 도착했다면 현재 화면보다 뒤의 미읽음 수는 추정하지 않는다.
@@ -840,6 +885,7 @@ export function useMessagingWorkspace({
     loadRecipients,
     loadThreads,
     loadingInbox,
+    liveActive: Boolean(live),
     loadingMessages,
     loadingRecipients,
     loadingThreads,

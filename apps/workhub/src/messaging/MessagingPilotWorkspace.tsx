@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ContractError, type Membership } from '../contracts'
 import { createSupabaseConnection, type SupabaseConnection } from '../connection/supabase-connection'
 import { activeAt } from '../domain'
+import { MessageLiveProvider } from './MessageLive'
 import { MessagingWorkspace } from './MessagingWorkspace'
 import theme from '../style.css?inline'
 import { createEditDrafts, EditDraftsProvider } from '../app/edit-drafts'
@@ -21,6 +22,7 @@ export function MessagingPilotWorkspace({ access, connection: provided }: { acce
   const [drafts] = useState(() => createEditDrafts(true)), [pending] = useState(createPendingRequests)
   const draftCount = useSyncExternalStore(drafts.subscribe, drafts.count, drafts.count)
   const pendingCount = useSyncExternalStore(pending.subscribe, pending.count, pending.count)
+  const [request, setRequest] = useState<{ key: string; id: string; scope: string }>()
   const [locked, setLocked] = useState(false)
   const navigation = useWorkspaceNavigation({ allowedPages: ['messages'], defaultPage: 'messages', scopeKey: `${access.userId}:${access.memberId}`, locked, exitLocked: draftCount > 0 || pendingCount > 0 })
   const host = useRef<HTMLDivElement>(null), [root, setRoot] = useState<ShadowRoot>()
@@ -45,8 +47,10 @@ export function MessagingPilotWorkspace({ access, connection: provided }: { acce
   const content = <section className="messaging-pilot"><header><h1>업무실 · 메신저 시험</h1><p>{scope?.schoolName} · 일반 교사 권한으로 메시지와 HWPX 첨부를 시험합니다.</p></header>
     {navigation.announcement && <p role="status">{navigation.announcement}</p>}
     {error ? <div role="alert"><p>{error}</p><button onClick={() => setAttempt(v => v + 1)}>다시 확인</button></div>
-      : scope ? <MessagingWorkspace key={`${access.userId}:${access.memberId}:${access.revision}`} connection={connection} member={scope.member} date={scope.date} onNavigationLockChange={setLocked} />
+      : scope ? <MessagingWorkspace openRequest={request?.scope === recoveryScope(scope.member) ? request : undefined} key={`${access.userId}:${access.memberId}:${access.revision}`} connection={connection} member={scope.member} date={scope.date} onNavigationLockChange={setLocked} />
         : <p role="status">시험 계정의 학교 소속 확인 중…</p>}
   </section>
-  return <div ref={host}>{root ? createPortal(<EditDraftsProvider store={drafts}><PendingRequestsProvider store={pending}><style>{theme.replaceAll(':root', ':host').replace(/(^|[}\s,])body(?=\s*[{,])/g, '$1.messaging-pilot')}{`:host{display:block}.messaging-pilot{padding:20px;min-height:65vh}.messaging-pilot>header{margin-bottom:20px}`}</style><WorkspaceShell participant mode="connected" page="messages" schoolName={scope?.schoolName ?? '학교 업무'} memberName={scope?.member.name ?? '선생님'} navigationModules={enabledModules('connected').filter(item => item.id === 'messages')} locked={locked} onNavigate={() => { navigation.requestNavigate('messages') }}>{content}</WorkspaceShell></PendingRequestsProvider></EditDraftsProvider>, root) : <p role="status">메신저 준비 중…</p>}</div>
+  return <div ref={host}>{root ? createPortal(<EditDraftsProvider store={drafts}><PendingRequestsProvider store={pending}><style>{theme.replaceAll(':root', ':host').replace(/(^|[}\s,])body(?=\s*[{,])/g, '$1.messaging-pilot')}{`:host{display:block}.messaging-pilot{padding:20px;min-height:65vh}.messaging-pilot>header{margin-bottom:20px}`}</style><MessageLiveProvider connection={connection} member={!error ? scope?.member : undefined} locked={locked || pendingCount > 0}
+    open={id => { if (!scope || locked) return false; setRequest({ id, key: crypto.randomUUID(), scope: recoveryScope(scope.member) }); return true }}>
+    <WorkspaceShell participant mode="connected" page="messages" schoolName={scope?.schoolName ?? '학교 업무'} memberName={scope?.member.name ?? '선생님'} navigationModules={enabledModules('connected').filter(item => item.id === 'messages')} locked={locked} onNavigate={() => { navigation.requestNavigate('messages') }}>{content}</WorkspaceShell></MessageLiveProvider></PendingRequestsProvider></EditDraftsProvider>, root) : <p role="status">메신저 준비 중…</p>}</div>
 }

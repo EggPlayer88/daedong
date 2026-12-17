@@ -11,6 +11,7 @@ import inboxStyles from './inbox-ui.css?inline'
 import assistantStyles from './assistant-messaging.css?inline'
 import coherentStyles from './messaging-coherent.css?inline'
 import { timeLabel, sourceLabels } from './workspace-model'
+import { MessageLiveOptions } from './message-live-context'
 import type { useMessagingWorkspace } from './useMessagingWorkspace'
 export function MessagingView({ model }: { model: ReturnType<typeof useMessagingWorkspace> }) {
   const {
@@ -55,6 +56,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     loadRecipients,
     loadThreads,
     loadingInbox,
+    liveActive,
     loadingMessages,
     loadingRecipients,
     loadingThreads,
@@ -386,7 +388,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           <h2 id={`${id}-heading`} tabIndex={-1} ref={heading}>
             {assistant ? tab === 'inbox' ? '업무 알림' : '메시지 보내기' : '메시지와 알림'}
           </h2>
-
+          <MessageLiveOptions />
         </div>
         {!assistant && !writing && <button
           type="button"
@@ -570,7 +572,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 {listFilters}
                 </div>
                 {threadError && <p role="alert">{threadError}</p>}
-                {loadingThreads && <p role="status">대화를 불러오는 중…</p>}
+                {loadingThreads && <p className={liveActive && threads.items.length ? 'messaging-sr-only' : undefined} role="status">대화를 불러오는 중…</p>}
                 <ul className="messaging-list">
                   {threads.items.map((thread) => (
                     <li key={thread.id}>
@@ -686,7 +688,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         </li>
                       ))}
                     </ol>
-                    {loadingMessages && <p role="status">메시지를 불러오는 중…</p>}
+                    {loadingMessages && <p className={liveActive ? 'messaging-sr-only' : undefined} role="status">메시지를 불러오는 중…</p>}
                     <div className="messaging-actions">
                       <button
                         type="button"
