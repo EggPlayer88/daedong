@@ -4,7 +4,6 @@ import { retryableLazy as lazy } from './retryable-lazy'
 import {guidedSetupOrigin,guidedSetupSuggestion,type GuidedSetupAiOrigin,type GuidedSetupAiSuggestion} from '../documents/guided-setup-ai'
 import { assistantDocumentDraft, documentAssistantRequest, studentAssistantRequest } from './pilot-handoff'
 import { createAssistantServer } from '../assistant/server'
-import { legacyAssistantHttp } from '../assistant/legacy-http'
 import type { AssistantContextRequest } from '../assistant/contracts'
 import type { DocumentAiDraft } from '../documents/contracts'
 import type { MessageComposeRequest } from '../messaging/MessagingWorkspace'
@@ -96,7 +95,13 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const pilotKey = teacherPilot ? JSON.stringify(teacherPilot) : ''
   const [adapter] = useState(() => createSupabaseCalendarAdapter(connection))
   const [taskAdapter] = useState(() => createSupabaseTaskAdapter(connection))
-  const [collectionAI] = useState(() => createAssistantServer(connection, legacyAssistantHttp, { policyReads:true }))
+  // 수합에서 AI 요청을 확인한 시점에만 기존 전송 모듈을 불러온다.
+  const [collectionAI] = useState(() => createAssistantServer(connection, {
+    async send(...args) {
+      const { legacyAssistantHttp } = await import('../assistant/legacy-http')
+      return legacyAssistantHttp.send(...args)
+    },
+  }, { policyReads: true }))
   const [collectionServer] = useState(() => createSupabaseCollectionServer(connection))
   const [collectionOperations] = useState(() => createCollectionOperations(connection))
   const tabCheckpoint = useMemo(() => createTabCheckpoint(expectedUserId), [connection, expectedUserId])
