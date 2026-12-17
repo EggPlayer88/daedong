@@ -121,10 +121,21 @@ try {
   await button(ui,'답장').click()
   const input=ui.getByLabel('메시지',{exact:true})
   await input.fill('계속 작성 중')
-  const old=await ui.evaluate(()=>window.calls.filter(n=>n==='workhub_message_stream').length)
   await input.evaluate(el=>el.scrollIntoView({block:'center'}))
+  // 탭 전환 직후 예약된 복구 조회가 연속 신호의 조회 횟수에 섞이지 않게 한다.
+  const prior=await ui.evaluate(()=>{
+    const n=window.calls.filter(name=>name==='workhub_message_stream').length
+    window.dispatchEvent(new Event('focus'))
+    return n
+  })
+  await ui.waitForFunction(n=>window.calls.filter(name=>name==='workhub_message_stream').length>n,prior)
   const before=await input.evaluate(el=>el.getBoundingClientRect().top)
-  await ui.evaluate(()=>window.update(20))
+  const old=await ui.evaluate(()=>{
+    const n=window.calls.filter(name=>name==='workhub_message_stream').length
+    window.update(20)
+    return n
+  })
+  assert.equal(old,prior+1,'초점 복귀 확인은 신호 발송 전에 한 번 완료')
   for(let i=0;i<30;i++)wake(1)
   await ui.getByText('전달 자료 20',{exact:true}).waitFor()
   assert(Math.abs(before-await input.evaluate(el=>el.getBoundingClientRect().top))<3,'작성 위치 보존')
