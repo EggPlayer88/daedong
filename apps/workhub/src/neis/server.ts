@@ -38,6 +38,13 @@ export function createNeisServer(connection:SupabaseConnection,http:RefreshHttp,
    const {from,to}=range('schedule',year+'-03-01',year)
    return call(member,false,async()=>record(await http({memberId:member.id,kind:'class_hours',year,from,to},member.userId)).data)
   },
+  previewInternal(member:Membership,year:number,files:string[]){
+   return call(member,false,async()=>record(await http({memberId:member.id,kind:'internal_preview',year,files},member.userId)).data)
+  },
+  confirmInternal(member:Membership,year:number,files:string[],token:string){
+   if(!/^[0-9a-f]{64}$/.test(token))throw new NeisError('INVALID_INPUT')
+   return call(member,true,async()=>record(await http({memberId:member.id,kind:'internal_confirm',year,files,token},member.userId)).data)
+  },
   read(member:Membership,r:Range){return call(member,false,async()=>snapshot(await connection.rpcVerified('workhub_neis_status',{p_member_id:member.id,p_kind:r.kind,p_year:r.year,p_from:r.from,p_to:r.to}),r,member,scope(member).memberships))},
   refresh(member:Membership,r:Range){return call(member,false,async()=>snapshot(record(await http({memberId:member.id,...r},member.userId)).data,r,member,scope(member).memberships))},
   events(member:Membership){return call(member,false,async()=>{const v=await connection.rpcVerified('workhub_calendar_list',{p_member_id:member.id});if(!Array.isArray(v)||v.length>20000)throw new NeisError('INVALID_RESPONSE');return v.map(x=>eventResponse(x,member.schoolId,scope(member).memberships))})},

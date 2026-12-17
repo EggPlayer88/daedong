@@ -6,14 +6,16 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"collections"))
-from _hwpx_basic import SupabaseClient, CheckError, parse_json, _token
+from _hwpx_basic import SupabaseClient, CheckError, parse_json, _token, SHA256
 from _provider import Provider, NeisError, query
 from _class_hours import profile as hours_profile, read_curriculum, read_hours
+from _internal_timetable import effective, import_profile, preview, read_files, school_key
+import _internal_store as store
 
 
 class Client(SupabaseClient):
     def public_rpc(self,name,args,authorization):
-        if name!="workhub_neis_status":
+        if name not in ("workhub_neis_status", "workhub_school_admin_readiness"):
             raise CheckError("INVALID_INPUT",400)
         return parse_json(self._request("POST","/rest/v1/rpc/"+name,args,authorization=authorization,maximum=4000000))
 
@@ -36,9 +38,20 @@ def refresh(client,provider,school_id,kind,year,start,end):
     return client.server_rpc("workhub_neis_finish",{**args,"p_lease_id":claim["leaseId"],"p_items":items,"p_error":None})
 
 
+def _admin(client, member, school_id, authorization):
+    result = client.public_rpc("workhub_school_admin_readiness", {"p_member_id": member}, authorization)
+    return (isinstance(result, dict) and result.get("kind") == "workhub-school-admin"
+            and type(result.get("schemaVersion")) is int and result["schemaVersion"] == 1
+            and result.get("schoolId") == school_id and result.get("memberId") == member
+            and "error" not in result and isinstance(result.get("data"), dict)
+            and result["data"].get("available") is True)
+
+
 def class_hours(payload, authorization, client):
     config = hours_profile()
-    if type(payload["year"]) is not int or any(payload[key] != config[key] for key in ("year", "from", "to")):
+    reading = payload["kind"] == "class_hours"
+    checking = ("year", "from", "to") if reading else ("year",)
+    if type(payload["year"]) is not int or any(payload[key] != config[key] for key in checking):
         raise NeisError("INVALID_INPUT")
     # N1 시간표 조회와 같은 학교·소속·관리 권한을 확인한다. 권한 확인에는 하루만 요청하며
     # 시간표 범위를 늘리거나 캐시 갱신을 요청하지 않는다. RPC가 돌려준 원문도 사용하지 않는다.
@@ -60,13 +73,37 @@ def class_hours(payload, authorization, client):
         return school_id
 
     school_id = school()
-    rows = read_hours(config)
+
+    def verify():
+        if school() != school_id or not _admin(client, member, school_id, authorization):
+            raise CheckError("FORBIDDEN", 403)
+
+    can_confirm = _admin(client, member, school_id, authorization)
+    if not reading and not can_confirm:
+        raise CheckError("FORBIDDEN", 403)
+    internal_config = import_profile(config)
+    books = None if reading else read_files(payload["files"], internal_config)
+    base = read_hours(config)
+    current = store.load(client, internal_config, school_key(school_id, config))
+    if not reading:
+        review, candidate = preview(internal_config, base, current, books, school_id, member)
+        verify()
+        if payload["kind"] == "internal_confirm":
+            if review["locked"] or not hmac.compare_digest(payload["token"], review["token"]):
+                raise CheckError("CONFLICT", 409)
+            store.append(client, internal_config, candidate)
+            verify()
+            review.update(version=candidate["version"], confirmedAt=candidate["confirmedAt"], locked=True)
+        return {"data": review}
+
+    rows = effective(base, current)
     curriculum = read_curriculum(config)
     if school() != school_id:
         raise CheckError("FORBIDDEN", 403)
+    internal = {k: current[k] for k in ("version", "confirmedAt", "ranges")}
     data = {"contract": "class-hours.v1", "schoolId": school_id, "memberId": member,
-            "year": config["year"], "cutoff": config["cutoff"],
-            "coverageEnd": config["coverageEnd"], "rows": rows}
+            "year": config["year"], "cutoff": min(config["cutoff"], rows[-1][0]),
+            "coverageEnd": rows[-1][0], "rows": rows, "internal": {**internal, "canConfirm": can_confirm}}
     if curriculum is not None:
         data["curriculum"] = curriculum
     return {"data": data}
@@ -74,13 +111,24 @@ def class_hours(payload, authorization, client):
 
 def execute(payload,authorization,client=None,provider=None,environ=None):
     env=os.environ if environ is None else environ
-    if not isinstance(payload,dict) or set(payload)!={"memberId","kind","year","from","to"}:
+    if not isinstance(payload, dict) or not isinstance(payload.get("kind"), str):
+        raise NeisError("INVALID_INPUT")
+    required = {"memberId", "kind", "year"}
+    if payload["kind"] in ("internal_preview", "internal_confirm"):
+        required.add("files")
+        if payload["kind"] == "internal_confirm":
+            required.add("token")
+            if not isinstance(payload.get("token"), str) or not SHA256.fullmatch(payload["token"]):
+                raise NeisError("INVALID_INPUT")
+    else:
+        required.update(("from", "to"))
+    if set(payload) != required:
         raise NeisError("INVALID_INPUT")
     if not isinstance(payload["memberId"],str) or not 1<=len(payload["memberId"])<=100:
         raise NeisError("INVALID_INPUT")
     authorization=_token(authorization)
     client=client or Client()
-    if payload["kind"] == "class_hours":
+    if payload["kind"] in ("class_hours", "internal_preview", "internal_confirm"):
         return class_hours(payload, authorization, client)
     args={"p_member_id":payload["memberId"],"p_kind":payload["kind"],"p_year":payload["year"],"p_from":payload["from"],"p_to":payload["to"]}
     before=client.public_rpc("workhub_neis_status",args,authorization)

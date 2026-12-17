@@ -133,7 +133,7 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
           {reviewDay&&<button type="button" disabled={busy} onClick={()=>onOpenExchange(day)}>교환·변경 검토 →</button>}</div>
       </div>
       {visible.length?<div className="hr-scroll" tabIndex={0} aria-label="비교한 교시">
-        <table><thead><tr><th>학급 · 교시</th>{weekly&&<th>날짜</th>}<th>비교 결과</th><th>확정 기본표</th><th>나이스 기준</th>{latest&&<th>나이스 최신</th>}</tr></thead>
+        <table><thead><tr><th>학급 · 교시</th>{weekly&&<th>날짜</th>}<th>비교 결과</th><th>확정 기본표</th><th>{register.internal?.version?'시수 기준':'나이스 기준'}</th>{latest&&<th>{register.internal?.version?'공개 API 최신':'나이스 최신'}</th>}</tr></thead>
         <tbody>{visible.map(r=>{
           const open=selected===key(r)
           return <Fragment key={key(r)}><tr data-active={open}>
@@ -146,7 +146,7 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
           </tr>{open&&<tr><td colSpan={4+Number(weekly)+Number(!!latest)} className="hr-cmp-detail">
             <section aria-label="교시 상세">
               <b>{short(r.date)} · {r.group}반 {r.period}교시</b>
-              <span>기본표 {r.published||'—'} · 나이스 {r.neis||'—'}{r.changed?' · 이전 '+(r.saved||'—'):''}</span>
+              <span>기본표 {r.published||'—'} · {register.internal?.version?(latest?'공개 API':'시수 기준'):'나이스'} {r.neis||'—'}{r.changed?(register.internal?.version?' · 시수 기준 ':' · 이전 ')+(r.saved||'—'):''}</span>
               {r.status==='집계 제외'&&<span>{r.category} · 시수 제외</span>}
               {r.status==='고사'&&<span>고사 · 교과 시수 포함 · 교환·변경 불가</span>}
               <div className="hr-controls">

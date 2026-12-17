@@ -4,8 +4,9 @@ import type { Published } from '../../teacher-roster/published'
 import type { HoursRow, HoursTarget } from './analysis'
 
 import { readCurriculum, type Curriculum } from './curriculum'
+import { internalState, type InternalState } from './internal'
 
-export type Register = { curriculum?: Curriculum; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
+export type Register = { curriculum?: Curriculum; internal?:InternalState; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
 const excludedKinds = new Set(['휴업·방학', '행사', '자기주도학습', '학기 경계'])
 // 구형 자료의 고사는 집계 교과가 비어 있다. 원문만 보고 교과를 추정하지 않는다.
 export function validHoursKind(source:string, subject:string, kind:string) {
@@ -38,7 +39,8 @@ export function parseRegister(input: unknown, member: Pick<Membership, 'schoolId
   rows.sort((a,b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]) || a[3]-b[3])
   const grades = new Set(rows.map(row=>Number(row[2].split('-')[0])))
   const curriculum = readCurriculum(r.curriculum,year,grades)
-  return { year, cutoff:r.cutoff, coverageEnd:r.coverageEnd, rows, ...(curriculum && {curriculum}) }
+  const internal=r.internal===undefined?undefined:internalState(r.internal,year)
+  return { year, cutoff:r.cutoff, coverageEnd:r.coverageEnd, rows, ...(curriculum && {curriculum}), ...(internal && {internal}) }
 }
 
 export function download(name: string, rows: (number|string)[][]) {
