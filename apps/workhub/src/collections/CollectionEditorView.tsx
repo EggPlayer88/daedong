@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { FormRows, FormSetup } from './FormSetup'
+import { FormAnswers } from './FormAnswers'
+import { FormProof, FormResults } from './FormResults'
+import { type QuestionSource, answerError, instructionsOf, isQuick, limits, planError, readPlan, readableAnswer, remapUnits, withPlan } from './quick-form'
+import type { CollectionRequest } from '../workflows/types'
+import formStyles from './quick-form.css?inline'
 import { collectionStateLabel } from './presentation'
 import { CollectionOperations } from './CollectionOperations'
 import { type FilePolicy, type FileReference } from '../files/contracts'
@@ -23,6 +29,8 @@ function ConversationDetails({ enabled, summary, children }: { enabled: boolean;
 }
 export function CollectionEditorView({ model, presentation = 'page' }: { model: ReturnType<typeof useCollectionEditor>; presentation?: 'page' | 'assistant' }) {
   const assistant = presentation === 'assistant'
+  const [rowSource,setRowSource]=useState<QuestionSource>()
+  const [verified,setVerified]=useState<CollectionRequest>()
   const openedCompose = useRef<string>()
   const reviewedSave = useRef<string>()
   const [submitReview, setSubmitReview] = useState<{
@@ -134,12 +142,28 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
       expectedVersion: selectedUnit.version, reason: answer.reason,
       ...(answer.correctionRequestId ? { correctionRequestId: answer.correctionRequestId } : {}) }
   }
+  const editingPlan=readPlan(session.editor?.input)
+  const quickEdit=isQuick(session.editor?.input)
+  const quick=isQuick(detail?.request)
+  const activePlan=readPlan(detail?.request)
+  const issue=session.editor?planError(session.editor.input,Boolean(session.editor.staged?.length)):''
+  const answerProblem=quick && detail && session.answer && selectedUnit
+    ? planError(detail.request)||(activePlan?answerError(activePlan,session.answer.input.text,selectedUnit.label):'작성 항목을 확인해 주세요.'):''
+  const needsReview=assistant||quick
+  const formUnit=activePlan && selectedUnit && detail ? detail.request.units.findIndex(u=>u.label===selectedUnit.label&&u.responsibleMemberId===selectedUnit.responsibleMemberId) : -1
+  const rowName=activePlan?.format==='xlsx'&&formUnit>=0 ? activePlan.names?.[formUnit] : ''
+  const personalQuick = Boolean(quick && detail?.request.status === 'published' && detail.request.managerMemberId !== member.id)
+  const myUnits = personalQuick ? detail!.units.filter(unit => unit.members.some(person => person.id === member.id)) : []
+  const myUnit = myUnits.length === 1 && activePlan && !planError(detail!.request) ? myUnits[0] : undefined
+  const myRow = myUnit && activePlan?.format === 'xlsx' ? activePlan.names?.[detail!.request.units.findIndex(
+    unit => unit.label === myUnit.label && unit.responsibleMemberId === myUnit.responsibleMemberId)] : ''
+  const mySummary = myUnit ? summarizeCollectionSubmission(detail!, myUnit, date) : undefined
   const currentSubmitRequest = detail ? { id: detail.request.id, version: detail.request.version, title: detail.request.title, dueDate: detail.request.dueDate } : undefined
   const submitReviewCurrent = Boolean(submitReview && same(submitReview.command, currentSubmitCommand()) &&
     same(submitReview.input, session.answer?.input) && same(submitReview.request, currentSubmitRequest) &&
     submitReview.label === selectedUnit?.label)
   useEffect(() => {
-    if (!assistant || !savedAnswerReview || blocked || answerSubmitClosed || !submissionGuide?.canSubmit ||
+    if (!needsReview || !savedAnswerReview || blocked || answerSubmitClosed || !submissionGuide?.canSubmit ||
         !canShowAnswer || !currentSubmitRequest || !session.answer || !selectedUnit) return
     const command = currentSubmitCommand()
     const saved = savedAnswerReview
@@ -150,7 +174,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
     // 접수 판을 다시 읽은 뒤 검토 카드만 보여 준다. 제출은 마지막 버튼을 눌렀을 때만 실행한다.
     reviewedSave.current = key
     setSubmitReview({ command, input: structuredClone(session.answer.input), label: selectedUnit.label, request: currentSubmitRequest })
-  }, [assistant, savedAnswerReview, blocked, answerSubmitClosed, submissionGuide?.canSubmit,
+  }, [needsReview, savedAnswerReview, blocked, answerSubmitClosed, submissionGuide?.canSubmit,
     canShowAnswer, currentSubmitRequest, session.answer, selectedUnit])
   function filesView(
     files: FileReference[],
@@ -255,7 +279,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
   const publishCurrent = Boolean(publishReview && detail && same(publishReview, detail.request))
   return (
     <section ref={panelRef} className="collection-server collection-coherent" aria-label="서버 문서 수합">
-      <style>{styles + composerStyles + coherentStyles}</style>
+      <style>{styles + composerStyles + coherentStyles + formStyles}</style>
       <header className="cs-heading ws-page-intro">
         <div>
           <h2>{assistant ? '수합 작업' : '문서 수합'}</h2>
@@ -269,7 +293,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
             >
               새로 확인
             </button>
-            {!hasWork && <button
+            {!hasWork && !personalQuick && <button
               type="button"
               className="cs-primary"
               data-cs-focus="create-button"
@@ -452,6 +476,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     />
                   ) : session.answer ? (
                     <AnswerInputComparison
+                      displayText={quick ? text => readableAnswer(comparison.detail.request, text, selectedUnit?.label ?? '') : undefined}
                       base={
                         session.answer.confirmedInput ?? {
                           text: session.answer.original?.text ?? '',
@@ -628,7 +653,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               onSubmit={saveEditor}
             >
               <div className="cs-composer-heading cs-active-heading wh-compose-heading">
-                {/* 진입 시 제목에 초점을 둔 뒤 Tab으로 곧바로 첫 입력칸을 연다. */}
+                {/* 첫 입력은 양식 선택이다. 파일 없이 질문만 만들 수도 있다. */}
                 {parkAction}
                 <h3 tabIndex={-1} data-cs-focus="editor">
                   {session.editor!.original ? '수합 초안 수정' : '새 수합 초안'}
@@ -637,93 +662,22 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               </div>
               <fieldset disabled={inputBlocked}>
                 <legend className="cs-sr-only">수합 내용</legend>
-                <section className="cs-compose-section cs-compose-basics">
-                  <h4>수합 내용</h4>
-                  <div className="cs-basics">
-                    <label>
-                      수합 제목
-                      <input
-                        placeholder="예: 1학기 학급 운영계획"
-                        required
-                        value={session.editor!.input.title}
-                        onChange={(event) =>
-                          setSession({
-                            ...session,
-                            editor: {
-                              ...session.editor!,
-                              input: { ...session.editor!.input, title: event.target.value },
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                    <label>
-                      제출 기한
-                      <input
-                        type="date"
-                        required
-                        value={session.editor!.input.dueDate}
-                        onChange={(event) =>
-                          setSession({
-                            ...session,
-                            editor: {
-                              ...session.editor!,
-                              input: { ...session.editor!.input, dueDate: event.target.value },
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                  </div>
-                  <label>
-                    안내 내용
-                    <textarea
-                      aria-label="안내 내용"
-                      rows={2}
-                      placeholder="작성 방법이나 꼭 알려야 할 내용을 적어 주세요."
-                      value={session.editor!.input.instructions}
-                      onChange={(event) =>
-                        setSession({
-                          ...session,
-                          editor: {
-                            ...session.editor!,
-                            input: { ...session.editor!.input, instructions: event.target.value },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                </section>
-                <div className="cs-compose-columns">
-                  <CollectionTargetPicker
-                    validation={unitValidation}
-                    units={session.editor!.input.units}
-                    members={allowedMembers}
-                    reviewerMemberId={session.editor!.input.reviewerMemberId}
-                    disabled={inputBlocked}
-                    onChange={(units) =>
-                      setSession({
-                        ...session,
-                        editor: {
-                          ...session.editor!,
-                          input: { ...session.editor!.input, units },
-                        },
-                      })
-                    }
-                  />
+                <div className="qf-start">
                   <section className="cs-compose-section">
                     <h4>
                       나눠 줄 양식 <small>선택</small>
                     </h4>
                     <p className="cs-muted cs-template-note">
-                      {session.editor!.staged !== undefined
-                        ? '초안 저장 시 파일을 검사합니다.'
+                      {quickEdit ? '교사는 파일을 다시 올릴 필요가 없습니다.' : session.editor!.staged !== undefined
+                        ? '한 파일을 선택하면 작성할 항목을 먼저 찾습니다. 초안 저장 시 파일을 검사합니다.'
                         : '양식을 선택하고 검사 완료 후 초안 변경을 저장하세요.'}
                     </p>
-                    {session.editor!.staged !== undefined ? (
+                    {quickEdit ? <p>{session.editor!.staged?.map(item=>item.file.name).join(', ')}</p> : session.editor!.staged !== undefined ? (
                       <>
-                        <label className="cs-file-picker cs-template-picker">
-                          <span className="cs-template-prompt">양식 파일 선택</span>
+                        <label className="cs-file-picker cs-template-picker"
+                          onDragOver={event=>event.preventDefault()}
+                          onDrop={event=>{event.preventDefault();if(!inputBlocked)selectTemplates(Array.from(event.dataTransfer.files))}}>
+                          <span className="cs-template-prompt">양식 파일 선택 <small>또는 여기에 끌어 놓기</small></span>
                           <input
                             className="cs-sr-only"
                             type="file"
@@ -795,7 +749,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                             version: session.editor!.original.version,
                           }
                         : undefined,
-                      (id) =>
+                      quickEdit ? undefined : (id) =>
                         setSession({
                           ...session,
                           editor: {
@@ -815,7 +769,86 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                         [],
                     )}
                   </section>
+                  <FormSetup onSource={setRowSource} editor={session.editor!} disabled={blocked} server={server} memberId={member.id} ai={model.ai}
+                  change={input=>setSession({...session,editor:{...session.editor!,input}})}/>
                 </div>
+                <div className="cs-compose-columns">
+                  <section className="cs-compose-section cs-compose-basics">
+                  <h4>수합 내용</h4>
+                  <div className="cs-basics">
+                    <label>
+                      수합 제목
+                      <input
+                        placeholder="예: 1학기 학급 운영계획"
+                        required
+                        value={session.editor!.input.title}
+                        onChange={(event) =>
+                          setSession({
+                            ...session,
+                            editor: {
+                              ...session.editor!,
+                              input: { ...session.editor!.input, title: event.target.value },
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      제출 기한
+                      <input
+                        type="date"
+                        required
+                        value={session.editor!.input.dueDate}
+                        onChange={(event) =>
+                          setSession({
+                            ...session,
+                            editor: {
+                              ...session.editor!,
+                              input: { ...session.editor!.input, dueDate: event.target.value },
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    안내 내용
+                    <textarea
+                      aria-label="안내 내용"
+                      rows={2}
+                      placeholder="작성 방법이나 꼭 알려야 할 내용을 적어 주세요."
+                      value={instructionsOf(session.editor!.input)}
+                      onChange={(event) =>
+                        setSession({
+                          ...session,
+                          editor: {
+                            ...session.editor!,
+                            input: editingPlan ? withPlan(session.editor!.input,editingPlan,event.target.value) : { ...session.editor!.input, instructions: event.target.value },
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </section>
+                  <CollectionTargetPicker
+                    validation={unitValidation}
+                    units={session.editor!.input.units}
+                    members={allowedMembers}
+                    reviewerMemberId={session.editor!.input.reviewerMemberId}
+                    disabled={inputBlocked}
+                    onChange={(units) =>
+                      setSession({
+                        ...session,
+                        editor: {
+                          ...session.editor!,
+                          input: remapUnits(session.editor!.input,units,rowSource),
+                        },
+                      })
+                    }
+                  />
+                </div>
+                {quickEdit&&<FormRows input={session.editor!.input} source={rowSource}
+                  change={input=>setSession({...session,editor:{...session.editor!,input}})}/>}
                 <ComposerOptions
                   className="cs-optional"
                   initialOpen={session.editor!.input.reviewMode === 'required'}
@@ -867,7 +900,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     </select>
                   </label>
                 </ComposerOptions>
-                <ComposerOptions
+                {!quickEdit&&<ComposerOptions
                   className="cs-optional"
                   initialOpen={Boolean(
                     session.editor!.input.textLabel || session.editor!.input.numberLabel,
@@ -955,11 +988,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     />
                     숫자 응답 필수 · 0도 유효한 응답
                   </label>
-                </ComposerOptions>
+                </ComposerOptions>}
               </fieldset>
               <footer className="cs-compose-footer wh-compose-footer">
                 <p role="status">
-                  {session.editor!.saving
+                  {issue && readPlan(session.editor!.input)?.format==='xlsx' && !session.editor!.saving ? issue : session.editor!.saving
                     ? session.upload
                       ? '양식을 확인 중입니다. 완료된 파일만 초안에 연결합니다.'
                       : '초안과 양식을 저장 중입니다…'
@@ -971,7 +1004,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   <button
                     type="submit"
                     className="cs-primary"
-                    disabled={blocked || !unitValidation?.valid}
+                    disabled={blocked || !unitValidation?.valid || Boolean(issue)}
                   >
                     {session.editor!.original ? '수합 초안 변경 저장' : '수합 초안 저장'}
                   </button>
@@ -995,7 +1028,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
             </p>
           )}
           {detail && !session.editor && (
-            <section className="cs-card" aria-label="수합 상세">
+            <section className="cs-card" aria-label="수합 상세" hidden={Boolean(canShowAnswer && quick)}>
               {!publishCurrent && <div className="cs-heading">
                 <div>
                   <h3 tabIndex={-1} data-cs-focus="detail">
@@ -1027,8 +1060,27 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   목록으로
                 </button>
               </div>}
-              {!publishCurrent && <p className="cs-instructions">{detail.request.instructions}</p>}
-              {incomingFile?.requestId === detail.request.id && (
+              {!publishCurrent && <p className="cs-instructions">{instructionsOf(detail.request)}</p>}
+              {myUnit && activePlan && mySummary && (
+                <section className="qf-callout" aria-label="내 답변">
+                  <strong>{myRow || myUnit.label} · {mySummary.reviewState==='changes_requested' ? '보완 요청' :
+                    mySummary.current ? (mySummary.reviewState==='pending' ? '검토 중' : '제출 완료') :
+                    '작성할 항목 '+activePlan.fields.filter(f=>f.kind!=='unit').length+'개'}</strong>
+                  {!mySummary.current && <p>파일을 첨부할 필요 없이 화면에서 답변만 작성하세요.</p>}
+                  {canWriteSubmission(myUnit.id) && (
+                    <button type="button" className="cs-primary" data-cs-focus="answer-button" data-cs-key={myUnit.id}
+                      disabled={locked || !readiness?.available} onClick={() => void openAnswer(myUnit.id)}>
+                      {mySummary.current?'내 답변 다시 작성':'내 답변 작성'}
+                    </button>
+                  )}
+                </section>
+              )}
+              {!publishCurrent && activePlan && detail.request.status==='draft'&&<div className="qf-callout">
+                <strong>화면에서 답변 받기 · {activePlan.fields.length}개 항목</strong>
+                <p>{activePlan.fields.map(f=>f.label).join(' · ')}</p>
+                {activePlan.format==='xlsx'&&<p>{detail.request.units.map((u,i)=>u.label+' → '+activePlan.rows[i]+'행 '+(activePlan.names?.[i]??'')).join(' / ')}</p>}
+              </div>}
+              {!quick && incomingFile?.requestId === detail.request.id && (
                 <p className="cs-notice" role="status">
                   문서함에서 만든 {incomingFile.fileName} 파일이 있습니다. 내 제출 파일 작성을 열고
                   첨부한 뒤 최종 제출을 확인하세요.
@@ -1060,14 +1112,20 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 />
                 </ConversationDetails>
               )}
-              {!publishCurrent && filesView(detail.request.fileCollection?.templates ?? [], {
+              {!publishCurrent && (!quick || detail.request.managerMemberId===member.id) && filesView(detail.request.fileCollection?.templates ?? [], {
                 kind: 'template',
                 requestId: detail.request.id,
                 version: detail.request.version,
               })}
               {detail.request.status === 'published' &&
                 detail.request.managerMemberId === member.id &&
-                detail.request.fileCollection && (
+                !session.answer && !publishCurrent && (
+                  <div className="qf-reuse"><button type="button" disabled={locked||!readiness?.available} onClick={()=>void model.reuseCollection()}>같은 양식으로 새 수합</button></div>
+                )}
+              {detail.request.status==='published' && detail.request.managerMemberId===member.id && quick &&
+                <FormResults key={detail.request.id} detail={detail} server={server} member={member} date={date}
+                  disabled={Boolean(busy||pending||dirty||restoring||!enabled||exportBusy)} onBusy={setExportBusy}/>}
+              {detail.request.status==='published' && detail.request.managerMemberId===member.id && !quick && detail.request.fileCollection && (
                   <ConversationDetails enabled={assistant} summary="담당자 전체 내려받기">
                   <CollectionServerExport
                     server={server}
@@ -1105,6 +1163,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       disabled={locked || !readiness?.available}
                       onClick={() => {
                         focusNext('publish-check')
+                        setVerified(undefined)
                         setPublishReview(structuredClone(detail.request))
                       }}
                       data-cs-focus="publish-button"
@@ -1118,7 +1177,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   {operationState?.phase === 'archived' ? '보관 중인' : '마감된'} 수합입니다. 새
                   제출과 정정 기간 설정은 접수를 재개한 뒤 가능합니다.
                   {!submissionArchived &&
-                    ' 다만 보완 요청을 받은 단위는 해당 보완 기한까지 파일을 저장하고, 그 요청을 선택해 다시 제출할 수 있습니다.'}
+                    (quick?' 보완 요청이 있다면 보완 기한까지 답변을 수정하고 다시 제출할 수 있습니다.':' 다만 보완 요청을 받은 단위는 해당 보완 기한까지 파일을 저장하고, 그 요청을 선택해 다시 제출할 수 있습니다.')}
                   {' '}기존 제출본은 내려받을 수 있습니다.
                 </p>
               )}
@@ -1126,13 +1185,15 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <section className="cs-publish-review" aria-label="수합 공개 전 확인">
                   <h3 data-cs-focus="publish-check" tabIndex={-1}>{publishReview.title}</h3>
                   <p>{publishReview.dueDate}까지 · 공개 전 확인 · {publishReview.version}판</p>
-                  {publishReview.instructions && <p className="cs-instructions">{publishReview.instructions}</p>}
+                  {instructionsOf(publishReview) && <p className="cs-instructions">{instructionsOf(publishReview)}</p>}
+                  {isQuick(publishReview)&&<FormProof request={publishReview} server={server} memberId={member.id} onReady={setVerified}/>}
                   <dl>
                     <dt>제출 {publishReview.units.length}부</dt>
                     <dd><ul>
                       {publishReview.units.map((unit, index) => {
                         const teacher = teacherName(unit.responsibleMemberId)
                         return <li key={index}>{unit.label}
+                          {activePlan?.format==='xlsx' && <span> · {activePlan.rows[index]}행 {activePlan.names?.[index]}</span>}
                           {(teacher !== unit.label || unit.contributorMemberIds.length > 0) &&
                             <span> · 책임 {teacher}</span>}
                           {unit.contributorMemberIds.length > 0 &&
@@ -1175,6 +1236,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                           restoring ||
                           readError ||
                           !readiness?.available ||
+                          (isQuick(publishReview)&&verified!==publishReview)||
                           !publishCurrent,
                       )}
                       onClick={() => {
@@ -1194,7 +1256,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               )}
               {detail.request.status === 'published' && (
                 <CollectionUnitWorkbench
-                  compact={assistant}
+                  compact={assistant || Boolean(myUnit)}
                   detail={detail}
                   memberId={member.id}
                   date={date}
@@ -1251,7 +1313,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                             unitId: unit.id,
                             submissionId: submission.id,
                           })}
-                        {participant && (
+                        {participant && myUnit?.id !== unit.id && (
                           <button
                             type="button"
                             data-cs-focus="answer-button"
@@ -1261,12 +1323,12 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                               void openAnswer(unit.id)
                             }}
                           >
-                            내 제출 파일 작성
+                            {quick?'내 답변 작성':'내 제출 파일 작성'}
                           </button>
                         )}
                         {supplements.length > 0 && (
                           <p className="cs-warning">
-                            보완 요청 {supplements.length}건이 있습니다. 제출 파일을 작성하고 응답할
+                            보완 요청 {supplements.length}건이 있습니다. {quick?'답변을':'제출 파일을'} 작성하고 응답할
                             보완 건을 선택해 주세요.
                           </p>
                         )}
@@ -1564,10 +1626,10 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               className="cs-card cs-answer wh-composer"
               data-cs-form="answer"
               noValidate
-              aria-label="제출 파일 작성"
+              aria-label={quick?'간편 답변 작성':'제출 파일 작성'}
               onSubmit={(event) => {
                 event.preventDefault()
-                if (!blocked && !answerClosed)
+                if (!blocked && !answerClosed && (!quick || (session.answer!.input.text.length<=limits.maxAnswer && !planError(detail!.request))))
                   void mutate({
                     kind: 'save_draft',
                     requestId: session.answer!.requestId,
@@ -1580,18 +1642,25 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               <header className="cs-active-heading wh-compose-heading">
                 {parkAction}
                 <h3 tabIndex={-1} data-cs-focus="answer">
-                  {selectedUnit!.label} · 제출 준비
+                  {quick?detail!.request.title:selectedUnit!.label+' · 제출 준비'}
                 </h3>
               </header>
-              {submissionGuide && <CollectionSubmissionGuide guidance={submissionGuide} />}
+              {!quick&&submissionGuide && <CollectionSubmissionGuide guidance={submissionGuide} />}
               {answerClosed && (
                 <p role="status" className="cs-warning">
                   지금은 새 저장·제출을 할 수 없습니다. 작성한 입력은 유지됩니다. 접수 상태와
                   보완 요청 기한을 확인해 주세요.
                 </p>
               )}
-              <fieldset className="wh-compose-body" disabled={inputBlocked}>
-                <legend className="cs-sr-only">제출 파일</legend>
+              {quick&&!(submitReview&&submitReviewCurrent)&&<div className="qf-context">
+                <strong>{rowName||selectedUnit!.label} · {detail!.request.dueDate}까지</strong>
+                {instructionsOf(detail!.request)&&<p className="qf-preserve">{instructionsOf(detail!.request)}</p>}
+              </div>}
+              <fieldset className="wh-compose-body" hidden={Boolean(quick&&submitReview&&submitReviewCurrent)} disabled={inputBlocked}>
+                <legend className="cs-sr-only">{quick?'답변 작성':'제출 파일'}</legend>
+                {quick ? activePlan&&!planError(detail!.request)&&<FormAnswers plan={activePlan} unit={selectedUnit!.label}
+                  value={session.answer!.input.text} ai={model.ai} memberId={member.id} disabled={inputBlocked||answerClosed}
+                  change={text=>{setSubmitReview(undefined);setSession({...session,answer:{...session.answer!,input:{...session.answer!.input,text}}})}}/> : <>
                 {picker(
                   '제출 파일 선택',
                   {
@@ -1671,6 +1740,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     />
                   </label>
                 )}
+                </>}
+                {quick&&answerProblem&&<p className="cs-warning" role="status">{answerProblem}</p>}
+                {quick&&!answerProblem&&submissionGuide?.savedCurrent&&!submissionGuide.canSubmit&&<p className="cs-warning">{submissionGuide.message}</p>}
                 {hadSubmission && (
                   <label>
                     재제출 사유
@@ -1721,14 +1793,15 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   </label>
                 )}
               </fieldset>
-              <footer className="wh-compose-footer">
+              <footer className="wh-compose-footer" hidden={Boolean(quick&&submitReview&&submitReviewCurrent)}>
                 <div className="cs-actions">
                   <button
+                    hidden={Boolean(quick&&submissionGuide?.savedCurrent&&submissionGuide.canSubmit)}
                     type="submit"
                     className={submissionGuide?.canSubmit ? undefined : 'cs-primary'}
-                    disabled={blocked || answerClosed}
+                    disabled={blocked || answerClosed || (quick && (session.answer!.input.text.length>limits.maxAnswer || Boolean(planError(detail!.request)) || Boolean(submissionGuide?.savedCurrent)))}
                   >
-                    제출 초안 저장
+                    {quick ? (answerProblem||selectedUnit!.responsibleMemberId!==member.id?'답변 임시 저장':'저장하고 제출 내용 확인'):'제출 초안 저장'}
                   </button>
                   <button
                     type="button"
@@ -1740,7 +1813,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   >
                     작성 닫기
                   </button>
-                  {session.answer!.original && selectedUnit!.responsibleMemberId === member.id && (!assistant || !submitReview) && (
+                  {session.answer!.original && selectedUnit!.responsibleMemberId === member.id && (!needsReview || !submitReview) && (!quick||submissionGuide?.canSubmit) && (
                     <button
                       type="button"
                       className={submissionGuide?.canSubmit ? 'cs-primary' : undefined}
@@ -1748,35 +1821,35 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       onClick={() => {
                         const command = currentSubmitCommand()
                         if (!command) return
-                        if (assistant && currentSubmitRequest) setSubmitReview({ command, input: structuredClone(session.answer!.input), label: selectedUnit!.label, request: currentSubmitRequest })
+                        if (needsReview && currentSubmitRequest) setSubmitReview({ command, input: structuredClone(session.answer!.input), label: selectedUnit!.label, request: currentSubmitRequest })
                         else void mutate(command)
                       }}
                     >
-                      {assistant ? '최종 제출 내용 확인' : hadSubmission ? '저장한 파일 다시 제출' : '저장한 파일 최종 제출'}
+                      {needsReview ? '최종 제출 내용 확인' : hadSubmission ? '저장한 파일 다시 제출' : '저장한 파일 최종 제출'}
                     </button>
                   )}
                 </div>
               </footer>
-              {assistant && submitReview && (
-                <section className="cs-conversation-submit-review" aria-label="대화 수합 최종 제출 확인">
+              {needsReview && submitReview && (
+                <section className="cs-conversation-submit-review" aria-label={quick?'답변 최종 제출 확인':'대화 수합 최종 제출 확인'}>
                   <h4>{hadSubmission ? '보완·재제출 내용을 확인하세요' : '이 내용으로 최종 제출할까요?'}</h4>
                   <dl>
                     <dt>수합</dt><dd>{submitReview.request.title}</dd>
-                    <dt>제출 단위</dt><dd>{submitReview.label}</dd>
+                    <dt>제출 단위</dt><dd>{rowName||submitReview.label}</dd>
                     <dt>제출 기한</dt><dd>{submitReview.request.dueDate}</dd>
-                    <dt>파일</dt><dd>{session.answer!.original?.files?.map(file => file.name).join('\n') || '첨부 없음'}</dd>
-                    {session.answer!.input.text && <><dt>글 응답</dt><dd>{session.answer!.input.text}</dd></>}
+                    {!quick&&<><dt>파일</dt><dd>{session.answer!.original?.files?.map(file => file.name).join('\n') || '첨부 없음'}</dd></>}
+                    {session.answer!.input.text && <><dt>{quick?'답변':'글 응답'}</dt><dd className="qf-preserve">{readableAnswer(detail!.request,session.answer!.input.text,selectedUnit!.label)}</dd></>}
                     {session.answer!.input.number !== null && <><dt>숫자 응답</dt><dd>{session.answer!.input.number}</dd></>}
                     {submitReview.command.reason && <><dt>사유</dt><dd>{submitReview.command.reason}</dd></>}
                   </dl>
-                  <details className="cs-record-info"><summary>저장 정보</summary><p>저장한 판 · {submitReview.command.expectedDraftVersion}판</p></details>
+                  {!quick&&<details className="cs-record-info"><summary>저장 정보</summary><p>저장한 판 · {submitReview.command.expectedDraftVersion}판</p></details>}
                   {!submitReviewCurrent && <p role="alert">입력이나 저장한 판이 달라졌습니다. 확인을 닫고 현재 내용을 다시 확인해 주세요.</p>}
                   <div className="cs-actions">
-                    <button type="button" disabled={Boolean(busy || pending)} onClick={() => setSubmitReview(undefined)}>제출 확인 닫기</button>
+                    <button type="button" disabled={Boolean(busy || pending)} onClick={() => setSubmitReview(undefined)}>{quick?'답변 수정':'제출 확인 닫기'}</button>
                     <button type="button" className="cs-primary"
                       disabled={blocked || answerSubmitClosed || !submissionGuide?.canSubmit || !submitReviewCurrent}
                       onClick={() => { if (!submitReviewCurrent || !submissionGuide?.canSubmit) return; void mutate(submitReview.command) }}>
-                      {hadSubmission ? '확인한 파일 다시 제출' : '확인한 파일 최종 제출'}
+                      {quick?'확인한 답변 최종 제출':hadSubmission ? '확인한 파일 다시 제출' : '확인한 파일 최종 제출'}
                     </button>
                   </div>
                 </section>

@@ -1,3 +1,4 @@
+import { instructionsOf, isQuick, kinds, readPlan } from './quick-form'
 import { useId, useState, type ReactNode } from 'react'
 import type { Membership } from '../contracts'
 import type { FileReference } from '../files/contracts'
@@ -11,7 +12,7 @@ export interface CollectionInputComparisonProps {
   base: CollectionInput; latest: CollectionInput; mine: CollectionInput; members: Membership[]; disabled?: boolean; onResolve: (input: CollectionInput) => void
 }
 export interface AnswerInputComparisonProps {
-  base: AnswerInput; latest: AnswerInput; mine: AnswerInput; labels?: { text?: string; number?: string }; disabled?: boolean; onResolve: (input: AnswerInput) => void
+  displayText?: (value: string) => string; base: AnswerInput; latest: AnswerInput; mine: AnswerInput; labels?: { text?: string; number?: string }; disabled?: boolean; onResolve: (input: AnswerInput) => void
 }
 const reasons: Record<ComparisonState, string> = {
   unchanged: '양쪽 모두 바꾸지 않은 항목입니다. 현재 서버 내용을 유지합니다.',
@@ -76,13 +77,30 @@ export function CollectionInputComparison({ base, latest, mine, members, disable
   if (![base, latest, mine].every(isCollectionComparisonInput)) return <InvalidComparison />
   const options = collectionUnitMemberOptions(members)
   const memberName = (memberId: string) => memberId ? options.find(member => member.id === memberId)?.label ?? '현재 명부에 없는 교사 · ' + memberId : '선택 안 함'
+  if ([base, latest, mine].some(isQuick)) {
+    // 양식, 질문과 담당 행은 한 세트다. 서로 다른 판에서 섞으면 엉뚱한 칸을 채울 수 있다.
+    return <div className="csc-comparison"><style>{styles}</style>
+      <p>양식과 답변 위치가 섞이지 않도록 한쪽을 선택해 편집을 계속하세요. 아직 저장하지 않습니다.</p>
+      <div className="csc-values">{[latest, mine].map((input, i) => {
+        const p = readPlan(input)
+        const title = i ? '내 입력' : '현재 서버 내용'
+        return <div key={title}><h4>{title}</h4><strong>{input.title} · {input.dueDate}</strong>
+          {textValue(instructionsOf(input))}
+          <p>{input.reviewMode==='required' ? '검토 교사 · '+memberName(input.reviewerMemberId) : '검토 없이 제출 완료'}</p>
+          <FileValues files={input.fileCollection?.templates??[]}/>
+          {p ? <ol>{p.fields.map(f=><li key={f.id}>{f.label} · {kinds[f.kind]} · {f.required?'필수':'선택'} {f.choices?.join(', ')}</li>)}</ol> : <p>{isQuick(input)?'설정 확인 필요':'파일 제출'}</p>}
+          <UnitValues units={input.units.map((u,index)=>({...u,label:u.label+(p?.rows[index]?' · '+p.rows[index]+'행':'')}))} memberName={memberName}/>
+          <button type="button" disabled={disabled} onClick={()=>onResolve(input)}>{title} 사용</button>
+        </div>
+      })}</div></div>
+  }
   // 비교할 값이 바뀌면 이전 원본에 대한 선택을 이어 쓰지 않는다.
   return <Comparison key={JSON.stringify([base, latest, mine])} fields={compareCollectionInputs(base, latest, mine)} disabled={disabled} onResolve={onResolve}
     resolve={choices => resolveCollectionInputs(base, latest, mine, choices)} renderValue={(key, value) => collectionValue(key, value, memberName)} />
 }
-export function AnswerInputComparison({ base, latest, mine, labels, disabled, onResolve }: AnswerInputComparisonProps) {
+export function AnswerInputComparison({ base, latest, mine, labels, disabled, onResolve, displayText }: AnswerInputComparisonProps) {
   if (![base, latest, mine].every(isAnswerComparisonInput)) return <InvalidComparison />
   const fields = compareAnswerInputs(base, latest, mine).map(field => ({ ...field, label: field.key === 'text' ? labels?.text || field.label : field.key === 'number' ? labels?.number || field.label : field.label }))
   return <Comparison key={JSON.stringify([base, latest, mine])} fields={fields} disabled={disabled} onResolve={onResolve}
-    resolve={choices => resolveAnswerInputs(base, latest, mine, choices)} renderValue={(key, value) => key === 'files' ? <FileValues files={(value as FileReference[] | undefined) ?? []} /> : key === 'number' ? <p>{value === null ? '미입력' : String(value)}</p> : textValue(value as string)} />
+    resolve={choices => resolveAnswerInputs(base, latest, mine, choices)} renderValue={(key, value) => key === 'files' ? <FileValues files={(value as FileReference[] | undefined) ?? []} /> : key === 'number' ? <p>{value === null ? '미입력' : String(value)}</p> : textValue(displayText ? displayText(value as string) : value as string)} />
 }

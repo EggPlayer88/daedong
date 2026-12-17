@@ -1,3 +1,4 @@
+import { instructionsOf } from '../collections/quick-form'
 import type { CalendarAdapter } from '../calendar/contracts'
 import type { CollectionServer } from '../collections/contracts'
 import type { SupabaseConnection } from '../connection/supabase-connection'
@@ -97,7 +98,7 @@ export function createModuleSearchSources(member: Membership, date: string, read
       const server = await readers.collections(); check()
       const value = page(await server.list(member.id, previous?.[0] ?? undefined), previous?.[0]); check()
       return { scanned: value.items.length, parts: [value.nextCursor], items: value.items.map(request => ({
-        kind: 'collection', id: request.id, title: request.title, description: request.instructions, date: request.dueDate,
+        kind: 'collection', id: request.id, title: request.title, description: instructionsOf(request), date: request.dueDate,
         meta: `${request.dueDate}까지 · ${request.status === 'draft' ? '요청 초안' : '공개된 수합'} · ${request.managerMemberId === member.id ? '내가 만든 수합' : '참여하는 수합'}`,
       })) }
     }),

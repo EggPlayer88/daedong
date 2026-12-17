@@ -1,0 +1,220 @@
+/* 수합 안에서 제안, 질문, 결과가 같은 여백과 조작 방식을 사용한다. */
+.collection-coherent :is(.qf-panel, .qf-callout, .qf-answers, .qf-stack, .qf-ai) {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.collection-coherent .qf-panel,
+.collection-coherent .qf-callout {
+  margin-block: 12px;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--ui-line, #d9e2f0);
+  background: var(--ui-surface, #fff);
+  border-radius: 14px;
+}
+.collection-coherent .qf-callout {
+  background: var(--ui-accent-soft, #edf4ff);
+  color: var(--ui-text, #233550);
+}
+.collection-coherent :is(.qf-callout, .qf-panel) :is(p, h4) {
+  margin: 0;
+  line-height: 1.6;
+}
+.collection-coherent :is(.qf-inline, .qf-reuse) {
+  display: flex;
+  gap: 8px 12px;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+.collection-coherent .qf-inline > span,
+.collection-coherent :is(.qf-answers, .qf-panel) small {
+  font-size: 0.875rem;
+  color: var(--ui-muted, #546379);
+}
+.collection-coherent .qf-question {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 10px;
+  align-items: end;
+  padding-block: 6px;
+}
+.collection-coherent .qf-question > label:first-child {
+  flex: 1 1 220px;
+}
+.collection-coherent .qf-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+}
+.collection-coherent .qf-question select {
+  flex: 1 1 130px;
+  max-width: 210px;
+}
+.collection-coherent .qf-question label.qf-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+  gap: 6px;
+}
+.collection-coherent .qf-question .qf-check input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+}
+.collection-coherent .qf-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+}
+.collection-coherent .qf-wide {
+  grid-column: 1/-1;
+  flex: 1 0 100%;
+}
+.collection-coherent .qf-answers {
+  padding: 12px 0;
+}
+.collection-coherent .qf-answers label {
+  display: grid;
+  gap: 6px;
+}
+.collection-coherent .qf-answers label > span {
+  font-weight: 600;
+}
+.collection-coherent .qf-answers label small {
+  font-weight: 400;
+  margin-inline-start: 4px;
+}
+.collection-coherent :is(.qf-panel, .qf-answers) :is(input:not([type='checkbox']), select, textarea) {
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
+  width: 100%;
+  font-size: 1rem;
+}
+.collection-coherent .qf-ai {
+  justify-items: start;
+  margin-top: 5px;
+}
+.collection-coherent .qf-ai button {
+  color: var(--ui-accent, #2259cf);
+}
+.collection-coherent .qf-ai .cs-primary {
+  color: var(--ui-accent-text, #fff);
+}
+.collection-coherent .qf-ai .qf-callout {
+  margin: 0;
+  width: 100%;
+  justify-items: start;
+}
+.collection-coherent .qf-table {
+  overflow: auto;
+  max-width: 100%;
+}
+.collection-coherent .qf-table table {
+  min-width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.collection-coherent .qf-table :is(th, td) {
+  text-align: start;
+  min-width: 6em;
+  max-width: 28em;
+  padding: 10px;
+  border-bottom: 1px solid var(--ui-line, #dde5f1);
+  white-space: pre-wrap;
+}
+.collection-coherent .qf-table thead {
+  background: var(--ui-surface-muted, #f4f6fa);
+}
+.collection-coherent .qf-preserve {
+  white-space: pre-wrap;
+}
+.collection-coherent .qf-reuse {
+  justify-content: end;
+  margin: 10px 0;
+}
+.collection-coherent .qf-panel details > summary {
+  cursor: pointer;
+  color: var(--ui-accent, #245ec8);
+}
+@media (max-width: 620px) {
+  .collection-coherent .qf-question > label:first-child {
+    flex-basis: 100%;
+  }
+  .collection-coherent .qf-question select {
+    max-width: 100%;
+  }
+  .collection-coherent .qf-panel .cs-actions button {
+    flex: 1 1 100%;
+  }
+}
+.collection-coherent [hidden] {
+  display: none !important;
+}
+.collection-coherent .qf-context {
+  padding: 16px 24px 0;
+  color: var(--ui-muted, #546379);
+}
+.collection-coherent .qf-context p {
+  margin: 6px 0 0;
+}
+.collection-coherent .qf-start > .cs-compose-section {
+  border: 0;
+  padding-bottom: 6px;
+}
+.collection-coherent .qf-start > .qf-inline {
+  font-size: 0.9rem;
+  padding-block: 6px;
+}
+.collection-coherent .qf-start > .qf-inline button {
+  color: var(--ui-accent, #245ec8);
+}
+.collection-coherent .qf-start {
+  border-bottom: 1px solid var(--ui-line, #dae4f2);
+}
+.collection-coherent .qf-start .cs-template-picker {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.collection-coherent .qf-start .cs-template-picker:hover {
+  border-color: var(--ui-accent, #245ec8);
+  background: var(--ui-accent-soft, #edf4ff);
+}
+.collection-coherent .qf-start .qf-panel {
+  margin: 0 0 12px;
+  background: var(--ui-surface-muted, #f6f9fd);
+}
+.collection-coherent .cs-compose-columns .cs-basics {
+  grid-template-columns: 1fr;
+}
+.collection-coherent .qf-inline button,
+.collection-coherent .qf-start button {
+  font-size: 0.88rem;
+}
+.collection-coherent .qf-question label {
+  min-width: 0;
+}
+.collection-coherent .qf-panel .qf-question select {
+  max-width: min(100%, 200px);
+}
+.collection-coherent .qf-panel .qf-question > input {
+  min-width: 0;
+}
+.collection-coherent .qf-callout small {
+  line-height: 1.5;
+}
+@media (max-width: 620px) {
+  .collection-coherent .qf-context {
+    padding: 14px 16px 0;
+  }
+}
