@@ -26,10 +26,22 @@ interface Props {
   server: CollectionServer
   memberId: string
   onSource: (source?: QuestionSource) => void
+  onFileCheck: (check?: { key: string; waiting: boolean }) => void
+  onQuestions: (input: CollectionInput) => void
   ai?: AssistantServer
   change: (input: CollectionInput) => void
 }
-export function FormSetup({ editor, disabled, server, memberId, ai, change, onSource }: Props) {
+export function FormSetup({
+  editor,
+  disabled,
+  server,
+  memberId,
+  ai,
+  change,
+  onSource,
+  onFileCheck,
+  onQuestions,
+}: Props) {
   const input = editor.input,
     quick = isQuick(input),
     plan = readPlan(input)
@@ -48,6 +60,18 @@ export function FormSetup({ editor, disabled, server, memberId, ai, change, onSo
   }, [source, onSource])
   const [requested, setRequested] = useState('')
   const [keepFile, setKeepFile] = useState('')
+  const [accepted, setAccepted] = useState('')
+  const [fillName, setFillName] = useState('')
+  const [selection, setSelection] = useState({ key: '', line: 0 })
+  const lines = source?.tableLines
+  const lineIndex = selection.key === key ? selection.line : 0
+  const line = lines?.[lineIndex]
+  const rawWarning = !!file && !!source?.headings && !quick && total === 1 && accepted !== key
+  const waiting = rawWarning || (!!file && !quick && total === 1 && analysis?.key !== key)
+  useEffect(() => {
+    onFileCheck({ key, waiting })
+    return () => onFileCheck(undefined)
+  }, [key, waiting, onFileCheck])
   useEffect(() => {
     if (!key || total !== 1 || editor.saving || (!file && requested !== key && !quick)) return
     let current = true
@@ -103,6 +127,54 @@ export function FormSetup({ editor, disabled, server, memberId, ai, change, onSo
   }
   const reason = planError(input, !!staged.length)
   if (!quick) {
+    if (rawWarning && source?.headings) {
+      const fields = source.headings
+      const names = fields.filter((f) => new RegExp(limits.nameHint).test(f.label))
+      return (
+        <section className="qf-callout" aria-label="기존 내용 확인">
+          <strong>이미 작성된 칸이 있습니다</strong>
+          <p>항목만 가져오면 명단과 이전 답변을 올리지 않습니다. 새 답변은 별도 엑셀로 받습니다.</p>
+          <p className="qf-preview">{fields.map((f) => f.label).join(' · ')}</p>
+          {!input.textLabel && !input.numberLabel && names.length === 1 && (
+            <label className="qf-name">
+              <input
+                type="checkbox"
+                checked={fillName === key}
+                onChange={(event) => setFillName(event.target.checked ? key : '')}
+              />
+              {names[0].label}은 제출 단위 이름으로 자동 입력
+            </label>
+          )}
+          {!input.textLabel && !input.numberLabel && (
+            <button
+              type="button"
+              className="cs-primary"
+              onClick={() => {
+                onQuestions(
+                  withPlan(input, {
+                    format: 'form',
+                    hash: '',
+                    fields: fields.map((f) =>
+                      fillName === key && f === names[0] ? { ...f, kind: 'unit' } : f,
+                    ),
+                    rows: [],
+                  }),
+                )
+              }}
+            >
+              항목만 가져와 새로 받기
+            </button>
+          )}
+          <details>
+            <summary>기존 내용이 있는 원본 사용</summary>
+            <p>제출 대상이 원본 전체를 내려받을 수 있습니다. 공유해도 되는 내용인지 확인하세요.</p>
+            <button type="button" onClick={() => setAccepted(key)}>
+              공유할 내용 확인 후 원본 사용
+            </button>
+          </details>
+        </section>
+      )
+    }
     if (input.textLabel || input.numberLabel || total > 1)
       return (
         <p className="cs-muted">
@@ -135,10 +207,100 @@ export function FormSetup({ editor, disabled, server, memberId, ai, change, onSo
       )
     if (!source)
       return (
-        <p className="cs-muted" role="status">
-          {analysis?.key === key ? analysis.message : '입력칸을 찾고 있습니다…'}
-        </p>
+        <div className="qf-callout" role="status">
+          {analysis?.key === key ? (
+            <>
+              <strong>작성한 파일로 받기</strong>
+              <p>{analysis.message}</p>
+              <small>교사는 원본을 내려받아 작성하고 파일을 첨부합니다.</small>
+            </>
+          ) : (
+            '입력칸을 찾고 있습니다…'
+          )}
+        </div>
       )
+    if (lines && line) {
+      const tables = [...new Set(lines.map((l) => l.table))]
+      const selected = selection.key === key || tables.length === 1
+      return (
+        <section className="qf-callout" aria-label="한글 표 선택">
+          <strong>여러 항목이 있는 한글 문서입니다</strong>
+          <p>전체 문서를 작성해야 하면 파일로 받으세요. 한 줄만 필요하면 아래에서 위치를 선택하세요.</p>
+          <button type="button" onClick={() => setKeepFile(key)}>
+            작성한 파일로 받기
+          </button>
+          <div className="qf-location">
+            <label>
+              작성할 표
+              <select
+                aria-label="작성할 표"
+                value={selected ? line.table : ''}
+                onChange={(e) =>
+                  setSelection({ key, line: lines.findIndex((l) => l.table === Number(e.target.value)) })
+                }
+              >
+                {!selected && (
+                  <option value="" disabled>
+                    입력할 표를 선택하세요
+                  </option>
+                )}
+                {tables.map((t) => {
+                  const head = lines.find((l) => l.table === t)!
+                  return (
+                    <option key={t} value={t}>
+                      {t}번째 표 ·{' '}
+                      {head.title ||
+                        head.fields
+                          .slice(0, 2)
+                          .map((f) => f.label)
+                          .join(' / ')}
+                    </option>
+                  )
+                })}
+              </select>
+            </label>
+            <label>
+              채울 행
+              <select
+                aria-label="채울 행"
+                disabled={!selected}
+                value={selected ? lineIndex : ''}
+                onChange={(e) => setSelection({ key, line: Number(e.target.value) })}
+              >
+                {!selected && <option value="">—</option>}
+                {lines.map(
+                  (l, i) =>
+                    l.table === line.table && (
+                      <option key={i} value={i}>
+                        {l.row}행
+                      </option>
+                    ),
+                )}
+              </select>
+            </label>
+          </div>
+          {selected && (
+            <>
+              <p>
+                {line.title && <strong>{line.title} · </strong>}
+                {line.row}행
+              </p>
+              <p>{line.fields.map((f) => f.label).join(' · ')}</p>
+            </>
+          )}
+          <button
+            type="button"
+            className="cs-primary"
+            disabled={!selected}
+            onClick={() => start({ ...source, fields: line.fields })}
+          >
+            이 행만 간편 작성으로 받기
+          </button>
+        </section>
+      )
+    }
+    if (!source.fields.length)
+      return <p className="cs-muted">공통으로 비어 있는 열이 없습니다. 작성한 파일로 받습니다.</p>
     return (
       <div className="qf-callout" role="status">
         <strong>{source.fields.length}개 항목을 화면에서 받을 수 있어요</strong>
@@ -175,7 +337,11 @@ export function FormSetup({ editor, disabled, server, memberId, ai, change, onSo
         </button>
       </p>
     )
-  const remaining = source?.fields.filter((f) => !plan.fields.some((a) => a.id === f.id)) ?? []
+  const chosen =
+    lines?.find((l) => plan.fields.length && plan.fields.every((f) => l.fields.some((c) => c.id === f.id))) ??
+    line
+  const candidates = chosen?.fields ?? source?.fields
+  const remaining = candidates?.filter((f) => !plan.fields.some((a) => a.id === f.id)) ?? []
   const ask = plan.fields.filter((f) => !['unit', 'choice'].includes(f.kind))
   return (
     <section className="qf-panel" aria-label="간편 작성 설정">
@@ -195,10 +361,27 @@ export function FormSetup({ editor, disabled, server, memberId, ai, change, onSo
       </div>
       <p className="cs-muted">
         {manual
-          ? '선생님은 화면에서 답변만 작성합니다.'
+          ? '원본은 보내지 않습니다. 답변은 새 엑셀 또는 CSV로 받습니다.'
           : (source?.note ??
             (analysis?.key === key ? analysis.message : '원본의 입력 위치를 확인하고 있습니다.'))}
       </p>
+      {chosen && (
+        <div className="qf-inline">
+          <strong>
+            {chosen.title && chosen.title + ' · '}
+            {chosen.table}번째 표 · {chosen.row}행
+          </strong>
+          <button
+            type="button"
+            onClick={() => {
+              setKeepFile('')
+              update(null)
+            }}
+          >
+            다른 위치 선택
+          </button>
+        </div>
+      )}
       {plan.fields.map((f, i) => (
         <div className="qf-question" key={f.id}>
           <label>
@@ -206,12 +389,14 @@ export function FormSetup({ editor, disabled, server, memberId, ai, change, onSo
               {manual
                 ? '질문 ' + (i + 1)
                 : plan.format === 'xlsx'
-                  ? f.id + '열 · ' + (source?.fields.find((c) => c.id === f.id)?.label ?? '항목')
-                  : '원본 · ' +
-                    (source?.fields.find((c) => c.id === f.id)?.label ?? '빈 문단') +
-                    ' (' +
-                    (Number(f.id.split('_')[1]) + 1) +
-                    '번째 문단)'}
+                  ? f.id + '열 · ' + (candidates?.find((c) => c.id === f.id)?.label ?? '항목')
+                  : chosen
+                    ? '원본 · ' + candidates?.find((c) => c.id === f.id)?.label
+                    : '원본 · ' +
+                      (candidates?.find((c) => c.id === f.id)?.label ?? '빈 문단') +
+                      ' (' +
+                      (Number(f.id.split('_')[1]) + 1) +
+                      '번째 문단)'}
             </small>
             <input
               aria-label={'질문 ' + (i + 1)}
@@ -275,7 +460,7 @@ export function FormSetup({ editor, disabled, server, memberId, ai, change, onSo
           ＋ {f.label} 다시 포함
         </button>
       ))}
-      {ai && !manual && ask.length > 0 && !fieldError(ask) && (
+      {ai && ask.length > 0 && !fieldError(ask) && (
         <FormAssistant
           key={plan.hash}
           memberId={memberId}

@@ -19,8 +19,8 @@ export function FormAnswers({ plan, unit, value, change, ai, memberId, disabled,
     const next = values!.map((val, n) => (i === n ? v : val))
     change(JSON.stringify(next))
   }
-  const answered = plan.fields.filter((f, i) => f.required && values[i].trim()).length
-  const total = plan.fields.filter((f) => f.required).length
+  const answered = plan.fields.filter((f, i) => f.kind !== 'unit' && f.required && values[i].trim()).length
+  const total = plan.fields.filter((f) => f.kind !== 'unit' && f.required).length
   return (
     <div className="qf-answers">
       <div className="qf-inline">

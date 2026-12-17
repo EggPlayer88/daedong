@@ -22,7 +22,11 @@ export type Plan = {
   rows: number[]
   names?: string[]
 }
+export type TableLine = { title?: string; table: number; row: number; fields: Field[] }
 export type QuestionSource = {
+  tableLines?: TableLine[]
+  // 기존 응답이나 이름을 포함하지 않고 질문으로 전환할 수 있는 열 제목만 둔다.
+  headings?: Field[]
   fields: Field[]
   rows: { id: number; label: string }[]
   format: 'xlsx' | 'hwpx'

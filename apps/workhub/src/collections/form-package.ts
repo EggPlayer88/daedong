@@ -54,18 +54,28 @@ function position(ref: string) {
 function spreadsheet(parts: Package): Parsed {
   const book = read(parts, 'xl/workbook.xml'),
     sheets = all(book, 'sheet')
-  if (sheets.length !== 1 || !['', 'visible'].includes(attr(sheets[0], 'state')))
-    return fail('여러 시트나 숨긴 시트가 있는 양식입니다. 파일로 받거나 한 시트만 올려 주세요.')
-  const sheet = sheets[0],
-    rel = Array.from(sheet.attributes).find((a) => a.localName === 'id')?.value
-  const target = all(read(parts, 'xl/_rels/workbook.xml.rels'), 'Relationship').find(
-    (e) => attr(e, 'Id') === rel && attr(e, 'Type').endsWith('/worksheet'),
-  )
-  if (!target) return fail()
-  const path = attr(target, 'Target').replace(/^\/?xl\//, '')
-  if (!/^worksheets\/[\w-]+\.xml$/.test(path)) return fail()
-  const key = 'xl/' + path,
-    doc = read(parts, key),
+  if (!sheets.length || sheets.some((sheet) => !['', 'visible'].includes(attr(sheet, 'state'))))
+    return fail('숨긴 시트가 있는 양식입니다. 파일로 받거나 공개할 시트만 올려 주세요.')
+  const rels = all(read(parts, 'xl/_rels/workbook.xml.rels'), 'Relationship')
+  let selected: { sheet: Element; key: string; doc: XMLDocument } | undefined
+  const seen = new Set<string>()
+  for (const sheet of sheets) {
+    const rel = Array.from(sheet.attributes).find((a) => a.localName === 'id')?.value
+    const target = rels.find((e) => attr(e, 'Id') === rel && attr(e, 'Type').endsWith('/worksheet'))
+    if (!target || attr(target, 'TargetMode') === 'External') return fail()
+    const path = attr(target, 'Target').replace(/^\/?xl\//, '')
+    if (!/^worksheets\/[\w-]+\.xml$/.test(path) || seen.has(path)) return fail()
+    seen.add(path)
+    const key = 'xl/' + path,
+      doc = read(parts, key)
+    // 일부 엑셀 내보내기는 내용 없는 시트도 함께 만든다. 그 시트는 원본 그대로 둔다.
+    if (doc.documentElement.localName !== 'worksheet' || all(doc, 'sheetData').length !== 1) return fail()
+    if (!all(doc, 'c').length && !all(doc, 'row').length && !all(doc, 'mergeCell').length) continue
+    if (selected) return fail('내용이 있는 시트가 여러 개입니다. 파일로 받거나 필요한 시트만 올려 주세요.')
+    selected = { sheet, key, doc }
+  }
+  if (!selected) return fail()
+  const { sheet, key, doc } = selected,
     ns = doc.documentElement.namespaceURI
   if (
     doc.documentElement.localName !== 'worksheet' ||
@@ -136,25 +146,64 @@ function spreadsheet(parts: Package): Parsed {
   checkTitle(cells.map(value).filter(Boolean).join(' '))
   const identity = headings.find((h) => new RegExp(limits.identityHint).test(h.label))
   const targets: QuestionSource['rows'] = []
-  for (const r of rows.slice(rows.indexOf(header) + 1)) {
+  const body = rows.slice(rows.indexOf(header) + 1)
+  // 이름이 있는 명부 뒤의 서식용 빈 행은 대상이 아니다. 일반 빈 양식에는 첫 행부터 배정한다.
+  const hasRoster =
+    identity &&
+    body.some((r) => {
+      const c = byRef.get(identity.id + attr(r, 'r'))
+      return c && value(c) && !new RegExp(limits.stopHint).test(value(c))
+    })
+  let priorEntries = Boolean(identity && hasRoster && new RegExp(limits.nameHint).test(identity.label))
+  // 드롭다운의 참조 수식이나 명단은 읽지 않고 한 열에 공통으로 지정한 짧은 이항 선택지만 사용한다.
+  const choices = new Map<string, string[]>()
+  const validationCols = new Set<string>()
+  for (const validation of all(doc, 'dataValidation')) {
+    const range = /^([A-Z]{1,3})([1-9]\d*):([A-Z]{1,3})([1-9]\d*)$/.exec(attr(validation, 'sqref'))
+    if (!range || range[1] !== range[3] || attr(validation, 'type') !== 'list') continue
+    const id = range[1]
+    if (validationCols.has(id)) {
+      choices.delete(id)
+      continue
+    }
+    validationCols.add(id)
+    const formula = children(validation, 'formula1')[0]?.textContent?.trim() ?? ''
+    const values = limits.binaryOptions.find((pair) => formula === '"' + pair.join(',') + '"')
+    if (values && Number(range[2]) === Number(attr(header, 'r')) + 1 && Number(range[4]) >= Number(range[2]))
+      choices.set(id, values)
+  }
+  for (const r of body) {
     const n = Number(attr(r, 'r'))
     const data = children(r, 'c')
     if (data.some((c) => new RegExp(limits.stopHint).test(value(c)))) break
+    if (data.some((c) => position(attr(c, 'r')).name !== identity?.id && value(c))) priorEntries = true
     const labelCell = identity ? byRef.get(identity.id + n) : undefined
     const title = labelCell ? value(labelCell) : ''
     if (data.some((c) => all(c, 'f').some((f) => attr(f, 'ref')))) return fail()
     if (!data.length || (!title && data.some((c) => all(c, 'f').length) && !data.some((c) => value(c))))
       continue
-    if (headings.some((h) => writable(h.id, n))) targets.push({ id: n, label: title })
-    if (targets.length > limits.maxRows) return fail()
+    if (hasRoster && !title) continue
+    if (targets.length < limits.maxRows && headings.some((h) => writable(h.id, n)))
+      targets.push({ id: n, label: title })
   }
-  if (!targets.length) return fail('작성할 빈 행을 찾지 못했습니다. 양식에 빈 행을 남기거나 파일로 받으세요.')
+  const reusable =
+    priorEntries &&
+    headings.length <= guided.maxQuestions &&
+    headings.every((h) => h.label.length <= limits.labelLength)
+      ? headings.map((h) => {
+          const f = makeField(h.id, h.label),
+            options = choices.get(h.id)
+          return options ? { ...f, kind: 'choice' as const, choices: options } : f
+        })
+      : undefined
+  if (!targets.length && !reusable)
+    return fail('작성할 빈 행을 찾지 못했습니다. 양식에 빈 행을 남기거나 파일로 받으세요.')
   // 학급이나 부서 이름은 책임 교사 이름과 다를 수 있어 자동 입력은 담당자가 선택한다.
   const fields = headings
-    .filter((h) => targets.every((r) => writable(h.id, r.id)))
+    .filter((h) => targets.length > 0 && targets.every((r) => writable(h.id, r.id)))
     .map((h) => makeField(h.id, h.label))
   if (fields.length > guided.maxQuestions) return fail('질문으로 바꿀 열이 많습니다. 작성한 파일로 받으세요.')
-  if (!fields.some((f) => f.kind !== 'unit'))
+  if (!reusable && !fields.some((f) => f.kind !== 'unit'))
     return fail('기존 값이나 수식과 겹치지 않는 공통 빈 열이 없습니다.')
   const write: Writer = (output, fields, answers) => {
     const current = read(output, key),
@@ -207,6 +256,7 @@ function spreadsheet(parts: Package): Parsed {
   return {
     format: 'xlsx',
     fields,
+    headings: reusable,
     rows: targets,
     title: attr(sheet, 'name'),
     note: '제출 단위마다 한 행을 채웁니다. 기존 값과 수식은 그대로 둡니다.',
@@ -224,6 +274,8 @@ function documentForm(parts: Package): Parsed {
     .filter((n) => /^Contents\/section\d+\.xml$/.test(n))
     .sort()
   const fields: Field[] = []
+  const tableLines: NonNullable<QuestionSource['tableLines']> = []
+  let tableNumber = 0
   const simple = (p: Element) => {
     const run = children(p, 'run')
     if (
@@ -247,6 +299,68 @@ function documentForm(parts: Package): Parsed {
         .join(' '),
     )
     const paras = all(doc, 'p')
+    const indexes = new Map(paras.map((p, i) => [p, i]))
+    // 반복 표는 첫 행의 실제 열 이름을 사용한다. 병합과 중첩, 쓰인 칸은 선택하지 않는다.
+    for (const table of all(doc, 'tbl')) {
+      tableNumber++
+      const rows = children(table, 'tr')
+      // 같은 열 구성이 반복될 때 바로 앞 표에 명시된 과정명 등만 위치 안내로 표시한다.
+      const previous = table.parentElement?.parentElement?.previousElementSibling
+      const prevTable = previous?.localName === 'p' ? all(previous, 'tbl')[0] : undefined
+      const first = prevTable ? children(prevTable, 'tr')[0] : undefined
+      const context = first
+        ? children(first, 'tc').map((c) =>
+            all(c, 't')
+              .map((t) => t.textContent)
+              .join('')
+              .trim(),
+          )
+        : []
+      const title =
+        context.length === 2 &&
+        new RegExp(limits.tableTitleHint).test(context[0].replace(/\s/g, '')) &&
+        context[1].length <= limits.labelLength
+          ? context[1]
+          : undefined
+      if (rows.length < 2) continue
+      const columns = children(rows[0], 'tc')
+      if (columns.length < 2 || columns.length > guided.maxQuestions) continue
+      function regular(cell: Element, index: number) {
+        const span = children(cell, 'cellSpan')[0],
+          pos = children(cell, 'cellAddr')[0]
+        return (
+          (!span || (attr(span, 'colSpan') === '1' && attr(span, 'rowSpan') === '1')) &&
+          (!pos || attr(pos, 'colAddr') === String(index)) &&
+          !all(cell, 'tbl').length
+        )
+      }
+      if (!columns.every(regular)) continue
+      const labels = columns.map((c) =>
+        all(c, 't')
+          .map((t) => t.textContent)
+          .join('')
+          .trim(),
+      )
+      if (labels.some((n) => !n || n.length > limits.labelLength) || new Set(labels).size !== labels.length)
+        continue
+      for (const [i, row] of rows.entries()) {
+        if (i === 0) continue
+        const cells = children(row, 'tc')
+        if (cells.length !== columns.length || !cells.every(regular)) continue
+        const line = cells.flatMap((cell, j) => {
+          const ps = all(cell, 'p'),
+            index = indexes.get(ps[0])
+          if (ps.length !== 1 || index === undefined || !simple(ps[0])) return []
+          return [makeField('p' + section + '_' + index, labels[j])]
+        })
+        if (
+          line.length >= 2 &&
+          new Set(line.map((f) => f.label)).size === line.length &&
+          line.every((f) => f.label)
+        )
+          tableLines.push({ title, table: tableNumber, row: i + 1, fields: line })
+      }
+    }
     for (const [index, p] of paras.entries()) {
       if (!simple(p)) continue
       let parent = p.parentElement
@@ -287,7 +401,12 @@ function documentForm(parts: Package): Parsed {
       fields.push(f)
     }
   }
-  if (!fields.length || fields.length > guided.maxQuestions)
+  const repeated =
+    tableLines.length > 1 ||
+    fields.length > guided.maxQuestions ||
+    new Set(fields.map((f) => f.label)).size !== fields.length
+  const groups = tableLines.length && (repeated || !fields.length || tableNumber > 1) ? tableLines : undefined
+  if (!groups && (!fields.length || repeated))
     return fail('제목 옆의 단순한 빈 문단을 구분하기 어렵습니다. 원본 파일로 받으세요.')
   const write: Writer = (output, chosen, answers) => {
     if (answers.length !== 1) return fail()
@@ -319,7 +438,8 @@ function documentForm(parts: Package): Parsed {
   }
   return {
     format: 'hwpx',
-    fields,
+    tableLines: groups,
+    fields: groups ? groups[0].fields : fields,
     rows: [],
     title: '한글 문서',
     note: '제목과 맞닿은 빈 문단만 채웁니다. 각 제출본을 별도 HWPX로 만듭니다.',
@@ -365,7 +485,10 @@ export async function inspectForm(blob: Blob, format: 'hwpx' | 'xlsx') {
       plan.hash !== hash ||
       plan.format !== format ||
       !answers.length ||
-      plan.fields.some((f) => !source.fields.some((c) => c.id === f.id)) ||
+      !plan.fields.length ||
+      !(source.tableLines ?? [{ fields: source.fields }]).some((line) =>
+        plan.fields.every((f) => line.fields.some((c) => c.id === f.id)),
+      ) ||
       (format === 'xlsx' && new Set(answers.map((a) => a.row)).size !== answers.length) ||
       answers.some((a) => a.values.length !== plan.fields.length)
     )

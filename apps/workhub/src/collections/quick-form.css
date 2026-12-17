@@ -154,6 +154,65 @@
     flex: 1 1 100%;
   }
 }
+.collection-coherent .qf-location {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(94px, auto);
+  gap: 12px;
+}
+.collection-coherent .qf-location label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.collection-coherent .qf-location select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+}
+.collection-coherent .qf-callout :is(button, summary) {
+  white-space: normal;
+  min-height: 44px;
+  line-height: 1.5;
+}
+.collection-coherent .qf-callout summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.collection-coherent .qf-callout details p {
+  margin-bottom: 10px;
+}
+.collection-coherent .qf-preview {
+  max-height: 8em;
+  overflow: auto;
+}
+.collection-coherent .qf-callout label.qf-name {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 9px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.collection-coherent .qf-callout .qf-name input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: 0 0 18px;
+}
+.collection-coherent .qf-callout .cs-files {
+  margin: 0;
+  padding: 0;
+}
+.collection-coherent .qf-context summary {
+  cursor: pointer;
+  min-height: 36px;
+}
+@media (max-width: 520px) {
+  .collection-coherent .qf-location {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .collection-coherent [hidden] {
   display: none !important;
 }

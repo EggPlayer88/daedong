@@ -8,6 +8,8 @@ import { collectionExportPlan, type CollectionExportMode } from './collection-ex
 import { summarizeCollectionSubmission } from './submission-summary'
 import { inspectForm } from './form-package'
 import { answerError, answerValues, planError, readPlan, type Plan } from './quick-form'
+import { packTable } from '../files/table-workbook'
+import excel from '../../../main/api/collections/_assets/xlsx-structure.json'
 import { FormAnswers } from './FormAnswers'
 
 const stop = (): never => {
@@ -173,13 +175,28 @@ export async function prepareAnswerExport(
     throw new Error('확인이 필요한 응답이 있습니다. 보완 요청 후 다시 받아 주세요.')
   const answers = rows.flatMap((r) => (r.values ? [{ row: r.row, values: r.values, unit: r.unit }] : []))
   if (!answers.length) throw new Error('이 기준으로 받을 수 있는 제출본이 없습니다.')
-  const sheet = csv([
+  const records = [
     ['제출 단위', '제출판', ...p.fields.map((f) => f.label)],
     ...rows.map((r) => [r.unit, r.status, ...(r.values ?? p.fields.map(() => ''))]),
-  ])
+  ]
+  const sheet = csv(records)
   let blob = sheet,
     ext = 'csv'
-  if (!table && p.format !== 'form') {
+  if (!table && p.format === 'form') {
+    const numeric = new Set(
+      p.fields.flatMap((field, i) => (field.kind === 'number' || field.kind === 'count' ? [i + 2] : [])),
+    )
+    const data = packTable(
+      [{ name: '응답표', rows: records }],
+      excel.inspection.max_expanded_bytes,
+      stop,
+      numeric,
+    )
+    blob = new Blob([new Uint8Array(data)], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    ext = 'xlsx'
+  } else if (!table && p.format !== 'form') {
     const doc = await original(server, member.id, req, p)
     if (signal.aborted) return stop()
     if (p.format === 'xlsx') {
@@ -322,22 +339,19 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
         </div>
       </details>
       <div className="cs-actions">
-        {p.format !== 'form' && (
-          <button
-            type="button"
-            className="cs-primary"
-            disabled={!count || disabled || busy}
-            onClick={() => void download()}
-          >
-            {p.format === 'xlsx' ? '취합 엑셀 받기' : '완성 HWPX 모아 받기'}
-          </button>
-        )}
         <button
           type="button"
-          className={p.format === 'form' ? 'cs-primary' : ''}
+          className="cs-primary"
           disabled={!count || disabled || busy}
-          onClick={() => void download(true)}
+          onClick={() => void download()}
         >
+          {p.format === 'xlsx'
+            ? '취합 엑셀 받기'
+            : p.format === 'form'
+              ? '응답표 엑셀 받기'
+              : '완성 HWPX 모아 받기'}
+        </button>
+        <button type="button" disabled={!count || disabled || busy} onClick={() => void download(true)}>
           응답표 CSV 받기
         </button>
       </div>
