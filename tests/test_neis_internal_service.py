@@ -31,6 +31,8 @@ class ClientFake:
             return {**scope, "contract": "neis.v1", "configured": True, "canManage": self.manager,
                     "source": {k: CONFIG[k] for k in ("officeCode", "schoolCode")},
                     **{k: args["p_" + k] for k in ("kind", "year", "from", "to")}}
+        if name == "workhub_timetable_readiness":
+            return {**scope, "contract": "timetable.v1", "data": {"available": self.manager}}
         assert name == "workhub_school_admin_readiness"
         return {**scope, "kind": "workhub-school-admin", "schemaVersion": 1,
                 "data": {"available": self.admin}}

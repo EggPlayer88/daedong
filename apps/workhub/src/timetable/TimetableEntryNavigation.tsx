@@ -9,6 +9,7 @@ export function TimetableEntryNavigation({ mode, locked, canManage, coreOnly, on
   return <nav aria-label="시간표 작업 구분" className="timetable-entry-navigation">
     <button type="button" className="secondary" aria-pressed={mode === 'operations'} disabled={locked && mode !== 'operations'} onClick={() => onNavigate('operations')}>시간표 보기</button>
     {(showTools || editorRecovery) && <button type="button" className="secondary" aria-pressed={mode === 'editor'} disabled={locked && mode !== 'editor'} onClick={() => onNavigate('editor')}>{showTools ? '편성 관리' : '편성 요청 결과 확인'}</button>}
+    <button type="button" className="secondary" aria-pressed={mode === 'classes'} disabled={locked} onClick={() => onNavigate('classes')}>학급 시간표</button>
     <button type="button" className="secondary" aria-pressed={mode === 'roster'} disabled={locked} onClick={() => onNavigate('roster')}>기본 주간표</button>
     {canManage && onOpenStudio && <button type="button" className="tt-studio-link" disabled={locked} onClick={onOpenStudio}>시간표 관리실<span aria-hidden="true"> →</span></button>}
     {(showTools || importRecovery) && <details className="timetable-entry-tools" open={mode === 'pilot' || mode === 'import' || undefined}>
@@ -29,9 +30,10 @@ const studioSections: ReadonlyArray<readonly [Mode, string]> = [
   ['pilot', '운영 연습'],
 ]
 
-export function TimetableStudioHeader({ mode, locked, onOpenCore, onNavigate, onOpenAdvisor }: {
+export function TimetableStudioHeader({ mode, locked, onOpenCore, onNavigate, onOpenAdvisor, onOpenAgent }: {
   mode?: Mode; locked: boolean; onOpenCore?: () => void; onNavigate: (mode: Mode) => void
   onOpenAdvisor?: () => void
+  onOpenAgent?: () => void
 }) {
   return <header className="tt-studio-header">
     <div className="tt-studio-title">
@@ -40,6 +42,7 @@ export function TimetableStudioHeader({ mode, locked, onOpenCore, onNavigate, on
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m11 5-7 7 7 7M4 12h16"/></svg>
         <span>시간표 보기</span>
       </button>}
+      {mode && mode !== 'hours' && onOpenAgent && <button type="button" className="secondary" disabled={locked} onClick={onOpenAgent}>시간표 AI</button>}
       {mode && onOpenAdvisor && <button type="button" className="tt-hours-ai" disabled={locked} onClick={onOpenAdvisor}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M10 3C11.5 10 12 11 19 13c-7 1.6-7.6 2.6-9 10-1.5-7.4-2-8.4-9-10 7-2 7.5-3 9-10ZM19 0c.7 3.6 1.3 4.1 5 5-3.7.8-4.3 1.4-5 5-.8-3.6-1.3-4.2-5-5 3.7-.9 4.2-1.4 5-5Z"/></svg>
         시수 AI

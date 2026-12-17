@@ -6,6 +6,17 @@
   font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums;letter-spacing:-.02em;padding:12px 0 28px;
 }
 .hr-studio *{box-sizing:border-box;min-width:0}
+.hr-studio .hr-launch{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;padding:14px 16px;border:1px solid var(--hair);border-radius:18px;background:var(--paper)}
+.hr-studio .hr-launch small{flex-basis:100%}
+.hr-studio .hr-launch button{font-weight:600;border-radius:10px}
+.hr-studio .hr-launch b{display:inline-block;padding:0 6px;border-radius:8px;color:var(--blue);background:var(--tint)}
+.hr-studio .hr-launch .hr-release{background:var(--tint);border-color:transparent;color:var(--blue)}
+@media(max-width:700px){
+  .hr-studio .hr-launch{padding:12px;gap:7px}
+  .hr-studio .hr-launch .hr-controls{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hr-studio .hr-launch button{padding:9px 4px;min-height:44px}
+  .hr-studio .hr-launch small{margin-top:4px}
+}
 .hr-studio :is(h2,h3,p,form){margin:0;padding:0}
 .hr-studio h2{font-size:clamp(19px,2vw,24px);font-weight:750;letter-spacing:-.04em}
 .hr-studio h3{font-size:17px;font-weight:700;letter-spacing:-.03em}

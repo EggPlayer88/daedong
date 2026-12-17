@@ -2,10 +2,10 @@
 import re
 
 from _hwpx_basic import CheckError, parse_json
-from _internal_timetable import decode, encode
+from _desk_state import unpack as decode, pack as encode
 
 BUCKET = "workhub-document-files"
-LIMIT = 1_000_000
+LIMIT = 3_000_000
 
 
 def _prefix(scope):
@@ -45,7 +45,8 @@ def append(client, config, state):
     if not 1 <= version <= 999999999:
         raise CheckError("CONFLICT", 409)
     packed = encode(config, state)
-    if decode(config, packed, state["school"], version) != state:
+    import json
+    if len(json.dumps(packed, ensure_ascii=False).encode()) > LIMIT or decode(config, packed, state["school"], version) != state:
         raise CheckError("INVALID_RESPONSE", 502)
     name = prefix + f"{version:09}.json"
     try:

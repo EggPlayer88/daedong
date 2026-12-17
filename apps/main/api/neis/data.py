@@ -47,7 +47,8 @@ class handler(BaseHTTPRequestHandler):
                 raise CheckError("INVALID_INPUT",400)
             payload=parse_json(data,"INVALID_INPUT",400)
             if not isinstance(payload,dict) or (
-                    len(data)>4096 and payload.get("kind") not in ("internal_preview","internal_confirm")):
+                    len(data)>(120_000 if payload.get("kind")=="desk" else 4096)
+                    and payload.get("kind") not in ("internal_preview","internal_confirm")):
                 raise CheckError("INVALID_INPUT",400)
             return execute(payload,self.headers.get("Authorization"))
         return self.run_action(action)

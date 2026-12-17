@@ -1,0 +1,76 @@
+.tp-view {
+  --tp-text:var(--ui-text,#192b44);
+  --tp-sub:var(--ui-muted,#526780);
+  --tp-line:var(--ui-line,#e3e9f1);
+  --tp-paper:var(--ui-surface,#fff);
+  --tp-soft:var(--ui-surface-muted,#f4f7fb);
+  --tp-blue:var(--ui-accent,#2459ca);
+  --tp-tint:var(--ui-accent-soft,#edf4ff);
+  container:tp-view / inline-size;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:16px;
+  color:var(--tp-text);
+  min-width:0;
+  letter-spacing:-.015em;
+  font-variant-numeric:tabular-nums;
+}
+.tp-view .tp-toolbar,.tp-view .tp-mode,.tp-view .tp-dates {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tp-view .tp-toolbar {gap:12px}
+.tp-view .tp-dates {margin-inline-start:auto}
+.tp-view :is(button,select,input) {
+  box-sizing:border-box;
+  min-width:0;
+  max-width:100%;
+  width:auto;
+  min-height:44px;
+  border:1px solid var(--tp-line);
+  border-radius:12px;
+  background:var(--tp-paper);
+  color:var(--tp-text);
+  padding:8px 13px;
+  font:inherit;
+  font-weight:590;
+  letter-spacing:inherit;
+}
+.tp-view :is(select,button):enabled {cursor:pointer}
+.tp-view select {font-size:1.06rem;font-weight:720;min-width:min(8.5rem,100%)}
+.tp-view :is(button,select,input,.tp-grid):focus-visible {outline:3px solid var(--ui-focus,var(--tp-blue));outline-offset:2px}
+.tp-view .tp-mode {padding:3px;border-radius:13px;background:var(--tp-soft);gap:1px}
+.tp-view .tp-mode button {border:none;background:transparent;min-height:38px;color:var(--tp-sub);border-radius:10px}
+.tp-view .tp-mode button[aria-pressed=true] {color:var(--tp-blue);background:var(--tp-paper);box-shadow:0 1px 5px #192b4417;font-weight:720}
+.tp-view :is(.tp-prev,.tp-next) {width:44px;display:grid;place-items:center;padding:0}
+.tp-view :is(.tp-prev,.tp-next)::before {content:"";display:block;box-sizing:border-box;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:translateX(-2px) rotate(45deg)}
+.tp-view .tp-prev::before {transform:translateX(2px) rotate(-135deg)}
+.tp-view :is(select,button):disabled {opacity:.48;cursor:default}
+.tp-view .tp-notice {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;padding:44px 16px;text-align:center;color:var(--tp-sub);margin:0;background:var(--tp-soft);border-radius:16px;word-break:keep-all}
+.tp-view .tp-grid {min-width:0;overflow:auto;overscroll-behavior-inline:contain;border:1px solid var(--tp-line);border-radius:17px;background:var(--tp-paper)}
+.tp-view .tp-grid table {width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:1rem;line-height:1.35}
+.tp-view .tp-grid :is(th,td) {padding:0 6px;text-align:center;box-sizing:border-box;border:none;color:var(--tp-text);background:var(--tp-paper);white-space:normal}
+.tp-view .tp-grid thead th {height:54px;background:var(--tp-soft);color:var(--tp-sub);font-weight:600;font-size:.94rem}
+.tp-view .tp-grid tbody :is(td,th) {height:clamp(54px,8vh,72px);border-top:1px solid var(--tp-line)}
+.tp-view .tp-grid th:first-child {position:sticky;left:0;z-index:1;width:4rem;color:var(--tp-sub);background:var(--tp-soft);font-size:.88rem}
+.tp-view .tp-grid th button {color:inherit;font-weight:650;font-size:.94rem;background:none;border:none;width:100%;padding:5px}
+.tp-view .tp-grid th button span {font-size:.9em;font-weight:550;margin-inline-start:2px}
+.tp-view .tp-grid th[aria-current=date] {background:var(--tp-tint);color:var(--tp-blue)}
+.tp-view .tp-grid td[data-today=true] {background:color-mix(in srgb,var(--tp-tint) 50%,var(--tp-paper))}
+.tp-view .tp-grid td .tp-subject {display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;max-width:100%;padding:7px 0;font-weight:630;word-break:keep-all;overflow-wrap:anywhere}
+.tp-view .tp-grid :is(.tp-muted,[data-kind="휴업·방학"]) {font-weight:450;color:var(--tp-sub);font-size:.9rem}
+.tp-view .tp-grid .tp-subject small {font-size:.72rem;padding:3px 6px;border-radius:6px;color:var(--tp-blue);background:var(--tp-tint)}
+.tp-view .tp-grid .tp-subject[data-kind="고사"] small {color:var(--ui-warning,#845314);background:var(--ui-warning-soft,#fff4d8)}
+@media (hover:hover) {
+  .tp-view :is(button,th button):enabled:hover {color:var(--tp-blue);background:var(--tp-tint)}
+}
+@container tp-view (max-width:700px) {
+  .tp-view .tp-toolbar {justify-content:space-between;gap:10px}
+  .tp-view .tp-dates {width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;gap:5px}
+  .tp-view .tp-dates input {width:100%;padding-inline:6px;font-size:1rem}
+  .tp-view .tp-dates button:last-child {padding-inline:10px}
+  .tp-view .tp-grid table {font-size:.94rem}
+}
+@container tp-view (max-width:287px) {
+  .tp-view .tp-dates {grid-template-columns:44px minmax(0,1fr) 44px}
+  .tp-view .tp-dates button:last-child {grid-column:1/-1}
+  .tp-view .tp-mode {flex:auto}
+  .tp-view .tp-mode button {flex:auto}
+}

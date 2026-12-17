@@ -34,6 +34,12 @@ export function createNeisServer(connection:SupabaseConnection,http:RefreshHttp,
   try{return await Promise.race([work(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new NeisError(writing?'RESULT_UNKNOWN':'QUERY_FAILED'))},timeoutMs)})])}finally{expired=true;clearTimeout(timer)}
  }
  return{
+  desk(member:Membership,year:number,action:string,body:Record<string,unknown>){
+   return call(member,action==='apply'||action==='publish',async()=>record(await http({memberId:member.id,kind:'desk',year,action,body},member.userId)).data)
+  },
+  teacherPublication(member:Membership,year:number,from:string,to:string){
+   return call(member,false,async()=>record(await http({memberId:member.id,kind:'teacher_publication',year,from,to},member.userId)).data)
+  },
   classHours(member:Membership,year:number){
    const {from,to}=range('schedule',year+'-03-01',year)
    return call(member,false,async()=>record(await http({memberId:member.id,kind:'class_hours',year,from,to},member.userId)).data)

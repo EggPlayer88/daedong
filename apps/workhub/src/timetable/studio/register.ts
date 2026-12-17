@@ -4,9 +4,10 @@ import type { Published } from '../../teacher-roster/published'
 import type { HoursRow, HoursTarget } from './analysis'
 
 import { readCurriculum, type Curriculum } from './curriculum'
-import { internalState, type InternalState } from './internal'
+import { internalState, timestamp, type InternalState } from './internal'
 
-export type Register = { curriculum?: Curriculum; internal?:InternalState; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
+type DeskStatus = {pending:number; unpublished?:number; receivedAt:string|null; publishedAt:string|null}
+export type Register = { curriculum?: Curriculum; internal?:InternalState; desk?:DeskStatus; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
 const excludedKinds = new Set(['휴업·방학', '행사', '자기주도학습', '학기 경계'])
 // 구형 자료의 고사는 집계 교과가 비어 있다. 원문만 보고 교과를 추정하지 않는다.
 export function validHoursKind(source:string, subject:string, kind:string) {
@@ -40,7 +41,14 @@ export function parseRegister(input: unknown, member: Pick<Membership, 'schoolId
   const grades = new Set(rows.map(row=>Number(row[2].split('-')[0])))
   const curriculum = readCurriculum(r.curriculum,year,grades)
   const internal=r.internal===undefined?undefined:internalState(r.internal,year)
-  return { year, cutoff:r.cutoff, coverageEnd:r.coverageEnd, rows, ...(curriculum && {curriculum}), ...(internal && {internal}) }
+  let desk:DeskStatus|undefined
+  if(r.desk!==undefined){
+    const {pending,receivedAt,publishedAt,unpublished}=record(r.desk)
+    if(!internal?.canConfirm||typeof pending!=='number'||!Number.isSafeInteger(pending)||pending<0||pending>100000)return fail()
+    if(unpublished!==undefined&&(typeof unpublished!=='number'||!Number.isSafeInteger(unpublished)||unpublished<0||unpublished>100000))return fail()
+    desk={pending,unpublished,receivedAt:receivedAt===null?null:timestamp(receivedAt),publishedAt:publishedAt===null?null:timestamp(publishedAt)}
+  }
+  return { year, cutoff:r.cutoff, coverageEnd:r.coverageEnd, rows, ...(curriculum && {curriculum}), ...(internal && {internal}), ...(desk && {desk}) }
 }
 
 export function download(name: string, rows: (number|string)[][]) {
