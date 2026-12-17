@@ -1,5 +1,5 @@
 import { retryableLazy as lazy } from '../app/retryable-lazy'
-import { Suspense, useMemo, useRef, useState } from 'react'
+import { Suspense, useMemo, useRef } from 'react'
 import type { StudioMemory } from './studio/HoursWorkspace'
 import { recoveryScope } from '../app/pending-requests'
 import { createTimetableServer } from './server'
@@ -31,10 +31,7 @@ export function TimetableWorkspace(props: WorkspaceProps) {
 }
 function TimetableWorkspaceEntry(props: WorkspaceProps) {
   const studioMemory = useRef<StudioMemory | null>(null)
-  const [entryStep, setEntryStep] = useState<WorkspaceProps['initialPreparationStep']>(props.initialPreparationStep)
-  const [advisorRequested, requestAdvisor] = useState(false)
-  const [agentRequested, requestAgent] = useState(false)
-  const [assigning, setAssigning] = useState(false)
+
   const server = useMemo(() => createTimetableServer(props.connection), [props.connection])
   const assistantServer = useMemo(() => createAssistantServer(props.connection, timetableAssistantHttp, {policyReads:true}), [props.connection])
   const preparationServer = useMemo(() => createPreparationServer(props.connection), [props.connection])
@@ -46,6 +43,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
     hasEditorRecovery, hasImportRecovery, rosterDate, exchangeDate, publicationDraft,
     consumedIntent, consumeIntent, consumePublicationDraft, notifyLock,
     navigate, openExchange, openPublication, openBasicTimetable,
+    entryStep, panel, openPanel, selectTool, openTool, clearPanel,
   } = useTimetableEntry(props, server)
   // 주소만으로 관리 화면이나 시수 자료를 열지 않는다. 권한 재확인 중에도 원번호 복구는 유지한다.
   if (studio && !canManage && !recovering) return <>
@@ -55,50 +53,29 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
       : management.status === 'error' ? <div role="alert"><p>시간표 관리 권한을 확인하지 못했습니다.</p><button type="button" onClick={management.retry}>관리 도구 권한 다시 확인</button></div>
       : <p role="status">현재 학교의 시간표 관리 권한이 필요합니다.</p>}
   </>
-  // 기존 관리 권한과 미저장 입력 잠금을 그대로 적용한다. 버튼은 질문창만 연다.
-  function openAdvisor() {
-    if (!studio || !canManage || locked) return
-    setAssigning(false);requestAgent(false);requestAdvisor(true)
-    navigate('hours')
-  }
+
   const content = <><style>{themeStyles}</style>{inConversation && <style>{assistantStyles}</style>}
     {studio ? <TimetableStudioHeader mode={canManage ? selectedMode : undefined} locked={locked} onOpenCore={props.onOpenCore}
-      onOpenAdvisor={openAdvisor} onOpenAgent={()=>{
-        if(canManage&&!locked){setAssigning(false);requestAdvisor(false);requestAgent(true);navigate('hours')}
-      }} onNavigate={next=>{
-        if(locked)return
-        setAssigning(false);requestAdvisor(false);requestAgent(false);setEntryStep(undefined);navigate(next)
-      }} />
+      onOpenAdvisor={()=>openPanel('advisor')} onOpenAgent={()=>openPanel('agent')} onNavigate={selectTool} />
     : <header className="timetable-entry-header ws-page-intro"><div>{inConversation ? <h3>시간표 업무</h3> : selectedMode === 'editor' ? <strong>시간표</strong> : <h1>시간표</h1>}</div>
       <TimetableEntryNavigation mode={selectedMode} locked={locked} canManage={canManage} coreOnly={coreOnly} onOpenStudio={props.onOpenStudio} editorRecovery={hasEditorRecovery} importRecovery={hasImportRecovery} managementError={management.status === 'error'} onRetry={management.retry} onNavigate={navigate} />
     </header>}
     {selectedMode === 'classes' ? <Suspense fallback={<p role="status">학급 시간표를 확인하고 있습니다.</p>}>
       <TeacherPublication connection={props.connection} member={props.member} date={props.date} revision={props.revision}/>
-    </Suspense> : selectedMode === 'hours' && assigning && canManage && props.onOpenSchoolAdmin ? <>
+    </Suspense> : selectedMode === 'hours' && panel==='roster' && canManage && props.onOpenSchoolAdmin ? <>
       <div className="timetable-actions">
-        <button type="button" className="secondary" disabled={locked} onClick={()=>setAssigning(false)}>시수표로 돌아가기</button>
-        <button type="button" className="secondary" disabled={locked} onClick={()=>{
-          setAssigning(false);setEntryStep('setup');navigate('editor')
-        }}>수업·교실 연결</button>
+        <button type="button" className="secondary" disabled={locked} onClick={clearPanel}>시수표로 돌아가기</button>
+        <button type="button" className="secondary" disabled={locked} onClick={()=>openTool('assignment')}>수업·교실 연결</button>
       </div>
       <Suspense fallback={<p role="status">교사 배정을 확인하고 있습니다.</p>}>
         <TeacherRosterPanel connection={props.connection} member={props.member} date={props.date} onNavigationLockChange={notifyLock}/>
       </Suspense>
     </> : selectedMode === 'hours' ? <Suspense fallback={<p role="status">학급별 시수를 확인하고 있습니다.</p>}>
       <HoursWorkspace memory={studioMemory} connection={props.connection} member={props.member} date={props.date} revision={props.revision}
-        advisorRequested={advisorRequested} onAdvisorOpened={()=>requestAdvisor(false)}
-        agentRequested={agentRequested} onAgentOpened={()=>requestAgent(false)}
-        onOpenRoster={canManage&&props.onOpenSchoolAdmin?()=>{if(!locked)setAssigning(true)}:undefined}
-        onAdminTool={(destination,date)=>{
-          if(destination==='roster')return openBasicTimetable(date??props.date)
-          if(destination==='setup'||destination==='assignment'){
-            setEntryStep(destination==='assignment'?'setup':'preparation')
-            navigate('editor')
-          } else {
-            setEntryStep(undefined)
-            navigate(destination)
-          }
-        }}
+        advisorRequested={panel==='advisor'} onAdvisorOpened={clearPanel}
+        agentRequested={panel==='agent'} onAgentOpened={clearPanel}
+        onOpenRoster={canManage&&props.onOpenSchoolAdmin?()=>openPanel('roster'):undefined}
+        onAdminTool={openTool}
         onNavigationLockChange={notifyLock} onOpenExchange={openExchange} />
     </Suspense> : selectedMode === 'roster' ? <Suspense fallback={<p role="status">기본 시간표를 여는 중…</p>}><PublishedRoster key={rosterDate} connection={props.connection} member={props.member} date={rosterDate}/></Suspense> : selectedMode === 'editor'
       ? <TimetableWorkspacePanel {...props} initialPreparationStep={entryStep} server={server} assistantServer={assistantServer} preparationServer={preparationServer} setupServer={setupServer} targetServer={targetServer} onOpenOperations={openPublication} onOpenPublished={props.onOpenCore ?? (() => navigate('operations'))} onNavigationLockChange={notifyLock} />

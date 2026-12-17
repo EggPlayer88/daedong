@@ -46,6 +46,8 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
   const selectedMode = canOpen(mode) ? mode : 'operations'
   const [rosterDate, setRosterDate] = useState(props.initialDate ?? props.date)
   const [locked, setLocked] = useState(false)
+  const [entryStep, setEntryStep] = useState(props.initialPreparationStep)
+  const [panel, setPanel] = useState<'agent'|'advisor'|'roster'>()
   const [publicationDraft, setPublicationDraft] = useState<{ id: string; version: number }>()
   const [exchangeDate, setExchangeDate] = useState<string>()
   const [consumedIntent, setConsumedIntent] = useState('')
@@ -74,6 +76,24 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
     if (locked) return
     setPublicationDraft(draft); navigate('operations')
   }
+  // 기존 편성 권한과 입력 잠금을 단일 진입점에서 확인한다. 대화창을 열 때 질문은 전송하지 않는다.
+  function openPanel(next:'agent'|'advisor'|'roster') {
+    if (!studio || !canManage || locked || next==='roster'&&!props.onOpenSchoolAdmin) return
+    setPanel(next)
+    navigate('hours')
+  }
+  function selectTool(next:TimetableMode, step?:WorkspaceProps['initialPreparationStep']){
+    if (!studio || !canManage || locked || !canOpen(next)) return
+    setPanel(undefined)
+    setEntryStep(step)
+    navigate(next)
+  }
+  function openTool(next:'roster'|'setup'|'assignment'|'editor'|'operations'|'pilot'|'import', date=props.date) {
+    if (!studio || !canManage || locked) return
+    if (next==='roster') return openBasicTimetable(date)
+    if (next==='setup'||next==='assignment') return selectTool('editor',next==='setup'?'preparation':'setup')
+    selectTool(next)
+  }
   const inConversation = props.presentation === 'assistant'
   const recovering = Boolean(importRecovery.request || hasEditorRecovery || hasOperationsRecovery)
   return {
@@ -81,5 +101,6 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
     hasEditorRecovery, hasImportRecovery: Boolean(importRecovery.request), rosterDate,
     exchangeDate, publicationDraft, consumedIntent, consumeIntent, consumePublicationDraft,
     notifyLock, navigate, openExchange, openPublication, openBasicTimetable,
+    entryStep, panel, openPanel, selectTool, openTool, clearPanel:()=>setPanel(undefined),
   }
 }
