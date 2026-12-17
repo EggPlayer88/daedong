@@ -21,6 +21,9 @@ import { HourGrid } from './HourGrid'
 import { MakeupDesk, type MakeupPick } from './MakeupDesk'
 import { InternalTimetable, Coverage } from './InternalTimetable'
 import { localTime } from './internal'
+import { ControlDesk } from './ControlDesk'
+import type { DeskIntent } from './desk'
+import { TimetableAgent, type AgentDestination } from './TimetableAgent'
 import { defaults, type Filters } from './grid'
 import gridStyles from './grid.css?inline'
 import styles from './hours.css?inline'
@@ -31,6 +34,10 @@ const archivalYear = 2026
 type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {
   memory?:MutableRefObject<StudioMemory|null>
   onOpenExchange:(date?:string)=>void
+  onOpenRoster?:()=>void
+  onAdminTool?:(destination:Exclude<AgentDestination,Page|'excel'|'exchange'>,date?:string)=>void
+  agentRequested?:boolean
+  onAgentOpened?:()=>void
   advisorRequested?:boolean
   onAdvisorOpened?:()=>void
 }
@@ -134,14 +141,20 @@ function HoursBoard(props:Loaded) {
   const [paid,selectPaid]=useState(false)
   const [auto,setAuto]=useState<OptimizerOptions>()
   const [aiLock,setAiLock]=useState(false), [requestLock,setRequestLock]=useState(false)
-  const locked=aiLock||requestLock||importing
+  const [agent,showAgent]=useState(false), [desk,setDesk]=useState<DeskIntent>()
+  const [deskBusy,setDeskBusy]=useState(false)
+  const canEdit=!!internal?.canConfirm&&!!register.desk
+  const working=canEdit&&!!desk
+  const covered=importing||working||agent
+  const locked=aiLock||requestLock||importing||deskBusy
   const planVersion=useRef(version)
   useEffect(()=>{
     if(planVersion.current!==version&&!requestLock&&!aiLock){
       planVersion.current=version;setPlan([]);setAuto(undefined)
     }
     if(!internal?.canConfirm)showUpload(false)
-  },[version,internal?.canConfirm,requestLock,aiLock])
+    if(!canEdit)setDesk(undefined)
+  },[version,internal?.canConfirm,requestLock,aiLock,canEdit])
   const aiActive=paid&&assist&&!editing
   const assistantRef=useRef<HTMLDivElement>(null)
   const [focusTicket,focusAssistant]=useState(0)
@@ -157,11 +170,15 @@ function HoursBoard(props:Loaded) {
     focusAssistant(n=>n+1)
   }
   useEffect(()=>{
+    if(props.agentRequested&&!locked&&!props.advisorRequested){
+      showAgent(true);props.onAgentOpened?.()
+    }
     if(props.advisorRequested&&!locked){
+      showAgent(false);setDesk(undefined)
       openAI()
       props.onAdvisorOpened?.()
     }
-  },[props.advisorRequested,locked])
+  },[props.advisorRequested,props.agentRequested,locked])
   useEffect(()=>{
     if(!focusTicket)return
     const panel=assistantRef.current
@@ -214,21 +231,72 @@ function HoursBoard(props:Loaded) {
     setFocus(i?keyOf(i.className,i.subject):undefined)
     show('makeup')
   }
+  function go(destination:AgentDestination,when=day,which=group){
+    if(locked||!props.current)return
+    showAgent(false)
+    switch(destination){
+      case 'summary':setFilter(defaults);show('summary');return
+      case 'week':week(when,which);return
+      case 'compare':compare(when,which);return
+      case 'makeup':makeup();return
+      case 'excel':if(internal?.canConfirm){setShowNotice(false);showUpload(true)}return
+      case 'exchange':onOpenExchange(when);return
+      case 'assignment':
+        // 학교 관리자로 확인된 경우에만 기존 명부 편집기를 사용한다. 그 외에는 수업 연결 상태를 연다.
+        if(canEdit&&props.onOpenRoster)props.onOpenRoster()
+        else props.onAdminTool?.('assignment',when)
+        return
+      default:props.onAdminTool?.(destination,when)
+    }
+  }
+  function review(intent:DeskIntent){
+    if(!canEdit||locked||!props.current)return
+    showAgent(false);setShowNotice(false);setDesk(intent)
+  }
   if(editing)return <Goals curriculum={curriculum} focus={target} saveError={saveError} report={report} initial={saved.values} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
   return <>
-    {showNotice&&props.confirmed&&<p role="status" className="hr-met">확정한 내부 시간표로 시수를 다시 계산했습니다.</p>}
+    {agent&&<TimetableAgent date={date} report={report} register={register} current={props.current} canConfirm={canEdit}
+      onBack={()=>showAgent(false)} onGo={go} onDesk={review} onSonnet={text=>{
+        if(!props.current||locked)return
+        showAgent(false)
+        if(text)setAiDraft(current=>current.text.trim()&&!current.automatic&&current.text!==text?current:{text,automatic:false})
+        openAI()
+      }}/>}
+    {working&&desk&&<ControlDesk initial={desk} register={register} member={member} server={props.server} date={date}
+      current={props.current} school={props.connection.info().schools.find(s=>s.id===member.schoolId)?.name||'현재 학교'}
+      onBack={()=>setDesk(undefined)} onRefresh={()=>props.onRefresh()} onLock={setDeskBusy} onAccessLost={props.onAccessLost}/>}
+    {!covered&&showNotice&&props.confirmed&&<p role="status" className="hr-met">확정한 내부 시간표로 시수를 다시 계산했습니다.</p>}
     {importing&&<InternalTimetable member={member} server={props.server} year={year} hasPlan={!!plan.length}
       school={props.connection.info().schools.find(s=>s.id===member.schoolId)?.name||'현재 학교'}
       status={internal} current={props.current} onAccessLost={props.onAccessLost}
       onBack={()=>showUpload(false)} onRefresh={props.onRefresh}/>}
     {(aiLock||requestLock)&&<small role="status">{aiLock?'시수 분석 요청을 확인하고 있습니다…':'변경 요청을 확인하고 있습니다…'}</small>}
-    <div ref={node=>{node?.toggleAttribute('inert',locked)}} className="ha-body" style={importing?{display:'none'}:undefined}>
+    <div ref={node=>{node?.toggleAttribute('inert',locked||covered)}} className="ha-body" style={covered?{display:'none'}:undefined}>
+    <section className="hr-launch" aria-label="시간표 바로가기">
+      <div className="hr-controls">
+        <button type="button" className="hr-primary" disabled={!props.current||locked} onClick={()=>showAgent(true)}><span aria-hidden="true">✦ </span>시간표 AI</button>
+        {canEdit&&<>
+          <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync',refresh:true})}>나이스 반영</button>
+          <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync'})}>차이 확인 <b>{number(register.desk!.pending)}</b></button>
+        </>}
+        {internal?.canConfirm&&<button type="button" disabled={!props.current||locked} onClick={()=>go('excel')}>내부 시간표<span aria-hidden="true"> · 엑셀</span></button>}
+      </div>
+      <div className="hr-controls">
+        {canEdit&&<button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'edit'})}>학급표 편집</button>}
+        {props.onAdminTool&&<button type="button" disabled={!props.current||locked} onClick={()=>go('assignment')}>교사 배정</button>}
+        <button type="button" disabled={!props.current||locked} onClick={()=>go('exchange',date)}>교환·대강</button>
+        {canEdit&&<button type="button" className="hr-release" disabled={!props.current||locked} onClick={()=>review({tab:'publish'})}>교사 공개</button>}
+      </div>
+      {register.desk&&<small>자동 조회 매일 06:00{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
+        {register.desk.publishedAt?' · 최근 공개 '+localTime(register.desk.publishedAt):' · 학급표 미공개'}
+        {!!register.desk.unpublished&&<strong className="hr-attention"> · 공개 후 변경 {number(register.desk.unpublished)}칸</strong>}</small>}
+    </section>
     <header className="hr-line"><div><h2>{year}학년도 학급 시수</h2>
       <small>나이스 · {groups.length}학급 · {coverageEnd}까지{custom?' · 내 설정':''}</small>
       {internal?.confirmedAt&&<details><summary>내부 시간표 보호 중 · {localTime(internal.confirmedAt)} 확정</summary>
         <Coverage ranges={internal.ranges}/></details>}</div>
       <div className="hr-controls">
-        {internal?.canConfirm&&<button type="button" className="hr-primary" disabled={!props.current||locked} onClick={()=>{setShowNotice(false);showUpload(true)}}>내부 시간표</button>}
+
         {hasCustom&&<button type="button" aria-pressed={custom} onClick={()=>setCustom(!custom)}>{custom?'학교 기준으로 복귀':'내 설정으로 비교'}</button>}
         <button type="button" onClick={()=>download(year+(custom?'_개인검토':'')+'_학급별시수',[
           ['학년도','학년','반','교과','누계 기준일','현재 누계','예정','자료 종료일','학년 말 예상','연간 목표','목표 대비','1학기 주당','2학기 주당','학기당 주수','학교 목표'],
@@ -299,11 +367,11 @@ function HoursBoard(props:Loaded) {
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}
     </div>
     {page==='makeup'&&plan.length>0&&<>
-      <div hidden={importing||aiLock||!allowPlan||custom||!rule}>
+      <div hidden={covered||aiLock||!allowPlan||custom||!rule}>
       <PlanApproval connection={props.connection} member={member} report={report} plan={plan} resources={resources}
         onLockChange={setRequestLock} onOpenExchange={onOpenExchange} onAccessLost={props.onAccessLost}/>
       </div>
-      {!importing&&custom&&<small>실제 변경 요청은 학교 기준으로 복귀한 뒤 검토해 주세요.</small>}
+      {!covered&&custom&&<small>실제 변경 요청은 학교 기준으로 복귀한 뒤 검토해 주세요.</small>}
     </>}
   </>
 }

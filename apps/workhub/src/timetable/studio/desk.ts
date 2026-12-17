@@ -1,0 +1,182 @@
+import type { Membership } from '../../contracts'
+import { addDays, fail, iso, range, record } from '../../neis/contracts'
+import type { HoursRow } from './analysis'
+
+export type DeskIntent = {
+  tab:'sync'|'edit'|'publish'
+  date?:string; to?:string; group?:string; period?:number; subject?:string
+  otherDate?:string; otherPeriod?:number; action?:'swap'|'change'|'makeup'
+  refresh?:boolean
+}
+export type Span = { from:string; to:string }
+export const contains = (span:Span, date:string)=>span.from<=date&&date<=span.to
+export function validDate(date:unknown,span:Span):date is string {
+  try{return contains(span,iso(date))}catch{return false}
+}
+export const termFor = (year:number):Span=>{
+  const {from,to}=range('schedule',year+'-03-01',year)
+  return {from,to}
+}
+
+export function validSpan(span:Span, term:Span, maxDays=366){
+  return validDate(span.from,term)&&validDate(span.to,term)&&span.from<=span.to&&span.to<=addDays(span.from,maxDays-1)
+}
+
+export function syncSpan(day:string,term:Span):Span {
+  const window=range('timetable',day)
+  return {from:window.from<term.from?term.from:window.from,to:window.to>term.to?term.to:window.to}
+}
+
+export function publishSpans(today:string,term:Span) {
+  const before=addDays(today,-1), after=addDays(today,1)
+  return [
+    {title:'지난 수업',from:term.from,to:before>term.to?term.to:before},
+    {title:'오늘',from:today,to:today},
+    {title:'내일부터',from:after<term.from?term.from:after,to:term.to},
+    {title:'학년도 전체',...term},
+  ].filter(item=>validSpan(item,term))
+}
+
+type Scope = Pick<Membership,'id'|'schoolId'>
+type Refresh = 'none'|'updated'|'recent'|'kept'|'empty'
+type Position = [date:string,group:string,period:number]
+export type Diff = [...Position,current:string,api:string,source:'excel'|'manual'|'exam',selectable:boolean]
+export type Decision = [...Position,choice:'keep'|'api']
+export type Edit = [...Position,subject:string]
+export type PublicationChange = [...Position,before:string,after:string]
+export type Desk = {
+  version:number; token:string; fetchedAt:string|null; refreshStatus:Refresh
+  publishedAt:string|null; published:Span[]; approvedCount:number; subjects:string[]; changes:Diff[]
+  publicationChanges?:PublicationChange[]
+}
+export const keyAt=([date,group,p]:[...Position,...unknown[]])=>[date,group,p].join('/')
+const natural=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
+const label=(v:unknown):v is string=>typeof v==='string'&&v.length<=200&&v.trim()===v&&!/[\x00-\x1f\x7f]/u.test(v)
+function stamp(v:unknown) {
+  if(v===null)return null
+  if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(v)||!Number.isFinite(Date.parse(v)))return fail()
+  iso(v.slice(0,10))
+  return v
+}
+function scoped(raw:unknown,member:Scope,year:number) {
+  const data=record(raw)
+  if(data.schoolId!==member.schoolId||data.memberId!==member.id||data.year!==year||!natural(data.version))return fail()
+  return data as Record<string,unknown>&{version:number}
+}
+
+// 요청한 기간은 최신 조회에만 적용한다. 검토할 차이는 학년도 전체를 돌려받는다.
+export function readDesk(raw:unknown,member:Scope,year:number,span:Span):Desk {
+  const r=scoped(raw,member,year), term=termFor(year)
+  const status=r.refreshStatus
+  if(r.contract!=='desk.v1'||r.from!==span.from||r.to!==span.to||!validSpan(span,term)||
+    typeof r.token!=='string'||!/^[a-f0-9]{64}$/.test(r.token)||
+    typeof status!=='string'||!['none','updated','recent','empty','kept'].includes(status)||
+    !natural(r.approvedCount)||!Array.isArray(r.published)||r.published.length>366||
+    !Array.isArray(r.changes)||r.changes.length>100000||
+    !Array.isArray(r.subjects)||!r.subjects.length||r.subjects.length>1000)return fail()
+  const subjects=r.subjects.map((s:unknown)=>label(s)&&s?s:fail())
+  if(new Set(subjects).size!==subjects.length)return fail()
+  const published=r.published.map((item:unknown)=>{
+    if(!Array.isArray(item)||item.length!==2)return fail()
+    const period={from:iso(item[0]),to:iso(item[1])}
+    if(!validSpan(period,term))return fail()
+    return period
+  })
+  const seen=new Set<string>()
+  const changes:Diff[]=r.changes.map((row:unknown)=>{
+    if(!Array.isArray(row)||row.length!==7)return fail()
+    const [day,group,p,current,api,source,selectable]=row
+    if(!validDate(day,term)||typeof group!=='string'||!/^[1-9]\d?-[1-9]\d?$/.test(group)||
+      !natural(p)||p<1||p>20||!label(current)||!label(api)||current===api||
+      (source!=='manual'&&source!=='excel'&&source!=='exam')||typeof selectable!=='boolean'||
+      source==='exam'&&selectable)return fail()
+    const key=keyAt([day,group,p])
+    if(seen.has(key))return fail()
+    seen.add(key)
+    return [day,group,p,current,api,source,selectable]
+  })
+  let publicationChanges:PublicationChange[]|undefined
+  if(r.publicationChanges!==undefined){
+    if(!Array.isArray(r.publicationChanges)||r.publicationChanges.length>100000)return fail()
+    const released=new Set<string>()
+    publicationChanges=r.publicationChanges.map((row:unknown)=>{
+      if(!Array.isArray(row)||row.length!==5)return fail()
+      const [day,c,p,before,after]=row
+      if(!validDate(day,term)||!published.some(period=>contains(period,day))||
+         typeof c!=='string'||!/^[1-9]\d?-[1-9]\d?$/.test(c)||!natural(p)||p<1||p>20||
+         !label(before)||!label(after)||before===after)return fail()
+      const key=keyAt([day,c,p])
+      if(released.has(key))return fail()
+      released.add(key)
+      return [day,c,p,before,after]
+    })
+  }
+  return {token:r.token,version:r.version,fetchedAt:stamp(r.fetchedAt),refreshStatus:status as Refresh,
+    publishedAt:stamp(r.publishedAt),approvedCount:r.approvedCount,published,subjects,changes,publicationChanges}
+}
+
+// 빈칸 복구·삭제를 과목 변경과 분리한다. 구버전의 미제공은 차이 없음으로 간주하지 않는다.
+export function publicationDelta(changes:PublicationChange[]|undefined,span:Span) {
+  if(!changes)return
+  const rows=changes.filter(([day])=>contains(span,day))
+  let added=0, cleared=0
+  for(const row of rows){
+    if(!row[3])added++
+    if(!row[4])cleared++
+  }
+  return {rows,added,cleared,changed:rows.length-added-cleared}
+}
+
+export function verifyDeskReceipt(raw:unknown,member:Scope,year:number,version:number,action:'apply'|'publish'){
+  const r=scoped(raw,member,year)
+  if(r.contract!=='desk.receipt.v1'||r.action!==action||r.version!==version+1||!natural(r.count))return fail()
+  return r.count
+}
+
+export type Choice = 'keep'|'api'
+export type ChangeView = [...Position,before:string,after:string,note:string]
+export type Correction = {decisions:Decision[];edits:Edit[];rows:ChangeView[]}
+export const maxChoices=1000
+export function selectedChanges(diffs:Diff[],selected:Map<string,Choice>):Correction {
+  const decisions:Decision[]=[], rows:ChangeView[]=[]
+  for(const row of diffs) {
+    const choice=selected.get(keyAt(row))
+    if(!choice)continue
+    const [day,c,p,current,api,source,allowed]=row
+    if(choice==='api'&&(!allowed||source==='exam'))return fail()
+    decisions.push([day,c,p,choice])
+    rows.push([day,c,p,current,choice==='api'?api:current,
+      choice==='api'?'나이스 반영':source==='exam'?'고사 보호':source==='excel'?'엑셀 유지':'편집 유지'])
+  }
+  if(decisions.length!==selected.size||decisions.length>maxChoices)return fail()
+  return {decisions,edits:[],rows}
+}
+
+const protectedSlot=(r?:HoursRow)=>!!r&&r[6]!=='수업·활동'
+export function editPlan(rows:HoursRow[],subjects:string[],intent:DeskIntent,term:Span,periods:number):Correction|string {
+  const {date,group,period:p,action,subject,otherDate,otherPeriod:q}=intent
+  if(!group||!rows.some(r=>r[2]===group)||!validDate(date,term)||!natural(p)||!p||p>periods)
+    return '학급과 변경할 교시를 선택해 주세요.'
+  const sameDay=(d:string)=>rows.filter(r=>r[0]===d&&r[2]===group)
+  const blocked=(d:string)=>sameDay(d).some(r=>r[6]==='휴업·방학')||!sameDay(d).some(r=>r[6]==='수업·활동')
+  const find=(d:string,hour:number)=>sameDay(d).find(r=>r[3]===hour)
+  if(blocked(date))return '정규 수업이 있는 날을 선택해 주세요.'
+  const first=find(date,p), current=first?.[4]??''
+  if(protectedSlot(first))return '고사·휴업·행사 교시는 편집할 수 없습니다.'
+  if(action==='swap'){
+    if(!current)return '교환할 첫 수업을 선택해 주세요.'
+    if(!validDate(otherDate,term)||!natural(q)||!q||q>periods)return '맞바꿀 수업을 선택해 주세요.'
+    const second=find(otherDate,q)
+    if(blocked(otherDate)||!second||protectedSlot(second))return '맞바꿀 수업은 정규 수업 중에서 선택해 주세요.'
+    const next=second[4]
+    if(!(subjects.includes(next)&&subjects.includes(current)))return '교환할 수 없는 과목입니다.'
+    if(next===current)return '서로 다른 과목을 선택해 주세요.'
+    return {decisions:[],edits:[[date,group,p,next],[otherDate,group,q,current]],
+      rows:[[date,group,p,current,next,'교환'],[otherDate,group,q,next,current,'교환']]}
+  }
+  if(subject===undefined||(!subjects.includes(subject)&&subject!==''))return '변경할 과목을 선택해 주세요.'
+  if(action==='makeup'&&!subject)return '보강할 과목을 선택해 주세요.'
+  if(subject===current)return '다른 과목을 선택해 주세요.'
+  return {decisions:[],edits:[[date,group,p,subject]],
+    rows:[[date,group,p,current,subject,!subject?'수업 비우기':action==='makeup'?'보강':'과목 변경']]}
+}
