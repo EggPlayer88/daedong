@@ -82,8 +82,11 @@ SELECT 'TM1-01' AS no,'ok' AS status,'전담 권한 설치 완료 · 자동 지�
             H.check('TM1 '+label+' 차단','TM1:' in str(err) and not access()['allowed'])
     H.check('TM1 일반 교사 전용 위임',grant(True,0)['active'] and access()['allowed'])
     with H.connect(db=I.DB) as conn, conn.cursor() as cur:
+        # TR2가 당일 만든 소속도 하루 이상 재직한 뒤 오늘 종료한 사례로 만든다.
         for name,cmd in [('계정 중지',"UPDATE public.users SET is_active=false WHERE id=%s"),
-                         ('소속 종료',"UPDATE workhub.memberships SET valid_to=workhub_private.today_in('Asia/Seoul') WHERE id=%s")]:
+                         ('소속 종료',"""UPDATE workhub.memberships
+                            SET valid_from=least(valid_from,workhub_private.today_in('Asia/Seoul')-1),
+                                valid_to=workhub_private.today_in('Asia/Seoul') WHERE id=%s""")]:
             cur.execute('BEGIN')
             cur.execute(cmd,(uid if name=='계정 중지' else mid,))
             cur.execute("SELECT workhub_private.tm1_allowed(%s,%s,%s)",(school,mid,uid))
