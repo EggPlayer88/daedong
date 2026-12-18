@@ -51,14 +51,15 @@ async function test(name, run) {
   } catch (error) { console.error(await page.locator('.workhub-connected').innerText()); throw error }
 }
 try {
-  await test('실제 연결 셸에서 오늘 수업을 열면 AI 안에 정확한 수업 ID·날짜·현재 시각을 전달', async () => {
+  await test('AI 오늘 수업에서 정확한 교환 수업을 열고 날짜·학급·교실을 시각 없이 표시한다', async () => {
     const lessons = await today()
     await lessons.getByRole('button', { name: /정확한 교환 반영 수업/ }).click()
     await board()
     const detail = page.getByRole('region', { name: '선택한 수업', exact: true })
     await detail.getByText('정확한 교환 반영 수업', { exact: true }).waitFor()
-    assert.match(await detail.innerText(), /09:40/)
-    assert.match(await detail.innerText(), /10:25/)
+    const selected = await detail.innerText()
+    assert.match(selected, /2026-10-21\s+가상 교사 01 \/ 2학년 1반\s+특별실/)
+    assert.doesNotMatch(selected, /\d{1,2}:\d{2}/)
     assert.equal(await detail.getByText('오늘 첫 수업', { exact: true }).count(), 0)
     assert(await page.evaluate(() => window.dailyConnected.calls.some(call => call.name === 'workhub_timetable_execution_get' && call.args.p_lesson_id === 'lesson-exchanged')))
   })
