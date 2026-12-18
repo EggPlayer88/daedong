@@ -6,6 +6,7 @@ import type { SupabaseConnection } from '../../connection/supabase-connection'
 import { recoveryScope } from '../../services/recovery-scope'
 import { createPublishedRosterServer, type Published } from '../../teacher-roster/published'
 import { download, type Register } from './register'
+import { TeacherCopyCheck } from './TeacherCopyCheck'
 import { checkLatest, compareRange, comparisonCsv, comparisonDays, comparisonReasons, loadPlans,
   lostAccess, noteworthy, reviewable, slotKey, type Comparison } from './comparison'
 import styles from './comparison.css?inline'
@@ -14,7 +15,7 @@ type Props = {
   register:Register; day:string; onDate:(v:string)=>void; member:Membership; server:NeisServer
   connection:SupabaseConnection; onOpenExchange:(v:string)=>void; today:string
   initialGroup?:string; initialPeriod?:number; onWeek?:(day:string,group:string)=>void
-  onAccessLost?:()=>void
+  onAccessLost?:()=>void; current?:boolean
 }
 type Result = { request:object; plans?:Published[]; latest?:Snapshot; busy?:boolean; issue?:string }
 const short = (day:string) => day.slice(5).replace('-','/')+' ('+'일월화수목금토'[new Date(day+'T00:00:00Z').getUTCDay()]+')'
@@ -25,7 +26,7 @@ export function DayComparison(props:Props) {
   return <ComparisonPanel key={JSON.stringify([recoveryScope(props.member),props.register.year,props.initialGroup,props.initialPeriod])} {...props}/>
 }
 
-function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExchange,today,initialGroup,initialPeriod,onWeek,onAccessLost}:Props) {
+function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExchange,today,initialGroup,initialPeriod,onWeek,onAccessLost,current=true}:Props) {
   const published = useMemo(()=>createPublishedRosterServer(connection),[connection])
   const [weekly,setWeekly] = useState(false), [group,pickGroup] = useState(initialGroup ?? '')
   const focus = initialPeriod && initialGroup ? slotKey(day,initialGroup,initialPeriod) : ''
@@ -132,17 +133,19 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
         <div className="hr-controls"><button type="button" disabled={busy||!visible.length} onClick={()=>download((weekly?from+'_'+to:day)+'_시간표비교',comparisonCsv(visible,!!latest))}>비교 CSV</button>
           {reviewDay&&<button type="button" disabled={busy} onClick={()=>onOpenExchange(day)}>교환·변경 검토 →</button>}</div>
       </div>
+      {current&&!busy&&register.internal?.canConfirm&&register.desk&&<TeacherCopyCheck
+        days={days} group={group} register={register} member={member} server={server} onAccessLost={onAccessLost}/>}
       {visible.length?<div className="hr-scroll" tabIndex={0} aria-label="비교한 교시">
         <table><thead><tr><th>학급 · 교시</th>{weekly&&<th>날짜</th>}<th>비교 결과</th><th>확정 기본표</th><th>{register.internal?.version?'시수 기준':'나이스 기준'}</th>{latest&&<th>{register.internal?.version?'공개 API 최신':'나이스 최신'}</th>}</tr></thead>
         <tbody>{visible.map(r=>{
-          const open=selected===key(r)
+          const open=selected===key(r),prior=register.beforeApproval?.get(key(r))
           return <Fragment key={key(r)}><tr data-active={open}>
             <th scope="row"><button type="button" aria-expanded={open} aria-label={r.date+' '+r.group+' '+r.period+'교시 상세'}
               onClick={()=>select(open?'':key(r))}>{r.group} · {r.period}교시 {open?'⌃':'›'}</button></th>
             {weekly&&<td>{short(r.date)}</td>}
             <td><span className={'hr-tag '+(r.status==='교과 차이'?'hr-attention':r.status==='일치'?'hr-met':'')}>{r.status}</span>
               {r.changed&&<small>원문 변동</small>}</td>
-            <td>{r.published||'—'}</td><td>{r.saved||'—'}</td>{latest&&<td className={r.changed?'hr-attention':''}>{r.neis||'—'}</td>}
+            <td>{r.published||'—'}</td><td>{r.saved||'—'}{prior&&<small>승인 · 변경 전 {prior[4]}</small>}</td>{latest&&<td className={r.changed?'hr-attention':''}>{r.neis||'—'}</td>}
           </tr>{open&&<tr><td colSpan={4+Number(weekly)+Number(!!latest)} className="hr-cmp-detail">
             <section aria-label="교시 상세">
               <b>{short(r.date)} · {r.group}반 {r.period}교시</b>

@@ -1,0 +1,100 @@
+import type { SupabaseConnection } from '../../connection/supabase-connection'
+import type { Membership } from '../../contracts'
+import { addDays, iso, range } from '../../neis/contracts'
+import { recoveryScope } from '../../services/recovery-scope'
+import { ServiceError } from '../../services/service-values'
+import { createTeacherRosterServer } from '../../teacher-roster/server'
+import type { ExecutionOutcome } from '../execution-records'
+import { createTimetableExecutionRecordsServer } from '../execution-records-server'
+import policy from '../execution-records-policy.json'
+import limits from '../operations-next-limits.json'
+import { createTimetableOperationsExtensions } from '../operations-next-server'
+import { createTimetableOperationsServer } from '../operations-server'
+import type { Register } from './register'
+import { createLedger, type LedgerSlot, type Span } from './operation-ledger'
+
+type Context = {
+  connection: SupabaseConnection; member: Membership
+  active: () => boolean; progress: (done: number, total: number) => void
+}
+function stillCurrent({ connection, member, active }: Context) {
+  const scope = recoveryScope(member)
+  return () => {
+    if (!active()) return false
+    const live = connection.info().memberships.find(m => m.id === member.id)
+    if (!live || recoveryScope(live) !== scope) throw new ServiceError('CANCELLED')
+    return true
+  }
+}
+
+export async function loadLedger(ctx: Context, span: Span, register: Register, original = register) {
+  const { connection, member, progress } = ctx
+  const current = stillCurrent(ctx)
+  const year = range('classes', span.from, register.year)
+  if (span.from < year.from || span.from > iso(span.to) || span.to > register.coverageEnd ||
+      span.to > year.to || original.year !== register.year) throw new ServiceError('INVALID_INPUT')
+  if (!current()) return
+  const roster = createTeacherRosterServer(connection)
+  const snapshot = await roster.get(member.id)
+  if (!current()) return
+  const ledger = createLedger(register, original, snapshot, span)
+  const operations = createTimetableOperationsServer(connection)
+  const extensions = createTimetableOperationsExtensions(connection)
+  const windows: Span[] = []
+  // 자정을 걸친 수업도 빠지지 않게 양쪽 하루를 포함해 조회한다. 합산은 날짜가 겹치지 않게 한다.
+  for (let from = span.from; from <= span.to; from = addDays(from, limits.sharedWindowDays - 2)) {
+    const end = addDays(from, limits.sharedWindowDays - 3)
+    windows.push({ from, to: end > span.to ? span.to : end })
+  }
+  let zone = ''
+  progress(0, windows.length)
+  for (const [index, part] of windows.entries()) {
+    if (!current()) return
+    const view = await operations.get(member.id, addDays(part.from, -1), addDays(part.to, 2))
+    if (!current()) return
+    if (!view.canPublish) throw new ServiceError('FORBIDDEN')
+    if (zone && view.timeZone !== zone) throw new ServiceError('CONFLICT')
+    zone = view.timeZone
+    if (view.lessons.length) {
+      const ref = await extensions.references(member.id, view)
+      if (!current()) return
+      ledger.include(view, ref, part)
+    }
+    progress(index + 1, windows.length)
+  }
+  if (!current()) return
+  const check = await roster.get(member.id)
+  if (!current()) return
+  if (check.revision !== snapshot.revision) throw new ServiceError('CONFLICT')
+  return ledger.finish()
+}
+
+export function pendingRecords(slots: LedgerSlot[]) {
+  const records = new Map<string, NonNullable<LedgerSlot['record']>>()
+  for (const { record, result } of slots) if (record && result === '미조회') records.set(record.id, record)
+  return [...records.values()]
+}
+
+export const recordBatchSize = policy.pageSize
+// 실시 원장의 조회 단위는 한 수업이다. 사용자가 요청한 범위 안에서만 두 건씩 읽고
+// 결과 코드 외에 개인 메모·정정 사유·기록자·이력은 화면, 내보내기, AI에 전달하지 않는다.
+export async function loadOutcomes(ctx: Context, slots: LedgerSlot[]) {
+  const current = stillCurrent(ctx)
+  const outcomes = new Map<string, ExecutionOutcome | null>()
+  const batch = pendingRecords(slots).slice(0, recordBatchSize)
+  ctx.progress(0, batch.length)
+  for (let i = 0; i < batch.length; i += 2) {
+    if (!current()) return
+    await Promise.all(batch.slice(i, i + 2).map(async item => {
+      const details = await createTimetableExecutionRecordsServer(ctx.connection).get(ctx.member.id, item.id)
+      const { lesson, current: entry } = details
+      if (lesson.version !== item.version || details.timeZone !== item.zone || lesson.state === 'cancelled' ||
+          lesson.startsAt !== item.startsAt || lesson.endsAt !== item.endsAt || lesson.endsAt > details.asOf ||
+          entry && (entry.lessonVersion !== item.version || entry.recordedAt < item.endsAt)) throw new ServiceError('CONFLICT')
+      outcomes.set(item.id, entry?.outcome ?? null)
+    }))
+    if (!current()) return
+    ctx.progress(outcomes.size, batch.length)
+  }
+  if (current()) return outcomes
+}

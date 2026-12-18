@@ -1,0 +1,18 @@
+.hr-studio .hr-shared,.hr-studio .hr-shared fieldset:not([hidden]),.hr-studio .hr-share-review{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.hr-studio .hr-shared fieldset{padding:0;border:0;margin:0}
+.hr-studio .hr-shared fieldset[hidden]{display:none}
+.hr-studio .hr-shared ul{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}
+.hr-studio .hr-shared li{padding:10px;border-bottom:1px solid var(--hair)}
+.hr-studio .hr-shared ul:empty{display:none}
+.hr-studio .hr-shared .hr-scroll{max-height:60vh}
+.hr-studio .hr-shared table{width:100%}
+.hr-studio .hr-shared input[inputmode]{width:62px;text-align:center;padding:6px}
+.hr-studio .hr-shared tr[data-edited=true]>*{background:var(--tint)}
+.hr-studio .hr-shared input[aria-invalid=true]{border-color:var(--risk)}
+.hr-studio .hr-shared td small{display:block}
+.hr-studio .hr-share-review{padding:14px;background:var(--wash);border-radius:14px}
+@media(max-width:620px){
+ .hr-studio .hr-shared :is(td,th){padding:6px;font-size:13px}
+ .hr-studio .hr-shared input[inputmode]{width:44px}
+ .hr-studio .hr-shared .hr-nav{display:grid;grid-template-columns:1fr 1fr}
+}

@@ -6,6 +6,12 @@ export type Curriculum = {
   year: number; source: string; weeklySource: string; rows: CurriculumRow[]
   termWeeks?: number
   activityTotals?: Record<string,number>
+  // 교육과정 원본은 그대로 두고 관리자가 확정한 학급별 주당 시수만 따로 둔다.
+  classTargets?: ReadonlyMap<string,CurriculumRow>
+}
+
+export function schoolRow(c:Curriculum|undefined,group:string,subject:string) {
+  return c?.classTargets?.get(group+'/'+subject) ?? c?.rows.find(row=>row.grade===Number(group.split('-')[0])&&row.subject===subject)
 }
 
 const label = (s:unknown):s is string => typeof s==='string' && s.trim()===s && s.length>0 && s.length<=200 && !/[\u0000-\u001f\u007f]/u.test(s)
@@ -69,7 +75,7 @@ export function fillSchoolGoals(values:Values, curriculum?:Curriculum) {
   const annual = new Map(curriculum.rows.map(row=>[row.grade+'/'+row.subject,row.annual]))
   for(const [key,value] of Object.entries(values)){
     if (value!=='') continue
-    const n=annual.get(key.replace(/-\d+\//,'/'))
+    const n=curriculum.classTargets?.get(key)?.annual??annual.get(key.replace(/-\d+\//,'/'))
     if(n!=null)next[key]=String(n)
   }
   return next

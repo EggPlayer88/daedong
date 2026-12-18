@@ -25,7 +25,7 @@ export function localTime(value:string) {
     hour:'2-digit',minute:'2-digit',hour12:false})
 }
 
-function coverage(value:unknown,year:number) {
+export function coverage(value:unknown,year:number) {
   if(!Array.isArray(value)||!value.length||value.length>366)return fail()
   const school=range('schedule',year+'-03-01',year)
   return value.map(item=>{
@@ -76,7 +76,7 @@ export function internalReview(input:unknown,member:Pick<Membership,'id'|'school
 }
 
 // 업로드한 파일의 담당만 사용하며, 같은 칸의 누락·중복과 다른 학기 자료를 거른다.
-function readAssignments(value:unknown,ranges:Covered[]): ExcelAllocation['rows'] {
+export function readAssignments(value:unknown,ranges:Covered[]): ExcelAllocation['rows'] {
   if(!Array.isArray(value)||value.length>100000||value.length!==ranges.reduce((n,r)=>n+r.count,0))return fail()
   const seen=new Set<string>(), counts=ranges.map(()=>0)
   const rows:ExcelAllocation['rows']=value.map(row=>{

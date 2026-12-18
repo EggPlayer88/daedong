@@ -28,6 +28,7 @@ export function ClassWeek({register,day,group,classes,onDate,onGroup,onCompare,t
   const visible=days.filter(d=>![0,6].includes(new Date(d+'T00:00:00Z').getUTCDay())||week.some(r=>r[0]===d))
   const max=week.reduce((n,r)=>Math.max(n,r[3]),1)
   const slots=new Map(week.map(r=>[slotId(r[0],r[3]),r])), detail=slots.get(active)
+  const before=(r:Register['rows'][number])=>register.beforeApproval?.get([r[0],r[2],r[3]].join('/'))
   const lessons=week.filter(r=>r[5]).length
   const result=(filter==='week'?week:rows).filter(([date,,,,,s,kind])=>{
     if(selected && s!==selected)return false
@@ -87,14 +88,14 @@ export function ClassWeek({register,day,group,classes,onDate,onGroup,onCompare,t
           {r?<button type="button" title={r[4]} aria-expanded={open} aria-controls={open?panelId:undefined} data-position={col+'-'+period}
             aria-label={d+' '+group+' '+period+'교시 '+(r[5]||r[4])+(r[6]==='고사'?' 고사':'')} onKeyDown={e=>navigate(e,col,period)}
             onClick={()=>{pick(open?'':id);if(!open&&day!==d)onDate(d)}}>
-            {r[5]||r[4]}{r[6]!=='수업·활동'&&r[4]!==r[6]&&<small>{r[6]}</small>}
+            {r[5]||r[4]}{before(r)&&<small>승인</small>}{r[6]!=='수업·활동'&&r[4]!==r[6]&&<small>{r[6]}</small>}
           </button>:'—'}</td>
       })}</tr>)}</tbody></table>
     </div>:<div className="hr-line"><p role="status">이 주의 나이스 시간표 자료가 없습니다.</p>
       <button type="button" onClick={()=>onCompare(day,group)}>나이스 대조</button></div>}
     {detail&&<aside id={panelId} className="hr-line hr-week-detail" aria-live="polite" aria-label="선택한 교시">
       <div><strong>{label(detail[0])} · {group}반 {detail[3]}교시 · {detail[5]||detail[6]}</strong>
-        <small>나이스 원문 {detail[4]} · {detail[5]?category(detail[0],detail[5],detail[6],register.cutoff):'집계 제외'}</small></div>
+        <small>{before(detail)?'학급표 '+before(detail)![4]+' → 승인 '+detail[5]:'나이스 원문 '+detail[4]} · {detail[5]?category(detail[0],detail[5],detail[6],register.cutoff):'집계 제외'}</small></div>
       <div className="hr-controls">
         {detail[5]&&onInspect&&<button type="button" onClick={()=>onInspect(group,detail[5])}>시수 분석</button>}
         <button type="button" className="hr-primary" onClick={()=>onCompare(detail[0],group,detail[3])}>나이스 대조</button>
@@ -110,9 +111,9 @@ export function ClassWeek({register,day,group,classes,onDate,onGroup,onCompare,t
       <small>{result.length.toLocaleString('ko-KR')}칸</small>
     </div><button type="button" disabled={!result.length} onClick={()=>download(register.year+'_'+group+'_교시별원본',[
       ['날짜','학기','학급','교시','나이스 원문','집계 교과','구분'],
-      ...result.map(r=>[r[0],r[1],r[2]+'반',r[3],r[4],r[5],category(r[0],r[5],r[6],register.cutoff)])
+      ...result.map(r=>[r[0],r[1],r[2]+'반',r[3],before(r)?.[4]??r[4],r[5],category(r[0],r[5],r[6],register.cutoff)])
     ])}>원본 CSV</button></div>
-    <details><summary>연간 기록 펼치기</summary><RowList key={group+filter+selected+(filter==='week'?span.from:'')} data={result} cutoff={register.cutoff} onCompare={onCompare}/></details>
+    <details><summary>연간 기록 펼치기</summary><RowList key={group+filter+selected+(filter==='week'?span.from:'')} data={result.map(r=>[r[0],r[1],r[2],r[3],before(r)?.[4]??r[4],r[5],r[6]])} cutoff={register.cutoff} onCompare={onCompare}/></details>
   </section>
 }
 

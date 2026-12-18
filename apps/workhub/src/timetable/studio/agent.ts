@@ -74,6 +74,10 @@ function draft(source:AgentSource, question:string, slots:Slots, action:NonNulla
     const second=register.rows.find(r=>r[0]===otherDate&&r[2]===group&&r[3]===otherPeriod)
     if(names.length!==2 || names[0]!==first?.[5] || names[1]!==second?.[5])return {text:'과목과 교시가 맞는지 주간표에서 확인해 주세요.',links}
   }
+  if(register.beforeApproval?.has([date,group,period].join('/'))||
+    swap&&register.beforeApproval?.has([otherDate,group,otherPeriod].join('/'))){
+    return {text:'이미 승인된 교과 변경이 있어요. 학급표 원본과 먼저 대조하세요.',links:[go('compare',date,group)]}
+  }
   const intent: DeskIntent = {tab:'edit',action,date,group,period,...(swap?{otherDate,otherPeriod}:{subject})}
   const namesInSchool=Array.from(new Set([...report.items.map(i=>i.subject),...register.rows.map(r=>r[4])]))
   const result=editPlan(register.rows,namesInSchool,intent,termFor(report.year),slots.maxPeriod)

@@ -5,6 +5,7 @@ import { INTERVENTIONS_CONTRACT } from '../interventions-contracts'
 import type { HoursRow } from './analysis'
 import type { MakeupPick } from './makeup-plan'
 import type { Register } from './register'
+import { subjectKey } from './subject-aliases'
 
 const slot = (group:string, date:string, period:number) => [group,date,period].join('/')
 const invalid = (): never => { throw new ServiceError('INVALID_RESPONSE') }
@@ -37,7 +38,7 @@ export function loadReplacements(connection:SupabaseConnection, memberId:string,
     memberId, 'workhub_timetable_course_hours', {p_year:year}, raw => parseReplacements(raw,year))
 }
 
-// 나이스 원본과 주간 대조 화면을 유지한다. 같은 교시에 승인 두 건이 겹치면 어느 쪽도 추정하지 않는다.
+// 나이스 원문은 보존한다. 같은 교시에 승인 두 건이 겹치면 어느 쪽도 추정하지 않는다.
 export function mergeReplacements(register: Pick<Register,'rows'|'year'>, result:ReturnType<typeof parseReplacements>) {
   if (result.year !== register.year) return invalid()
   const pending = new Map<string,MakeupPick|null>()
@@ -48,6 +49,12 @@ export function mergeReplacements(register: Pick<Register,'rows'|'year'>, result
   let applied=0, conflicts=result.conflicts
   const original=register.rows
   if (!pending.size) return {rows:original, applied, conflicts}
+  const names = new Map<string,Set<string>>()
+  for(const [,,group,,,name] of original)if(name){
+    const key=group+'/'+subjectKey(name)
+    if(!names.has(key))names.set(key,new Set())
+    names.get(key)!.add(name)
+  }
   const rows:HoursRow[] = original.map(row => {
     const [date,term,group,period,source,current,kind]=row
     const key=slot(group,date,period)
@@ -56,12 +63,33 @@ export function mergeReplacements(register: Pick<Register,'rows'|'year'>, result
     pending.delete(key)
     // 나이스가 같은 변경을 먼저 반영했거나, 같은 승인을 재조회한 때는 재차 더하지 않는다.
     if (current === pick.to) return row
-    if (current !== pick.from || kind !== '수업·활동') {
+    const same=(value:string) => current===value || (subjectKey(current)===subjectKey(value) &&
+      names.get(group+'/'+subjectKey(current))?.size===1)
+    if (same(pick.to)) return row
+    const target=names.get(group+'/'+subjectKey(pick.to))
+    if (!same(pick.from) || kind !== '수업·활동' || (target && target.size>1 && !target.has(pick.to))) {
       conflicts++
       return row
     }
     applied++
-    return [date,term,group,period,source,pick.to,kind]
+    const to=target?.size===1?[...target][0]:pick.to
+    return [date,term,group,period,source,to,kind]
   })
   return {rows:applied ? rows : original, applied, conflicts:conflicts+pending.size}
+}
+
+// 관리자 조회 전체에서 같은 승인 교과를 본다. 편집과 교사 공개는 서버 원본으로 별도 검토한다.
+export function effectiveRegister(register:Register, rows:HoursRow[]): Register {
+  if(rows===register.rows)return register
+  if(rows.length!==register.rows.length)return invalid()
+  const beforeApproval=new Map<string,HoursRow>()
+  const effective=rows.map((r,i):HoursRow=>{
+    const prior=register.rows[i]
+    if(r===prior)return prior
+    if(prior[0]!==r[0]||prior[2]!==r[2]||prior[3]!==r[3])return invalid()
+    if(prior[5]===r[5])return prior
+    beforeApproval.set([r[0],r[2],r[3]].join('/'),prior)
+    return [r[0],r[1],r[2],r[3],r[5],r[5],r[6]]
+  })
+  return {...register,rows:effective,beforeApproval}
 }
