@@ -40,6 +40,7 @@ export type TimetableMode = 'editor' | 'operations' | 'pilot' | 'import' | 'rost
 export interface WorkspaceProps {
   presentation?: 'page' | 'assistant'
   surface?: 'core' | 'studio'
+  delegated?: boolean
   onOpenStudio?: () => void
   onOpenCore?: () => void
   connection: SupabaseConnection

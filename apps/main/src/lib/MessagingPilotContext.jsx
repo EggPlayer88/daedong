@@ -3,6 +3,7 @@ import { supabase, getSession } from '@daedong/shared'
 import { useAuth } from './AuthContext.jsx'
 import { parseMessagingPilot } from './messaging-pilot.js'
 import { parseWorkhubParticipant } from './workhub-participant.js'
+import { useTimetableManagerAccess } from './useTimetableManagerAccess.js'
 
 const Context = createContext({ access: null, checking: false })
 export const useMessagingPilot = () => useContext(Context)
@@ -11,6 +12,7 @@ export function MessagingPilotProvider({ children }) {
   const { session, profile, profileError } = useAuth()
   const userId = session?.user?.id
   const eligible = !profileError && profile?.id === userId && profile?.is_active === true && profile?.role === 'teacher'
+  const manager = useTimetableManagerAccess(eligible, userId, profile)
   const [state, setState] = useState({ userId: null, access: null, checking: false })
   useEffect(() => {
     if (!eligible) { setState({ userId: null, access: null, checking: false }); return }
@@ -50,5 +52,5 @@ export function MessagingPilotProvider({ children }) {
   }, [userId, eligible, profile])
   // 계정 전환 직후 이전 계정의 허용을 한 프레임도 전달하지 않는다.
   const value = eligible && state.userId === userId ? state : { access: null, checking: eligible }
-  return <Context.Provider value={value}>{children}</Context.Provider>
+  return <Context.Provider value={{ ...value, ...manager }}>{children}</Context.Provider>
 }

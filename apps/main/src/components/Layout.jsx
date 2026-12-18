@@ -10,7 +10,7 @@ import { useRef } from 'react'
 export default function Layout() {
   const { profile } = useAuth()
   const { pathname } = useLocation()
-  const workhub = pathname === '/workhub'
+  const workhub = ['/workhub', '/workhub/timetable'].includes(pathname.replace(/\/+$/, ''))
   const content = useRef(null)
 
   return (

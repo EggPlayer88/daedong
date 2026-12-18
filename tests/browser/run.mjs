@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const scripts = [
   'workhub-collection-coherent', 'workhub-messaging-coherent',
   'workhub-ai-review-plan', 'workhub-ai-review-usability', 'workhub-ai-review-polite', 'workhub-tab-checkpoint', 'workhub-message-notice-source', 'workhub-timetable-teacher-entry',
-  'workhub-teacher-pilot-ai', 'workhub-participant-recovery',
+  'workhub-teacher-pilot-ai', 'workhub-participant-recovery', 'workhub-timetable-manager',
   'workhub-school-configuration-result-events', 'workhub-relations-result-events', 'workhub-knowledge-result-events', 'workhub-knowledge-result-events-import', 'workhub-execution-result-events', 'workhub-execution-result-events-connected', 'workhub-plan-domain-connected',
   'workhub-plan-publication-connected', 'workhub-publication-result-events', 'workhub-school-data-result-events', 'workhub-record-export-result-events',
   'workhub-calendar-lifecycle', 'workhub-timetable-roster-bridge',
