@@ -27,7 +27,8 @@ def wrap(data):
     return {'contract':'ai-gateway.v1','schoolId':SCHOOL,'actorUserId':ACTOR,'feature':'assistant','requestKey':KEY,'data':data}
 
 class Stub:
-    def __init__(self):
+    def __init__(self, *, delegated=False):
+        self.delegated=delegated
         self.calls=[]; self.deadline=time.monotonic()+45; self.final=None; self.generated=[]; self.counted=[]
         self.budget=copy.deepcopy(BUDGET); self.deny=False; self.expire=False; self.answer=ANSWER; self.lost=False
     def user(self,token):
@@ -35,6 +36,7 @@ class Stub:
         return ACTOR
     def rpc(self,rpc,args):
         self.calls.append(rpc)
+        assert args['p_actor_user_id']==ACTOR and args['p_member_id']==MEMBER
         if rpc=='workhub_ai_hours_budget':
             return {'error':{'code':'FORBIDDEN'}} if self.expire and self.counted else self.budget
         if rpc=='workhub_ai_hours_prepare':
@@ -45,13 +47,14 @@ class Stub:
             assert args['p_request_key']==KEY and args['p_quality']=='review' and args['p_review_of'] is None
             self.sha=args['p_payload_sha256']
             self.request=args['p_input']
+            assert self.request['prompt'].startswith('[시수 도우미] ') and self.request['expectedVersion']==0
             assert self.request['references']==[] and self.request['threadId'] is None and self.request['studentContext'] is None
             assert 'slots' not in self.request['prompt']
             execution={'quality':'review','model':p.ROUTING['models']['review']['id'],'reviewOf':None}
             self.execution=execution
             model={'model':execution['model'],'maxInputTokens':80000,'maxOutputTokens':8000,'version':1,'reservedMicroUsd':280000}
             src={'key':'source-1','reference':{'kind':'knowledge','id':'doc','version':1},'title':'자동 검색','locator':'1절','classification':'school_public','body':'외부전달금지'}
-            claim={'state':'claimed','requestKey':KEY,'leaseToken':'lease','input':self.request,'sources':[src],'history':[],
+            claim={'state':'claimed','requestKey':KEY,'leaseToken':'lease','input':self.request,'sources':[] if self.delegated else [src],'history':[],
                    'policy':{'approved':True,'configVersion':1,'model':model['model'],'maxTokens':8000,
                    'budget':{'reservationId':'reserve','policyVersion':1,'currency':'USD','reservedMicroUsd':280000,'dailyLimitMicroUsd':100000000,'monthlyLimitMicroUsd':100000000}}}
             return wrap({'state':'claimed','assistant':claim,'policy':model,'leaseToken':'token','execution':execution,
@@ -107,6 +110,13 @@ assert b['model']==p.ROUTING['models']['review']['id'] and 'tools' not in b and 
 assert json.loads(b['messages'][0]['content'])['register']['deficit']==2
 assert '제외 요일 · 5' in v['thread']['exchanges'][0]['segments'][1]['text']
 print('  ✓ 정밀 모델 단독 실행, 근거 최소화, 답변 유실 후 중복 과금 없는 결과 조회')
+
+# TM1은 일반 AI 설정이나 학교 자료를 읽지 않고 시수 전용 RPC만 거친다.
+s=Stub(delegated=True)
+assert s.run()['state']=='completed' and len(s.generated)==1
+assert s.calls==['workhub_ai_hours_budget','workhub_ai_hours_prepare','workhub_ai_hours_budget',
+                 'workhub_ai_gateway_start','workhub_ai_gateway_finish']
+print('  ✓ 전담교사는 일반 AI 조회와 자동 검색 없이 시수 요청만으로 정산 가능')
 
 # 원본과 학교 목표로 12월 16일 화면의 학급·교과 집계를 재현한다. 시험은 집계 과목에 한 번만 포함한다.
 config=profile()

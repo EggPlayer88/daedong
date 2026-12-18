@@ -1,0 +1,182 @@
+-- 시간표 전용 위임. 설치 시 아무에게도 부여하지 않는다.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+SET LOCAL search_path='';
+DO $check$
+BEGIN
+ IF auth.uid() IS NOT NULL OR current_user<>'postgres' OR session_user NOT IN ('postgres','supabase_admin')
+ THEN RAISE EXCEPTION 'TM1: 관리 연결 전용'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('tm1-install',0));
+ IF to_regclass('workhub.timetable_manager_grants') IS NOT NULL THEN RAISE EXCEPTION 'TM1: 이미 설치됨'; END IF;
+END $check$;
+-- {{guard}}
+
+CREATE TABLE workhub.timetable_manager_grants (
+ school_id text NOT NULL, membership_id text NOT NULL, auth_user_id uuid UNIQUE NOT NULL REFERENCES auth.users(id),
+ active boolean NOT NULL, revision integer NOT NULL CHECK (revision>0),
+ approved_by_membership_id text NOT NULL CHECK (approved_by_membership_id<>membership_id),
+ approval_ref text NOT NULL CHECK(length(btrim(approval_ref)) BETWEEN 1 AND 200),
+ updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(school_id,membership_id),
+ FOREIGN KEY(school_id,membership_id) REFERENCES workhub.memberships(school_id,id),
+ FOREIGN KEY(school_id,approved_by_membership_id) REFERENCES workhub.memberships(school_id,id)
+);
+ALTER TABLE workhub.timetable_manager_grants ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON workhub.timetable_manager_grants FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION workhub_private.tm1_allowed(p_school text,p_member text,p_uid uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $f$
+ SELECT EXISTS(SELECT 1 FROM workhub.timetable_manager_grants g
+ JOIN workhub.memberships m ON m.school_id=g.school_id AND m.id=g.membership_id
+ JOIN workhub.accounts a ON a.id=m.account_id AND a.auth_user_id=g.auth_user_id
+ JOIN public.users u ON u.id=a.auth_user_id::text JOIN workhub.schools s ON s.id=m.school_id
+ WHERE g.school_id=p_school AND g.membership_id=p_member AND g.auth_user_id=p_uid AND g.active
+ AND u.role='teacher' AND u.is_active AND a.status='active' AND a.legacy_approval_state='approved'
+ AND s.status='active' AND m.status='active' AND m.valid_from IS NOT NULL
+ AND workhub_private.today_in(s.timezone)<@daterange(m.valid_from,m.valid_to,'[)'))
+$f$;
+CREATE FUNCTION workhub_private.tm1_delegated(c workhub_private.actor_context)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $f$
+ SELECT c.actor_kind='member' AND EXISTS(SELECT 1 FROM workhub.memberships m
+ WHERE m.id=c.membership_id AND m.account_id=c.account_id AND m.school_id=c.school_id
+ AND workhub_private.tm1_allowed(m.school_id,m.id,c.auth_user_id))
+$f$;
+CREATE FUNCTION workhub_private.tm1_manager(c workhub_private.actor_context)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $f$
+ SELECT workhub_private.p5_manager(c) IS TRUE OR workhub_private.tm1_delegated(c) IS TRUE
+$f$;
+
+-- 쓰기는 학교·계정·소속과 위임 행의 잠금을 얻은 뒤 다시 판단한다.
+CREATE FUNCTION workhub_private.tm1_teacher(p_member_id text,p_uid uuid,p_lock boolean)
+RETURNS workhub_private.actor_context LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
+DECLARE a workhub.accounts; m workhub.memberships; s workhub.schools;
+BEGIN
+ IF p_uid IS NULL THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+ IF p_lock THEN PERFORM 1 FROM public.users WHERE id=p_uid::text FOR SHARE; END IF;
+ a:=workhub_private.caller_account(p_uid,p_lock);
+ SELECT * INTO m FROM workhub.memberships WHERE account_id=a.id AND id=p_member_id;
+ IF m.id IS NULL THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+ IF p_lock THEN
+   SELECT * INTO s FROM workhub.schools WHERE id=m.school_id FOR SHARE;
+   SELECT * INTO m FROM workhub.memberships WHERE school_id=s.id AND account_id=a.id AND id=p_member_id FOR SHARE;
+   PERFORM 1 FROM workhub.timetable_manager_grants WHERE membership_id=m.id AND school_id=s.id FOR SHARE;
+ ELSE
+   SELECT * INTO s FROM workhub.schools WHERE id=m.school_id;
+ END IF;
+ IF NOT workhub_private.tm1_allowed(s.id,m.id,p_uid) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+ RETURN ROW('member',a.id,m.id,NULL,s.id,'s:'||s.id,p_uid,workhub_private.today_in(s.timezone),s.timezone)::workhub_private.actor_context;
+END $f$;
+CREATE FUNCTION workhub_private.tm1_actor(p_member_id text,p_lock boolean)
+RETURNS workhub_private.actor_context LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
+BEGIN
+ IF public.get_my_role()='teacher' THEN RETURN workhub_private.tm1_teacher(p_member_id,auth.uid(),p_lock); END IF;
+ RETURN workhub_private.member_actor(p_member_id,p_lock);
+END $f$;
+CREATE FUNCTION workhub_private.tm1_timetable_actor(p_member_id text,p_lock boolean)
+RETURNS workhub_private.actor_context LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
+BEGIN
+ IF EXISTS(SELECT 1 FROM workhub.timetable_manager_grants g WHERE g.auth_user_id=auth.uid() AND g.membership_id=p_member_id
+     AND workhub_private.tm1_allowed(g.school_id,g.membership_id,g.auth_user_id)) THEN
+   RETURN workhub_private.tm1_teacher(p_member_id,auth.uid(),p_lock);
+ END IF;
+ RETURN workhub_private.op1_actor(p_member_id,p_lock,'timetable');
+END $f$;
+
+-- SQL Editor에서 승인된 관리자·기대 판·대상 세 값을 고정한다. 퇴직 후에도 해제는 가능하다.
+CREATE FUNCTION workhub_private.tm1_set(p_school text,p_member text,p_uid uuid,p_admin text,p_expected integer,p_active boolean,p_ref text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
+DECLARE ctx workhub_private.actor_context; old workhub.timetable_manager_grants; target workhub_private.actor_context;
+BEGIN
+ IF auth.uid() IS NOT NULL OR session_user NOT IN ('postgres','supabase_admin') OR p_active IS NULL
+ OR p_expected IS NULL OR p_expected<0 OR length(btrim(coalesce(p_ref,''))) NOT BETWEEN 1 AND 200 OR p_ref LIKE '%<%'
+ THEN RAISE EXCEPTION 'TM1: 관리 연결·승인 근거 확인'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('tm1-grant',0));
+ SELECT 'member',a.id,m.id,NULL,s.id,'s:'||s.id,a.auth_user_id,workhub_private.today_in(s.timezone),s.timezone
+ INTO ctx FROM workhub.schools s JOIN workhub.memberships m ON m.school_id=s.id
+ JOIN workhub.accounts a ON a.id=m.account_id JOIN public.users u ON u.id=a.auth_user_id::text
+ WHERE s.id=p_school AND s.status='active' AND m.id=p_admin AND m.status='active'
+ AND workhub_private.today_in(s.timezone)<@daterange(m.valid_from,m.valid_to,'[)')
+ AND a.status='active' AND a.legacy_approval_state='approved' AND u.role='superadmin' AND u.is_active
+ AND a.auth_user_id<>p_uid FOR SHARE OF a,m,s,u;
+ IF ctx.membership_id IS NULL OR p_admin=p_member THEN RAISE EXCEPTION 'TM1: 별도 승인자 필요'; END IF;
+ PERFORM workhub_private.lock_member_roles(ctx);
+ IF workhub_private.member_has_perm(ctx,'role.grant') IS NOT TRUE OR workhub_private.p5_manager(ctx) IS NOT TRUE
+ THEN RAISE EXCEPTION 'TM1: 학교 권한 부여 담당자 확인'; END IF;
+ IF p_active THEN
+   PERFORM 1 FROM workhub.memberships m JOIN workhub.accounts a ON a.id=m.account_id JOIN public.users u ON u.id=a.auth_user_id::text
+   WHERE m.school_id=p_school AND m.id=p_member AND a.auth_user_id=p_uid AND u.role='teacher' AND u.is_active
+   AND a.status='active' AND a.legacy_approval_state='approved' AND m.status='active' AND m.valid_from IS NOT NULL
+   AND ctx.school_today<@daterange(m.valid_from,m.valid_to,'[)') FOR SHARE OF u,a,m;
+   IF NOT FOUND THEN RAISE EXCEPTION 'TM1: 승인된 일반 교사와 현재 소속 확인'; END IF;
+ END IF;
+ SELECT * INTO old FROM workhub.timetable_manager_grants WHERE auth_user_id=p_uid FOR UPDATE;
+ IF coalesce(old.revision,0)<>p_expected OR old.active IS NOT DISTINCT FROM p_active OR
+    (old.revision IS NULL AND NOT p_active) OR (old.revision IS NOT NULL AND (old.school_id<>p_school OR old.membership_id<>p_member))
+ THEN RAISE EXCEPTION 'TM1: 대상·기존 판·상태 불일치'; END IF;
+ INSERT INTO workhub.timetable_manager_grants(school_id,membership_id,auth_user_id,active,revision,approved_by_membership_id,approval_ref)
+ VALUES(p_school,p_member,p_uid,p_active,p_expected+1,p_admin,btrim(p_ref))
+ ON CONFLICT(school_id,membership_id) DO UPDATE SET active=excluded.active,revision=excluded.revision,
+ approved_by_membership_id=excluded.approved_by_membership_id,approval_ref=excluded.approval_ref,updated_at=now()
+ WHERE timetable_manager_grants.auth_user_id=p_uid;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TM1: 소속과 계정 불일치'; END IF;
+ IF p_active THEN target:=workhub_private.tm1_teacher(p_member,p_uid,true); END IF;
+ PERFORM workhub_private.write_audit(ctx,'timetable_manager.grant','timetable_manager',p_member,p_expected+1,'school',NULL,
+   jsonb_build_object('active',p_active,'approvalRef',p_ref));
+ RETURN jsonb_build_object('status','ok','revision',p_expected+1,'active',p_active);
+END $f$;
+REVOKE ALL ON FUNCTION workhub_private.tm1_allowed(text,text,uuid),
+ workhub_private.tm1_delegated(workhub_private.actor_context),workhub_private.tm1_manager(workhub_private.actor_context),
+ workhub_private.tm1_teacher(text,uuid,boolean),workhub_private.tm1_actor(text,boolean),workhub_private.tm1_timetable_actor(text,boolean),
+ workhub_private.tm1_set(text,text,uuid,text,integer,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION public.workhub_timetable_manager_access()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $f$
+ SELECT jsonb_build_object('contract','workhub.timetable-manager.v1','userId',auth.uid()) ||
+ coalesce((SELECT jsonb_build_object('allowed',true,'schoolId',g.school_id,'memberId',g.membership_id,'revision',g.revision)
+   FROM workhub.timetable_manager_grants g WHERE g.auth_user_id=auth.uid()
+   AND workhub_private.tm1_allowed(g.school_id,g.membership_id,g.auth_user_id)),jsonb_build_object('allowed',false))
+$f$;
+CREATE FUNCTION public.workhub_timetable_manager_context()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
+DECLARE mid text;ctx workhub_private.actor_context;s workhub.schools;
+BEGIN
+ SELECT membership_id INTO mid FROM workhub.timetable_manager_grants WHERE auth_user_id=auth.uid() AND active;
+ ctx:=workhub_private.tm1_teacher(mid,auth.uid(),false);
+ SELECT * INTO s FROM workhub.schools WHERE id=ctx.school_id;
+ RETURN jsonb_build_object('basisDate',ctx.school_today,'schools',jsonb_build_array(jsonb_build_object('id',s.id,'name',s.name)),
+ 'memberships',(SELECT jsonb_agg(jsonb_build_object('id',m.id,'schoolId',s.id,'userId',a.auth_user_id,'name',a.display_name,
+ 'role','teacher','active',true,'validFrom',m.valid_from,'validThrough',coalesce(m.valid_to-1,'9999-12-31'::date),
+ 'departmentIds','[]'::jsonb,'gradeIds','[]'::jsonb,'subjectIds','[]'::jsonb) ORDER BY m.id)
+ FROM workhub.memberships m JOIN workhub.accounts a ON a.id=m.account_id
+ WHERE m.school_id=s.id AND m.status='active' AND a.status='active' AND a.legacy_approval_state='approved' AND a.auth_user_id IS NOT NULL
+ AND m.valid_from IS NOT NULL AND ctx.school_today<@daterange(m.valid_from,m.valid_to,'[)')),
+ 'schoolLabels',jsonb_build_object(s.id,jsonb_build_object('departmentIds','[]'::jsonb,
+ 'gradeIds',(SELECT jsonb_agg(jsonb_build_object('id',x::text,'name',x::text||'학년')) FROM generate_series(1,s.grade_count) x),
+ 'subjectIds','[]'::jsonb)));
+END $f$;
+REVOKE ALL ON FUNCTION public.workhub_timetable_manager_access(),public.workhub_timetable_manager_context() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.workhub_timetable_manager_access(),public.workhub_timetable_manager_context() TO authenticated;
+
+CREATE FUNCTION pg_temp.tm1_patch(sig text,old_text text,new_text text) RETURNS void LANGUAGE plpgsql SET search_path='' AS $f$
+DECLARE src text;
+BEGIN
+ SELECT replace(pg_get_functiondef(to_regprocedure(sig)),E'\r\n',E'\n') INTO src;
+ old_text:=replace(old_text,E'\r\n',E'\n'); new_text:=replace(new_text,E'\r\n',E'\n');
+ IF src IS NULL OR position(old_text IN src)=0 OR old_text=new_text THEN RAISE EXCEPTION 'TM1: 교체 위치 불일치 %',sig; END IF;
+ EXECUTE replace(src,old_text,new_text);
+END $f$;
+
+-- 시간표 이외의 나이스 조회·관리·공유 일정은 기존 경로만 허용한다.
+SELECT pg_temp.tm1_patch('public.workhub_neis_status(text,text,integer,date,date)',
+ $$c:=workhub_private.member_actor(p_member_id,false);$$,
+ $$IF p_kind='timetable' THEN c:=workhub_private.tm1_actor(p_member_id,false);
+ ELSE c:=workhub_private.member_actor(p_member_id,false); END IF;$$);
+SELECT pg_temp.tm1_patch('public.workhub_neis_status(text,text,integer,date,date)',
+ $$manage:=neis_private.can_manage(c);$$,
+ $$manage:=neis_private.can_manage(c);
+ IF p_kind='timetable' AND workhub_private.tm1_delegated(c) THEN
+  IF workhub_private.t1_ready(c.school_id) IS NOT TRUE THEN RAISE EXCEPTION 'NOT_READY'; END IF;
+  manage:=true;
+ END IF;$$);
+SELECT pg_temp.tm1_patch('public.workhub_neis_status(text,text,integer,date,date)',
+ $$'contract','neis.v1'$$,
+ $$'timetableDelegated',p_kind='timetable' AND workhub_private.tm1_delegated(c),'contract','neis.v1'$$);

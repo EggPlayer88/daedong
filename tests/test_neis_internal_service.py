@@ -22,6 +22,7 @@ class ClientFake:
         self.objects = {}
         self.admin = True
         self.manager = True
+        self.delegated = False
         self.public = False
 
     def public_rpc(self, name, args, authorization):
@@ -29,6 +30,7 @@ class ClientFake:
         scope = {"schoolId": "s", "memberId": args["p_member_id"]}
         if name == "workhub_neis_status":
             return {**scope, "contract": "neis.v1", "configured": True, "canManage": self.manager,
+                    "timetableDelegated": self.delegated,
                     "source": {k: CONFIG[k] for k in ("officeCode", "schoolCode")},
                     **{k: args["p_" + k] for k in ("kind", "year", "from", "to")}}
         if name == "workhub_timetable_readiness":
@@ -144,6 +146,20 @@ class InternalService(unittest.TestCase):
         with self.assertRaises(service.CheckError):
             self.send(READ)
         self.assertEqual(self.client.objects, {})
+
+    def test_teacher_delegation(self):
+        self.client.admin = False
+        with self.assertRaises(service.NeisError):
+            self.send(dict(self.start, timetableDelegated=True))
+        self.client.delegated = True
+        self.assertTrue(self.send(READ)["internal"]["canConfirm"])
+        request = self.confirm()
+        self.client.delegated = False
+        with self.assertRaises(service.CheckError):
+            self.send(request)
+        self.assertEqual(self.client.objects, {})
+        self.client.delegated = True
+        self.assertEqual(self.send(request)["version"], 1)
 
     def test_no_fallback(self):
         self.send(self.confirm())

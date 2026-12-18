@@ -25,3 +25,7 @@ database/workhub-notifications/nt1/*.json text eol=lf
 database/workhub-teacher-roster/tr3/*.sql text eol=lf
 database/workhub-teacher-roster/tr3/*.sql.inc text eol=lf
 database/workhub-teacher-roster/tr3/*.json text eol=lf
+
+# 시간표 전담 권한 설치·검증 원문은 관리 연결과 CI에서 같은 줄바꿈을 사용한다.
+database/workhub-timetable/tm1/*.sql text eol=lf
+database/workhub-timetable/tm1/*.sql.in text eol=lf
