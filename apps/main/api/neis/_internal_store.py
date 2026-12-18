@@ -21,26 +21,32 @@ def _ensure_private(client):
         raise CheckError("NOT_READY")
 
 
-def load(client, config, scope):
+def latest_version(client, scope):
     _ensure_private(client)
     prefix = _prefix(scope)
     result = parse_json(client._request("POST", "/storage/v1/object/list/" + BUCKET, {
         "prefix": prefix, "limit": 1, "offset": 0, "sortBy": {"column": "name", "order": "desc"}}))
     if result == []:
-        return {"version": 0, "confirmedAt": None, "ranges": [], "rows": []}
+        return 0
     if not isinstance(result, list) or len(result) != 1 or not isinstance(result[0], dict):
         raise CheckError("INVALID_RESPONSE", 502)
     name = result[0].get("name")
     if not isinstance(name, str) or not re.fullmatch(r"[0-9]{9}\.json", name) or int(name[:9]) < 1:
         raise CheckError("INVALID_RESPONSE", 502)
-    contents = client.download(BUCKET, prefix + name, LIMIT)
-    return decode(config, parse_json(contents), scope, int(name[:9]))
+    return int(name[:9])
+
+
+def load(client, config, scope):
+    version = latest_version(client, scope)
+    if not version:
+        return {"version": 0, "confirmedAt": None, "ranges": [], "rows": []}
+    contents = client.download(BUCKET, _prefix(scope) + f"{version:09}.json", LIMIT)
+    return decode(config, parse_json(contents), scope, version)
 
 
 def append(client, config, state):
     # 같은 판에는 같은 경로만 부여한다. 기본 POST(no upsert)는 이미 있으면 교체하지 않는다.
     # 두 학기·빈칸까지 한 객체에 담아 동시 확정이나 중간 실패로 반쪽만 반영되지 않게 한다.
-    prefix = _prefix(state["school"])
     version = state["version"]
     if not 1 <= version <= 999999999:
         raise CheckError("CONFLICT", 409)
@@ -48,7 +54,14 @@ def append(client, config, state):
     import json
     if len(json.dumps(packed, ensure_ascii=False).encode()) > LIMIT or decode(config, packed, state["school"], version) != state:
         raise CheckError("INVALID_RESPONSE", 502)
-    name = prefix + f"{version:09}.json"
+    append_checked(client, state["school"], version, packed)
+
+
+def append_checked(client, scope, version, packed):
+    # 검산된 객체만 새 판으로 추가하고 응답 유실은 같은 경로의 원문으로 판별한다.
+    if not 1 <= version <= 999999999:
+        raise CheckError("CONFLICT", 409)
+    name = _prefix(scope) + f"{version:09}.json"
     try:
         client._request("POST", "/storage/v1/object/" + BUCKET + "/" + name, packed)
     except CheckError as error:

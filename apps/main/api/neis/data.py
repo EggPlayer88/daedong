@@ -46,9 +46,13 @@ class handler(BaseHTTPRequestHandler):
             if len(data)!=int(sizes[0]):
                 raise CheckError("INVALID_INPUT",400)
             payload=parse_json(data,"INVALID_INPUT",400)
-            if not isinstance(payload,dict) or (
-                    len(data)>(120_000 if payload.get("kind")=="desk" else 4096)
-                    and payload.get("kind") not in ("internal_preview","internal_confirm")):
+            if not isinstance(payload,dict):
+                raise CheckError("INVALID_INPUT",400)
+            kind, body = payload.get("kind"), payload.get("body")
+            files = kind in ("internal_preview","internal_confirm") or (
+                kind == "desk" and payload.get("action") == "share" and isinstance(body, dict)
+                and body.get("section") == "staff")
+            if not files and len(data) > (120_000 if kind == "desk" else 4096):
                 raise CheckError("INVALID_INPUT",400)
             return execute(payload,self.headers.get("Authorization"))
         return self.run_action(action)
