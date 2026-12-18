@@ -176,7 +176,7 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
       </div>
     </section>}
     {picks.length>0 && <section className="mk-results" aria-label="선택한 보강 검토안">
-      <div className="hr-line"><strong>선택한 교시</strong><small>미확정 · 이 화면을 닫기 전 CSV로 보관하세요.</small></div>
+      <div className="hr-line"><strong>선택한 교시</strong><small>미확정 · 검토안은 CSV로도 보관할 수 있습니다.</small></div>
       {picks.map((pick,index) => <div key={index} className="hr-line mk-picked">
         <span>{pick?.className} · {pick?.date} {pick?.period}교시 · {pick?.from} → {pick?.to}</span>
         {!busy && simulation.conditions.has(pick) && <Conditions item={conditionLabel(pick,simulation.conditions.get(pick)!)}/>}

@@ -33,6 +33,14 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     window.calls.push(payload)
     if(payload.kind!=='desk')throw Error('unexpected')
     const {action,body}=payload
+    if(action==='share'){
+      if(window.rejectShared)throw new NeisError('CONFLICT')
+      window.shared={...scope,contract:'desk.shared.v1',version:1,deskVersion:3,targets:body.value,
+        staff:null,plan:[],planCurrent:true,staffCurrent:true,
+        history:[{version:1,section:'targets',at:'2026-12-15T00:00:00Z',mine:true,count:1}]}
+      return {data:window.shared}
+    }
+    if(action==='shared')return {data:window.shared}
     if(action==='refresh_window'){
       const n=window.calls.filter(c=>c.action==='refresh_window').length
       if(window.scenario==='annual-stop'&&n===1)await new Promise(resolve=>window.finishWindow=resolve)
@@ -96,7 +104,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         window.summary++
         return Response.json({data:{...scope,...register,contract:'class-hours.v1',rows:sample,curriculum,
           internal:{version:3,confirmedAt:null,ranges:[],canConfirm:true},
-          desk:{pending:4,unpublished:4,receivedAt:'2026-12-17T05:17:00+00:00',publishedAt:'2026-12-16T04:15:00+00:00'}}})
+          desk:{pending:4,unpublished:4,sharedVersion:window.shared?.version??0,receivedAt:'2026-12-17T05:17:00+00:00',publishedAt:'2026-12-16T04:15:00+00:00'}}})
       }
       return Response.json(await request(body))
     }
@@ -118,7 +126,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
           surface="studio" onOpenSchoolAdmin={()=>{throw Error('학교 관리로 이동하지 않음')}}/>
       </PendingRequestsProvider></EditDraftsProvider>)
     }
-    root.render(<HoursWorkspace connection={connection} member={member} date={date} revision={1}
+    root.render(<HoursWorkspace key={++nonce} connection={connection} member={member} date={date} revision={1}
       onNavigationLockChange={value=>window.locked=value} onOpenExchange={()=>{}}/>)
   }
 `},bundle:true,jsx:'automatic',format:'iife',loader:{'.css':'text'},write:false,plugins:[
@@ -344,4 +352,33 @@ try{
   assert.deepEqual(await calls(),[])
   assert.deepEqual(faults,[])
   console.log('  ✓ 관리실과 AI에서 학교 관리자용 담임·담당 교사 편집기를 열고 읽기만 수행')
+  await page.evaluate(()=>window.mountHours())
+  await by('공동 자료').click()
+  const weekly=page.getByLabel('1-1 수학 2학기 주당',{exact:true})
+  await weekly.fill('4')
+  await by('변경 검토 1건').click()
+  assert.deepEqual(await calls(),[])
+  await page.getByText(/1-1 수학 · 주당 3\/3 → 3\/4 · 연간 102 → 119시간/).waitFor()
+  await by('공동 자료 확정').click()
+  await page.getByText('학급별 목표 저장 완료 · 1판').waitFor()
+  assert.deepEqual((await calls()).map(r=>r.body),[{section:'targets',value:[['1-1','수학',3,4]],version:0,deskVersion:3}])
+  await by('시수표로 돌아가기').click()
+  await page.getByRole('button',{name:/^1-1 수학 누계 .*목표 119시간/}).waitFor()
+  await page.getByRole('button',{name:/^2-1 수학 누계 .*목표 102시간/}).waitFor()
+  await page.evaluate(()=>{window.shared.history[0].mine=false;window.mountHours()})
+  await page.getByRole('button',{name:/^1-1 수학 누계 .*목표 119시간/}).waitFor()
+  await by('공동 자료').click()
+  await by('변경 이력').click()
+  await page.getByRole('cell',{name:'다른 관리자'}).waitFor()
+  await by('학급별 목표').click()
+  assert.equal(await weekly.inputValue(),'4')
+  await page.evaluate(()=>window.rejectShared=true)
+  await weekly.fill('5')
+  await by('변경 검토 1건').click()
+  await by('공동 자료 확정').click()
+  await page.getByText(/다른 관리자가 먼저 저장/).waitFor()
+  assert.equal(await by('공동 자료 확정').isDisabled(),true)
+  assert.deepEqual((await calls()).map(r=>r.action),['shared','share'])
+  assert.deepEqual(faults,[])
+  console.log('  ✓ 관리자 공동 목표 검토·재조회·다른 반 유지·판 충돌 시 재저장 차단')
 }finally{await browser.close()}

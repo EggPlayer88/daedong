@@ -1,6 +1,6 @@
 import { hoursTotals, type HoursItem } from './analysis'
 import { keyOf } from './register'
-import type { Curriculum } from './curriculum'
+import { schoolRow, type Curriculum } from './curriculum'
 import overview from './overview.css?inline'
 
 type Props = {
@@ -13,7 +13,7 @@ type Props = {
 
 export const signed = (n:number|null) => n===null?'—':n>0?'+'+n:String(n)
 export function formula(c:Curriculum|undefined, item:HoursItem) {
-  const row=c?.rows.find(r=>String(r.grade)===item.className.split('-')[0] && r.subject===item.subject)
+  const row=schoolRow(c,item.className,item.subject)
   if (!c?.termWeeks || row?.firstWeekly==null || row.weekly==null) return ''
   return '학교 목표 · 1학기 '+row.firstWeekly+' × '+c.termWeeks+' + 2학기 '+row.weekly+' × '+c.termWeeks+' = '+row.annual+'시간'
 }

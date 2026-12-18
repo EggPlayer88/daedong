@@ -16,7 +16,11 @@ import { useAvailability } from './useAvailability'
 import { Goals, goalsKey, readGoals } from './Goals'
 import { DayComparison } from './DayComparison'
 import { ClassWeek } from './ClassWeek'
-import { currentRegister, fillSchoolGoals } from './curriculum'
+import { currentRegister, fillSchoolGoals, schoolRow } from './curriculum'
+import { OperationLedger } from './OperationLedger'
+import { effectiveRegister } from './replacements'
+import { emptyShared, readShared, sharedCurriculum, type SharedState } from './shared'
+import { SharedDesk, type SharedTab } from './SharedDesk'
 import { HourGrid } from './HourGrid'
 import { MakeupDesk, type MakeupPick } from './MakeupDesk'
 import { InternalTimetable, Coverage } from './InternalTimetable'
@@ -41,7 +45,7 @@ type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavi
   advisorRequested?:boolean
   onAdvisorOpened?:()=>void
 }
-type Loaded = Props & {register:Register; server:NeisServer; onAccessLost:()=>void; current:boolean
+type Loaded = Props & {register:Register; shared?:SharedState; onShare:(next:SharedState)=>void; server:NeisServer; onAccessLost:()=>void; current:boolean
   onRefresh:(version?:number,staff?:StaffPreview)=>void; confirmed:boolean
   staff?:StaffPreview; setStaff:(value?:StaffPreview)=>void}
 const number = (n:number)=>n.toLocaleString('ko-KR')
@@ -68,6 +72,7 @@ function LoadRegister(props:Props) {
   const [confirmed,setConfirmed]=useState<number>()
   const generation=useRef(0)
   const [staff,setStaff]=useState<StaffPreview>()
+  const [shared,setShared]=useState<SharedState>(), [sharedError,shareFailed]=useState(false)
   function refresh(version?:number, assignments?:StaffPreview){
     setStaff(assignments)
     // 확정 직후 이전 보강안이나 시간표가 잠깐이라도 재사용되지 않게 새로 조회한다.
@@ -84,13 +89,26 @@ function LoadRegister(props:Props) {
     const seq=++generation.current
     // 창에 다시 포커스할 때 같은 소속의 목표 편집기를 내리지 않는다.
     warn('');setStale(false)
-    void server.classHours(member,archivalYear).then(raw=>{
+    void server.classHours(member,archivalYear).then(async raw=>{
       if(generation.current===seq) {
         const next=parseRegister(raw,member,archivalYear)
         if(confirmed!==undefined&&(!next.internal||next.internal.version<confirmed)){
           clear('방금 확정한 시간표를 아직 불러오지 못했습니다. 시수를 다시 확인해 주세요.')
           return
         }
+        let snapshot:SharedState|undefined
+        const hint=next.desk?.sharedVersion
+        if(hint!==undefined&&next.internal?.canConfirm){
+          try{
+            snapshot=hint===0?emptyShared(next.internal.version):readShared(await server.desk(member,archivalYear,'shared',{}),member,next)
+            if(snapshot.version<hint)snapshot=undefined
+          }catch(e){
+            if(e instanceof NeisError&&['FORBIDDEN','INACTIVE_MEMBERSHIP','CANCELLED'].includes(e.code))throw e
+          }
+        }
+        if(generation.current!==seq)return
+        shareFailed(hint!==undefined&&!snapshot)
+        setShared(snapshot)
         setStaff(old=>old&&next.desk&&matchesRegister(old,next.rows,next.internal)?old:undefined)
         loaded(next)
         setChecked({revision:props.revision,attempt})
@@ -105,21 +123,30 @@ function LoadRegister(props:Props) {
   if(error) return <div className="hr-card"><p role="alert">{error}</p><button type="button" onClick={()=>retry(v=>v+1)}>시수 다시 확인</button></div>
   if(!register)return <p role="status">{confirmed!==undefined?'내부 시간표 확정 · ':''}{archivalYear}학년도 학급 시수를 계산하고 있습니다…</p>
   return <>{stale&&<div role="alert">재조회에 실패해 마지막 확인 자료를 표시합니다. <button type="button" onClick={()=>retry(v=>v+1)}>다시 확인</button></div>}
-    <HoursBoard {...props} register={register} server={server} onRefresh={refresh} confirmed={confirmed!==undefined&&register.internal?.version===confirmed}
+    {sharedError&&<div role="alert">공동 자료를 확인하지 못해 기본 기준으로 표시합니다. <button type="button" onClick={()=>retry(v=>v+1)}>공동 자료 다시 확인</button></div>}
+    <HoursBoard {...props} register={register} shared={shared} onShare={next=>{
+      generation.current++;setShared(next);setChecked({revision:props.revision,attempt})
+      if(next.history[0]?.section==='staff')setStaff(undefined)
+    }} server={server} onRefresh={refresh} confirmed={confirmed!==undefined&&register.internal?.version===confirmed}
       staff={staff} setStaff={setStaff}
-      current={!stale&&checked?.revision===props.revision&&checked?.attempt===attempt}
+      current={!stale&&!sharedError&&checked?.revision===props.revision&&checked?.attempt===attempt}
       onAccessLost={()=>clear('조회 권한이나 소속이 바뀌었습니다. 다시 확인해 주세요.')}/></>
 }
 
 function HoursBoard(props:Loaded) {
   const {member, date, onOpenExchange}=props
   const register=useMemo(()=>currentRegister(props.register,date),[props.register,date])
-  const {rows,year,cutoff,coverageEnd,curriculum,internal}=register
+  const {rows,year,cutoff,coverageEnd,internal}=register
+  const {shared}=props
+  const curriculum=useMemo(()=>sharedCurriculum(register.curriculum,shared?.targets),[register.curriculum,shared])
+  const [panel,openPanel]=useState<SharedTab>(), [sharing,setSharing]=useState(false)
+  const [ignoreStaff,skipStaff]=useState<number>()
   const version=internal?.version
   const [upload,showUpload]=useState(false)
   const [showNotice,setShowNotice]=useState(props.confirmed)
   const importing=upload&&internal?.canConfirm===true
   const approvals=useReplacements(props,register)
+  const effective=useMemo(()=>effectiveRegister(register,approvals.rows),[register,approvals.rows])
   const allowPlan=props.current&&!approvals.busy&&!approvals.failed&&!approvals.conflicts
   const referenceOnly=props.current&&approvals.missingApprovers
   const scope=recoveryScope(member)
@@ -138,11 +165,12 @@ function HoursBoard(props:Loaded) {
   const blank=useMemo(()=>Object.fromEntries(groups.flatMap(group=>subjects.map(subject=>[keyOf(group,subject),'']))),[groups,subjects])
   const school=useMemo(()=>fillSchoolGoals(blank,curriculum),[blank,curriculum])
   const [saved,save]=useState(()=>readGoals(key,blank,curriculum))
+  const mine=saved.followsSchool?school:saved.values
   // 개인 검토안에 비운 칸이나 0이 있어도 첫 화면의 학교 기준은 바뀌지 않는다.
   const [useCustom,setCustom]=useState(prev?.custom??false)
-  const hasCustom=!!curriculum?.termWeeks && Object.keys(blank).some(id=>school[id]!==saved.values[id])
+  const hasCustom=!!curriculum?.termWeeks && Object.keys(blank).some(id=>school[id]!==mine[id])
   const custom=hasCustom && useCustom
-  const values=curriculum?.termWeeks && !custom ? school : saved.values
+  const values=curriculum?.termWeeks && !custom ? school : mine
   const [assist,showAssist]=useState(false)
   const [paid,selectPaid]=useState(false)
   const [auto,setAuto]=useState<OptimizerOptions>()
@@ -151,15 +179,16 @@ function HoursBoard(props:Loaded) {
   const [deskBusy,setDeskBusy]=useState(false)
   const canEdit=!!internal?.canConfirm&&!!register.desk
   const working=canEdit&&!!desk
-  const covered=importing||working||agent
-  const locked=aiLock||requestLock||importing||deskBusy
+  const collaborating=!!panel&&!!shared&&canEdit
+  const covered=importing||working||agent||collaborating
+  const locked=aiLock||requestLock||importing||deskBusy||sharing
   const planVersion=useRef(version)
   useEffect(()=>{
     if(planVersion.current!==version&&!requestLock&&!aiLock){
       planVersion.current=version;setPlan([]);setAuto(undefined)
     }
     if(!internal?.canConfirm)showUpload(false)
-    if(!canEdit)setDesk(undefined)
+    if(!canEdit){setDesk(undefined);openPanel(undefined)}
   },[version,internal?.canConfirm,requestLock,aiLock,canEdit])
   const aiActive=paid&&assist&&!editing
   const assistantRef=useRef<HTMLDivElement>(null)
@@ -176,6 +205,7 @@ function HoursBoard(props:Loaded) {
     focusAssistant(n=>n+1)
   }
   useEffect(()=>{
+    if(collaborating)return
     if(props.agentRequested&&!locked&&!props.advisorRequested){
       showAgent(true);props.onAgentOpened?.()
     }
@@ -184,7 +214,7 @@ function HoursBoard(props:Loaded) {
       openAI()
       props.onAdvisorOpened?.()
     }
-  },[props.advisorRequested,props.agentRequested,locked])
+  },[props.advisorRequested,props.agentRequested,locked,collaborating])
   useEffect(()=>{
     if(!focusTicket)return
     const panel=assistantRef.current
@@ -201,18 +231,19 @@ function HoursBoard(props:Loaded) {
   const [query,setQuery]=useState(''), [question,ask]=useState('')
   const report=useMemo(()=>computeHours(approvals.rows,targetsOf(values),cutoff,date,year),[approvals.rows,values,cutoff,date,year])
   const exams=useMemo(()=>report.rows.filter(r=>r[6]==='고사').length,[report])
-  const staff=canEdit&&props.current&&props.staff?.version===version?props.staff:undefined
+  const sharedStaff=shared?.staffCurrent&&shared.version!==ignoreStaff?shared.staff:null
+  const staff=canEdit&&props.current&&version!==undefined?(props.staff?.version===version?props.staff:sharedStaff??undefined):undefined
   const resources=useAvailability(report, props, (page==='makeup'||aiActive) && !editing, staff)
   const totals=hoursTotals(report.items)
   const known=totals.count
   const rule=curriculum?.termWeeks
-  const standards=new Map(curriculum?.rows.map(r=>[r.grade+'/'+r.subject,r]))
+
   const answer=useMemo(()=>question?askHours(report,question):'',[report,question])
   function setup(item?:HoursItem) {setSaveError('');setTarget(item);edit(true)}
   function apply(values:Values) {
     try {
       const latest=readGoals(key,Object.fromEntries(Object.keys(values).map(id=>[id,''])),curriculum)
-      if(!saved.error&& (latest.error||Object.keys(values).some(k=>saved.values[k]!==latest.values[k]))){
+      if(!saved.error&& (latest.error||Object.keys(values).some(k=>mine[k]!==latest.values[k]))){
         setSaveError('다른 창에서 목표가 변경됐습니다. 현재 입력을 CSV로 받은 뒤 새로고침해 주세요.')
         return
       }
@@ -260,16 +291,22 @@ function HoursBoard(props:Loaded) {
     if(!canEdit||locked||!props.current)return
     showAgent(false);setShowNotice(false);setDesk(intent)
   }
-  if(editing)return <Goals curriculum={curriculum} focus={target} saveError={saveError} report={report} initial={saved.values} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
+  if(editing)return <Goals curriculum={curriculum} focus={target} saveError={saveError} report={report} initial={mine} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
   return <>
-    {agent&&<TimetableAgent date={date} report={report} register={register} current={props.current} canConfirm={canEdit}
+    {collaborating&&<SharedDesk tab={panel} register={register} data={shared} member={member} server={props.server}
+      report={report} plan={plan} personal={custom} canPlan={allowPlan&&!custom&&!!rule} current={props.current}
+      onLock={setSharing} onChange={next=>{props.onShare(next);setAuto(undefined);setCustom(false);skipStaff(undefined)}}
+      onBack={()=>openPanel(undefined)} onLoad={items=>{openPanel(undefined);setPlan(items);setAuto(undefined);makeup()}}
+      onRefresh={()=>props.onRefresh()} onAccessLost={props.onAccessLost}/>}
+    {agent&&<TimetableAgent date={date} report={report} register={effective} current={props.current} canConfirm={canEdit}
       onBack={()=>showAgent(false)} onGo={go} onDesk={review} onSonnet={text=>{
         if(!props.current||locked)return
         showAgent(false)
         if(text)setAiDraft(current=>current.text.trim()&&!current.automatic&&current.text!==text?current:{text,automatic:false})
         openAI()
       }}/>}
-    {working&&desk&&<ControlDesk initial={desk} register={register} member={member} server={props.server} date={date}
+    {working&&desk&&<ControlDesk connection={props.connection} report={report} staff={staff}
+      onOpenExchange={onOpenExchange} hoursStatus={!allowPlan?'pending':custom?'custom':'school'} initial={desk} register={register} member={member} server={props.server} date={date}
       current={props.current} school={props.connection.info().schools.find(s=>s.id===member.schoolId)?.name||'현재 학교'}
       onBack={()=>setDesk(undefined)} onRefresh={()=>props.onRefresh()} onLock={setDeskBusy} onAccessLost={props.onAccessLost}/>}
     {!covered&&showNotice&&props.confirmed&&<p role="status" className="hr-met">확정한 내부 시간표로 시수를 다시 계산했습니다.</p>}
@@ -296,6 +333,7 @@ function HoursBoard(props:Loaded) {
         {canEdit&&<button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'edit'})}>학급표 편집</button>}
         {props.onAdminTool&&<button type="button" disabled={!props.current||locked} onClick={()=>go('assignment')}>교사 배정</button>}
         <button type="button" disabled={!props.current||locked} onClick={()=>go('exchange',date)}>교환·대강</button>
+        {canEdit&&shared&&<button type="button" disabled={!props.current||locked} onClick={()=>openPanel('targets')}>공동 자료</button>}
         {canEdit&&<button type="button" className="hr-release" disabled={!props.current||locked} onClick={()=>review({tab:'publish'})}>교사 공개</button>}
       </div>
       {register.desk&&<small>자동 조회 매일 06:00{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
@@ -303,7 +341,7 @@ function HoursBoard(props:Loaded) {
         {!!register.desk.unpublished&&<strong className="hr-attention"> · 공개 후 변경 {number(register.desk.unpublished)}칸</strong>}</small>}
     </section>
     <header className="hr-line"><div><h2>{year}학년도 학급 시수</h2>
-      <small>나이스 · {groups.length}학급 · {coverageEnd}까지{custom?' · 내 설정':''}</small>
+      <small>나이스 · {groups.length}학급 · {coverageEnd}까지{custom?' · 내 설정':shared?.targets.length?' · 공동 목표 '+shared.targets.length+'건':''}</small>
       {internal?.confirmedAt&&<details><summary>내부 시간표 보호 중 · {localTime(internal.confirmedAt)} 확정</summary>
         <Coverage ranges={internal.ranges}/></details>}</div>
       <div className="hr-controls">
@@ -312,7 +350,7 @@ function HoursBoard(props:Loaded) {
         <button type="button" onClick={()=>download(year+(custom?'_개인검토':'')+'_학급별시수',[
           ['학년도','학년','반','교과','누계 기준일','현재 누계','예정','자료 종료일','학년 말 예상','연간 목표','목표 대비','1학기 주당','2학기 주당','학기당 주수','학교 목표'],
           ...report.items.map(i=>{
-            const ref=standards.get(i.className.split('-')[0]+'/'+i.subject)
+            const ref=schoolRow(curriculum,i.className,i.subject)
             return [year,...i.className.split('-'),i.subject,cutoff,i.completed,i.remaining,coverageEnd,i.projected,i.target??'',i.delta??'',
               ref?.firstWeekly??'',ref?.weekly??'',ref?rule??'':'',ref?.annual??'']
           })
@@ -321,7 +359,14 @@ function HoursBoard(props:Loaded) {
         <button type="button" aria-expanded={assist&&!paid} onClick={()=>{selectPaid(false);showAssist(!assist||paid)}}>빠른 계산</button>
       </div>
     </header>
-    {approvals.applied>0&&<small>시수에 승인 {approvals.applied}건 반영 · 주간표와 대조는 원본 기준</small>}
+    {approvals.applied>0&&<details className="hr-origin"><summary>승인 교과 반영 {approvals.applied}건 · 학급표 원본과 대조</summary>
+      <div className="hr-scroll"><table aria-label="승인된 교과 변경"><thead><tr><th>날짜</th><th>학급</th><th>교시</th><th>원본</th><th>승인</th></tr></thead>
+        <tbody>{effective.rows.map(r=>{
+          const old=effective.beforeApproval?.get([r[0],r[2],r[3]].join('/'))
+          return old&&<tr key={[r[0],r[2],r[3]].join('/')}><td><button type="button" onClick={()=>compare(r[0],r[2],r[3])}>{r[0]} ↗</button></td>
+            <td>{r[2]}</td><td>{r[3]}</td><td>{old[4]}</td><td>{r[5]}</td></tr>
+        })}</tbody></table></div>
+    </details>}
     {!props.current?<small role="status">최신 시수 확인 전까지 자동 배정과 승인 요청을 보류합니다.</small>:!allowPlan&&<div className="hr-line"><small role="status">{approvals.busy?'승인 내역 확인 중…':referenceOnly?
       '보강 참고안만 가능 · 승인 담당자 2명 필요':approvals.failed?
       '승인 내역을 불러오지 못했습니다. 나이스 원본만 표시합니다.':'승인 내역 중 '+approvals.conflicts+'건을 다시 확인해야 합니다. 자동 배정은 보류합니다.'}</small>
@@ -366,16 +411,22 @@ function HoursBoard(props:Loaded) {
     </div>
     <nav ref={tabs} className="hr-controls hr-nav" aria-label="시수 보기">{pages.map(([id,label])=>
       <button type="button" key={id} aria-pressed={page===id} onClick={()=>show(id)}>{label}{id==='makeup'&&plan.length>0?' ('+plan.length+')':''}</button>)}</nav>
+    {canEdit&&<div hidden={page!=='summary'}><OperationLedger connection={props.connection} member={member} date={date}
+      register={effective} original={register} current={allowPlan} onCompare={compare}
+      onOpenExchange={onOpenExchange} onAccessLost={props.onAccessLost}/></div>}
     {page==='summary'&&<HourGrid onAskAI={openAI} curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
       onEdit={setup} onOpenExchange={onOpenExchange} onCompare={compare} onMakeup={makeup} onWeek={week}/>}
-    {page==='week'&&<ClassWeek register={register} day={day} group={group} classes={groups} onDate={pickDay}
+    {page==='week'&&<ClassWeek register={effective} day={day} group={group} classes={groups} onDate={pickDay}
       onGroup={pickGroup} onCompare={compare} today={date} initialSubject={course} onInspect={inspect}/>}
-    {page==='compare'&&<DayComparison register={register} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}
+    {page==='compare'&&<DayComparison register={effective} current={props.current} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}
       onOpenExchange={onOpenExchange} initialGroup={compareGroup} initialPeriod={period} onWeek={week} onAccessLost={props.onAccessLost}/>}
     {page==='makeup'&&canEdit&&<div className="hr-line hr-staff">
-      <small>{staff?'엑셀 담당 적용 중 · '+staff.ranges.map(r=>short(r.from)+'~'+short(r.to)).join(' · '):'기본표 담당 기준'}</small>
+      <small>{staff?(staff===sharedStaff?'공동 담당 · ':'엑셀 담당 적용 중 · ')+staff.ranges.map(r=>short(r.from)+'~'+short(r.to)).join(' · '):'기본표 담당 기준'}</small>
       <div className="hr-controls">
-        {staff&&<button type="button" disabled={locked} onClick={()=>{props.setStaff();setAuto(undefined)}}>엑셀 담당 해제</button>}
+        {shared&&<button type="button" disabled={locked||!props.current} onClick={()=>openPanel('plan')}>검토안 공유{shared.plan.length?' · '+shared.plan.length+'교시':''}</button>}
+        {shared&&!shared.staffCurrent&&<button type="button" disabled={locked} onClick={()=>openPanel('staff')}>공동 담당 재확인</button>}
+        {shared?.staff&&!staff&&<button type="button" disabled={locked} onClick={()=>{skipStaff(undefined);setAuto(undefined)}}>공동 담당 사용</button>}
+        {staff&&<button type="button" disabled={locked} onClick={()=>{props.setStaff();skipStaff(shared?.version);setAuto(undefined)}}>엑셀 담당 해제</button>}
         <button type="button" disabled={locked||!props.current} onClick={()=>go('excel')}>{staff?'엑셀 다시 선택':'엑셀 담당 불러오기'}</button>
       </div>
     </div>}

@@ -12,13 +12,15 @@ from _class_hours import profile as hours_profile, read_curriculum, read_hours
 from _internal_timetable import import_profile, preview, read_files, school_key, take_assignments
 from _desk_state import views, published_week, after_excel, stamp, fields, differences
 import _desk as desk
+import _shared_desk as shared
 import _internal_store as store
 
 
 class Client(SupabaseClient):
     def public_rpc(self,name,args,authorization):
         if name not in ("workhub_neis_status", "workhub_school_admin_readiness",
-                        "workhub_timetable_readiness", "workhub_timetable_operations_readiness"):
+                        "workhub_timetable_readiness", "workhub_timetable_operations_readiness",
+                        "workhub_teacher_roster_get"):
             raise CheckError("INVALID_INPUT",400)
         return parse_json(self._request("POST","/rest/v1/rpc/"+name,args,authorization=authorization,maximum=4000000))
 
@@ -146,6 +148,10 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             return "recent" if result["status"] == "recent" and status == "updated" else status
 
         check_manager()
+        if payload["action"] in ("shared", "share"):
+            return shared.run(client, internal_config, base, school_id, member, payload["action"], payload["body"],
+                              guarded, lambda: client.public_rpc(
+                                  "workhub_teacher_roster_get", {"p_member_id": member}, authorization))
         return desk.run(client, internal_config, base, school_id, member, payload["action"],
                         payload["body"], guarded, sync)
 
@@ -186,7 +192,8 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             "year": config["year"], "cutoff": min(config["cutoff"], rows[-1][0]),
             "coverageEnd": rows[-1][0], "rows": rows, "internal": {**internal, "canConfirm": can_confirm}}
     if can_confirm and _manager(client, member, school_id, authorization):
-        data["desk"] = {"pending": len(differences(internal_config, current, latest, rows)),
+        data["desk"] = {"sharedVersion": shared.latest_version(client, school_key(school_id, config)),
+                        "pending": len(differences(internal_config, current, latest, rows)),
                         "unpublished": len(desk.publication_changes(internal_config, current, rows)),
                         "publishedAt": fields(current)["publishedAt"],
                         "receivedAt": max(fields(current)["received"].values(), default=None)}

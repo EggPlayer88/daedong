@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HoursReport, HoursItem } from './analysis'
-import { fillSchoolGoals, type Curriculum } from './curriculum'
+import { fillSchoolGoals, schoolRow, type Curriculum } from './curriculum'
 import { pasteGrid } from './grid'
 import { download, goalRows, importGoals, keyOf, validGoal, type Values } from './register'
 
@@ -11,7 +11,7 @@ export function goalsKey(school:string, member:string, year:number) {
 export function readGoals(key:string, initial:Values, curriculum?:Curriculum) {
   try {
     const raw = window.localStorage.getItem(key)
-    if (raw===null) return { values:fillSchoolGoals(initial,curriculum), error:'' }
+    if (raw===null) return { values:fillSchoolGoals(initial,curriculum), error:'', followsSchool:true }
     const parsed = JSON.parse(raw)
     if (typeof parsed !== 'object' || !parsed || Array.isArray(parsed)) throw new Error()
     const values = {...initial}
@@ -94,7 +94,7 @@ export function Goals({curriculum,report,focus,saveError,year,classes,subjects,i
       <button type="button" disabled={busy||!past.length} onClick={()=>restore(true)}>실행 취소</button>
       <button type="button" disabled={busy||!future.length} onClick={()=>restore(false)}>다시 실행</button></div>
     {curriculum && <div className="hr-line hr-origin">
-      <div><strong>{grade}학년 교과·자유학기 {schoolTotal.toLocaleString('ko-KR')}시간</strong>
+      <div><strong>{grade}학년 {curriculum.classTargets?.size?'원래 시수표 · ':''}교과·자유학기 {schoolTotal.toLocaleString('ko-KR')}시간</strong>
         {activity!=null && <small> + 창체·스포츠 {activity} = 학급당 {(schoolTotal+activity).toLocaleString('ko-KR')}시간</small>}
         <details><summary>시수 근거</summary>
           <p>{curriculum.source} · {curriculum.weeklySource}</p>
@@ -110,7 +110,7 @@ export function Goals({curriculum,report,focus,saveError,year,classes,subjects,i
     </div>
     {error&&<p role="alert">{error}</p>}
     <div className="hr-scroll hr-edit" tabIndex={0} aria-label="교과별 연간 목표">
-      <table><thead><tr><th>교과</th>{curriculum?.termWeeks && <><th>1학기 주당</th><th>2학기 주당</th></>}{curriculum && <th>학교 목표</th>}{columns.map(c=><th key={c}>{c}</th>)}<th>첫 반 기준</th></tr></thead>
+      <table><thead><tr><th>교과</th>{curriculum?.termWeeks && <><th>1학기 주당</th><th>2학기 주당</th></>}{curriculum && <th>{curriculum.classTargets?.size?'원래 목표':'학교 목표'}</th>}{columns.map(c=><th key={c}>{c}</th>)}<th>첫 반 기준</th></tr></thead>
       <tbody>{subjects.map((subject,y)=>{
         const first = values[keyOf(columns[0],subject)]
         const row=reference.find(i=>i.subject===subject)
@@ -118,7 +118,7 @@ export function Goals({curriculum,report,focus,saveError,year,classes,subjects,i
           {curriculum?.termWeeks && <><td>{row?.firstWeekly??'—'}</td><td>{row?.weekly??'—'}</td></>}
           {curriculum && <td className="hr-ref">{row?.annual??'—'}{!curriculum.termWeeks&&<small>{row?.weekly!=null?'주 '+row.weekly+'시간':'—'}</small>}</td>}
           {columns.map((c,x)=>{const key=keyOf(c,subject)
-            const n=planned.get(key)??0
+            const n=planned.get(key)??0, row=schoolRow(curriculum,c,subject)
             const delta=values[key]&&validGoal(values[key])?n-Number(values[key]):null
             const focused=c===focus?.className&&subject===focus?.subject
             return <td key={c} data-different={row?.annual!=null && !!values[key] && values[key]!==String(row.annual)}><input ref={focused?target:undefined} aria-label={c+' '+subject+' 연간 목표'} disabled={busy} inputMode="numeric" value={values[key]} placeholder="—" maxLength={4}
@@ -130,6 +130,7 @@ export function Goals({curriculum,report,focus,saveError,year,classes,subjects,i
               } catch(e){say('');warn(e instanceof Error?e.message:'숫자 범위를 확인해 주세요.')}
             }}
             onChange={e=>record({...values,[key]:e.target.value})}/>
+            {curriculum?.classTargets?.has(key)&&<small>공동 기준 {row?.annual}</small>}
             {row?.annual!=null && !!values[key] && values[key]!==String(row.annual) && <small>직접 설정</small>}
             <small className={delta!==null&&delta<0?'hr-short':''}>{delta!==null&&delta<0?-delta+' 부족':planned.has(key)?'편성 '+n:'미편성'}</small></td>})}
           <td><button type="button" aria-label={grade+'학년 '+subject+' 목표 복사'} disabled={!first||!validGoal(first)||busy} onClick={()=>{

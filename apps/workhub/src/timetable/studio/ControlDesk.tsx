@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Membership } from '../../contracts'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NeisError, addDays } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
 import type { Register } from './register'
+import { PublicationWarning, useEditImpact, type EditContext } from './EditImpact'
 import { localTime } from './internal'
 import { AnnualRefresh, RefreshProgress } from './AnnualRefresh'
 import {
@@ -14,10 +14,9 @@ import {
 } from './desk'
 import styles from './desk.css?inline'
 
-type Props = {
-  register:Register; member:Membership; date:string; school:string; server:NeisServer
-  initial:DeskIntent; current:boolean; onBack:()=>void; onRefresh:()=>void
-  onAccessLost:()=>void; onLock:(v:boolean)=>void
+type Props = EditContext & {
+  register:Register; date:string; school:string; server:NeisServer
+  initial:DeskIntent; onBack:()=>void; onRefresh:()=>void; onLock:(v:boolean)=>void
 }
 type Review = {action:'apply'; plan:Correction}|{action:'publish'; span:Span}
 const tabs=[['sync','나이스 대조'],['edit','학급표 편집'],['publish','교사 공개']] as const
@@ -47,6 +46,7 @@ export function ControlDesk(props:Props) {
     {from:initial.date??base,to:initial.to??initial.date??base}:{from:base,to:base})
   const [busy,note]=useState(''), [error,warn]=useState(''), [checked,check]=useState(false)
   const [halt,stop]=useState(''), [done,finish]=useState('')
+  const [reviewDates,setReviewDates]=useState<string[]>([])
   const [changed,remember]=useState(false)
   const [queried,setQueried]=useState<Span>()
   const [annual,setAnnual]=useState<AnnualReport>(), [progress,setProgress]=useState<AnnualProgress>()
@@ -183,6 +183,7 @@ export function ControlDesk(props:Props) {
       const count=verifyDeskReceipt(raw,member,year,desk.version,action)
       if(count!==(review.action==='apply'?review.plan.rows.length:rows.filter(r=>publishable(r,review.span)).length))
         throw new NeisError('RESULT_UNKNOWN')
+      if (review.action==='apply') setReviewDates([...new Set(review.plan.edits.map(r=>r[0]).filter(d=>d>=date))])
       finish(review.action==='publish'?dateLabel(review.span)+' 학급표를 교사에게 공개했습니다.':
         num(review.plan.rows.length)+'칸을 확정했습니다. 교사 공개 시간표는 그대로입니다.')
       reset()
@@ -196,7 +197,11 @@ export function ControlDesk(props:Props) {
     if(loading.current||review||tab===next||hasInput)return
     open(next);warn('')
   }
-  const edit={...draft,group:draft.group??(draft.period?'':groups[0])}
+  const edit=useMemo(()=>({...draft,group:draft.group??(draft.period?'':groups[0])}),[draft,groups])
+  const plan=useMemo(()=>tab==='edit'&&desk ? editPlan(rows,desk.subjects,edit,termFor(year),periods) : '',
+    [tab,desk,rows,edit,year,periods])
+  const impact=useEditImpact(rows, !allowed||stale||done||halt ? undefined :
+    review?.action==='apply'?review.plan:typeof plan==='string'?undefined:plan, props)
   const reload=<div className="hr-line"><p>시간표가 갱신되었습니다. 새 시간표에서 다시 확인해 주세요.</p>
     <button type="button" className="hr-primary" onClick={onRefresh}>새 시간표 확인</button></div>
   return <section className="hr-card hr-desk" aria-label="학급표 관리">
@@ -212,11 +217,14 @@ export function ControlDesk(props:Props) {
     {error&&<p role="alert">{error}</p>}
     {halt||done?<div className="hr-line">
       {halt?<p role="alert">{halt}</p>:<p role="status" className="hr-met">{done}</p>}
+      {done&&allowed&&props.onOpenExchange&&reviewDates.map(d=>
+        <button type="button" key={d} onClick={()=>props.onOpenExchange?.(d)}>{when(d)} 교환·변경 검토</button>)}
       <button type="button" className="hr-primary" onClick={onRefresh}>새 시간표 확인</button></div>
     :!internal?.canConfirm?<p role="alert">학급표 관리 권한이 없습니다.</p>
     :!desk?(!busy&&<button type="button" onClick={()=>void inspect(false)} disabled={!allowed}>다시 확인</button>)
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
       {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked}
+        context={props} impact={stale?<small>갱신한 시수는 확정 후 다시 확인해 주세요.</small>:impact}
         check={check} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
       :<>
         <div className="hr-line">
@@ -230,9 +238,9 @@ export function ControlDesk(props:Props) {
           year={year} annual={annual} refreshYear={retry=>void refreshYear(retry)}
           term={term} span={sync} setSpan={changeSync} refresh={()=>void inspect(true)}
           preview={()=>preview({action:'apply',plan:selectedChanges(desk.changes,choices)})}/>
-        :tab==='edit'?<EditPanel intent={edit} groups={groups} periods={periods} register={register} desk={desk} term={term}
+        :tab==='edit'?<EditPanel intent={edit} groups={groups} periods={periods} register={register} desk={desk} term={term} plan={plan} impact={impact}
           fill={update=>{mark(true);fill({...edit,...update})}} preview={plan=>preview({action:'apply',plan})}/>
-        :<PublishPanel desk={desk} register={register} date={date} span={publish} term={term} setSpan={changePublish}
+        :<PublishPanel desk={desk} register={register} date={date} span={publish} term={term} setSpan={changePublish} context={props}
           preview={()=>preview({action:'publish',span:publish})}/>}
       </>}
     </fieldset>}
@@ -335,11 +343,11 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
 
 type EditProps={
   register:Register; desk:Desk; term:Span; intent:DeskIntent; periods:number; groups:string[]
+  plan:Correction|string; impact:ReactNode
   fill:(v:Partial<DeskIntent>)=>void;preview:(plan:Correction)=>void
 }
-function EditPanel({register,desk,term,intent,periods,groups,fill,preview}:EditProps){
+function EditPanel({register,desk,term,intent,periods,groups,fill,preview,plan,impact}:EditProps){
   const {group,action,date,period,otherDate,otherPeriod,subject}=intent
-  const plan=editPlan(register.rows,desk.subjects,intent,term,periods)
   const picker=(d:string|undefined,p:number|undefined,second=false)=>{
     const slots=new Map(register.rows.filter(r=>r[0]===d&&r[2]===group).map(r=>[r[3],r]))
     const label=second?'맞바꿀 수업':'변경할 수업'
@@ -382,16 +390,17 @@ function EditPanel({register,desk,term,intent,periods,groups,fill,preview}:EditP
           {action!=='makeup'&&<option value="__empty">이 교시 비우기</option>}
         </select>
       </label>}
+    {impact}
     <div className="hr-line">
       <div>{typeof plan==='string'?<p className="hr-muted">{plan}</p>:<strong>{plan.rows.map(r=>r[2]+'교시 '+(r[3]||'빈칸')+' → '+(r[4]||'빈칸')).join(' · ')}</strong>}
-        <p><small>학급표만 바뀝니다. 담당 교사 배정·교환은 별도입니다.</small></p></div>
+        <p><small>학급표만 변경 · 교환과 보강은 별도 승인</small></p></div>
       <button type="button" className="hr-primary" disabled={typeof plan==='string'}
         onClick={()=>{if(typeof plan!=='string')preview(plan)}}>변경안 검토</button>
     </div>
   </>
 }
 
-type Publication={desk:Desk; register:Register;span:Span}
+type Publication={desk:Desk; register:Register;span:Span;context:EditContext}
 // 학기 전환일에 남은 이전 학기의 방학 표시는 공개 사본에서도 빈칸이다.
 const publishable=(row:Register['rows'][number],span:Span)=>row[6]!=='학기 경계'&&contains(span,row[0])
 function PublicationDiff({desk,span}:Pick<Publication,'desk'|'span'>){
@@ -474,7 +483,7 @@ function ClassPreview({register,span}:{register:Register;span:Span}){
     </div>:<p>이날은 모든 학급이 빈칸으로 공개됩니다.</p>}
   </details>
 }
-function Impact({desk,register,span}:Publication){
+function Impact({desk,register,span,context}:Publication){
   const lessons=register.rows.filter(r=>publishable(r,span))
   const dates=new Set(lessons.map(r=>r[0]))
   // 수업이 없는 반도 기존 공개본이 빈칸으로 바뀔 수 있으므로 함께 표시한다.
@@ -487,6 +496,7 @@ function Impact({desk,register,span}:Publication){
     <h3>{dateLabel(span)} · 전체 학급</h3>
     <div className="hr-line"><strong>{groups.size}개 학급 · 편성 {num(dates.size)}일 · {num(lessons.length)}칸</strong>
       {!!pending&&<span className="hr-attention">나이스 미결정 {num(pending)}칸은 현재 학급표 기준</span>}</div>
+    <PublicationWarning rows={register.rows} span={span} context={context}/>
     {!!groups.size&&<div className="hd-totals">{[...groups].sort(([a],[b])=>sorted(a,b)).map(([c,n])=>
       <span key={c}>{c}반 <strong>{num(n)}</strong></span>)}</div>}
     {!!overlaps.length&&<p className="hr-attention">이미 공개한 기간과 겹칩니다. 해당 날짜는 빈칸까지 교체됩니다.</p>}
@@ -495,7 +505,7 @@ function Impact({desk,register,span}:Publication){
     <ClassPreview register={register} span={span}/>
   </div>
 }
-function PublishPanel({desk,register,date,span,term,setSpan,preview}:Publication&{
+function PublishPanel({desk,register,date,span,term,setSpan,preview,context}:Publication&{
   date:string;term:Span;setSpan:(v:Span)=>void;preview:()=>void
 }){
   const valid=validSpan(span,term)
@@ -514,7 +524,7 @@ function PublishPanel({desk,register,date,span,term,setSpan,preview}:Publication
       <h3>공개할 기간</h3>
       <Dates span={span} term={term} setSpan={setSpan}/>
     </div>
-    {valid?<Impact desk={desk} register={register} span={span}/>:<p role="alert">해당 학년도의 시작일과 종료일을 확인해 주세요.</p>}
+    {valid?<Impact desk={desk} register={register} span={span} context={context}/>:<p role="alert">해당 학년도의 시작일과 종료일을 확인해 주세요.</p>}
     <div className="hr-line">
       <small>선택한 날짜의 전체 학급표를 교사에게 공개합니다.</small>
       <button type="button" className="hr-primary" disabled={!valid||!register.rows.some(r=>contains(span,r[0])&&(r[6]==='수업·활동'||r[6]==='고사'))} onClick={preview}>공개 범위 검토</button>
@@ -522,13 +532,14 @@ function PublishPanel({desk,register,date,span,term,setSpan,preview}:Publication
   </>
 }
 
-function FinalReview({review,register,desk,school,checked,check,onBack,approve}:{
+function FinalReview({review,register,desk,school,checked,check,onBack,approve,impact,context}:{
+  impact:ReactNode;context:EditContext
   review:Review;register:Register;desk:Desk;school:string;checked:boolean;check:(v:boolean)=>void;onBack:()=>void;approve:()=>void
 }){
   const publish=review.action==='publish'
   const cleared=publish?0:review.plan.rows.filter(r=>r[3]&&!r[4]).length
   return <>
-    {publish?<Impact desk={desk} register={register} span={review.span}/>:<>
+    {publish?<Impact desk={desk} register={register} span={review.span} context={context}/>:<>
       <div className="hr-line"><h3>학급표 {num(review.plan.rows.length)}칸</h3>
         {!!cleared&&<strong className="hr-attention">{cleared}칸이 비워집니다.</strong>}</div>
       <div className="hr-scroll hd-table" tabIndex={0} aria-label="반영할 교시">
@@ -540,6 +551,8 @@ function FinalReview({review,register,desk,school,checked,check,onBack,approve}:
           </tr>)}</tbody>
         </table>
       </div>
+      {impact}
+      {!!review.plan.edits.length&&<small>실제 교사·교실 배정은 그대로 유지됩니다.</small>}
     </>}
     <div className="hr-line hd-confirm">
       <label><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>

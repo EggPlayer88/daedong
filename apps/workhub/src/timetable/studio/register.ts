@@ -7,8 +7,9 @@ import { readCurriculum, type Curriculum } from './curriculum'
 import { internalState, timestamp, type InternalState } from './internal'
 import { subjectKey } from './subject-aliases'
 
-type DeskStatus = {pending:number; unpublished?:number; receivedAt:string|null; publishedAt:string|null}
-export type Register = { curriculum?: Curriculum; internal?:InternalState; desk?:DeskStatus; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[] }
+type DeskStatus = {pending:number; unpublished?:number; sharedVersion?:number; receivedAt:string|null; publishedAt:string|null}
+export type Register = { curriculum?: Curriculum; internal?:InternalState; desk?:DeskStatus; year: number; cutoff: string; coverageEnd: string; rows: HoursRow[]
+  beforeApproval?:ReadonlyMap<string,HoursRow> }
 const excludedKinds = new Set(['휴업·방학', '행사', '자기주도학습', '학기 경계'])
 // 구형 자료의 고사는 집계 교과가 비어 있다. 원문만 보고 교과를 추정하지 않는다.
 export function validHoursKind(source:string, subject:string, kind:string) {
@@ -44,10 +45,11 @@ export function parseRegister(input: unknown, member: Pick<Membership, 'schoolId
   const internal=r.internal===undefined?undefined:internalState(r.internal,year)
   let desk:DeskStatus|undefined
   if(r.desk!==undefined){
-    const {pending,receivedAt,publishedAt,unpublished}=record(r.desk)
+    const {pending,receivedAt,publishedAt,unpublished,sharedVersion}=record(r.desk)
     if(!internal?.canConfirm||typeof pending!=='number'||!Number.isSafeInteger(pending)||pending<0||pending>100000)return fail()
     if(unpublished!==undefined&&(typeof unpublished!=='number'||!Number.isSafeInteger(unpublished)||unpublished<0||unpublished>100000))return fail()
-    desk={pending,unpublished,receivedAt:receivedAt===null?null:timestamp(receivedAt),publishedAt:publishedAt===null?null:timestamp(publishedAt)}
+    if(sharedVersion!==undefined&&(typeof sharedVersion!=='number'||!Number.isSafeInteger(sharedVersion)||sharedVersion<0))return fail()
+    desk={pending,unpublished,...(sharedVersion!==undefined&&{sharedVersion}),receivedAt:receivedAt===null?null:timestamp(receivedAt),publishedAt:publishedAt===null?null:timestamp(publishedAt)}
   }
   return { year, cutoff:r.cutoff, coverageEnd:r.coverageEnd, rows, ...(curriculum && {curriculum}), ...(internal && {internal}), ...(desk && {desk}) }
 }
