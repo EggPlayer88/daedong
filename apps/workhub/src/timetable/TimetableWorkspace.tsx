@@ -33,7 +33,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
   const studioMemory = useRef<StudioMemory | null>(null)
 
   const server = useMemo(() => createTimetableServer(props.connection), [props.connection])
-  const assistantServer = useMemo(() => createAssistantServer(props.connection, timetableAssistantHttp, {policyReads:true}), [props.connection])
+  const assistantServer = useMemo(() => props.delegated ? undefined : createAssistantServer(props.connection, timetableAssistantHttp, {policyReads:true}), [props.connection, props.delegated])
   const preparationServer = useMemo(() => createPreparationServer(props.connection), [props.connection])
   const setupServer = useMemo(() => createTimetableSetupServer(props.connection), [props.connection])
   const targetServer = useMemo(() => createTimetableTargetServer(props.connection), [props.connection])
@@ -54,34 +54,36 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
       : <p role="status">현재 학교의 시간표 관리 권한이 필요합니다.</p>}
   </>
 
+  const canOpenRoster = canManage && (props.delegated || Boolean(props.onOpenSchoolAdmin))
   const content = <><style>{themeStyles}</style>{inConversation && <style>{assistantStyles}</style>}
     {studio ? <TimetableStudioHeader mode={canManage ? selectedMode : undefined} locked={locked} onOpenCore={props.onOpenCore}
+      onOpenRoster={props.delegated && canOpenRoster ? () => openPanel('roster') : undefined}
       onOpenAdvisor={()=>openPanel('advisor')} onOpenAgent={()=>openPanel('agent')} onNavigate={selectTool} />
     : <header className="timetable-entry-header ws-page-intro"><div>{inConversation ? <h3>시간표 업무</h3> : selectedMode === 'editor' ? <strong>시간표</strong> : <h1>시간표</h1>}</div>
       <TimetableEntryNavigation mode={selectedMode} locked={locked} canManage={canManage} coreOnly={coreOnly} onOpenStudio={props.onOpenStudio} editorRecovery={hasEditorRecovery} importRecovery={hasImportRecovery} managementError={management.status === 'error'} onRetry={management.retry} onNavigate={navigate} />
     </header>}
     {selectedMode === 'classes' ? <Suspense fallback={<p role="status">학급 시간표를 확인하고 있습니다.</p>}>
       <TeacherPublication connection={props.connection} member={props.member} date={props.date} revision={props.revision}/>
-    </Suspense> : selectedMode === 'hours' && panel==='roster' && canManage && props.onOpenSchoolAdmin ? <>
+    </Suspense> : selectedMode === 'hours' && panel==='roster' && canOpenRoster ? <>
       <div className="timetable-actions">
         <button type="button" className="secondary" disabled={locked} onClick={clearPanel}>시수표로 돌아가기</button>
         <button type="button" className="secondary" disabled={locked} onClick={()=>openTool('assignment')}>수업·교실 연결</button>
       </div>
       <Suspense fallback={<p role="status">교사 배정을 확인하고 있습니다.</p>}>
-        <TeacherRosterPanel connection={props.connection} member={props.member} date={props.date} onNavigationLockChange={notifyLock}/>
+        <TeacherRosterPanel allowAccountLink={!props.delegated} connection={props.connection} member={props.member} date={props.date} onNavigationLockChange={notifyLock}/>
       </Suspense>
     </> : selectedMode === 'hours' ? <Suspense fallback={<p role="status">학급별 시수를 확인하고 있습니다.</p>}>
       <HoursWorkspace memory={studioMemory} connection={props.connection} member={props.member} date={props.date} revision={props.revision}
         advisorRequested={panel==='advisor'} onAdvisorOpened={clearPanel}
         agentRequested={panel==='agent'} onAgentOpened={clearPanel}
-        onOpenRoster={canManage&&props.onOpenSchoolAdmin?()=>openPanel('roster'):undefined}
+        onOpenRoster={canOpenRoster?()=>openPanel('roster'):undefined}
         onAdminTool={openTool}
         onNavigationLockChange={notifyLock} onOpenExchange={openExchange} />
     </Suspense> : selectedMode === 'roster' ? <Suspense fallback={<p role="status">기본 시간표를 여는 중…</p>}><PublishedRoster key={rosterDate} connection={props.connection} member={props.member} date={rosterDate}/></Suspense> : selectedMode === 'editor'
       ? <TimetableWorkspacePanel {...props} initialPreparationStep={entryStep} server={server} assistantServer={assistantServer} preparationServer={preparationServer} setupServer={setupServer} targetServer={targetServer} onOpenOperations={openPublication} onOpenPublished={props.onOpenCore ?? (() => navigate('operations'))} onNavigationLockChange={notifyLock} />
-      : selectedMode === 'pilot' ? <Suspense fallback={<p role="status">학교 운영 연습을 준비하는 중…</p>}><TimetablePilotPanel scope={JSON.stringify([props.member.schoolId, props.member.userId])} member={props.member} connection={props.connection} onNavigationLockChange={notifyLock} /></Suspense>
-      : selectedMode === 'import' ? <Suspense fallback={<p role="status">시간표 가져오기를 준비하는 중…</p>}><TimetableImportPanel onWorkflowResult={props.onWorkflowResult} server={importServer} member={props.member} correctionContext={{ connection: props.connection, date: props.date, revision: props.revision }} onLockChange={notifyLock} onOpenPublish={openPublication} onOpenSchoolAdmin={props.onOpenSchoolAdmin} onOpenTeaching={props.onOpenTeaching} /></Suspense>
-      : <Suspense fallback={<p role="status">시간표 운영 화면을 준비하는 중…</p>}><TimetableOperationsWorkspace embeddedHeader {...props}
+      : selectedMode === 'pilot' ? <Suspense fallback={<p role="status">학교 운영 연습을 준비하는 중…</p>}><TimetablePilotPanel scope={JSON.stringify([props.member.schoolId, props.member.userId])} member={props.delegated ? undefined : props.member} connection={props.delegated ? undefined : props.connection} onNavigationLockChange={notifyLock} /></Suspense>
+      : selectedMode === 'import' ? <Suspense fallback={<p role="status">시간표 가져오기를 준비하는 중…</p>}><TimetableImportPanel onWorkflowResult={props.onWorkflowResult} server={importServer} member={props.member} correctionContext={props.delegated ? undefined : { connection: props.connection, date: props.date, revision: props.revision }} onLockChange={notifyLock} onOpenPublish={openPublication} onOpenSchoolAdmin={props.onOpenSchoolAdmin} onOpenTeaching={props.onOpenTeaching} /></Suspense>
+      : <Suspense fallback={<p role="status">시간표 운영 화면을 준비하는 중…</p>}><TimetableOperationsWorkspace embeddedHeader {...props} aiEnabled={!props.delegated}
           coreOnly={coreOnly} canManageRoster={canManage} onOpenBasicTimetable={openBasicTimetable}
           initialOperationTab={exchangeDate ? 'exchange' : studio ? 'publish' : props.initialOperationTab}
           initialDate={exchangeDate ?? props.initialDate}

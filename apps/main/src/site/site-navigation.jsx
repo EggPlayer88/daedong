@@ -7,17 +7,17 @@ import { useSeasonalWork } from './SeasonalWorkProvider.jsx'
 
 export function SiteNavigationProvider({ children }) {
   const { profile } = useAuth(),
-    { access } = useMessagingPilot(),
+    { access, managerAccess } = useMessagingPilot(),
     { pathname } = useLocation()
   const seasonal = useSeasonalWork()
-  const modules = visibleModules(profile, access)
+  const modules = visibleModules(profile, access, managerAccess)
   const link = (item) => (
     <NavLink key={item.key} to={item.to} end={item.end} className="ws-menu-button ws-site-link">
       {item.label}
     </NavLink>
   )
   const visible = seasonal.state?.enabled === true
-  const current = modules.find((item) => item.to === pathname)
+  const current = modules.find((item) => item.to === (pathname.replace(/\/+$/, '') || '/'))
   const value = {
     current:
       pathname === '/workhub' ? undefined : { key: pathname, title: current?.label ?? '학교 업무' },
@@ -26,12 +26,12 @@ export function SiteNavigationProvider({ children }) {
       : undefined,
     utilities: modules
       .filter((item) =>
-        ['account', 'admin-users', 'workhub-setup', 'calendar', 'seasonal-settings'].includes(
+        ['account', 'admin-users', 'workhub-setup', 'calendar', 'seasonal-settings', 'timetable-manager'].includes(
           item.key,
         ),
       )
       .map(link),
-    home: modules.some((item) => item.key === 'workhub')
+    home: modules.some((item) => item.key === 'workhub') && current?.key !== 'timetable-manager'
       ? undefined
       : link(modules.find((item) => item.key === 'dashboard')),
   }

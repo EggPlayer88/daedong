@@ -1,0 +1,117 @@
+-- 시수 도우미만 위임한다. 공용 P10 예약·대화·정책 함수와 P6의 교사 판정은 그대로 둔다.
+-- 서비스가 검증한 사용자와 소속을 함께 대조하며 일반 사용자의 JWT 호출은 허용하지 않는다.
+CREATE FUNCTION workhub_private.tm1_hours_actor(p_uid uuid,p_member text)
+RETURNS workhub_private.actor_context LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $actor$
+DECLARE ctx workhub_private.actor_context;
+BEGIN
+  PERFORM workhub_private.p10_service();
+  IF EXISTS (SELECT 1 FROM workhub.memberships m WHERE m.id=p_member
+             AND workhub_private.tm1_allowed(m.school_id,m.id,p_uid)) THEN
+    ctx:=workhub_private.tm1_teacher(p_member,p_uid,true);
+    IF workhub_private.tm1_delegated(ctx) IS NOT TRUE THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    IF workhub_private.t1_ready(ctx.school_id) IS NOT TRUE THEN RAISE EXCEPTION 'NOT_READY'; END IF;
+    RETURN ctx;
+  END IF;
+  ctx:=workhub_private.p10_actor(p_uid,'assistant',p_member);
+  -- 전담 해제 후 일반 AI 사용권이 남은 계정도 시수 응답을 새로 받을 수 없다.
+  IF workhub_private.p5_manager(ctx) IS NOT TRUE OR neis_private.can_manage(ctx) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+  RETURN ctx;
+END $actor$;
+REVOKE ALL ON FUNCTION workhub_private.tm1_hours_actor(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+SELECT pg_temp.tm1_patch('public.workhub_ai_hours_budget(uuid,text)',
+  $before$ctx:=workhub_private.p10_actor(p_actor_user_id,'assistant',p_member_id);
+  IF workhub_private.p5_manager(ctx) IS NOT TRUE OR neis_private.can_manage(ctx) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;$before$,
+  $after$ctx:=workhub_private.tm1_hours_actor(p_actor_user_id,p_member_id);$after$);
+
+-- 일반 예약에 시수용 번호를 붙여도 전담 권한을 쓰지 못하도록 HA1에서만 부르는 비공개 함수로 분리한다.
+-- 원본을 검증한 뒤 두 원장의 예산·잠금·재시도 로직을 그대로 사용한다. 전담 교사는 학교 자료 검색도 생략한다.
+DO $copy$
+DECLARE core text; claim text;
+BEGIN
+  SELECT replace(p.prosrc,E'\r\n',E'\n') INTO core FROM pg_proc p
+    WHERE p.oid=to_regprocedure('public.workhub_ai_gateway_prepare(uuid,text,text,text,text,text,jsonb,jsonb)')
+      AND p.proowner='postgres'::regrole AND p.prosecdef AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql');
+  SELECT replace(p.prosrc,E'\r\n',E'\n') INTO claim FROM pg_proc p
+    WHERE p.oid=to_regprocedure('workhub_private.p10_claim(workhub_private.actor_context,jsonb,text,text,workhub.assistant_requests,integer)')
+      AND p.proowner='postgres'::regrole AND p.prosecdef AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql');
+  IF md5(core) IS DISTINCT FROM '8792c21c0554cec2b2d7634b46063763'
+     OR md5(claim) IS DISTINCT FROM '6a91d89f4e10a938d3c8e945fd1e8606' THEN
+    RAISE EXCEPTION 'TM1: 시수 도우미의 선행 예약 함수가 다릅니다.';
+  END IF;
+  claim:=replace(claim,'v_src := workhub_private.p6_sources(p_ctx, r);',$body$v_src := '[]'::jsonb;$body$);
+  core:=replace(core,'ctx:=workhub_private.p10_actor(p_actor_user_id,p_feature,p_member_id);',$body$
+  ctx:=workhub_private.tm1_hours_actor(p_actor_user_id,p_member_id);
+  IF workhub_private.tm1_delegated(ctx) IS NOT TRUE OR p_input->>'prompt' NOT LIKE '[시수 도우미] %'
+     OR p_input->>'prompt' IS NULL THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;$body$);
+  core:=replace(core,'workhub_private.p10_claim(','workhub_private.tm1_hours_claim(');
+  EXECUTE format($sql$CREATE FUNCTION workhub_private.tm1_hours_claim(p_ctx workhub_private.actor_context,
+    p_input jsonb,p_key text,p_sha text,p_old workhub.assistant_requests,p_policy_version integer)
+    RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS %L$sql$,claim);
+  EXECUTE format($sql$CREATE FUNCTION workhub_private.tm1_hours_prepare(p_actor_user_id uuid,p_feature text,
+    p_member_id text,p_request_key text,p_payload_sha256 text,p_quality text,p_input jsonb,p_review_of jsonb)
+    RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS %L$sql$,core);
+END $copy$;
+REVOKE ALL ON FUNCTION workhub_private.tm1_hours_claim(workhub_private.actor_context,jsonb,text,text,workhub.assistant_requests,integer),
+  workhub_private.tm1_hours_prepare(uuid,text,text,text,text,text,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- HA1의 입력 제한·학교 예산·시수 예산·초과 시 전체 롤백을 통과해야만 예약이 남는다.
+SELECT pg_temp.tm1_patch('public.workhub_ai_hours_prepare(uuid,text,text,text,text,text,jsonb,jsonb)',
+  $before$answer:=public.workhub_ai_gateway_prepare(p_actor_user_id,p_feature,p_member_id,p_request_key,
+    p_payload_sha256,p_quality,p_input,p_review_of);$before$,
+  $after$IF workhub_private.tm1_allowed(school,p_member_id,p_actor_user_id) THEN
+    answer:=workhub_private.tm1_hours_prepare(p_actor_user_id,p_feature,p_member_id,p_request_key,
+      p_payload_sha256,p_quality,p_input,p_review_of);
+  ELSE
+    answer:=public.workhub_ai_gateway_prepare(p_actor_user_id,p_feature,p_member_id,p_request_key,
+      p_payload_sha256,p_quality,p_input,p_review_of);
+  END IF;$after$);
+
+-- 예약 이후에는 시수 번호·주체·원장·입력 범위를 함께 대조한다. 미도착 요청은 기존 복구 결과(missing)를 유지한다.
+-- 완료 시 위임이 해제된 경우 기존 P10이 응답을 숨기고 실제 사용액만 정산할 수 있게 한다.
+CREATE FUNCTION workhub_private.tm1_gateway_actor(p_uid uuid,p_feature text,p_member text,p_key text)
+RETURNS workhub_private.actor_context LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $resume$
+DECLARE ctx workhub_private.actor_context;
+BEGIN
+  IF p_feature='assistant' AND p_key ~ '^hours-v1-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
+    ctx:=workhub_private.tm1_hours_actor(p_uid,p_member);
+    IF workhub_private.tm1_delegated(ctx) AND EXISTS (
+      SELECT 1 FROM workhub.ai_gateway_requests g
+        LEFT JOIN workhub.assistant_requests a ON a.id=g.assistant_request_id
+       WHERE g.actor_user_id=p_uid AND g.feature=p_feature AND g.member_id=p_member AND g.request_key=p_key
+         AND (g.school_id=ctx.school_id AND g.origin='native' AND g.quality='review'
+              AND g.requested_quality='review' AND g.review_of IS NULL AND a.school_id=ctx.school_id
+              AND a.owner_auth_user_id=p_uid AND a.owner_membership_id=p_member AND a.owner_account_id=ctx.account_id
+              AND a.request_key=p_key AND a.input->>'prompt' LIKE '[시수 도우미] %'
+              AND a.input->>'mode'='school' AND a.input->>'intent'='school_advice'
+              AND a.input->'threadId'='null'::jsonb AND a.input->'expectedVersion'='0'::jsonb
+              AND a.input->'studentContext'='null'::jsonb AND a.input->'references'='[]'::jsonb) IS NOT TRUE
+    ) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    RETURN ctx;
+  END IF;
+  RETURN workhub_private.p10_actor(p_uid,p_feature,p_member);
+END $resume$;
+REVOKE ALL ON FUNCTION workhub_private.tm1_gateway_actor(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+SELECT pg_temp.tm1_patch('public.workhub_ai_gateway_start(uuid,text,text,text,text,integer,text)',
+  'workhub_private.p10_actor(p_actor_user_id,p_feature,p_member_id)',
+  'workhub_private.tm1_gateway_actor(p_actor_user_id,p_feature,p_member_id,p_request_key)');
+SELECT pg_temp.tm1_patch('public.workhub_ai_gateway_release(uuid,text,text,text,text,text)',
+  'workhub_private.p10_actor(p_actor_user_id,p_feature,p_member_id)',
+  'workhub_private.tm1_gateway_actor(p_actor_user_id,p_feature,p_member_id,p_request_key)');
+SELECT pg_temp.tm1_patch('public.workhub_ai_gateway_finish(uuid,text,text,text,text,jsonb)',
+  'workhub_private.p10_actor(p_actor_user_id,p_feature,p_member_id)',
+  'workhub_private.tm1_gateway_actor(p_actor_user_id,p_feature,p_member_id,p_request_key)');
+SELECT pg_temp.tm1_patch('public.workhub_ai_gateway_recover(uuid,text,text,text,text)',
+  'workhub_private.p10_actor(p_actor_user_id,p_feature,p_member_id)',
+  'workhub_private.tm1_gateway_actor(p_actor_user_id,p_feature,p_member_id,p_request_key)');
+SELECT pg_temp.tm1_patch('public.workhub_ai_start(uuid,text,text,text)',
+  'workhub_private.p6_service_member(p_actor_user_id, p_member_id)',
+  $after$workhub_private.tm1_gateway_actor(p_actor_user_id,'assistant',p_member_id,p_request_key)$after$);
+SELECT pg_temp.tm1_patch('workhub_private.p10_legacy_finish(uuid,text,text,text,jsonb)',
+  'workhub_private.p6_service_member(p_actor_user_id, p_member_id)',
+  $after$workhub_private.tm1_gateway_actor(p_actor_user_id,'assistant',p_member_id,p_request_key)$after$);

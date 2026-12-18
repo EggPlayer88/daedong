@@ -92,15 +92,20 @@ def class_hours(payload, authorization, client, provider=None, env=None):
                 or not isinstance(school_id, str) or not school_id.strip()
                 or not isinstance(source, dict) or any(source.get(k) != config[k] for k in ("officeCode", "schoolCode"))):
             raise CheckError("FORBIDDEN", 403)
-        return school_id
+        return school_id, status.get("timetableDelegated") is True
 
-    school_id = school()
+    school_id, delegated = school()
+
+    def can_edit():
+        # 전용 위임은 로그인한 소속으로 조회한 RPC만 신뢰한다. 내보낸 Excel이나 본문은 권한 근거로 쓰지 않는다.
+        check = _manager if delegated else _admin
+        return check(client, member, school_id, authorization)
 
     def verify():
-        if school() != school_id or not _admin(client, member, school_id, authorization):
+        if school() != (school_id, delegated) or not can_edit():
             raise CheckError("FORBIDDEN", 403)
 
-    can_confirm = _admin(client, member, school_id, authorization)
+    can_confirm = can_edit()
     if not reading and not can_confirm:
         raise CheckError("FORBIDDEN", 403)
     internal_config = import_profile(config)
@@ -174,7 +179,7 @@ def class_hours(payload, authorization, client, provider=None, env=None):
         return {"data": review}
 
     curriculum = read_curriculum(config)
-    if school() != school_id:
+    if school() != (school_id, delegated):
         raise CheckError("FORBIDDEN", 403)
     internal = {k: current[k] for k in ("version", "confirmedAt", "ranges")}
     data = {"contract": "class-hours.v1", "schoolId": school_id, "memberId": member,

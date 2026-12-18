@@ -78,7 +78,7 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
   }
   // 기존 편성 권한과 입력 잠금을 단일 진입점에서 확인한다. 대화창을 열 때 질문은 전송하지 않는다.
   function openPanel(next:'agent'|'advisor'|'roster') {
-    if (!studio || !canManage || locked || next==='roster'&&!props.onOpenSchoolAdmin) return
+    if (!studio || !canManage || locked || next==='roster'&&!props.onOpenSchoolAdmin&&!props.delegated) return
     setPanel(next)
     navigate('hours')
   }

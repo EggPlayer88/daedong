@@ -180,7 +180,7 @@ function TimetableImportBody({ server, member, onLockChange, onOpenPublish, onOp
     {receipt && <section role="status"><h3>서버 초안 저장 완료</h3><p>수업 {receipt.lessonCount}개 · 기준판 {receipt.basisRevision}판. 공개할 적용일과 변경 영향을 다음 화면에서 확인하세요.</p><button type="button" disabled={locked} onClick={() => onOpenPublish?.({ id: receipt.draftId, version: receipt.draftVersion })}>이 초안의 공개 검토</button></section>}
     <div className="timetable-actions">
       <button type="button" className="secondary" disabled={locked || loading} onClick={() => void load()}>{loading ? '학교 자료 확인 중…' : '현재 학교 자료 다시 확인'}</button>
-      {!correctionContext && <><button type="button" className="text-button" disabled={locked || dirty} onClick={onOpenSchoolAdmin}>교사·학급 관리</button>
+      {!correctionContext && <>{onOpenSchoolAdmin && <button type="button" className="text-button" disabled={locked || dirty} onClick={onOpenSchoolAdmin}>교사·학급 관리</button>}
       {onOpenTeaching && <button type="button" className="text-button" disabled={locked || dirty} onClick={onOpenTeaching}>수업·학생 정정</button>}</>}
     </div>
     {correctionContext && <details><summary>학교 자료 정정</summary>

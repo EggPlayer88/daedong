@@ -30,10 +30,11 @@ const studioSections: ReadonlyArray<readonly [Mode, string]> = [
   ['pilot', '운영 연습'],
 ]
 
-export function TimetableStudioHeader({ mode, locked, onOpenCore, onNavigate, onOpenAdvisor, onOpenAgent }: {
+export function TimetableStudioHeader({ mode, locked, onOpenCore, onNavigate, onOpenAdvisor, onOpenAgent, onOpenRoster }: {
   mode?: Mode; locked: boolean; onOpenCore?: () => void; onNavigate: (mode: Mode) => void
   onOpenAdvisor?: () => void
   onOpenAgent?: () => void
+  onOpenRoster?: () => void
 }) {
   return <header className="tt-studio-header">
     <div className="tt-studio-title">
@@ -42,6 +43,7 @@ export function TimetableStudioHeader({ mode, locked, onOpenCore, onNavigate, on
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m11 5-7 7 7 7M4 12h16"/></svg>
         <span>시간표 보기</span>
       </button>}
+      {mode && onOpenRoster && <button type="button" className="secondary" disabled={locked} onClick={onOpenRoster}>교사 명부</button>}
       {mode && mode !== 'hours' && onOpenAgent && <button type="button" className="secondary" disabled={locked} onClick={onOpenAgent}>시간표 AI</button>}
       {mode && onOpenAdvisor && <button type="button" className="tt-hours-ai" disabled={locked} onClick={onOpenAdvisor}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M10 3C11.5 10 12 11 19 13c-7 1.6-7.6 2.6-9 10-1.5-7.4-2-8.4-9-10 7-2 7.5-3 9-10ZM19 0c.7 3.6 1.3 4.1 5 5-3.7.8-4.3 1.4-5 5-.8-3.6-1.3-4.2-5-5 3.7-.9 4.2-1.4 5-5Z"/></svg>

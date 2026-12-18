@@ -10,11 +10,11 @@ import { PageHeading } from '../components/PageFrame.jsx'
 // 바로가기도 상단 메뉴와 같은 목록을 사용한다. 별도 공개 규칙을 만들지 않는다.
 export default function DashboardPage({ accountOnly = false }) {
   const { session, profile, profileError } = useAuth()
-  const { access } = useMessagingPilot()
+  const { access, managerAccess } = useMessagingPilot()
   const seasonal = useSeasonalWork()
   const workspace = visibleModules(profile, access).find(item => item.key === 'workhub')
   if (workspace && !accountOnly) return <Navigate to={workspace.to} replace />
-  const links = profile ? visibleModules(profile, access).filter(item => item.key !== 'dashboard' && (!['doc-ai', 'submissions'].includes(item.key) || seasonal.state?.enabled)) : []
+  const links = profile ? visibleModules(profile, access, managerAccess).filter(item => item.key !== 'dashboard' && (!['doc-ai', 'submissions'].includes(item.key) || seasonal.state?.enabled)) : []
 
   return (
     <div className="page site-page dashboard-page">

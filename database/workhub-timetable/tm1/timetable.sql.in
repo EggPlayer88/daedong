@@ -1,0 +1,146 @@
+-- TM1 시간표 기능에만 적용한다. 공통 OP1·학교 관리·가입 승인 판정은 바꾸지 않는다.
+-- T1~T4, TA1, 확정 기본표 조회가 함께 사용하는 시간표용 입구.
+SELECT pg_temp.tm1_patch('workhub_private.op1_actor_timetable(text,boolean)',
+  $$workhub_private.op1_actor(p_member_id,p_lock,'timetable')$$,
+  $$workhub_private.tm1_timetable_actor(p_member_id,p_lock)$$);
+
+-- TR1~TR3 명부와 담당 배정은 가능하되 가입 계정 연결은 미리보기·확정·복구 모두 차단한다.
+SELECT pg_temp.tm1_patch('teacher_roster.actor(text,boolean)',
+  'workhub_private.member_actor(mid,writing)', 'workhub_private.tm1_actor(mid,writing)');
+SELECT pg_temp.tm1_patch('teacher_roster.actor(text,boolean)',
+  $$workhub_private.member_has_perm(ctx,'year.manage')$$, 'workhub_private.tm1_manager(ctx)');
+SELECT pg_temp.tm1_patch('teacher_roster.evaluate(workhub_private.actor_context,jsonb)',
+  $$IF NOT workhub_private.member_has_perm(ctx,'membership.approve')$$,
+  $$IF workhub_private.tm1_delegated(ctx) OR NOT workhub_private.member_has_perm(ctx,'membership.approve')$$);
+SELECT pg_temp.tm1_patch('teacher_roster.execute(text,jsonb,text,boolean)',
+  $$ctx:=teacher_roster.actor(mid,true);$$,
+  $$ctx:=teacher_roster.actor(mid,true);
+ IF c#>>'{intent,kind}'='link' AND workhub_private.tm1_delegated(ctx) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;$$);
+
+-- AF1은 시간표 기간 휴업·보강만. 학교 연간 관리와 관리자 배치는 기존 권한을 유지한다.
+SELECT pg_temp.tm1_patch('public.workhub_annual_operations(text,text,jsonb,text)',
+  'workhub_private.member_actor(', 'workhub_private.tm1_actor(');
+
+-- 시간표 관리자 판정만 교체한다. 교사 당사자·참여자 동의·정책 활성화 조건은 유지한다.
+SELECT pg_temp.tm1_patch('public.workhub_annual_operations(text,text,jsonb,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('public.workhub_timetable_course_hours(text,integer)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('timetable_roster_bridge.actor(text,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.af1_period_execute(workhub_private.actor_context,jsonb,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_get(workhub_private.actor_context,date)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_prep_execute(workhub_private.actor_context,jsonb,text,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_prep_get(workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_readiness(workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_save_draft(workhub_private.actor_context,jsonb,text,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_setup_execute(workhub_private.actor_context,jsonb,text,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_setup_get(workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_target_get(workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t1_target_set(workhub_private.actor_context,jsonb,text,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_exec_source(workhub_private.actor_context,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_get(workhub_private.actor_context,text,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_publish_commit(workhub_private.actor_context,text,text,text,jsonb,jsonb,text,text,jsonb,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_publish_manifest(workhub_private.actor_context,jsonb)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_publish_preview(workhub_private.actor_context,jsonb)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_readiness(workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_req_view(workhub.timetable_exchange_requests,workhub_private.actor_context,timestamptz)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_req_visible(workhub.timetable_exchange_requests,workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_school_day_execute(workhub_private.actor_context,jsonb,text,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t2_school_day_preview(workhub_private.actor_context,jsonb,text,text,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t3_actions(workhub.timetable_interventions,workhub_private.actor_context,timestamptz)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t3_execute(workhub_private.actor_context,jsonb,text,boolean,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t3_get(workhub_private.actor_context,text,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t3_plan(workhub_private.actor_context,jsonb,text,timestamptz,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t3_resolve(workhub_private.actor_context,text)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t3_summary(workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t3_visible(workhub.timetable_interventions,workhub_private.actor_context)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t4_mutate(workhub_private.actor_context,jsonb,text,boolean)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.t4_plan(workhub_private.actor_context,jsonb)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+SELECT pg_temp.tm1_patch('workhub_private.ta1_replacement(workhub_private.actor_context,workhub.timetable_lessons,jsonb)',
+  'workhub_private.p5_manager(', 'workhub_private.tm1_manager(');
+
+-- 학교별 승인 인원은 기존 권한자와 현재 재직 중인 전담자 합집합으로 계산한다.
+-- 중복 계정은 기존 t3_ready에서 한 명으로 집계한다.
+SELECT pg_temp.tm1_patch('workhub_private.t2_approvers(text,date)',
+  $$rp.permission = 'year.manage' AND p_today <@ daterange(r.valid_from, r.valid_to, '[)')$$,
+  $$rp.permission = 'year.manage' AND p_today <@ daterange(r.valid_from, r.valid_to, '[)')
+  UNION
+  SELECT m.id, m.account_id FROM workhub.memberships m
+  JOIN workhub.accounts a ON a.id=m.account_id
+  WHERE m.school_id=p_school AND p_today <@ daterange(m.valid_from,m.valid_to,'[)')
+    AND workhub_private.tm1_allowed(p_school,m.id,a.auth_user_id)$$);
+
+-- 참여 관리 화면도 같은 집계로 표시한다. t2_approvers 안에서 OP1과 위임 자격을 이미 확인한다.
+SELECT pg_temp.tm1_patch('public.workhub_participant_administration(text)',
+  $$WHERE workhub_private.op1_reachable(ctx.school_id,a.membership_id,'timetable')),$$,
+  $$),$$);
+
+-- T3의 기존 시범 명단은 보존하고 전담자 자격이 있는 동안만 해당 소속을 추가로 인정한다.
+SELECT pg_temp.tm1_patch('workhub_private.t3_member(text,text)',
+  $$p_member=ANY(p.allowed_member_ids))$$,
+  $$p_member=ANY(p.allowed_member_ids))
+ OR EXISTS(SELECT 1 FROM workhub.memberships m JOIN workhub.accounts a ON a.id=m.account_id
+           JOIN workhub.timetable_intervention_policies p ON p.school_id=m.school_id
+           WHERE m.school_id=p_school AND m.id=p_member AND p.active
+             AND workhub_private.tm1_allowed(p_school,p_member,a.auth_user_id))$$);
+
+-- T3 도입 전의 T2 경로도 전담자가 본인 대상 요청을 승인할 수 없도록 한다.
+-- 신청자 본인 금지와 T3의 전체 참여자 검사는 유지한다.
+SELECT pg_temp.tm1_patch('workhub_private.t2_req_view(workhub.timetable_exchange_requests,workhub_private.actor_context,timestamptz)',
+  $$AND v_all AND NOT v_viewer AND$$,
+  $$AND v_all AND NOT v_viewer
+     AND NOT (workhub_private.tm1_delegated(p_ctx) AND EXISTS (
+       SELECT 1 FROM workhub.timetable_exchange_participants p JOIN workhub.memberships m
+         ON m.school_id=p.school_id AND m.id=p.membership_id WHERE p.request_id=r.id AND m.account_id=p_ctx.account_id))
+     AND$$);
+SELECT pg_temp.tm1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
+  $$OR rq.requester_account_id = p_ctx.account_id$$,
+  $$OR rq.requester_account_id = p_ctx.account_id
+       OR (workhub_private.tm1_delegated(p_ctx) AND EXISTS (
+         SELECT 1 FROM workhub.timetable_exchange_participants p JOIN workhub.memberships m
+           ON m.school_id=p.school_id AND m.id=p.membership_id WHERE p.request_id=rq.id AND m.account_id=p_ctx.account_id))$$);
+
+-- 보강 승인 직전에는 원 요청자의 전담 자격으로 계획을 재검증해야 한다.
+-- 기존 소속·역할 잠금과 함께 전담 권한의 동시 철회도 직렬화한다.
+SELECT pg_temp.tm1_patch('workhub_private.t3_lock_members(text)',
+  $$PERFORM 1 FROM workhub.membership_roles WHERE school_id=p_school ORDER BY id FOR SHARE;$$,
+  $$PERFORM 1 FROM workhub.membership_roles WHERE school_id=p_school ORDER BY id FOR SHARE;
+ PERFORM 1 FROM workhub.timetable_manager_grants WHERE school_id=p_school ORDER BY membership_id FOR SHARE;$$);
+
+-- 승인자에게서 복사한 인증 식별자를 원 요청자 계정의 값으로 바로잡는다.
+SELECT pg_temp.tm1_patch('workhub_private.t3_execute(workhub_private.actor_context,jsonb,text,boolean,boolean)',
+  $$requester.account_id:=r.requester_account_id;$$,
+  $$requester.account_id:=r.requester_account_id;
+ requester.auth_user_id:=(SELECT a.auth_user_id FROM workhub.accounts a WHERE a.id=r.requester_account_id);$$);

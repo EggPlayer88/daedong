@@ -14,6 +14,7 @@
 import { atLeast, can } from '@daedong/shared'
 import { hasMessagingPilot } from './messaging-pilot.js'
 import { hasWorkhubParticipant } from './workhub-participant.js'
+import { hasTimetableManager } from './timetable-manager.js'
 
 /** 공개 범위 — 'all'(로그인한 승인 사용자 전원) | 'admin' | 'superadmin' */
 export const VISIBILITY = ['all', 'admin', 'superadmin']
@@ -29,6 +30,7 @@ export const MODULES = [
   { key: 'submissions', to: '/submissions', label: '평가계획서 제출', visibility: 'all' },
   // 모듈 C-1 — 실운영 전. 당분간 계란님만 보고 다듬는다
   { key: 'workhub', to: '/workhub', end: true, label: '학교 업무', visibility: 'superadmin' },
+  { key: 'timetable-manager', to: '/workhub/timetable', end: true, label: '시간표 관리실', visibility: 'superadmin' },
   { key: 'workhub-setup', to: '/workhub/setup', label: '학교 설정 준비', visibility: 'superadmin' },
   { key: 'calendar', to: '/calendar', label: '학사일정·캘린더', visibility: 'superadmin' },
   {
@@ -38,8 +40,10 @@ export const MODULES = [
 ]
 
 /** 이 사용자가 그 모듈을 볼 수 있는가 (메뉴 노출 + 라우트 등록의 유일한 판정) */
-export function isVisible(profile, mod, pilotAccess = null) {
+export function isVisible(profile, mod, pilotAccess = null, managerAccess = null) {
   if (!mod) return false
+  // 기존 관리자는 원래의 관리실을 사용한다. 교사 전용 주소로는 다른 모듈을 열 수 없다.
+  if (mod.key === 'timetable-manager') return mod.to === '/workhub/timetable' && hasTimetableManager(profile, managerAccess)
   const scope = mod.visibility || DEFAULT_VISIBILITY
   if (scope === 'admin' && !atLeast(profile, 'admin')) return false
   if (scope === 'superadmin' && !atLeast(profile, 'superadmin') && !(mod.key === 'workhub' && mod.to === '/workhub' && (hasMessagingPilot(profile, pilotAccess) || hasWorkhubParticipant(profile, pilotAccess)))) return false
@@ -48,4 +52,4 @@ export function isVisible(profile, mod, pilotAccess = null) {
   return true
 }
 
-export const visibleModules = (profile, pilotAccess = null) => MODULES.filter((m) => isVisible(profile, m, pilotAccess))
+export const visibleModules = (profile, pilotAccess = null, managerAccess = null) => MODULES.filter((m) => isVisible(profile, m, pilotAccess, managerAccess))

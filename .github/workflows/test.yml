@@ -252,12 +252,12 @@ jobs:
           WORKHUB_DEPLOYMENT_PG_BIN: ${{ runner.temp }}/workhub-pg17/node_modules/@embedded-postgres/linux-x64/native/bin
           WORKHUB_DEPLOYMENT_TEST_PORT: '55679'
         run: python database/workhub-neis/n1/build_checks.py
-      - name: 기본표 적용일 전환·시수 월예산·보강 승인 및 기존 전체 SQL 점검
+      - name: 기본표 전환·시수 월예산·보강 승인·시간표 전담자 및 기존 전체 SQL 점검
         env:
           WORKHUB_DEPLOYMENT_PG_BIN: ${{ runner.temp }}/workhub-pg17/node_modules/@embedded-postgres/linux-x64/native/bin
           WORKHUB_DEPLOYMENT_TEST_PORT: '55847'
         run: |
-          python database/workhub-current/int22/build_checks.py
+          python database/workhub-timetable/tm1/build_checks.py
           npm run check:workhub:current-checks -- --after-ta1
       - name: 실제 시간표 가져오기 SQL·원자성·앱 응답
         env:
