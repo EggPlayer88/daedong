@@ -237,6 +237,26 @@ check('기본표 예시도 학년·반·교과·기간·제외·목표 시수와
   const noDonor=computeHours([row(today)],goals('1-1',{수학:1,과학:1}),'2026-12-14','2026-12-15')
   assert.deepEqual(simulateWeekly(noDonor,check),[])
 })
+check('엑셀 참고안은 같은 두 교사의 연속 교시 중 양쪽 초과분에 여유가 있는 날을 먼저 검토한다', () => {
+  const rows = [], targets = []
+  for (const [c,p] of [['1-1',1],['1-3',2]]) {
+    rows.push(row(tomorrow,c,p,'수학'),row(later,c,p,'디지털 리터러시'))
+    for (let i=1;i<=4;i++) rows.push(row(today,c,i,i===1?'디지털 리터러시':'수학'))
+    targets.push(...goals(c,{수학:c==='1-1'?0:3,'디지털 리터러시':0,'진로탐색':1}))
+  }
+  const report = make(rows,targets)
+  const review = Object.assign(()=>unknown,{
+    weekly:()=>true,
+    excel:p=>({from:p.from==='수학'?'합성교사갑':'합성교사을',to:'합성교사병'}),
+  })
+  const expected = [['1-1',1],['1-3',2]].map(([className,period])=>({
+    className,period,date:later,from:'디지털 리터러시',to:'진로탐색',
+  }))
+  assert.deepEqual(simulateWeekly(report,review),expected)
+  const alternate = simulateWeekly(report,review,{excludeDates:[later]})
+  assert.deepEqual(alternate,expected.map(p=>({...p,date:tomorrow,from:'수학'})))
+  assert.deepEqual(optimizeMakeup(report,[],review).added,[])
+})
 check('실제 자원 판정기로 교실 정원과 수업 고정·교사 불가·이미 시작한 교시를 차단한다', () => {
   const {day,basis,run} = sharedRoom()
   const first = run()

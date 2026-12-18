@@ -4,8 +4,11 @@ import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const m=await loadBrowserModule(`
   import { renderToStaticMarkup } from 'react-dom/server'
   import { ControlDesk } from '../apps/workhub/src/timetable/studio/ControlDesk'
+  import { AnnualRefresh } from '../apps/workhub/src/timetable/studio/AnnualRefresh'
+  export * from '../apps/workhub/src/timetable/studio/annual-refresh'
   export * from '../apps/workhub/src/timetable/studio/desk'
   export function render(props) { return renderToStaticMarkup(<ControlDesk {...props}/>) }
+  export function yearly(props) { return renderToStaticMarkup(<AnnualRefresh {...props}/>) }
 `)
 const term=m.termFor(2026), schoolId='test', member={id:'teacher',schoolId}
 const from='2026-12-17',to='2026-12-18'
@@ -24,6 +27,38 @@ assert.equal(m.publishSpans(term.from,term).some(r=>r.title==='지난 수업'),f
 console.log('  ✓ 나이스 기간은 학년도 내 14일, 지난 수업·오늘·내일부터의 공개 범위를 분리한다')
 
 const scope={memberId:member.id,schoolId,year:2026}
+const windows=m.yearWindows(2026)
+for(const [year,days,final] of [[2026,365,'2027-02-28'],[2027,366,'2028-02-29']]){
+  const spans=m.yearWindows(year)
+  assert.equal(spans.length,27)
+  const dates=spans.flatMap((span,i)=>{
+    assert.ok(m.validSpan(span,m.termFor(year),14))
+    if(i>0)assert.ok(span.from>spans[i-1].to)
+    return Object.keys(m.failedWindow(span))
+  })
+  assert.equal(dates.length,days)
+  assert.equal(dates[0],year+'-03-01')
+  assert.equal(dates.at(-1),final)
+}
+const first=windows[0]
+const days=Object.fromEntries(Object.keys(m.failedWindow(first)).map(d=>[d,'updated']))
+const windowData={...scope,...first,contract:'desk.window.v1',days}
+assert.deepEqual(m.readWindow(windowData,member,2026,first),days)
+for(const bad of [{memberId:'different'},{schoolId:'other'},{year:2027},{from:to},{to:from},
+  {days:null},{days:[]},{days:'성공'},{days:{}},{days:{...days,[from]:'updated'}},
+  {days:{...days,[first.to]:'skip'}},{contract:'desk.v1'}])
+  assert.throws(()=>m.readWindow({...windowData,...bad},member,2026,first))
+const partial={...days,[first.to]:'exam',[windows[1].from]:'kept'}
+assert.deepEqual(m.pendingWindows(2026,partial),windows.slice(1))
+assert.equal(m.annualSummary(2026,partial).pending,350)
+const banner=m.yearly({year:2026,report:partial,disabled:true})
+assert.match(banner,/남은 26구간 다시 조회/)
+assert.match(banner,/미조회 350일/)
+assert.match(banner,/disabled/)
+assert.doesNotMatch(banner,/학년도 전체 조회 완료/)
+assert.match(m.yearly({year:2026}),/나이스 학년도 전체 갱신/)
+console.log('  ✓ 윤년 포함 학년도 전체의 14일 분할, 날짜별 회신 검증, 보류·중단 구간 재시도와 권한 잠금')
+
 const token='a'.repeat(64)
 const changes=[['2026-03-12','3-1',7,'수학','역사','excel',true],[to,'1-2',2,'국어','','manual',false]]
 const subjects=['수학','국어','역사','영어']

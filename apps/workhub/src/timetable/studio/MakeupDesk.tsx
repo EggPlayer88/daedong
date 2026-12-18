@@ -43,6 +43,13 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
   const change = onPlanChange ?? setLocal
   const [status,setStatus] = useState('all')
   const {check,busy,failed} = resources ?? {}
+  // 승인용 원문 일치 여부와 참고용 담당 대조는 구분한다. 참고안만 가능한 경우에도
+  // 이미 대조된 담당을 다시 찾으라는 오류로 표시하지 않는다.
+  function conditionLabel(pick:MakeupPick,item:Availability) {
+    if(item.status!=='unknown'||!check?.weekly?.(pick,picks.filter(other=>other.date!==pick.date||
+      other.period!==pick.period||other.className!==pick.className)))return item
+    return {...item,teacher:check.excel?.(pick)?'엑셀 담당 대조':'기본표상 공강',reason:'참고용 · 운영표 확인 필요'}
+  }
   const simulation = useMemo(() => simulateMakeup(report, picks, check), [report,picks,check])
   const { priorities, deficit, selected, remaining, changes, errors } = simulation
   const groups = [...new Set(priorities.map(item=>item.className))].sort((a,b) => a.localeCompare(b,'ko',{numeric:true}))
@@ -147,7 +154,7 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
                     <span>{pick.from} <span aria-hidden="true">→</span> <b>{pick.to}</b>
                       <small>{blocked && blocked!==condition?.reason ? blocked : (active ? '선택됨' : '초과 '+(donor.after-donor.target)+'시간'+(sameDay?' · 당일 '+pick.to+' 있음':''))}</small>
                     </span>
-                    {condition && !busy && <Conditions item={condition}/>}
+                    {condition && !busy && <Conditions item={conditionLabel(pick,condition)}/>}
                   </label>
                   <button type="button" aria-label={label+' 대조'} onClick={() => compare(pick)}>대조</button>
                 </div>
@@ -172,7 +179,7 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
       <div className="hr-line"><strong>선택한 교시</strong><small>미확정 · 이 화면을 닫기 전 CSV로 보관하세요.</small></div>
       {picks.map((pick,index) => <div key={index} className="hr-line mk-picked">
         <span>{pick?.className} · {pick?.date} {pick?.period}교시 · {pick?.from} → {pick?.to}</span>
-        {!busy && simulation.conditions.has(pick) && <Conditions item={simulation.conditions.get(pick)!}/>}
+        {!busy && simulation.conditions.has(pick) && <Conditions item={conditionLabel(pick,simulation.conditions.get(pick)!)}/>}
         <div className="hr-controls">
           {errors.has(index) ? <b className="hr-short">{errors.get(index)}</b> : <>
             <button type="button" onClick={() => compare(pick)}>날짜 대조</button>

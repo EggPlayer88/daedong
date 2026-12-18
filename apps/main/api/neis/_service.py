@@ -9,7 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"collections"))
 from _hwpx_basic import SupabaseClient, CheckError, parse_json, _token, SHA256
 from _provider import Provider, NeisError, query
 from _class_hours import profile as hours_profile, read_curriculum, read_hours
-from _internal_timetable import import_profile, preview, read_files, school_key
+from _internal_timetable import import_profile, preview, read_files, school_key, take_assignments
 from _desk_state import views, published_week, after_excel, stamp, fields, differences
 import _desk as desk
 import _internal_store as store
@@ -116,7 +116,7 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             verify()
             check_manager()
 
-        def sync(start, end):
+        def sync(start, end, report=None):
             query("timetable", config, start, end, year)
             result = refresh(client, provider or Provider(env.get("NEIS_API_KEY")), school_id,
                              "timetable", year, start, end)
@@ -134,7 +134,8 @@ def class_hours(payload, authorization, client, provider=None, env=None):
                 return "kept"
             try:
                 status = desk.receive(client, internal_config, base, school_id, start, end,
-                                      source["rows"], source["fetchedAt"], guarded)
+                                      source["rows"], source["fetchedAt"], guarded,
+                                      report=report, cached=result["status"] == "recent")
             except (NeisError, KeyError, TypeError, ValueError):
                 return "kept"
             return "recent" if result["status"] == "recent" and status == "updated" else status
@@ -143,7 +144,16 @@ def class_hours(payload, authorization, client, provider=None, env=None):
         return desk.run(client, internal_config, base, school_id, member, payload["action"],
                         payload["body"], guarded, sync)
 
-    books = None if reading else read_files(payload["files"], internal_config)
+    assignments = None
+    books = None
+    if not reading:
+        if payload.get("includeTeachers") is True:
+            if not _manager(client, member, school_id, authorization):
+                raise CheckError("FORBIDDEN", 403)
+            books = read_files(payload["files"], internal_config, include_teachers=True)
+            assignments = take_assignments(internal_config, books)
+        else:
+            books = read_files(payload["files"], internal_config)
     current = store.load(client, internal_config, school_key(school_id, config))
     latest, rows = views(internal_config, base, current)
     if not reading:
@@ -156,6 +166,11 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             store.append(client, internal_config, candidate)
             verify()
             review.update(version=candidate["version"], confirmedAt=candidate["confirmedAt"], locked=True)
+        # 미리보기에서만 돌려준다. 확인 번호·확정 응답·공개본·교시 저장에는 포함하지 않는다.
+        if assignments is not None:
+            if not _manager(client, member, school_id, authorization):
+                raise CheckError("FORBIDDEN", 403)
+            review["assignments"] = assignments
         return {"data": review}
 
     curriculum = read_curriculum(config)
@@ -184,6 +199,8 @@ def execute(payload,authorization,client=None,provider=None,environ=None):
         required.update(("action", "body"))
     elif payload["kind"] in ("internal_preview", "internal_confirm"):
         required.add("files")
+        if payload["kind"] == "internal_preview" and payload.get("includeTeachers") is True:
+            required.add("includeTeachers")
         if payload["kind"] == "internal_confirm":
             required.add("token")
             if not isinstance(payload.get("token"), str) or not SHA256.fullmatch(payload["token"]):

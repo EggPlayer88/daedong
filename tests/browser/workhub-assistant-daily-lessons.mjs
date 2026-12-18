@@ -14,9 +14,11 @@ async function ready(){await actual().getByRole('button',{name:'시간표 전체
 let passed=0
 async function test(name,fn){await fn();assert.deepEqual(errors,[]);passed++;console.log('  ✓ '+name)}
 try{
- await test('교환 후 현재 시각·휴업 취소·실시 완료를 보존하고 다른 교사 수업은 요약하지 않는다',async()=>{
+ await test('교환한 수업은 시각 없이 학급·장소를 표시하고 휴업 취소·실시 완료와 내 수업 범위를 보존한다',async()=>{
   await start();await ready();assert.equal(await actual().locator('li').count(),3)
-  assert.match(await actual().getByRole('button',{name:/원본 국어 교환 반영/}).innerText(),/09:40–10:25/)
+  const exchanged=await actual().getByRole('button',{name:/원본 국어 교환 반영/}).innerText()
+  assert.match(exchanged,/1학년 1반 · 본관\s+예정/)
+  assert.doesNotMatch(await actual().innerText(),/\d{1,2}:\d{2}/)
   assert.match(await actual().getByRole('button',{name:/원본 휴업 수업/}).innerText(),/취소/)
   assert.match(await actual().getByRole('button',{name:/원본 실시 완료 수업/}).innerText(),/진행 완료/)
   assert.equal(await page.getByText('다른 교사의 수업 원문',{exact:true}).count(),0)
@@ -46,11 +48,13 @@ try{
   await actual().getByRole('button',{name:/원본 국어 교환 반영/}).click();await actual().getByRole('button',{name:'시간표 전체 보기',exact:true}).click()
   assert.deepEqual(await page.evaluate(()=>window.qa.opened),[{source:'lesson',lessonId:'lesson-exchanged',date:'2026-11-16'},{source:'lesson',lessonId:'',date:'2026-11-16'}])
  })
- await test('기본표는 접힌 참고이며 열어도 현재 교환 시각·취소 상태를 덮어쓰지 않는다',async()=>{
+ await test('기본표를 펼쳐도 교환 수업과 취소 상태가 유지되며 수업 시각은 보이지 않는다',async()=>{
   const reference=lessons().locator('details.personal-roster');await reference.getByText('내 기본 시간표 참고',{exact:true}).waitFor()
   assert.equal(await reference.getAttribute('open'),null);await reference.getByText('내 기본 시간표 참고',{exact:true}).click()
   await reference.locator('li').first().waitFor();assert.match(await reference.innerText(),/휴업·교환은 반영하지 않으므로/)
-  assert.match(await actual().getByRole('button',{name:/원본 국어 교환 반영/}).innerText(),/09:40–10:25/)
+  assert.match(await actual().getByRole('button',{name:/원본 국어 교환 반영/}).innerText(),/1학년 1반 · 본관/)
+  assert.match(await actual().getByRole('button',{name:/원본 휴업 수업/}).innerText(),/취소/)
+  assert.doesNotMatch(await lessons().innerText(),/\d{1,2}:\d{2}/)
  })
  await test('미준비·조회 실패는 수업 없음으로 숨기지 않으며 기본표가 실제 수업을 대신하지 않는다',async()=>{
   await start({lessonNotReady:true});await actual().getByText('확정 시간표 연결을 준비 중입니다.',{exact:true}).waitFor()

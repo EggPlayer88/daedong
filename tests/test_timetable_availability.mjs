@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { createAvailability, computeHours, simulateMakeup, makeupRows, replacementInput } = await loadBrowserModule(`
+const { createAvailability, computeHours, simulateMakeup, makeupRows, replacementInput, simulateWeekly, optimizeMakeup } = await loadBrowserModule(`
   export * from '../apps/workhub/src/timetable/studio/availability'
   export * from '../apps/workhub/src/timetable/studio/analysis'
   export * from '../apps/workhub/src/timetable/studio/makeup-plan'
+  export * from '../apps/workhub/src/timetable/studio/optimizer'
 `)
 const date = '2026-12-16'
 const pick = { date, className: '1-1', period: 1, from: '과학', to: '도덕' }
@@ -308,5 +309,88 @@ check('기본표 참고안도 교실 동시 정원·정규 배정·고정 수업
     change(changed)
     assert.equal(lookup(changed).weekly(pick, []),false,String(change))
   }
+})
+
+const excelPick = { ...pick, from:'디지털 리터러시', to:'진로탐색' }
+function excelSample() {
+  const day = emptyOperations(sample())
+  const plan = day.roster.plans[0]
+  plan.teachers.forEach(t => { t.name = '합성' + t.id })
+  plan.courses[0].subject = '리터'
+  plan.courses[1].subject = '진로주'
+  const rows = [
+    [date,'1-1',1,excelPick.from,['합성a']],
+    [date,'1-2',1,'과학',['합성c']],
+    ['2026-12-10','1-1',1,excelPick.to,['합성b']],
+  ]
+  const report = computeHours(rows.map(([d,c,p,s])=>[d,2,c,p,s,s,'수업·활동']), [
+    {className:'1-1',subject:excelPick.from,hours:0}, {className:'1-1',subject:excelPick.to,hours:2},
+  ],'2026-12-14','2026-12-15')
+  return {day, plan, rows, report}
+}
+const fromExcel = ({ day, rows, report }) => createAvailability(new Map([[date, day]]), {version:1,rows}, report)
+
+check('약칭과 같은 학기 담당을 맞춘 내부 참고안은 승인용 판정과 교시 자료에 이름을 남기지 않는다', () => {
+  const input = excelSample()
+  const { day, report } = input
+  const evaluate = fromExcel(input)
+  assert.deepEqual(evaluate.excel(excelPick), {from:'합성a', to:'합성b'})
+  assert.deepEqual(simulateWeekly(report, evaluate), [excelPick])
+  assert.equal(lookup(day).weekly(excelPick, []), true)
+  assert.equal(evaluate(excelPick, []).status, 'unknown')
+  assert.deepEqual(optimizeMakeup(report, [], evaluate).added, [])
+  assert.equal(replacementInput(day,excelPick), undefined)
+  assert.doesNotMatch(JSON.stringify(makeupRows(report,[excelPick],evaluate)), /합성/)
+  const published = sample()
+  day.complete = true
+  day.weeklyOnly = false
+  day.lessons = published.lessons
+  day.references = published.references
+  assert.equal(fromExcel(input).excel(excelPick), undefined)
+  assert.equal(replacementInput(day,excelPick), undefined)
+})
+check('타 학급의 공동 수업·원교사 중복·빈 배정·행사·교과 불일치·동명이인·학기 혼합을 공강으로 보지 않는다', () => {
+  for (const change of [
+    ({rows}) => rows[1][4].push('합성b'),
+    ({rows}) => rows[1][4].push('합성a'),
+    ({rows}) => rows[1][4] = [],
+    ({rows}) => rows[1][3] = '',
+    ({rows}) => rows[1][3] = '국어',
+    ({rows}) => rows.splice(1,1),
+    ({rows}) => rows.push(rows[0]),
+    ({rows}) => rows.push([date,'2-1',1,'국어',['합성e']]),
+    ({rows}) => rows[0][4].push('합성c'),
+    ({rows}) => rows[0][4] = ['합성d'],
+    ({rows}) => rows[2][4] = ['합성d'],
+    ({rows}) => rows[2][4].push('합성c'),
+    ({rows}) => rows.pop(),
+    ({report}) => report.rows[0][1] = 1,
+    ({plan}) => plan.courses[1].subject = '진로',
+    ({plan}) => plan.teachers[3].name = '합성b',
+    ({plan}) => plan.courses[2].teacherId = 'b',
+    ({day}) => day.asOf = date+'T00:00:00.000Z',
+    ({day}) => day.weeklyOnly = false,
+    ({day}) => day.complete = true,
+    ({day}) => day.basis.unavailable.push({resourceId:'mb', day:3, startMinute:540, endMinute:585}),
+  ]) {
+    const input = excelSample()
+    change(input)
+    const evaluate = fromExcel(input)
+    assert.equal(evaluate.weekly(excelPick,[]), false, String(change))
+    assert.equal(evaluate.excel(excelPick), undefined, String(change))
+  }
+})
+check('엑셀에서 다른 반이 보강 교실로 옮긴 경우와 원래 예약을 함께 세되 같은 반을 중복으로 세지 않는다', () => {
+  const input = excelSample()
+  const {day, rows, report} = input
+  rows[1] = [date,'1-2',1,'도덕',['합성d']]
+  report.rows[2] = [date,2,'1-2',1,'도덕','도덕','수업·활동']
+  assert.equal(fromExcel(input).weekly(excelPick,[]), false)
+  day.basis.resources[0].capacity = 2
+  day.basis.lessons[2].resourceIds[2] = 'room'
+  assert.equal(fromExcel(input).weekly(excelPick,[]), true)
+  day.basis.resources[0].capacity = 1
+  day.basis.lessons[3].resourceIds[2] = 'room2'
+  assert.equal(fromExcel(input).weekly(excelPick,[]), false)
 })
 console.log('보강 교사·교실 대조 ' + count + '건 전부 통과')

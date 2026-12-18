@@ -230,6 +230,33 @@ function inScope(state: Simulation, options: OptimizerOptions) {
     (options.subject === undefined || item.subject === options.subject))
 }
 
+// 같은 두 교사가 여러 반을 조정할 수 있으면 하루에 연달아 진행할 수 있는 교시를 먼저 본다.
+// 후보 순서만 바꾼다. 시수·교사·교실 제약과 배정 후 재검증은 그대로 적용한다.
+function preferConsecutive(needs: Need[], state: Simulation, teachers: NonNullable<AvailabilityCheck['excel']>, fits: Fits) {
+  const slots = new Map<string, MakeupPick>()
+  const pairs = new Map<MakeupPick, number>()
+  const surplus = (p: MakeupPick) => {
+    const donor = state.totals.get(keyOf(p.className, p.from))!
+    return donor.after - donor.target
+  }
+  for (const { choices } of needs) for (const pick of choices) {
+    const staff = teachers(pick)
+    if (!staff) continue
+    const key = JSON.stringify([pick.date, pick.from, pick.to, staff.from, staff.to])
+    for (const period of [pick.period - 1, pick.period + 1]) {
+      const other = slots.get(key + period)
+      if (other && other.className !== pick.className && compatible(pick, [other], fits)) {
+        // 한쪽 반의 초과분이 적은 조합에 두 반의 순위가 엇갈리지 않도록 작은 쪽으로 맞춘다.
+        const score = Math.min(surplus(pick), surplus(other))
+        for (const row of [pick, other]) pairs.set(row, Math.max(pairs.get(row) ?? 0, score))
+      }
+    }
+    slots.set(key + pick.period, pick)
+  }
+  for (const { choices } of needs) choices.sort((a, b) =>
+    (pairs.get(b) ?? 0) - (pairs.get(a) ?? 0) || (pairs.has(a) ? 0 : surplus(b) - surplus(a)))
+}
+
 // 운영표가 한 건도 없는 날짜의 기본표만 따로 계산한다. 확정 판정·검토안·승인 입력은 생성하지 않는다.
 export function simulateWeekly(report: HoursReport, check: AvailabilityCheck, options: OptimizerOptions = {}): MakeupPick[] {
   const weekly = check.weekly
@@ -238,6 +265,7 @@ export function simulateWeekly(report: HoursReport, check: AvailabilityCheck, op
     const state = simulateMakeup(report, [])
     const fits: Fits = (pick, peers) => pick.date > report.today && weekly(pick, peers)
     const needs = inScope(state, options).map(item => candidates(state, item, options, fits))
+    if (check.excel && options.limit !== 1) preferConsecutive(needs, state, check.excel, fits)
     const rows = search(needs, state, [], fits, options.limit ?? state.remaining)
     const verified = simulateMakeup(report, rows)
     if (verified.errors.size || verified.selected.size !== rows.length ||

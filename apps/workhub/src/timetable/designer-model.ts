@@ -95,11 +95,11 @@ export const initialSession = (basis: TimetableBasis, practice: boolean): DraftS
 })
 export const timetableClock = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
-export const slotLabel = (basis: TimetableBasis, id: string) => {
+export const slotLabel = (basis: TimetableBasis, id: string, periods?: ReadonlyMap<string, string>) => {
   const slot = basis.slots.find((item) => item.id === id)
-  return slot
-    ? `${days[slot.day - 1]} ${slot.label} · ${timetableClock(slot.startMinute)}–${timetableClock(slot.endMinute)}`
-    : '확인되지 않은 시간대'
+  if (!slot) return '확인되지 않은 시간대'
+  const name = periods?.get(id) ?? `${slot.label} · ${timetableClock(slot.startMinute)}–${timetableClock(slot.endMinute)}`
+  return `${days[slot.day - 1]} ${name}`
 }
 export const conditionLabels = {
   fixed: '반드시 이 시간에',

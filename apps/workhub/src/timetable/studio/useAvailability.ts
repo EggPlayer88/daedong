@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { WorkspaceProps } from '../designer-model'
 import { recoveryScope } from '../../services/recovery-scope'
 import type { HoursReport } from './analysis'
-import { createAvailability, type AvailabilityCheck } from './availability'
+import { createAvailability, type AvailabilityCheck, type ExcelAllocation } from './availability'
+import type { AvailabilitySource } from './availability-source'
 import { loadAvailability } from './availability-source'
 import { lostAccess } from './comparison'
 import { simulateMakeup } from './makeup-plan'
@@ -17,19 +18,22 @@ const unknown: AvailabilityCheck = () => ({
 })
 
 // 보강 탭과 시수 AI에서 필요한 날짜만 조회한다. 응답이 늦어도 이전 소속·학급 자료를 섞지 않는다.
-export function useAvailability(report: HoursReport, props: Props, active: boolean): ResourceReview | undefined {
+export function useAvailability(report: HoursReport, props: Props, active: boolean, excel?:ExcelAllocation): ResourceReview | undefined {
   const { connection, member, revision, onAccessLost } = props
   const scope = recoveryScope(member)
   const [version, setVersion] = useState(0)
   const request = useMemo(() => active ? {
     connection, scope, revision, version, dates: simulateMakeup(report, []).dates,
   } : undefined, [active, report, connection, scope, revision, version])
-  const [result, finish] = useState<{ request: typeof request; check?: AvailabilityCheck }>()
+  const [result, finish] = useState<{ request: typeof request; days?: AvailabilitySource }>()
+  // 선택한 엑셀의 이름은 조회 결과나 복구 상태에 넣지 않는다.
+  const check = useMemo(()=>result?.days && request===result.request
+    ?createAvailability(result.days, excel, report):undefined,[request,result,excel,report])
   useEffect(() => {
     if (!request?.dates.length) return
     let current = true
     void loadAvailability(connection, member, request.dates, () => current).then(days => {
-      if (current) finish({request, check:days && createAvailability(days)})
+      if (current) finish({request, days})
     }).catch(error => {
       if (!current) return
       if (lostAccess(error)) onAccessLost()
@@ -40,7 +44,7 @@ export function useAvailability(report: HoursReport, props: Props, active: boole
   if (!request?.dates.length) return
   const same = request === result?.request
   return {
-    busy: !same, failed: same && !result.check, check: same && result.check || unknown,
+    busy: !same, failed: same && !check, check: check || unknown,
     refresh: () => setVersion(v=>v+1),
   }
 }

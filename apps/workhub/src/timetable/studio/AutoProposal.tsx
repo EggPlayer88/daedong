@@ -13,9 +13,9 @@ function scope(o:OptimizerOptions){
     o.limit&&'최대 '+o.limit+'시간'].filter(Boolean).join(' · ')
 }
 type Props={report:HoursReport;resources?:ResourceReview;plan:MakeupPick[];onChange:(p:MakeupPick[])=>void;
-  options?:OptimizerOptions; onOptions:(o?:OptimizerOptions)=>void; allow:boolean; referenceOnly:boolean}
+  options?:OptimizerOptions; onOptions:(o?:OptimizerOptions)=>void; allow:boolean; referenceOnly:boolean; staff?:boolean}
 
-export function AutoProposal({report,resources,plan,onChange,options,onOptions,allow,referenceOnly}:Props){
+export function AutoProposal({report,resources,plan,onChange,options,onOptions,allow,referenceOnly,staff}:Props){
   const [batch,mark]=useState<MakeupPick[]>([])
   const result=useMemo(()=>options&&allow&&!resources?.busy&&!resources?.failed?
     optimizeMakeup(report,plan,resources?.check,options):undefined,[report,resources?.check,resources?.busy,resources?.failed,plan,options,allow])
@@ -26,12 +26,12 @@ export function AutoProposal({report,resources,plan,onChange,options,onOptions,a
   const undo=batch.length>0&&batch.every(p=>plan.includes(p))
   return <section className="ha-proposal hr-card" aria-label="보강 변경안 자동 생성">
     <div className="hr-line">
-      <div><strong>시간표 변경안</strong><small>{options?scope(options):referenceOnly?'기본표에서 담당 교사의 공강을 찾습니다.':'공강 · 교실 · 초과 시수를 함께 확인합니다.'}</small></div>
+      <div><strong>시간표 변경안</strong><small>{options?scope(options):staff?'엑셀 담당 · 기본표 · 공강 대조':referenceOnly?'기본표에서 담당 교사의 공강을 찾습니다.':'공강 · 교실 · 초과 시수를 함께 확인합니다.'}</small></div>
       <div className="hr-controls">
         {undo&&<button type="button" onClick={()=>{onChange(plan.filter(p=>!batch.includes(p)));mark([])}}>자동 추가 취소</button>}
         {options?<button type="button" onClick={()=>onOptions(undefined)}>미리보기 닫기</button>:
           <button type="button" className="hr-primary" disabled={(!allow&&!canCompare)||!!resources?.busy||!!resources?.failed}
-            onClick={()=>onOptions({})}>{referenceOnly?'기본표 참고안 만들기':'전체 보강안 만들기'}</button>}
+            onClick={()=>onOptions({})}>{referenceOnly?(staff?'보강 참고안 만들기':'기본표 참고안 만들기'):'전체 보강안 만들기'}</button>}
       </div>
     </div>
     {options&&resources?.busy&&<small role="status">교사와 교실을 다시 확인하고 있습니다.</small>}
@@ -53,11 +53,17 @@ export function AutoProposal({report,resources,plan,onChange,options,onOptions,a
       </div>}
     </>)}
       {!!weekly.length&&<section className="ha-weekly" aria-label="기본표 참고안">
-        <strong>기본표 참고안 · {weekly.length}교시</strong>
-        <small>기본표상 담당 교사가 비어 있습니다. 날짜별 수업과 교실이 확인돼야 승인 요청을 보낼 수 있습니다.</small>
-        <div className="ha-slots">{weekly.map(p=><div key={[p.date,p.period,p.className].join('/')}>
-          <b>{p.className}</b><span>{p.date.slice(5)} · {p.period}교시</span><span>{p.from} → <b>{p.to}</b></span>
-        </div>)}</div>
+        <strong>{staff?'보강':'기본표'} 참고안 · {weekly.length}교시</strong>
+        <small>승인 요청 전 날짜별 수업과 교실 확인이 필요합니다.</small>
+        <div className="ha-slots">{weekly.map(p=>{
+          const teachers=resources?.check.excel?.(p)
+          return <div key={[p.date,p.period,p.className].join('/')}>
+            <b>{p.className}</b><span>{p.date.slice(5)} · {p.period}교시</span>
+            <span>{p.from} → <b>{p.to}</b>
+              {teachers?<small>엑셀 · {teachers.from} → {teachers.to}</small>:staff&&<small>기본표 기준</small>}
+            </span>
+          </div>
+        })}</div>
       </section>}
     {result&&!result.blocked&&<>
       {result.unresolved.length?<details open={!result.added.length&&!weekly.length}><summary>남은 부족과 사유 · {result.unresolved.length}건</summary>

@@ -24,7 +24,7 @@ import { ConditionCards } from './ConditionCards'
 import { ConditionBatchPanel } from './ConditionBatchPanel'
 import { initialConditionBatch } from './condition-batch'
 import { TimetableTargetPanel } from './TimetableTargetPanel'
-import { ConditionForm, steps, timetableClock, slotLabel, conditionLabels } from './designer-model'
+import { ConditionForm, steps, conditionLabels } from './designer-model'
 import type { useTimetableDesigner } from './useTimetableDesigner'
 export function TimetableDesignerView({
   model,
@@ -384,8 +384,7 @@ export function TimetableDesignerView({
                 </label>
               </div>
               <p className="timetable-muted">
-                {current.weekStart}부터 한 주 · 서버가 확인한 내 수업 관계만 표시합니다. 같은
-                교시라도 실제 시작·종료 시각을 확인해 주세요.
+                {current.weekStart}부터 한 주 · 서버가 확인한 내 수업 관계만 표시합니다.
               </p>
               <div className="timetable-day-list">
                 {current.lessons.length ? (
@@ -394,8 +393,7 @@ export function TimetableDesignerView({
                     .map((lesson) => (
                       <article key={lesson.id} className="timetable-day-card">
                         <time dateTime={lesson.date}>
-                          {lesson.date} · {timetableClock(lesson.startMinute)}–
-                          {timetableClock(lesson.endMinute)}
+                          {lesson.date}
                         </time>
                         <h3>
                           {lesson.label}{' '}

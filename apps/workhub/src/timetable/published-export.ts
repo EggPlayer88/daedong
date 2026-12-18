@@ -86,7 +86,7 @@ export function buildPublishedExport(view: OperationsView, references: Operation
         originalLessonId: originals.length === 1 ? originals[0] : '', previousTeachers: formerTeachers.length === 1 ? formerTeachers[0] : '' }
     })
     const dates = Array.from({ length: (Date.parse(until) - Date.parse(from)) / 86400000 }, (_, i) => timetableDateOffset(from, i))
-    const notices = [PUBLISHED_EXPORT_NOTICE, '취소 수업도 포함합니다. 수업이 없는 날짜를 휴업 또는 공강으로 확정하지 않습니다.', '임시 교환·이동과 변경 전 시각은 현재 수업 판과 일치하는 적용 완료 요청만 표시합니다. 2판 이상인데 일치하는 요청이 없으면 판 갱신만 표시합니다. 정식 재확정일 수도 있으며 실제 수업 시각 변경 여부와 원인은 추정하지 않습니다. 전체 변경 이력이나 개인 사유는 포함하지 않습니다.']
+    const notices = [PUBLISHED_EXPORT_NOTICE, '취소 수업도 포함합니다. 수업이 없는 날짜를 휴업 또는 공강으로 확정하지 않습니다.', '임시 교환·이동은 현재 수업 판과 일치하는 적용 완료 요청만 표시합니다. 엑셀에는 수업 시각과 확인된 변경 전 시각도 포함됩니다. 2판 이상인데 일치하는 요청이 없으면 판 갱신만 표시합니다. 정식 재확정일 수도 있으며 실제 수업 시각 변경 여부와 원인은 추정하지 않습니다. 전체 변경 이력이나 개인 사유는 포함하지 않습니다.']
     notices.push(interventionEvidence.available ? '대강·휴강·보강·휴업 취소는 같은 조회 기간의 적용 완료 이력과 현재 수업의 ID·판·내용이 모두 일치할 때만 표시합니다. 보강은 확인된 취소 원수업 ID를 함께 표시합니다.' : '대강·보강 이력 연결을 확인하지 못했습니다. 실제 수업은 출력하지만 변경 원인은 추정하지 않습니다.')
     if (!refs) notices.push('학급·공간 식별 정보는 확인되지 않았습니다. 표시 이름은 참고용이며 같은 이름의 학급을 합치지 않습니다.')
     if (from !== requestedFrom || until !== requestedUntil) notices.push('선택한 주·날짜 중 실제 조회된 부분만 포함했습니다. 조회 범위 밖 날짜는 누락된 수업으로 판단하지 않습니다.')
@@ -100,7 +100,8 @@ export function publishedExportSheets(report: PublishedExportReport): WorkbookSh
 }
 export const publishedExportXlsx = (report: PublishedExportReport) => writeTimetableXlsx(publishedExportSheets(report))
 export const publishedExportFilename = (report: PublishedExportReport) => `확정시간표_${report.target}_${report.from}_${timetableDateOffset(report.until, -1)}.xlsx`
-export const publishedRowTime = (row: PublishedExportRow) => row.start + ' ~ ' + (row.endDate !== row.date ? row.endDate + ' ' : '') + row.end
+export const publishedLessonState = (row: PublishedExportRow) =>
+  `${row.state} · ${row.version}판${row.endDate !== row.date ? ` · ${row.endDate} 종료` : ''}`
 
 /** 문자열은 HTML이 아니라 텍스트 노드로 넣는다. 팝업 실패가 화면 미리보기 상태를 지우지 않는다. */
 export function printPublishedExport(report: PublishedExportReport): void {
@@ -121,8 +122,8 @@ export function printPublishedExport(report: PublishedExportReport): void {
       if (!rows.length) section.append(node('p', '조회된 수업 없음 · 휴업·공강 여부를 확정하는 표시가 아닙니다.'))
       else {
         const table = node('table'), head = node('thead'), tr = node('tr'), body = node('tbody')
-        for (const title of ['실제 시각', '수업·상태', '교사', '학급·공간', '변경']) { const th = node('th', title); th.scope = 'col'; tr.append(th) }; head.append(tr)
-        for (const row of rows) { const line = node('tr'); for (const value of [publishedRowTime(row), `${row.label}\n${row.state} · ${row.version}판`, row.teacherLabels.join('\n'), [...row.groupLabels, ...row.roomLabels].join('\n'), row.change + (row.originalTime ? '\n변경 전: ' + row.originalTime : '') + (row.originalLessonId ? '\n취소 원수업: ' + row.originalLessonId : '') + (row.previousTeachers ? '\n이전 담당: ' + row.previousTeachers : '')]) line.append(node('td', value)); body.append(line) }
+        for (const title of ['수업·상태', '교사', '학급·공간', '변경']) { const th = node('th', title); th.scope = 'col'; tr.append(th) }; head.append(tr)
+        for (const row of rows) { const line = node('tr'); for (const value of [`${row.label}\n${publishedLessonState(row)}`, row.teacherLabels.join('\n'), [...row.groupLabels, ...row.roomLabels].join('\n'), row.change + (row.originalLessonId ? '\n취소 원수업: ' + row.originalLessonId : '') + (row.previousTeachers ? '\n이전 담당: ' + row.previousTeachers : '')]) line.append(node('td', value)); body.append(line) }
         table.append(head, body); section.append(table)
       }
       main.append(section)

@@ -90,6 +90,9 @@ test('관리실 메뉴 전부와 검토용 조회·공개 범위를 연결한다
   assert.equal(desk('1-1만 내일 공개'),undefined)
   assert.deepEqual(desk('12월 18일부터 21일까지 시간표 공개'),{tab:'publish',date:d1,to:d2})
   assert.deepEqual(desk('나이스 차이 반영'),{tab:'sync'})
+  for(const q of ['나이스 학년도 전체 갱신','2026학년도 전체 나이스 업데이트','3월 1일부터 2월 28일까지 나이스 최신화']){
+    assert.deepEqual(desk(q),{tab:'sync'})
+  }
   assert.equal(desk('12/01~12/21 나이스 최신화'),undefined)
   assert.equal(desk('12/21~12/17 시간표 공개'),undefined)
   assert.equal(desk('수정하고 공개해줘'),undefined)

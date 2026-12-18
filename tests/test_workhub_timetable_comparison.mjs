@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
 const m = await loadBrowserModule(`
@@ -73,6 +74,28 @@ await check('구형 고사·행사·방학·휴업과 주제선택 원문은 과
   assert.deepEqual(rows.filter(m.noteworthy).map(r=>r.period),[2])
   assert.deepEqual(rows.filter(r=>m.reviewable(r,date)).map(r=>r.period),[2,1,7])
   assert.equal(rows.filter(r=>m.reviewable(r,'2026-12-16')).length,0)
+})
+await check('기본표 약칭은 허용된 집계 교과와만 대조하고 진로탐색·진로와 직업·진로활동을 구분한다',()=>{
+  const read = path => JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'))
+  const aliases = read('../apps/workhub/src/timetable/studio/subject-aliases.json')
+  const profile = read('../apps/main/api/neis/_assets/class-hours-profile.json')
+  const allowed = new Set([...profile.subjects,...Object.values(profile.aliases)])
+  for(const subject of Object.values(aliases)) assert.ok(allowed.has(subject),subject)
+  const entries = [
+    ['진로주','(자)진로탐색활동'], ['진로','진로와 직업'], ['리터','디지털 리터러시(중)'],
+    ['기가','기술·가정'], ['수학㈜','(자)주제선택활동'], ['영원','영어'],
+    ['진로','(자)진로탐색활동'], ['진로주','진로와 직업'], ['진로','진로활동'],
+    ['한문','(자)주제선택활동'], ['기','기술·가정'],
+  ]
+  const archive = entries.map(([,raw],i)=>[date,2,'1-1',i+1,raw,profile.aliases[raw]??raw,'수업·활동'])
+  const plan = published(date,entries.map(([base])=>base))
+  const result = m.compareDay(date,archive,plan)
+  assert.deepEqual(result.filter(r=>r.status==='일치').map(r=>r.period),[1,2,3,4,5,6])
+  assert.equal(result[0].published,'진로주')
+  assert.equal(result[0].neis,'(자)진로탐색활동')
+  const live = m.compareRange({...register,rows:archive},[plan],[lesson('진로탐색')]).find(r=>r.period===1)
+  assert.equal(live.status,'일치')
+  assert.equal(live.changed,true)
 })
 await check('교과가 있는 고사는 기본표와 달라도 고사로 분리하고 교환·변경을 열지 않는다',()=>{
   const counted={...register,rows:register.rows.map(r=>r[6]==='고사'?[...r.slice(0,5),r[4],r[6]]:r)}

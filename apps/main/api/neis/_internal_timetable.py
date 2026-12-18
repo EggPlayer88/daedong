@@ -192,7 +192,7 @@ def preview(config, base, current, books, school_id, member, working=None):
     return result, next_state
 
 
-def read_files(files, config):
+def read_files(files, config, *, include_teachers=False):
     from _internal_xlsx import parse_isolated
     _check(isinstance(files, list) and 1 <= len(files) <= 2)
     books = []
@@ -203,5 +203,17 @@ def read_files(files, config):
         except ValueError:
             raise NeisError("INVALID_INPUT") from None
         _check(0 < len(raw) <= MAX_BYTES)
-        books.append(parse_isolated(raw, config))
+        books.append(parse_isolated(raw, config, include_teachers=include_teachers))
     return books
+
+
+def take_assignments(config, books):
+    # 비교·확정·저장에 쓰는 교시 행에서는 담당 정보를 먼저 떼어 낸다. 파일을 올린 관리자의 참고용이다.
+    result = []
+    for book in books:
+        for row in book["rows"]:
+            d, group, period, raw, teachers = row
+            row.pop()
+            subject, _ = _category(config, raw, False)
+            result.append([d, group, period, subject, teachers])
+    return result

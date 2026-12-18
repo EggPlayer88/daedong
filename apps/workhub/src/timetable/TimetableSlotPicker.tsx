@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import type { AdjustmentCommand } from './adjustments'
 import type { Placement, TimetableBasis } from './contracts'
 import { days, slotLabel } from './designer-model'
+import { timetablePeriods } from './display-labels'
 import { prepareSlotOptions, type SlotOption } from './slot-options'
 import limits from './adjustments-limits.json'
 
@@ -15,6 +16,7 @@ export function TimetableSlotPicker({ basis, placements, locks, selected, select
   const [checked, setChecked] = useState<{ key: string; results: Map<string, SlotOption> }>()
   const [picked, setPicked] = useState('')
   const slots = useMemo(() => [...basis.slots].sort((a,b) => a.day-b.day || a.startMinute-b.startMinute || a.endMinute-b.endMinute), [basis])
+  const periods = useMemo(() => timetablePeriods(basis.slots), [basis.slots])
   const groups = useMemo(() => [...new Set(slots.map(s => s.day))].map(day => ({ day, slots: slots.filter(s => s.day === day) })), [slots])
   const options = checked?.key === selectionKey ? checked.results : undefined
   const result = options?.get(picked)
@@ -71,18 +73,18 @@ export function TimetableSlotPicker({ basis, placements, locks, selected, select
         const label = result ? status[result.status] : '검사 중'
         return <button key={slot.id} type="button" data-option={result?.status}
           disabled={disabled || !result} aria-pressed={Boolean(choice && picked === slot.id)}
-          aria-label={slotLabel(basis,slot.id)+' · '+label+(result ? ' · '+result.detail : '')}
+          aria-label={slotLabel(basis,slot.id,periods)+' · '+label+(result ? ' · '+result.detail : '')}
           title={result?.detail} onClick={() => {
             if (!result || disabled) return
             setPicked(slot.id)
             onPreview(result.command)
           }}>
-          <span>{slot.label}{result?.status === 'swap' ? ' · '+result.detail : ''}</span><b>{label}</b>
+          <span>{periods.get(slot.id)}{result?.status === 'swap' ? ' · '+result.detail : ''}</span><b>{label}</b>
         </button>
       })}</div>
     </div>)}
     <p role="status" className="tte-slot-detail">{choice
-      ? slotLabel(basis,picked)+' · '+status[choice.status]+' · '+choice.detail
+      ? slotLabel(basis,picked,periods)+' · '+status[choice.status]+' · '+choice.detail
       : options?.size === slots.length ? '교시를 선택하면 변경 전후나 불가 사유를 확인할 수 있습니다.' : '교시별 충돌 확인 중…'}</p>
   </div>
 }

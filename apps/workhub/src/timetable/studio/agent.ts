@@ -102,6 +102,9 @@ function spanPrompt(source:AgentSource,slots:Slots,q:string,publish:boolean,refr
     if(/부터|이후/.test(q))to=term.to
     else if(q.includes('까지'))date=term.from
   }
+  if(!publish&&refresh&&slots.dates.length<=2&&date===term.from&&to===term.to)
+    return {title:source.report.year+'학년도 전체',text:'나이스 대조에서 ‘나이스 학년도 전체 갱신’을 눌러 시작하세요.',
+      links:[preview('학년도 갱신 준비',{tab:'sync'})]}
   if(slots.dates.length>2 || date&&!validSpan({from:date,to},term,refresh?14:366))
     return {text:refresh?'나이스 최신 조회는 시작일부터 최대 14일까지 가능해요.':'공개할 기간의 시작일과 종료일을 확인해 주세요.'}
   // refresh 플래그는 최신 조회를 바로 실행한다. 대화에서는 조회 기간만 채운다.
@@ -150,6 +153,8 @@ function answer(source:AgentSource, question:string):AgentAnswer {
     return {title:'확인할 차이 '+state.pending+'건',
       text:state.receivedAt?'최근 나이스 수신 · '+localTime(state.receivedAt):'최근 나이스 수신 기록이 없어요.',
       links:[source.canConfirm?preview('변경 내역 검토',{tab:'sync'}):go('compare',date,group)]}
+  if(/엑셀/.test(q)&&/보강|담당불러|담당대조/.test(q))
+    return source.canConfirm?page('excel','내부 시간표를 비교한 뒤 엑셀 담당으로 보강을 추천받을 수 있어요.'):unavailable
   if(/승인|거절|반려|동의|결재|철회|모니터|처리현황|요청현황|교환신청|교환요청|대강/.test(q)||/공강|빈시간/.test(q)&&!q.includes('보강'))
     return {text:'요청별 진행 상황과 승인 대상을 확인하세요.',links:[go('exchange',date??today,group)]}
   if(/교사별시간표|내시간표|내수업/.test(q))return page('roster','교사별 수업은 기본 주간표에서 확인하세요.')
@@ -165,7 +170,7 @@ function answer(source:AgentSource, question:string):AgentAnswer {
     return source.canConfirm?page('excel','내부 시간표 파일을 올리면 달라진 교시부터 확인할 수 있어요.'):unavailable
   if(/학급시수·?나이스/.test(q))return page('summary','학년 말 예상과 연간 목표를 비교하세요.')
   if(/나이스|neis|동기화|최신화|갱신|차이확인/i.test(q)){
-    const refresh=/최신|갱신|새로|다시|불러|가져/.test(q)
+    const refresh=/최신|갱신|새로|다시|불러|가져|업데이트/.test(q)||/학년도전체|연간/.test(q)&&/반영|동기화/.test(q)
     if(refresh||/동기화|차이|변경내역|반영/.test(q))return spanPrompt(source,slots,q,false,refresh)
     return page('compare','같은 날짜의 기본표와 나이스 시간표를 대조하세요.')
   }

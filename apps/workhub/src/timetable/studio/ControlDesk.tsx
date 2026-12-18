@@ -4,6 +4,10 @@ import { NeisError, addDays } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
 import type { Register } from './register'
 import { localTime } from './internal'
+import { AnnualRefresh, RefreshProgress } from './AnnualRefresh'
+import {
+  failedWindow, pendingWindows, readWindow, refreshDays, yearWindows, type AnnualProgress, type AnnualReport,
+} from './annual-refresh'
 import {
   contains, editPlan, keyAt, maxChoices, publicationDelta, publishSpans, readDesk, selectedChanges, syncSpan, termFor,
   validDate, validSpan, verifyDeskReceipt, type Choice, type Correction, type Desk, type DeskIntent, type Span,
@@ -45,6 +49,8 @@ export function ControlDesk(props:Props) {
   const [halt,stop]=useState(''), [done,finish]=useState('')
   const [changed,remember]=useState(false)
   const [queried,setQueried]=useState<Span>()
+  const [annual,setAnnual]=useState<AnnualReport>(), [progress,setProgress]=useState<AnnualProgress>()
+  const stopping=useRef(false)
   const loading=useRef(false), generation=useRef(0), started=useRef(false)
   const back=changed||halt||done?onRefresh:onBack
   const lock=useRef(props.onLock)
@@ -53,6 +59,8 @@ export function ControlDesk(props:Props) {
   const hasInput=!!choices.size||dirty||!!review
   const locked=!!busy||hasInput
   const allowed=!!internal?.canConfirm&&current
+  const canContinue=useRef(allowed)
+  canContinue.current=allowed
   const stale=!!desk&&desk.version!==internal?.version
   // 최신 조회 직후에는 서버가 돌려준 차이를 바로 결정할 수 있다. 편집·공개에는 같은 판의 학급표가 필요하다.
   const obsolete=!!desk&&stale&&(tab!=='sync'||desk.version<(internal?.version??0))
@@ -77,7 +85,7 @@ export function ControlDesk(props:Props) {
     if(allowed&&!started.current)void Promise.resolve().then(()=>{
       if(!active||started.current)return
       started.current=true
-      void inspect(initial.tab==='sync'&&initial.refresh===true&&validSpan(sync,term,14))
+      void inspect(initial.tab==='sync'&&initial.refresh===true&&validSpan(sync,term,refreshDays))
     })
     return ()=>{active=false}
   },[allowed])
@@ -101,7 +109,7 @@ export function ControlDesk(props:Props) {
     }else warn('나이스 자료를 불러오지 못했습니다. 다시 확인해 주세요.')
   }
   async function inspect(refresh:boolean){
-    if(!allowed||loading.current||hasInput||done||halt||refresh&&!validSpan(sync,term,14))return
+    if(!allowed||loading.current||hasInput||done||halt||refresh&&!validSpan(sync,term,refreshDays))return
     const span=refresh?sync:term
     loading.current=true
     const id=++generation.current
@@ -117,6 +125,42 @@ export function ControlDesk(props:Props) {
       if(id===generation.current){load(undefined);reject(e,false)}
     }finally{
       if(id===generation.current){loading.current=false;note('')}
+    }
+  }
+  async function refreshYear(retry:boolean){
+    if(!allowed||loading.current||hasInput||tab!=='sync'||!desk||done||halt||obsolete)return
+    const report:AnnualReport=retry?{...annual}:{}
+    const windows=retry?pendingWindows(year,report):yearWindows(year)
+    const id=++generation.current
+    loading.current=true
+    stopping.current=false
+    note('학년도 갱신');warn('');remember(true);setAnnual(undefined)
+    try{
+      // 한 요청이 확정된 뒤에만 다음 구간을 연다. 중간에 소속·권한이 바뀌면 즉시 중단한다.
+      for(const [index,window] of windows.entries()){
+        if(id!==generation.current)return
+        if(stopping.current||!canContinue.current)break
+        setProgress({step:index+1,total:windows.length,window,stopping:false})
+        try{
+          const raw=await server.desk(member,year,'refresh_window',window)
+          Object.assign(report,readWindow(raw,member,year,window))
+        }catch(e){
+          if(e instanceof NeisError&&e.code==='QUERY_FAILED'){
+            Object.assign(report,failedWindow(window))
+          }else throw e
+        }
+      }
+      if(id!==generation.current)return
+      setAnnual(report)
+      if(!canContinue.current){load(undefined);return}
+      setProgress(undefined);note('갱신한 시간표와 차이 확인 중…')
+      const raw=await server.desk(member,year,'inspect',term)
+      if(id!==generation.current)return
+      load(readDesk(raw,member,year,term));setQueried(term)
+    }catch(e){
+      if(id===generation.current){setAnnual(report);load(undefined);reject(e,false)}
+    }finally{
+      if(id===generation.current){loading.current=false;setProgress(undefined);note('')}
     }
   }
   function preview(next:Review){
@@ -137,7 +181,7 @@ export function ControlDesk(props:Props) {
       const raw=await server.desk(member,year,action,body)
       if(id!==generation.current)return
       const count=verifyDeskReceipt(raw,member,year,desk.version,action)
-      if(count!==(review.action==='apply'?review.plan.rows.length:rows.filter(r=>contains(review.span,r[0])).length))
+      if(count!==(review.action==='apply'?review.plan.rows.length:rows.filter(r=>publishable(r,review.span)).length))
         throw new NeisError('RESULT_UNKNOWN')
       finish(review.action==='publish'?dateLabel(review.span)+' 학급표를 교사에게 공개했습니다.':
         num(review.plan.rows.length)+'칸을 확정했습니다. 교사 공개 시간표는 그대로입니다.')
@@ -162,7 +206,9 @@ export function ControlDesk(props:Props) {
         <small>{school} · {year}학년도</small></div>
       {!halt&&!done&&<button type="button" onClick={stale?onRefresh:back} disabled={!!busy||allowed&&hasInput}>시수표로 돌아가기</button>}
     </header>
-    {busy&&<p role="status">{busy}</p>}
+    {progress?<RefreshProgress progress={progress} stop={()=>{
+      stopping.current=true;setProgress({...progress,stopping:true})
+    }}/>:busy&&<p role="status">{busy}</p>}
     {error&&<p role="alert">{error}</p>}
     {halt||done?<div className="hr-line">
       {halt?<p role="alert">{halt}</p>:<p role="status" className="hr-met">{done}</p>}
@@ -181,6 +227,7 @@ export function ControlDesk(props:Props) {
           {hasInput&&<button type="button" onClick={reset}>{choices.size?'선택 초기화':'입력 초기화'}</button>}
         </div>
         {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} queried={queried} group={group} pick={pick} choices={choices} select={select}
+          year={year} annual={annual} refreshYear={retry=>void refreshYear(retry)}
           term={term} span={sync} setSpan={changeSync} refresh={()=>void inspect(true)}
           preview={()=>preview({action:'apply',plan:selectedChanges(desk.changes,choices)})}/>
         :tab==='edit'?<EditPanel intent={edit} groups={groups} periods={periods} register={register} desk={desk} term={term}
@@ -205,10 +252,11 @@ function Dates({span,term,setSpan}:{span:Span;term:Span;setSpan:(value:Span)=>vo
 const pageSize=40
 type SyncProps={
   queried?:Span
+  year:number;annual?:AnnualReport;refreshYear:(retry:boolean)=>void
   desk:Desk;group:string;pick:(v:string)=>void;choices:Map<string,Choice>;select:(v:Map<string,Choice>)=>void
   term:Span;span:Span;setSpan:(v:Span)=>void;refresh:()=>void;preview:()=>void
 }
-function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview}:SyncProps){
+function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,refreshYear}:SyncProps){
   const [page,move]=useState(0), [filter,choose]=useState('all')
   const {changes,refreshStatus:status}=desk
   const classes=[...new Set(changes.map(r=>r[1]))].sort(sorted)
@@ -216,7 +264,7 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
     (filter==='all'||filter===row[5]||filter==='selected'&&choices.has(keyAt(row))||filter==='range'&&contains(span,row[0])))
   const last=Math.max(0,Math.ceil(filtered.length/pageSize)-1), index=Math.min(page,last)
   const visible=filtered.slice(index*pageSize,(index+1)*pageSize)
-  const count=choices.size, valid=validSpan(span,term,14)
+  const count=choices.size, valid=validSpan(span,term,refreshDays)
   const canAdd=count<maxChoices
   const chooseAll=new Map(choices)
   for(const r of visible)if(!chooseAll.has(keyAt(r)))chooseAll.set(keyAt(r),'keep')
@@ -235,8 +283,9 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
           <button type="button" disabled={!valid||!!count} onClick={refresh}>최신 자료 조회</button>
         </div>
       </div>
-      {!valid?<p role="alert">학년도 안에서 최대 14일을 선택해 주세요.</p>:
+      {!valid?<p role="alert">학년도 안에서 최대 {refreshDays}일을 선택해 주세요.</p>:
         <p className={status==='empty'||status==='kept'?'hr-attention':'hr-muted'}>{statusText[status]} 엑셀·직접 편집한 교시는 선택한 칸만 바뀝니다.</p>}
+      <AnnualRefresh year={year} report={annual} start={refreshYear} disabled={!!count}/>
     </div>
     <div className="hr-line">
       <div className="hr-controls">
@@ -343,6 +392,8 @@ function EditPanel({register,desk,term,intent,periods,groups,fill,preview}:EditP
 }
 
 type Publication={desk:Desk; register:Register;span:Span}
+// 학기 전환일에 남은 이전 학기의 방학 표시는 공개 사본에서도 빈칸이다.
+const publishable=(row:Register['rows'][number],span:Span)=>row[6]!=='학기 경계'&&contains(span,row[0])
 function PublicationDiff({desk,span}:Pick<Publication,'desk'|'span'>){
   const [page,move]=useState(0),[kind,filter]=useState('all'),[group,pick]=useState('')
   const delta=useMemo(()=>publicationDelta(desk.publicationChanges,span),[desk,span])
@@ -399,7 +450,7 @@ function ClassPreview({register,span}:{register:Register;span:Span}){
   const active=contains(span,day)?day:span.from
   const groups=[...new Set(register.rows.map(r=>r[2]))].sort(sorted)
   const periods=register.rows.reduce((max,r)=>Math.max(max,r[3]),1)
-  const rows=new Map(register.rows.filter(r=>r[0]===active).map(r=>[r[2]+'/'+r[3],r]))
+  const rows=new Map(register.rows.filter(r=>r[0]===active&&publishable(r,span)).map(r=>[r[2]+'/'+r[3],r]))
   return <details className="hd-preview">
     <summary>날짜별 공개 내용 보기</summary>
     <div className="hr-controls">
@@ -424,7 +475,7 @@ function ClassPreview({register,span}:{register:Register;span:Span}){
   </details>
 }
 function Impact({desk,register,span}:Publication){
-  const lessons=register.rows.filter(r=>contains(span,r[0]))
+  const lessons=register.rows.filter(r=>publishable(r,span))
   const dates=new Set(lessons.map(r=>r[0]))
   // 수업이 없는 반도 기존 공개본이 빈칸으로 바뀔 수 있으므로 함께 표시한다.
   const groups=new Map<string,number>()

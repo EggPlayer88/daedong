@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import type { CpSatRequest, CpSatResponse } from '../../../../packages/timetable/src/cpSat'
 import { reviewCandidate, type CandidateLessonDetail } from './candidate-review'
+import { timetablePeriods } from './display-labels'
 
 const days = ['월', '화', '수', '목', '금', '토', '일']
 const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s/g, '')
 const pageSize = 25
-function Location({ row }: { row: CandidateLessonDetail | null }) {
-  return row ? <><span>{days[row.slot.day - 1]} {row.slot.label} · {clock(row.slot.startMinute)}–{clock(row.slot.endMinute)}</span><small>{row.resources.map(resource => resource.label).join(' · ')}</small></> : <span>배정 없음</span>
+function Location({ row, period }: { row: CandidateLessonDetail | null; period?: string }) {
+  return row ? <><span>{days[row.slot.day - 1]} {period ?? `${row.slot.label} · ${clock(row.slot.startMinute)}–${clock(row.slot.endMinute)}`}</span><small>{row.resources.map(resource => resource.label).join(' · ')}</small></> : <span>배정 없음</span>
 }
 export function TimetableCandidateReview({ request, response, selected }: { request: CpSatRequest; response: CpSatResponse; selected: number }) {
   const [baseline, setBaseline] = useState('current'), [resourceId, setResourceId] = useState(''), [query, setQuery] = useState(''), [day, setDay] = useState(0), [page, setPage] = useState(0), [schedulePage, setSchedulePage] = useState(0)
@@ -18,6 +19,7 @@ export function TimetableCandidateReview({ request, response, selected }: { requ
   const reviewed = useMemo(() => {
     try { return candidate ? reviewCandidate(request.basis, candidate.placements, previous) : null } catch { return null }
   }, [request, candidate, previous?.basis, previous?.placements])
+  const periods = useMemo(() => timetablePeriods(request.basis.slots), [request.basis.slots])
   const resources = request.basis.resources.filter(row => ['teacher', 'class', 'student_group', 'room'].includes(row.kind))
   const visibleResources = resources.filter(row => normalize(row.label).includes(normalize(query)))
   const resource = visibleResources.find(row => row.id === resourceId) ?? visibleResources[0]
@@ -36,7 +38,7 @@ export function TimetableCandidateReview({ request, response, selected }: { requ
       </> : <p>처음 만든 후보 하나만 있어 비교할 배치가 없습니다. 아래에서 교사·학급별 배치를 확인해 주세요.</p>}
     </details>
     <details><summary>교사·학급별 후보 시간표</summary><div className="timetable-grid"><label>후보 시간표 대상 검색<input aria-label="후보 시간표 대상 검색" value={query} onChange={event => { setQuery(event.target.value); setSchedulePage(0) }} placeholder="교사·학급·교실" /></label><label>후보 시간표 대상<select aria-label="후보 시간표 대상" value={resource?.id ?? ''} disabled={!visibleResources.length} onChange={event => { setResourceId(event.target.value); setSchedulePage(0) }}>{visibleResources.length ? visibleResources.map(row => <option key={row.id} value={row.id}>{row.label} · {row.kind === 'teacher' ? '교사' : row.kind === 'room' ? '공간' : '학급·수강 집단'}</option>) : <option value="">검색 결과 없음</option>}</select></label></div>
-      {resource && <><p><strong>{resource.label}</strong> · 주간 {schedule.reduce((sum, row) => sum + row.periods, 0)}차시</p><nav className="timetable-actions" aria-label="후보 시간표 요일">{presentDays.map(value => <button type="button" className="secondary" key={value} aria-pressed={value === selectedDay} onClick={() => { setDay(value); setSchedulePage(0) }}>{days[value - 1]}요일</button>)}</nav><ul className="timetable-list">{daily.slice(dailyPage * pageSize, (dailyPage + 1) * pageSize).map(row => <li key={row.lessonId}><strong>{row.label} · {row.periods}차시</strong><p><Location row={row} /></p></li>)}</ul>{!daily.length && <p>이 요일에 배정된 수업이 없습니다.</p>}{dailyPages > 1 && <nav className="timetable-actions" aria-label="후보 일과 쪽 이동"><button type="button" className="secondary" disabled={!dailyPage} onClick={() => setSchedulePage(dailyPage - 1)}>이전 수업</button><span>{dailyPage + 1}/{dailyPages}쪽</span><button type="button" className="secondary" disabled={dailyPage + 1 >= dailyPages} onClick={() => setSchedulePage(dailyPage + 1)}>다음 수업</button></nav>}</>}
+      {resource && <><p><strong>{resource.label}</strong> · 주간 {schedule.reduce((sum, row) => sum + row.periods, 0)}차시</p><nav className="timetable-actions" aria-label="후보 시간표 요일">{presentDays.map(value => <button type="button" className="secondary" key={value} aria-pressed={value === selectedDay} onClick={() => { setDay(value); setSchedulePage(0) }}>{days[value - 1]}요일</button>)}</nav><ul className="timetable-list">{daily.slice(dailyPage * pageSize, (dailyPage + 1) * pageSize).map(row => <li key={row.lessonId}><strong>{row.label} · {row.periods}차시</strong><p><Location row={row} period={periods.get(row.slot.id)} /></p></li>)}</ul>{!daily.length && <p>이 요일에 배정된 수업이 없습니다.</p>}{dailyPages > 1 && <nav className="timetable-actions" aria-label="후보 일과 쪽 이동"><button type="button" className="secondary" disabled={!dailyPage} onClick={() => setSchedulePage(dailyPage - 1)}>이전 수업</button><span>{dailyPage + 1}/{dailyPages}쪽</span><button type="button" className="secondary" disabled={dailyPage + 1 >= dailyPages} onClick={() => setSchedulePage(dailyPage + 1)}>다음 수업</button></nav>}</>}
     </details>
   </section>
 }

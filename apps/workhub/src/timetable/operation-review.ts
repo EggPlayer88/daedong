@@ -1,6 +1,6 @@
 import { isTimetableInternalId, timetableLabels } from './display-labels'
 import type { OperationLesson, OperationLessonChange, OperationTeacher } from './operations-contracts'
-import { timetableClock, timetableLocalDate } from './operations-calendar'
+import { timetableLocalDate } from './operations-calendar'
 
 export const operationChangeKinds = { all: '전체 변경', added: '새 편성', cancelled: '수업 취소', moved: '시각 변경', updated: '그 밖의 변경' } as const
 export type OperationChangeFilter = keyof typeof operationChangeKinds
@@ -19,7 +19,7 @@ export function originalLessonLabel(id: string, lessons: OperationLesson[], time
   if (!isTimetableInternalId(id)) return id
   const lesson = lessons.find(item => item.id === id)
   if (!lesson) return '조회 범위 밖'
-  return [timetableLocalDate(lesson.time.startsAt, timeZone), timetableClock(lesson.time.startsAt, timeZone), lesson.label, ...lesson.groupNames].join(' · ')
+  return [timetableLocalDate(lesson.time.startsAt, timeZone), lesson.label, ...lesson.groupNames].join(' · ')
 }
 function lessonSearch(lesson: OperationLesson, timeZone: string): string {
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
