@@ -14,7 +14,7 @@ import { loadReplacements, mergeReplacements } from './replacements'
 import type { ResourceReview } from './useAvailability'
 
 type Props = Pick<WorkspaceProps,'connection'|'member'> & {
-  report:HoursReport; plan:MakeupPick[]; resources?:ResourceReview
+  report:HoursReport; plan:MakeupPick[]; resources?:ResourceReview; focusPick?:MakeupPick
   onOpenExchange:(date:string)=>void; onLockChange?:(locked:boolean)=>void; onAccessLost:()=>void
 }
 const describe=(p:MakeupPick)=>`${p.className} · ${p.date} ${p.period}교시 · ${p.from} → ${p.to}`
@@ -50,7 +50,10 @@ function Approval(props:Props) {
     }catch{return undefined}
   },[pending])
   useEffect(()=>()=>{generation.current++;running.current=false},[server])
-  useEffect(()=>{setChecked(undefined);confirm(false);choose(0);say('');warn('')},[context])
+  useEffect(()=>{
+    setChecked(undefined);confirm(false);say('');warn('')
+    choose(props.focusPick?Math.max(0,plan.indexOf(props.focusPick)):0)
+  },[context,props.focusPick])
   useEffect(()=>{props.onLockChange?.(!!busy);return ()=>{props.onLockChange?.(false)}},[busy,props.onLockChange])
   useEffect(()=>{
     if(!preview)return

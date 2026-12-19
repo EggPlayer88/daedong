@@ -6,6 +6,17 @@
 .ta-panel .ta-heading {display:flex;gap:10px;align-items:center}
 .ta-heading span {display:grid;place-items:center;border-radius:13px;width:40px;height:40px;color:var(--blue);background:var(--tint)}
 .ta-panel .ta-body {width:min(100%,760px);margin:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.ta-panel .ta-actions {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.hr-studio .ta-actions button {display:grid;gap:5px;text-align:left;align-content:center;padding:16px;border-radius:14px;background:var(--tint);border-color:transparent}
+.hr-studio .ta-actions b {color:var(--blue);font-size:16px;word-break:keep-all}
+.hr-studio .ta-actions small {font-weight:500;color:var(--ink);word-break:keep-all}
+.hr-studio .ta-actions button:hover {border-color:var(--blue)}
+.ta-panel :is(.ta-proposal,.ta-reply,.ta-turn,.ta-log) {min-width:0;grid-template-columns:minmax(0,1fr)}
+.ta-proposal {display:grid;gap:10px}
+.ta-panel .ta-log:has(.ta-proposal) {max-height:none;overflow:visible}
+.ta-past summary {color:var(--soft);cursor:pointer;font-size:14px}
+.ta-past[open] {max-height:30vh;overflow:auto}
+.ta-past div {padding:10px 0;border-bottom:1px solid var(--hair);white-space:pre-line}
 .ta-panel .ta-start {display:grid;gap:18px;padding-top:clamp(12px,4vh,44px)}
 .hr-studio .ta-start h3 {font-size:clamp(20px,2.3vw,27px);line-height:1.35;letter-spacing:-.045em}
 .ta-panel .ta-samples {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -41,6 +52,9 @@
 .hr-studio .ta-foot {gap:4px 8px;padding:2px 4px}
 .hr-studio .ta-foot button {color:var(--blue);border-color:transparent;padding:6px 4px;font-size:13px;min-height:36px}
 @media (max-width:560px) {
+  .ta-panel .ta-actions {grid-template-columns:1fr}
+  .hr-studio .ta-actions button {grid-template-columns:auto 1fr;align-items:center;padding:10px 12px}
+  .hr-studio .ta-actions small {text-align:right}
   .hr-studio .ta-panel {gap:12px}
   .hr-studio .ta-panel header {gap:6px}
   .hr-studio .ta-panel header button {padding-inline:8px}
