@@ -128,6 +128,29 @@ export function publicationDelta(changes:PublicationChange[]|undefined,span:Span
   return {rows,added,cleared,changed:rows.length-added-cleared}
 }
 
+const reasons = ['승인 보강','운영표','취소','중복 배치','교과 미확인','중복 승인'] as const
+export type PublicationConflict = [...Position, current:string, actual:string, reason:typeof reasons[number]]
+export function readPublicationCheck(raw:unknown,member:Scope,year:number,version:number,span:Span) {
+  const r=scoped(raw,member,year)
+  if(r.contract!=='desk.publication-check.v1'||r.version!==version||r.from!==span.from||r.to!==span.to||
+    !validSpan(span,termFor(year))||!natural(r.matched)||!natural(r.unlinked)||!natural(r.unmatched)||!natural(r.superseded)||
+    !Array.isArray(r.conflicts)||r.conflicts.length>100000)return fail()
+  const seen=new Set<string>()
+  const conflicts:PublicationConflict[]=r.conflicts.map((row:unknown)=>{
+    if(!Array.isArray(row)||row.length!==6||!validDate(row[0],span)||!label(row[1])||!/^[1-9]\d?-[1-9]\d?$/.test(row[1])||
+      !natural(row[2])||!row[2]||row[2]>20||!label(row[3])||!label(row[4])||!reasons.includes(row[5]))return fail()
+    const key=keyAt([row[0],row[1],row[2]])
+    if(seen.has(key))return fail()
+    seen.add(key)
+    return row as PublicationConflict
+  })
+  const token=r.reviewToken
+  if(conflicts.length?token!==null:typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token))return fail()
+  return {conflicts,token:typeof token==='string'?token:null,matched:r.matched,unlinked:r.unlinked,unmatched:r.unmatched,
+    superseded:r.superseded,gaps:!!(r.unlinked||r.unmatched||r.superseded)}
+}
+export type PublicationCheck=ReturnType<typeof readPublicationCheck>
+
 export function verifyDeskReceipt(raw:unknown,member:Scope,year:number,version:number,action:'apply'|'apply_batch'|'publish'){
   const r=scoped(raw,member,year)
   if(r.contract!=='desk.receipt.v1'||r.action!==action||r.version!==version+1||!natural(r.count))return fail()

@@ -4,6 +4,7 @@ import { keyOf, download } from './register'
 import { makeupRows, simulateMakeup, type MakeupPick } from './makeup-plan'
 import type { Availability } from './availability'
 import type { ResourceReview } from './useAvailability'
+import type { usePlanProgress } from './usePlanProgress'
 import styles from './makeup.css?inline'
 
 export type { MakeupPick } from './makeup-plan'
@@ -11,6 +12,7 @@ type Props = {
   onAskAI?: (item:{className:string;subject:string}) => void
   report: HoursReport
   resources?: ResourceReview
+  progress?: ReturnType<typeof usePlanProgress>
   initialKey?: string
   plan?: MakeupPick[]
   onPlanChange?: (next: MakeupPick[]) => void
@@ -33,7 +35,7 @@ function Conditions({ item }: { item: Availability }) {
   </span>
 }
 
-export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, onCompare, onOpenExchange, onEdit, onFocus, onAskAI }: Props) {
+export function MakeupDesk({ report, resources, progress, initialKey, plan, onPlanChange, onCompare, onOpenExchange, onEdit, onFocus, onAskAI }: Props) {
   const [local,setLocal] = useState<MakeupPick[]>([])
   const [key,setKey] = useState(initialKey)
   const [source,setSource] = useState('')
@@ -80,9 +82,13 @@ export function MakeupDesk({ report, resources, initialKey, plan, onPlanChange, 
         <button type="button" className="hr-primary" disabled={busy || !selected.size || !!errors.size} onClick={exportPlan}>검토안 CSV 받기</button>
       </div>
     </header>
+    {progress?.notice&&<small role="status">{progress.notice}</small>}
     {resources && <div className="hr-line mk-review">
       <span aria-live="polite">{busy?'담당 교사와 교실 확인 중…':failed?'교사·교실 조회 실패 · 시수만 비교 중':
-        '확정 기본표 · 날짜별 수업 · 조회된 편성안의 교사·교실 조건'}</span>
+        progress?.approved!==undefined&&progress.pending!==undefined?
+          '교과 보강 · 연간 승인 '+progress.approved+'교시 · 후보일 동의·승인 대기 '+progress.pending+'교시':
+          '확정 기본표 · 날짜별 수업 · 조회된 편성안의 교사·교실 조건'}</span>
+      {progress?.first&&<button type="button" onClick={()=>onOpenExchange(progress.first!.date)}>대기 내역 보기</button>}
       <button type="button" disabled={busy} onClick={resources.refresh}>교사·교실 다시 확인</button>
     </div>}
     {errors.size > 0 && <div className="hr-line mk-alert" role="alert">

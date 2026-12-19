@@ -6,21 +6,26 @@ import { subjectKey } from './subject-aliases'
 import type { ClassRow, Course } from '../../teacher-roster/contracts'
 import type { CourseReplacement } from '../interventions-contracts'
 import { timetableLocalDate } from '../operations-calendar'
+import { pendingCourse, sameSlot } from './pending-changes'
+import { dailyLoad, weeklyAssignment } from './agent-swap'
 
 export type { ExcelAllocation } from './excel-availability'
 
 type Status = 'available' | 'conflict' | 'unknown'
 export type Availability = {
   status: Status; reason: string; detail?: string
+  waiting?: boolean
   teacherStatus: Status; teacher: string
   roomStatus: Status; room: string
 }
+export type DailyWorkload = { from:number; to:number; hours:number }
 export type AvailabilityCheck = ((pick: MakeupPick, selected: Iterable<MakeupPick>) => Availability) & {
   // 운영표가 비어 있는 날의 참고 전용 판정이다. 운영표의 배정 가능 상태를 만들지 않는다.
   weekly?: (pick: MakeupPick, selected: MakeupPick[]) => boolean
   excel?: (pick: MakeupPick) => ExcelTeachers | undefined
   // 한 번의 비교에만 쓰는 담당 교사 번호다. 이름·실제 소속 번호는 검토안에 담지 않는다.
   assignee?: (pick: MakeupPick, weekly: boolean) => number | undefined
+  dailyWorkload?: (pick: MakeupPick, weekly: boolean) => DailyWorkload | undefined
 }
 
 type Span = { start: number; end: number }
@@ -72,6 +77,12 @@ function full(slot: Span, uses: Span[], capacity: number) {
 type SwapOrigin = { date:string; period:number }
 function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeof datedLessons>, reference?: { excel?: ExcelLookup; swap?: SwapOrigin }) {
   const { roster, members, basis } = day
+  const pending=day.pendingCourses??[]
+  if(pending.some(p=>sameSlot(pick,p)))return unverified('교과 보강 동의·승인을 기다리는 수업입니다.', 'conflict')
+  // 다른 날에 선택해 둔 같은 과목은 지우지 않고 대기 상태로 둔다. 맞교환은 시수 증감이 없다.
+  if(!reference?.swap && pendingCourse(pick,pending))return {
+    ...unverified('같은 반·과목의 보강 동의·승인 대기 중'), waiting:true,
+  }
   const weekday = new Date(pick.date + 'T00:00:00Z').getUTCDay() || 7
   const matches = roster.plans.flatMap(plan => plan.classes
     .filter(c => c.grade + '-' + c.number === pick.className).map(group => ({ plan, group })))
@@ -119,7 +130,7 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
     if (!source || source.groups.length !== 1 || source.start !== slot.start || source.end !== slot.end ||
         !matchesName(original.course, source.lesson.label)) return unverified('운영표의 기존 수업과 학급·교과·시각을 대조해 주세요.')
     if (day.pendingLessonIds?.has(source.lesson.id)) {
-      return unverified('교환 동의·승인을 기다리는 수업입니다.', 'conflict')
+      return unverified('수업 변경 동의·승인을 기다리는 교시입니다.', 'conflict')
     }
     if (source.lesson.state !== 'scheduled' || (day.asOf && day.asOf >= source.lesson.time.startsAt)) {
       return unverified('이미 시작했거나 실시한 수업입니다.', 'conflict')
@@ -157,6 +168,14 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
     one(resources.filter(r => r.kind === 'class'))?.id === groupId &&
     one(resources.filter(r => r.kind === 'teacher'))?.id === member
   const rooms = aligned ? resources.filter(r => r.kind === 'room') : []
+  const pendingRooms:{id:string;start:number;end:number;rooms:string[]}[]=[]
+  if(source && day.pendingReservations?.length){
+    const {startsAt,endsAt}=source.lesson.time
+    const held=day.pendingReservations.filter(r=>r.start<endsAt&&r.end>startsAt)
+    if(member&&held.some(r=>r.teachers.includes(member)))teacherConflict='담당 교사가 같은 시간에 다른 수업 변경을 기다리고 있습니다.'
+    const minute=(date:string)=>slot.start+(Date.parse(date)-Date.parse(startsAt))/60000
+    for(const r of held)pendingRooms.push({id:r.id,rooms:r.rooms,start:minute(r.start),end:minute(r.end)})
+  }
   let teacherUncertain = false, draftConflict = false
   if (aligned) {
     const period = one(current.slots.filter(s => s.day === weekday && s.startMinute === slot.start &&
@@ -232,7 +251,7 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
     })
   }
   return { slot, target, plan, member, source, detail, teacherUncertain, others, rooms, weeklyRooms:weeklyRooms(), teachers:excel?.teachers,
-    capacityKnown, covered, teacherConflict, roomConflict, blocked, missing,
+    capacityKnown, covered, teacherConflict, roomConflict, pendingRooms, blocked, missing,
     sameTeacher: source && member ? source.lesson.teachers.some(t => t.id === member) : original.course.teacherId === target.teacherId }
 }
 
@@ -264,7 +283,9 @@ function assess(item: Resolved, peers: Resolved[], uncertain: boolean): Availabi
   if (source && capacityKnown) for (const room of rooms) {
     const uses = others.filter(l => l.rooms.includes(room.id))
     const reserved = peers.filter(p => p.rooms.some(r => r.id === room.id)).map(p => p.slot)
-    if (full(slot, [...uses, ...reserved], room.capacity)) roomConflict ||= '교실 동시 사용 한도에 도달했습니다.'
+    // 같은 수업이 같은 공간에서 교사만 바뀌는 경우 예약을 중복 계산하지 않는다.
+    const pending=item.pendingRooms.filter(r=>r.rooms.includes(room.id)&&!uses.some(l=>l.lesson.id===r.id))
+    if (full(slot, [...uses, ...reserved, ...pending], room.capacity)) roomConflict ||= '교실 동시 사용 한도에 도달했습니다.'
   }
   const conflict = item.blocked || teacherConflict || roomConflict
   const teacherStatus = teacherConflict ? 'conflict' : item.covered && member && !uncertain && !item.teacherUncertain ? 'available' : 'unknown'
@@ -329,12 +350,38 @@ export function createAvailability(days: AvailabilitySource, excel?: ExcelAlloca
     }
   }
   const teacherNumbers = new Map<string, number>()
+  function numberOf(id: string) {
+    if (!teacherNumbers.has(id)) teacherNumbers.set(id, teacherNumbers.size + 1)
+    return teacherNumbers.get(id)!
+  }
   check.assignee = (pick, weekly) => {
     const item = lookup(pick, weekly)
     if ('status' in item) return
-    const id = item.member ? 'member/' + item.member : 'teacher/' + item.target.teacherId
-    if (!teacherNumbers.has(id)) teacherNumbers.set(id, teacherNumbers.size + 1)
-    return teacherNumbers.get(id)
+    return numberOf(item.member ? 'member/' + item.member : 'teacher/' + item.target.teacherId)
+  }
+  // 수업을 받는 쪽뿐 아니라 같은 날 다른 교시를 넘긴 쪽도 함께 센다.
+  // 운영 자료와 주간표의 교사 키를 섞거나 조회 누락을 공강으로 세지 않는다.
+  const loads = new Map<string, number | undefined>()
+  const weeklyShifts = new Map<Resolved, DailyWorkload | undefined>()
+  check.dailyWorkload = (pick, weekly) => {
+    const item = lookup(pick, weekly)
+    if ('status' in item) return
+    const {date, className, period, from} = pick
+    if (weekly) {
+      if (weeklyShifts.has(item)) return weeklyShifts.get(item)
+      const base = weeklyAssignment(days,date,className,period,from)
+      const shift = base && base.plan===item.plan.id ?
+        {from:numberOf('teacher/' + base.id), to:numberOf('teacher/' + item.target.teacherId),
+          hours:base.counts.get(item.target.teacherId) ?? 0} : undefined
+      weeklyShifts.set(item,shift)
+      return shift
+    }
+    const before = item.source && one(item.source.lesson.teachers)
+    if (!before || !item.member) return
+    const to = numberOf('member/' + item.member), key = date + '/' + to
+    if (!loads.has(key)) loads.set(key,dailyLoad(days,date,item.member))
+    const hours = loads.get(key)
+    if (hours !== undefined) return {from:numberOf('member/' + before.id),to,hours}
   }
   const future = new Map<string, boolean>()
   check.weekly = (pick, selected) => {

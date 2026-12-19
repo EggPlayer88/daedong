@@ -71,7 +71,7 @@ check('다른 반·교과의 초과분을 상계하지 않고 목표 등록 교�
   assert.deepEqual(hoursTotals(math),{ count:3, current:345, projected:357, target:357, missing:2, short:1 })
   const html = view()
   assert.match(html,/부족 2시간/)
-  assert.equal((html.match(/비교 교과 충족/g)??[]).length,2)
+  assert.equal((html.match(/편성 기준 충족/g)??[]).length,2)
 })
 
 check('목표가 0인 교과와 미설정 교과를 구분하고 미설정에는 부족·초과 부호를 붙이지 않는다',()=>{

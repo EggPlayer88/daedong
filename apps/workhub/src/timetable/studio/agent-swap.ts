@@ -52,13 +52,17 @@ export function dailyLoad(source:AvailabilitySource,date:string,memberId:string)
 
 // 미공개 날짜는 주간표상 같은 명부·슬롯으로 확인된 담당만 참고치로 제시한다.
 export function weeklyCounts(source:AvailabilitySource,row:HoursRow){
-  const day=source.get(row[0])
+  return weeklyAssignment(source,row[0],row[2],row[3],row[5])
+}
+
+export function weeklyAssignment(source:AvailabilitySource,date:string,className:string,slot:number,subject:string){
+  const day=source.get(date)
   if(!day?.weeklyOnly||day.complete||day.lessons.length||day.roster.plans.length!==1)return
-  const plan=day.roster.plans[0], weekday=new Date(row[0]+'T00:00:00Z').getUTCDay()||7
+  const plan=day.roster.plans[0], weekday=new Date(date+'T00:00:00Z').getUTCDay()||7
   const periods=new Map(plan.slots.filter(s=>s.day===weekday).map(s=>[s.id,s.period]))
   const courses=new Map(plan.courses.map(c=>[c.id,c]))
   const counts=new Map<string,number>()
-  const group=plan.classes.find(c=>c.grade+'-'+c.number===row[2])
+  const group=plan.classes.find(c=>c.grade+'-'+c.number===className)
   const ids:string[]=[]
   for(const l of plan.lessons){
     const period=periods.get(l.slotId)
@@ -66,7 +70,7 @@ export function weeklyCounts(source:AvailabilitySource,row:HoursRow){
     const course=courses.get(l.courseId)
     if(!course)return
     counts.set(course.teacherId,(counts.get(course.teacherId)??0)+1)
-    if(period===row[3]&&course.classId===group?.id&&subjectKey(course.subject)===subjectKey(row[5]))ids.push(course.teacherId)
+    if(period===slot&&course.classId===group?.id&&subjectKey(course.subject)===subjectKey(subject))ids.push(course.teacherId)
   }
   if(ids.length===1)return {id:ids[0],plan:plan.id,counts}
 }

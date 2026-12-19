@@ -74,7 +74,7 @@ export function simulateMakeup(report: HoursReport, plan: MakeupPick[], check?: 
       const pick = { ...source, to: recipient.subject }
       const condition = active ? conditions.get(reserved!) : check?.(pick, selected.values())
       const blocked = active ? '' : reserved ? reserved.to + '에 선택됨'
-        : !missing(recipient) ? '목표 충족' : donor.after <= donor.target ? '초과분 소진' : condition?.status === 'conflict' ? condition.reason : ''
+        : !missing(recipient) ? '목표 충족' : donor.after <= donor.target ? '초과분 소진' : condition?.status === 'conflict' || condition?.waiting ? condition.reason : ''
       const sameDay = timetable.has(source.date+'/'+keyOf(recipient.className,recipient.subject))
       return { pick, donor, active, blocked, reserved, sameDay, condition }
     })

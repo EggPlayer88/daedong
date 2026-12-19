@@ -1,4 +1,5 @@
 import type { MakeupPick } from './makeup-plan'
+import type { DailyWorkload } from './availability'
 import { keyOf } from './register'
 
 type Goal = '학급 분산' | '교사 분산' | '다른 교시'
@@ -7,6 +8,7 @@ type Input = {
   surplus: (p:MakeupPick) => number
   fits: (p:MakeupPick, peers:MakeupPick[]) => boolean
   teacher?: (p:MakeupPick) => number | undefined
+  workload?: (p:MakeupPick) => DailyWorkload | undefined
   fixed: MakeupPick[]
 }
 export type Proposal<T> = {
@@ -22,8 +24,9 @@ const classDay = (p:MakeupPick) => p.date + '/' + p.className
 const increment = (m:Map<string,number>, key:string, amount:number) => m.set(key,(m.get(key) ?? 0) + amount)
 
 // 이미 담아 둔 보강도 당일 부담에는 포함한다. 담당 교사가 확인되지 않으면 분산 수치를 추정하지 않는다.
-function loads(rows:MakeupPick[], teacher:Input['teacher']) {
+function loads(rows:MakeupPick[], teacher:Input['teacher'], workload?:Input['workload']) {
   const group = new Map<string,number>(), daily = new Map<string,number>(), staff = new Map<string,number>()
+  const net = new Map<string,number>()
   const teacherDay = (p:MakeupPick) => {
     const id = teacher?.(p)
     return id === undefined ? undefined : p.date + '/' + id
@@ -35,15 +38,20 @@ function loads(rows:MakeupPick[], teacher:Input['teacher']) {
     const id = teacherDay(p)
     if (id === undefined) known = false
     else increment(staff,id,amount)
+    const shift = workload?.(p)
+    if (shift) {
+      increment(net, p.date + '/' + shift.from, -amount)
+      increment(net, p.date + '/' + shift.to, amount)
+    }
   }
   for (const p of rows) change(p,1)
-  return {group,daily,staff,teacherDay,change,known}
+  return {group,daily,staff,teacherDay,change,known,net}
 }
 
 // 추가 시수를 줄이지 않고 한 자리씩 교체한다. 교사 분산과 대체 교시는 기존 수혜 학급·과목도 보존한다.
-function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher}:Input) {
+function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher,workload}:Input) {
   const next = [...base]
-  const load = loads([...fixed,...base],teacher)
+  const load = loads([...fixed,...base],teacher,goal==='교사 분산' ? workload : undefined)
   if (goal === '교사 분산' && !load.known) return next
   const used = new Map<string,number>(), open = new Map<string,number>()
   const choices = new Map<string,MakeupPick[]>()
@@ -67,7 +75,14 @@ function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher}
   const cost = (p:MakeupPick) => {
     if (goal === '교사 분산') {
       const name = load.teacherDay(p)
-      return name === undefined ? Infinity : load.staff.get(name) ?? 0
+      if (name === undefined) return Infinity
+      const extra = load.staff.get(name) ?? 0
+      if (!workload) return extra
+      const shift = workload(p)
+      if (!shift) return Infinity
+      // 먼저 보강 후의 하루 총 수업 수를 낮추고, 같으면 추가 보강을 분산한다.
+      const after = shift.from===shift.to ? 0 : shift.hours + (load.net.get(p.date + '/' + shift.to) ?? 0) + 1
+      return after * (base.length + fixed.length + 1) + extra
     }
     // 한 학급에 몰리기 전 다른 반을 먼저 살피고, 동률이면 같은 반의 다른 날짜를 우선한다.
     return (load.group.get(p.className) ?? 0) * (base.length + fixed.length + 1) + (load.daily.get(classDay(p)) ?? 0)

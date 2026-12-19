@@ -27,6 +27,18 @@ assert.equal(m.publishSpans(term.from,term).some(r=>r.title==='지난 수업'),f
 console.log('  ✓ 나이스 기간은 학년도 내 14일, 지난 수업·오늘·내일부터의 공개 범위를 분리한다')
 
 const scope={memberId:member.id,schoolId,year:2026}
+const preflight={...scope,contract:'desk.publication-check.v1',from,to,version:2,reviewToken:'a'.repeat(64),
+  conflicts:[],matched:42,unlinked:1,unmatched:0,superseded:0}
+const readCheck=patch=>m.readPublicationCheck({...preflight,...patch},member,2026,2,{from,to})
+assert.equal(readCheck({}).gaps,true)
+assert.equal(readCheck({unlinked:0}).gaps,false)
+const mismatch=[from,'2-3',4,'수학','역사','승인 보강']
+assert.equal(readCheck({reviewToken:null,conflicts:[mismatch]}).token,null)
+for(const patch of [{schoolId:'x'},{memberId:'x'},{version:3},{year:2027},{from:to},{matched:-2},{unmatched:null},
+  {reviewToken:null},{conflicts:[mismatch]},{conflicts:null},{reviewToken:'unknown'},
+  ...[{},[mismatch,mismatch],[[term.from,...mismatch.slice(1)]],[[...mismatch.slice(0,5),'무시']]].map(conflicts=>({reviewToken:null,conflicts}))])
+  assert.throws(()=>readCheck(patch))
+console.log('  ✓ 공개 검토의 소속·판·기간·교시·미연결과 충돌 상태를 확인한다')
 const windows=m.yearWindows(2026)
 for(const [year,days,final] of [[2026,365,'2027-02-28'],[2027,366,'2028-02-29']]){
   const spans=m.yearWindows(year)

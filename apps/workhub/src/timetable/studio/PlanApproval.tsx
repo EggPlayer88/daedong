@@ -15,10 +15,11 @@ import type { ResourceReview } from './useAvailability'
 
 type Props = Pick<WorkspaceProps,'connection'|'member'> & {
   report:HoursReport; plan:MakeupPick[]; resources?:ResourceReview; focusPick?:MakeupPick
+  onRequested?:(pick:MakeupPick)=>void
   onOpenExchange:(date:string)=>void; onLockChange?:(locked:boolean)=>void; onAccessLost:()=>void
 }
 const describe=(p:MakeupPick)=>`${p.className} · ${p.date} ${p.period}교시 · ${p.from} → ${p.to}`
-type Checked={preview:InterventionPreview;pick:MakeupPick;context:string}
+type Checked={preview:InterventionPreview;pick:MakeupPick;context:string;check?:ResourceReview['check']}
 export function PlanApproval(props:Props) {
   return <Approval key={recoveryScope(props.member)} {...props}/>
 }
@@ -39,7 +40,7 @@ function Approval(props:Props) {
   const selected=plan[index]
   const valid=!!selected && !result.errors.size && !resources?.busy && !resources?.failed &&
     result.conditions.get(selected)?.status==='available' && !sent.includes(canonical(selected))
-  const ready=checked&&checked.context===context&&valid&&canonical(checked.pick)===canonical(selected)?checked:undefined
+  const ready=checked&&checked.check===resources?.check&&checked.context===context&&valid&&canonical(checked.pick)===canonical(selected)?checked:undefined
   const preview=ready?.preview
   const expired=!!preview && Date.parse(preview.expiresAt)<=now
   const retry=useMemo(()=>{
@@ -72,7 +73,10 @@ function Approval(props:Props) {
       const latest=await loadReplacements(connection,member.id,report.year)
       if(!live())return
       const updated=mergeReplacements(report,latest)
-      if(updated.applied||updated.conflicts)return warn('앞서 승인된 변경이 있습니다. 연간 시수를 새로 확인해 주세요.')
+      if(updated.applied||updated.conflicts){
+        resources?.refresh()
+        return warn('앞서 승인된 변경이 있습니다. 연간 시수를 새로 확인해 주세요.')
+      }
       const days=await loadAvailability(connection,member,[...new Set(plan.map(p=>p.date))].sort(),live)
       if(!live())return
       const day=days?.get(selected.date)
@@ -88,6 +92,7 @@ function Approval(props:Props) {
       const message=interventionInputProblem(input,src)
       if(message)return warn(message)
       if(src.requests.some(r=>(r.state==='awaiting_consent'||r.state==='awaiting_approval')&&r.changes.some(c=>c.after.id===input.lessonId))){
+        resources?.refresh()
         return warn('이미 이 교시의 변경을 요청했습니다. 교환·변경에서 진행 상태를 확인하세요.')
       }
       const value=await server.preview(member.id,input,src)
@@ -97,9 +102,12 @@ function Approval(props:Props) {
         const result=await loadReplacements(connection,member.id,report.year)
         if(!live())return
         const latest=mergeReplacements(report,result)
-        if(latest.applied||latest.conflicts)return warn('검토 중 승인 내역이 달라졌습니다. 연간 시수를 다시 확인해 주세요.')
+        if(latest.applied||latest.conflicts){
+          resources?.refresh()
+          return warn('검토 중 승인 내역이 달라졌습니다. 연간 시수를 다시 확인해 주세요.')
+        }
       }
-      setNow(Date.now());setChecked({preview:value,pick:selected,context})
+      setNow(Date.now());setChecked({preview:value,pick:selected,context,check:resources?.check})
     } catch(e) {
       if(!live())return
       if(e instanceof ServiceError && ['INACTIVE_MEMBERSHIP','UNAUTHENTICATED','CANCELLED'].includes(e.code))props.onAccessLost()
@@ -120,7 +128,9 @@ function Approval(props:Props) {
       const receipt=await (recover?server.recover(member.id,command,key):server.execute(member.id,command,key))
       if(epoch!==generation.current)return
       recovery.remove(key);setChecked(undefined);confirm(false)
-      setSent(old=>[...old,canonical(pick)])
+      if(props.onRequested)props.onRequested(pick)
+      else setSent(old=>[...old,canonical(pick)])
+      resources?.refresh()
       say(describe(pick)+' · '+interventionStateLabels[receipt.status])
     } catch(e) {
       if(epoch!==generation.current)return

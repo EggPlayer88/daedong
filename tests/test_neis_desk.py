@@ -1,7 +1,7 @@
 """시간표 관리실의 공개 원본·확정 엑셀·편집본·교사용 공개본을 합성 자료로 대조한다."""
 import json
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from test_neis_internal_service import AUTH, CONFIG, READ, ClientFake, Result, service
@@ -11,6 +11,24 @@ GROUP, OTHER = CONFIG["classes"][:2]
 WINDOW = {"from": MON, "to": "2026-12-20"}
 SOURCE = {k: CONFIG[k] for k in ("officeCode", "schoolCode")}
 TEST_SECRET = "synthetic-only-" * 3
+TERM = {"from": CONFIG["from"], "until": "2027-03-01"}
+AS_OF = "2026-12-17T04:00:00.000Z"
+
+
+def fixture_roster():
+    classes = [{"id": "row-" + name, "officialId": "class-" + name,
+                "grade": int(name.split("-")[0]), "number": int(name.split("-")[1])}
+               for name in CONFIG["classes"]]
+    plan = {"termId": "term", **TERM, "classes": classes,
+            "courses": [{"classId": row["id"], "name": "담당 " + label, "subject": label}
+                        for row in classes for label in ("수학", "과학", "국어", "영어", "역사", "사회", "기가")],
+            "slots": [{"day": d, "period": p, "start": 525 + (p-1)*55, "end": 570 + (p-1)*55}
+                      for d in range(1, 6) for p in (1, 2, 3)]}
+    return {"revision": 1, "terms": [{"id": "term", **TERM}], "plans": [{"state": "published", "plan": plan}]}
+
+
+def replacement(day=MON, group=GROUP, period=1, target="역사"):
+    return {"className": group, "date": day, "period": period, "from": "수학", "to": target}
 
 
 def rows(day, first="수학", second="과학", exam=False):
@@ -45,9 +63,44 @@ class DeskClient(ClientFake):
         self.recent = False
         self.clock = "2026-12-17T04:00:00Z"
         self.claims = []
+        self.roster = fixture_roster()
+        self.courses = {"year": CONFIG["year"], "rows": [], "conflicts": 0}
+        self.operations = []
+        self.windows = []
+
+    def lesson(self, label="수학", day=MON, period=1, group=GROUP, state="scheduled"):
+        # 서울 1교시 시작은 UTC로 전날이다. 조회 경계일에도 학교 날짜로 한 번만 센다.
+        start = datetime.fromisoformat(day + "T08:45:00+09:00") + timedelta(minutes=55*(period-1))
+        def stamp(t):
+            return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        item = {"id": "lesson-" + str(len(self.operations)), "version": 1, "label": label,
+                "time": {"startsAt": stamp(start), "endsAt": stamp(start + timedelta(minutes=45))},
+                "state": state, "groupNames": [group], "roomNames": [],
+                "teachers": [{"id": "hidden", "name": "비공개 교사"}]}
+        ref = {"lessonId": item["id"], "version": 1, "groups": [{"id": "class-" + group, "name": group}], "rooms": []}
+        self.operations.append((day, item, ref))
+        return item, ref
 
     def public_rpc(self, name, args, authorization):
         assert authorization == AUTH
+        def result(contract, data):
+            return {"contract": contract, "schoolId": "s", "memberId": args["p_member_id"], "data": data}
+        if name == "workhub_teacher_roster_get":
+            return result("teacher-roster.v1", dict(self.roster))
+        if name == "workhub_timetable_course_hours":
+            assert args["p_year"] == CONFIG["year"]
+            return result("timetable-interventions.v1", self.courses)
+        if name in ("workhub_timetable_operations_get", "workhub_timetable_operations_references"):
+            start, until = args["p_from"], args["p_until"]
+            assert 0 < (date.fromisoformat(until)-date.fromisoformat(start)).days <= 31
+            selected = [(row, ref) for day, row, ref in self.operations if start <= day < until]
+            data = {"from": start, "until": until, "asOf": AS_OF}
+            if name.endswith("_get"):
+                self.windows.append((start, until))
+                return result("timetable-operations.v1", {**data, "timeZone": "Asia/Seoul", "canPublish": self.t2,
+                              "publications": [TERM], "lessons": [row for row, _ in selected], "requests": []})
+            assert args["p_source_as_of"] == AS_OF
+            return result("timetable-operations.next.v1", {**data, "lessons": [ref for _, ref in selected]})
         if name in ("workhub_timetable_readiness", "workhub_timetable_operations_readiness"):
             operations = name.endswith("operations_readiness")
             return {"contract": "timetable-operations.v1" if operations else "timetable.v1",
@@ -96,15 +149,26 @@ class DeskTest(unittest.TestCase):
     def apply(self, edits=None, decisions=None):
         return self.desk("apply", {"token": self.desk()["token"], "edits": edits or [], "decisions": decisions or []})
 
+    def review(self, start=MON, end=MON):
+        return self.desk("publication_check", {"token": self.desk()["token"], "from": start, "to": end})
+
+    def ready(self, start=MON, end=MON):
+        body = {"token": self.desk()["token"], "from": start, "to": end}
+        review = self.desk("publication_check", body)
+        self.assertEqual(review["conflicts"], [])
+        self.assertRegex(review["reviewToken"], "^[a-f0-9]{64}$")
+        return {**body, "reviewToken": review["reviewToken"],
+                "acceptGaps": any(review[k] for k in ("unlinked", "unmatched", "superseded"))}
+
     def publish(self, start, end):
-        return self.desk("publish", {"token": self.desk()["token"], "from": start, "to": end})
+        return self.desk("publish", self.ready(start, end))
 
     def teacher(self):
         return self.send({"kind": "teacher_publication", "year": CONFIG["year"], "memberId": "teacher", **WINDOW})
 
-    def excel(self, first="국어", second=None):
-        data = [[d, group, p, raw] for d, _, group, p, raw, *_ in rows(MON, first, second)]
-        books = [{"semester": 2, "from": MON, "to": MON, "rows": data}]
+    def excel(self, first="국어", second=None, day=MON):
+        data = [[d, group, p, raw] for d, _, group, p, raw, *_ in rows(day, first, second)]
+        books = [{"semester": 2, "from": day, "to": day, "rows": data}]
         request = {"kind": "internal_preview", "memberId": "m", "year": CONFIG["year"], "files": ["synthetic"]}
         with patch.object(service, "read_files", return_value=books):
             review = self.send(request)
@@ -390,8 +454,7 @@ class DeskTest(unittest.TestCase):
         self.assertIn([WED, GROUP, 1, "수학", "고사"], self.teacher()["rows"])
 
     def test_stale_member_or_version_cannot_publish(self):
-        token = self.desk()["token"]
-        body = {"token": token, **WINDOW}
+        body = self.ready(MON, WINDOW["to"])
         with self.assertRaises(service.CheckError):
             self.desk("publish", body, member="other")
         self.apply(edits=[[MON, GROUP, 1, "도덕"]])
@@ -400,6 +463,169 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(error.exception.code, "CONFLICT")
         self.assertEqual(len(self.client.objects), 1)
         self.assertEqual(self.teacher()["rows"], [])
+
+    def test_review_binds_period_member_and_explicit_gap_confirmation(self):
+        self.client.courses["conflicts"] = 1
+        _, ref = self.client.lesson()
+        ref["groups"][0]["id"] = "other-school-year"
+        review = self.review()
+        self.assertEqual(review["contract"], "desk.publication-check.v1")
+        self.assertEqual([review[k] for k in ("matched", "unlinked", "unmatched", "superseded")],
+                         [0, 2 * len(CONFIG["classes"]), 1, 1])
+        self.assertNotIn("비공개 교사", json.dumps(review, ensure_ascii=False))
+        self.assertNotIn("lesson-0", json.dumps(review))
+        body = self.ready()
+        self.assertTrue(body["acceptGaps"])
+        for override in ({"acceptGaps": False}, {"acceptGaps": 1}, {"reviewToken": "f"*64}, {"to": TUE}):
+            with self.subTest(override=override), self.assertRaises(service.CheckError) as error:
+                self.desk("publish", {**body, **override})
+            self.assertEqual(error.exception.code, "CONFLICT")
+        with self.assertRaises(service.NeisError):
+            self.desk("publish", {k: body[k] for k in ("token", "from", "to")})
+        self.assertFalse(self.client.objects)
+        self.desk("publish", body)
+        self.assertEqual(self.teacher()["published"], [MON])
+        self.assertNotIn("비공개 교사", next(iter(self.client.objects.values())).decode())
+
+    def test_approved_course_mismatch_blocks_even_with_old_review_and_acknowledged_gaps(self):
+        self.publish(MON, MON)
+        before = self.teacher()
+        body = self.ready()
+        self.client.lesson("담당 역사 1회")
+        self.client.courses["rows"] = [replacement(), replacement(TUE)]
+        review = self.review()
+        self.assertEqual(review["conflicts"], [[MON, GROUP, 1, "수학", "역사", "승인 보강"]])
+        self.assertIsNone(review["reviewToken"])
+        with self.assertRaises(service.CheckError) as caught:
+            self.desk("publish", body)
+        self.assertEqual(caught.exception.code, "CONFLICT")
+        self.assertEqual(self.teacher(), before)
+        self.assertEqual(len(self.client.objects), 1)
+        self.apply(edits=[[MON, GROUP, 1, "역사"]])
+        self.assertEqual(self.review()["matched"], 1)
+        self.assertEqual(self.teacher(), before)
+        self.publish(MON, MON)
+        self.assertIn([MON, GROUP, 1, "역사", "수업·활동"], self.teacher()["rows"])
+        self.client.courses["rows"].append(replacement())
+        self.assertEqual(self.review()["conflicts"][0][-1], "중복 승인")
+
+    def test_approved_course_checks_empty_or_unrelated_class_slot(self):
+        self.excel("국어")
+        self.client.courses["rows"] = [replacement(period=2), replacement()]
+        self.assertEqual(self.review()["conflicts"], [
+            [MON, GROUP, 1, "국어", "역사", "승인 보강"], [MON, GROUP, 2, "", "역사", "승인 보강"]])
+        self.assertEqual(self.teacher()["published"], [])
+
+    def test_compare_current_positions_for_swap_move_and_cancelled_history(self):
+        # 요청 내역과 무관하게 실제 운영표에서 두 교시의 자리와 새로 생긴 교시를 모두 대조한다.
+        self.client.lesson("담당 과학 1회")
+        self.client.lesson("수학", period=2)
+        self.client.lesson("수학", group=OTHER, state="cancelled")
+        self.client.lesson("수학", group=OTHER, period=3)
+        review = self.review()
+        self.assertIsNone(review["reviewToken"])
+        self.assertEqual(review["conflicts"], [
+            [MON, GROUP, 1, "수학", "과학", "운영표"],
+            [MON, GROUP, 2, "과학", "수학", "운영표"],
+            [MON, OTHER, 1, "수학", "", "취소"],
+            [MON, OTHER, 3, "", "수학", "운영표"]])
+        self.client.operations.clear()
+        self.client.lesson(state="cancelled")
+        self.client.lesson(state="performed")
+        self.assertEqual(self.review()["matched"], 1)
+        self.assertEqual(self.review()["conflicts"], [])
+        self.client.lesson()
+        self.assertEqual(self.review()["conflicts"], [[MON, GROUP, 1, "수학", "", "중복 배치"]])
+
+    def test_exam_and_subject_alias_preserve_confirmed_excel(self):
+        self.excel("기술·가정", "과학")
+        self.excel("역사", "과학", day=WED)
+        self.client.lesson("담당 기가 2회")
+        self.client.lesson("영어", day=WED)
+        self.assertEqual(self.review()["matched"], 1)
+        self.publish(MON, WED)
+        self.assertIn([MON, GROUP, 1, "기술·가정", "수업·활동"], self.teacher()["rows"])
+        self.assertIn([WED, GROUP, 1, "역사", "고사"], self.teacher()["rows"])
+        self.client.courses["rows"] = [replacement(WED)]
+        self.assertIsNone(self.review(WED, WED)["reviewToken"])
+        self.client.lesson("교과를 추정할 수 없는 수업", period=2)
+        self.assertEqual(self.review()["conflicts"], [[MON, GROUP, 2, "과학", "", "교과 미확인"]])
+
+    def test_recheck_unchanged_counts_but_new_lesson_approval_or_roster_version(self):
+        lesson, ref = self.client.lesson()
+        body = self.ready()
+        lesson["version"] = ref["version"] = 2
+        with self.assertRaises(service.CheckError) as caught:
+            self.desk("publish", body)
+        self.assertEqual(caught.exception.code, "CONFLICT")
+        body = self.ready()
+        self.client.roster["revision"] += 1
+        with self.assertRaises(service.CheckError):
+            self.desk("publish", body)
+        body = self.ready()
+        self.client.courses["rows"] = [dict(replacement(target="수학"), **{"from": "영어"})]
+        with self.assertRaises(service.CheckError):
+            self.desk("publish", body)
+        ref["version"] += 1
+        with self.assertRaises(service.CheckError) as caught:
+            self.review()
+        self.assertEqual(caught.exception.code, "CONFLICT")
+        self.assertFalse(self.client.objects)
+
+    def test_scope_loss_not_ready_and_roster_change_during_publication_are_rejected(self):
+        self.client.lesson()
+        body = self.ready()
+        original = self.client.public_rpc
+        for issue, expected in (("school", "INVALID_RESPONSE"), ("member", "INVALID_RESPONSE"),
+                                ("revoked", "FORBIDDEN"), ("approvers", "NOT_READY"), ("roster", "CONFLICT")):
+            def alter(name, args, authorization):
+                result = original(name, args, authorization)
+                if name == "workhub_timetable_course_hours":
+                    if issue == "school":
+                        result["schoolId"] = "other"
+                    if issue == "member":
+                        result["memberId"] = "other"
+                    if issue == "revoked":
+                        self.client.manager = False
+                    if issue == "approvers":
+                        result["error"] = {"code": "NOT_READY"}
+                        del result["data"]
+                    if issue == "roster":
+                        self.client.roster["revision"] += 1
+                return result
+            self.client.manager = True
+            with self.subTest(issue=issue), patch.object(self.client, "public_rpc", side_effect=alter):
+                with self.assertRaises(service.CheckError) as caught:
+                    self.desk("publish", body)
+                self.assertEqual(caught.exception.code, expected)
+                self.assertFalse(self.client.objects)
+
+    def test_annual_review_counts_each_school_day_once_across_padded_windows(self):
+        boundary = "2026-03-30"
+        self.base[:0] = [[boundary, 1, GROUP, 1, "수학", "수학", "수업·활동"]]
+        self.client.lesson(day=boundary)
+        self.client.lesson()
+        self.client.lesson("사회", day=TUE)
+        review = self.review(CONFIG["from"], CONFIG["to"])
+        self.assertEqual(review["matched"], 3)
+        self.assertEqual(review["conflicts"], [])
+        self.assertEqual(review["unlinked"], 5 * len(CONFIG["classes"]) + 1 - 3)
+        windows = sorted(self.client.windows)
+        self.assertGreater(len(windows), 1)
+        self.assertTrue(windows[0][0] <= CONFIG["from"] and windows[-1][1] > CONFIG["to"])
+        self.assertTrue(all(a[1] >= b[0] for a,b in zip(windows, windows[1:])))
+        self.assertFalse(self.client.objects)
+
+    def test_fully_matched_range_requires_no_exception_and_rejects_added_override(self):
+        self.base[:] = rows(MON)
+        for group in CONFIG["classes"]:
+            self.client.lesson(group=group)
+            self.client.lesson("과학", group=group, period=2)
+        body = self.ready()
+        self.assertFalse(body["acceptGaps"])
+        with self.assertRaises(service.CheckError):
+            self.desk("publish", dict(body, acceptGaps=True))
+        self.assertEqual(self.desk("publish", body)["count"], len(self.base))
 
     def test_corrupt_latest_release_never_falls_back_to_draft_or_previous_snapshot(self):
         self.excel()
@@ -426,7 +652,7 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(self.teacher()["rows"], [])
 
     def test_gates_and_revocation_before_append(self):
-        token = self.desk()["token"]
+        body = self.ready(MON, WINDOW["to"])
         for gate in ("manager", "admin", "t1"):
             setattr(self.client, gate, False)
             with self.subTest(gate=gate), self.assertRaises(service.CheckError):
@@ -440,7 +666,7 @@ class DeskTest(unittest.TestCase):
                 self.client.t1 = False
             return result
         with patch.object(self.client, "public_rpc", side_effect=revoke), self.assertRaises(service.CheckError):
-            self.desk("publish", {"token": token, **WINDOW})
+            self.desk("publish", body)
         self.assertEqual(self.client.objects, {})
         with self.assertRaises(service.CheckError):
             service.cron("Bearer " + "x" * 36, client=self.client, provider=self, environ={"CRON_SECRET": TEST_SECRET})

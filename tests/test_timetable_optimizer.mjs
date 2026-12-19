@@ -261,6 +261,24 @@ check('엑셀 참고안은 같은 두 교사의 연속 교시 중 양쪽 초과�
   assert.deepEqual(alternate,expected.map(p=>({...p,date:tomorrow,from:'수학'})))
   assert.deepEqual(optimizeMakeup(report,[],review).added,[])
 })
+check('당일 운영 수업·기본표 수업을 구분하고, 취소를 빼며 담당 소속 정보를 내보내지 않는다',()=>{
+  const {day}=sharedRoom()
+  const teacher={id:'교사1-1t'}
+  for (const [id,state] of [['기존1','scheduled'],['기존2','cancelled']]) {
+    day.lessons.push({id,state,version:1,label:'수학',teachers:[teacher],
+      time:{startsAt:today+'T01:00:00.000Z',endsAt:today+'T01:45:00.000Z'}})
+    day.references.push({lessonId:id,version:1,groups:[{id:'group1-2'}],rooms:[{id:'room'}]})
+  }
+  const live=createAvailability(new Map([[today,day]]))
+  const shift=live.dailyWorkload(original,false)
+  assert.equal(shift.hours,1)
+  assert.notEqual(shift.from,shift.to)
+  assert.equal(shift.to,live.assignee(original,false))
+  assert.doesNotMatch(JSON.stringify(shift),/교사/)
+  const {check:weekly}=preview()
+  assert.equal(weekly.dailyWorkload(original,true).hours,0)
+  assert.equal(weekly.dailyWorkload(original,false),undefined)
+})
 check('실제 자원 판정기로 교실 정원과 수업 고정·교사 불가·이미 시작한 교시를 차단한다', () => {
   const {day,basis,run} = sharedRoom()
   const first = run()

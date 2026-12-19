@@ -19,7 +19,8 @@ const unknown: AvailabilityCheck = () => ({
 })
 
 // 보강 탭과 시수 AI에서 필요한 날짜만 조회한다. 응답이 늦어도 이전 소속·학급 자료를 섞지 않는다.
-export function useAvailability(report: HoursReport, props: Props, active: boolean, excel?:ExcelAllocation): ResourceReview | undefined {
+export function useAvailability(report: HoursReport, props: Props, active: boolean, excel?:ExcelAllocation,
+                                refreshApprovals?:()=>void): ResourceReview | undefined {
   const { connection, member, revision, onAccessLost } = props
   const scope = recoveryScope(member)
   const [version, setVersion] = useState(0)
@@ -47,6 +48,6 @@ export function useAvailability(report: HoursReport, props: Props, active: boole
   return {
     busy: !same, failed: same && !check, check: check || unknown,
     source: same ? result?.days : undefined,
-    refresh: () => setVersion(v=>v+1),
+    refresh: () => { refreshApprovals?.(); setVersion(v=>v+1) },
   }
 }

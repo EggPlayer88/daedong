@@ -1,4 +1,4 @@
-import aliases from './subject-aliases.json'
+import aliases from '../../../../main/api/neis/_assets/subject-aliases.json'
 
 const compact = (value: string) => value.normalize('NFC').replace(/\s/g, '')
 const subjects = new Map(Object.entries(aliases).map(([label, subject]) => [compact(label), compact(subject)]))

@@ -133,7 +133,10 @@ export function TimetableAgent(props:Props) {
               {plan.kind==='edits'&&<AgentEdit context={context} register={register} intents={plan.intents}
                 onDesk={props.onDesk} plan={makeup?.plan} onPlan={makeup?.canApprove?makeup.onReview:undefined}/>}
               {plan.kind==='makeup'&&makeup&&(plan.annual?
-                <YearAdjustment intent={plan.intent} report={report} {...makeup}/>:
+                <YearAdjustment intent={plan.intent} report={report} {...makeup} onIntent={intent=>{
+                  const reply={...last.reply,plan:{...plan,intent}}
+                  show(prev=>[...prev.slice(0,-1),{...last,reply}])
+                }}/>:
                 <AgentMakeup intent={plan.intent} report={report} {...makeup}/>)}
             </div>}
             <div className="hr-controls">

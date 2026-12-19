@@ -63,6 +63,16 @@ function sample() {
   assert.ok(!replacementInput(day,pick))
   console.log('  ✓ 교환 동의·승인 중인 교시는 보강 추천과 요청에서 제외')
   day.pendingLessonIds.clear()
+  const pendingRoom={id:'op2',start:stamp('00:00:00'),end:stamp('00:45:00'),rooms:['room'],teachers:['x']}
+  day.pendingReservations=[pendingRoom]
+  assert.equal(replacementInput(day,pick),undefined)
+  day.basis.resources[0].capacity=2
+  assert.ok(replacementInput(day,pick))
+  day.pendingReservations.push({...pendingRoom,id:'op3'})
+  assert.equal(replacementInput(day,pick),undefined)
+  day.pendingReservations=[]
+  day.basis.resources[0].capacity=1
+  console.log('  ✓ 승인 대기 중인 다른 수업의 교실도 시간과 동시 사용 한도에 따라 판단')
   const proposal = replacementInput(day, pick)
   assert.deepEqual(proposal, {
     kind: 'replace_course', lessonId: 'op1', expectedVersion: 1, courseId: 'courseb',

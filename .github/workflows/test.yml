@@ -13,8 +13,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # 전체 SQL·브라우저 회귀가 늘어 정상 검사도 30분을 넘는다. 개별 시험 제한은 유지한다.
-    timeout-minutes: 60
+    # 전체 회귀와 배포 앱 빌드가 60분에 근접해 종료 처리까지 여유를 둔다. 개별 시험 제한은 유지한다.
+    timeout-minutes: 90
     services:
       # 운영과 관계없는 합성 시험 DB이며 작업이 끝나면 함께 폐기된다.
       postgres:

@@ -79,6 +79,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
             lessons:[{slotId:'period',courseId:'from'}]}
           const blocked=window.allBusy||date==='2026-12-18'
           days.set(date,{complete:true,roster:{available:true,timeZone:'Asia/Seoul',plans:[plan],date},
+            pendingCourses:window.pendingChange?[window.pendingChange]:[],
             members:new Map([['teacher','linked']]),basis:{termId:'term',unsupportedFeatures:[],fixed:[],
               slots:[{id:'slot',day,periods:1,startMinute:540,endMinute:585}],
               resources:[{id:'room',kind:'room',capacity:1,label:'교실'},{id:'class',kind:'class'},{id:'linked',kind:'teacher',label:'시험 교사 B'}],
@@ -604,9 +605,23 @@ try{
   assert.equal(ai.length,callsBefore)
   assert.deepEqual(errors,[])
   console.log('  ✓ 시간표 AI → 부족·교사 부담 비교 → 두 교시만 승인 화면에 전달, 자동 요청·유료 호출 없음')
+  await page.evaluate(()=>window.pendingChange={date:'2026-12-15',className:'1-1',period:1,from:'국어',to:'도덕'})
+  await button('교사·교실 다시 확인').click()
+  await page.getByText(/후보일 동의·승인 대기 1교시/).waitFor()
+  await visible('이미 접수·승인된 1교시를 검토안에서 제외했습니다.')
+  assert.deepEqual(await selected.locator('option').allTextContents(),['1-1 · 2026-12-17 4교시 · 국어 → 도덕'])
+  assert.equal(await button('승인 조건 확인').isDisabled(),true)
+  await page.evaluate(()=>window.pendingChange=undefined)
+  await button('교사·교실 다시 확인').click()
+  await page.getByText(/후보일 동의·승인 대기 0교시/).waitFor()
+  assert.equal(await button('승인 조건 확인').isEnabled(),true)
+  assert.deepEqual(await selected.locator('option').allTextContents(),['1-1 · 2026-12-17 4교시 · 국어 → 도덕'])
+  assert.equal(ai.length,callsBefore)
+  console.log('  ✓ 대기 중인 보강만 정리하고 다른 날짜의 선택은 보존, 대기 해소 후 해당 과목 승인 가능')
   await start()
   await button('학년 말 조정').click()
   const annual=page.getByRole('region',{name:'학년 말 조정안'})
+  await annual.getByLabel('학년 말 조정 기준').selectOption('teacher')
   await annual.getByRole('button',{name:'전체 2교시 승인 검토'}).waitFor()
   assert.match(await annual.innerText(),/남은 부족 시수 · 15시간/)
   assert.doesNotMatch(await annual.innerText(),/12\/18|linked|another/)

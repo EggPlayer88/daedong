@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords, summarizeLedger, changed, render } =
+const { loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords, summarizeLedger, changed, render,
+  closeout, needsReview, renderCloseout } =
   await loadBrowserModule(`
     import { renderToStaticMarkup } from 'react-dom/server'
     import { OperationLedger } from '../apps/workhub/src/timetable/studio/OperationLedger'
+    import { LedgerCloseout } from '../apps/workhub/src/timetable/studio/LedgerCloseout'
     export const render = props => renderToStaticMarkup(<OperationLedger {...props}/>)
+    export const renderCloseout = summary => renderToStaticMarkup(<LedgerCloseout summary={summary} busy={false}/>)
     export * from '../apps/workhub/src/timetable/studio/operation-ledger'
     export * from '../apps/workhub/src/timetable/studio/operation-ledger-source'
+    export * from '../apps/workhub/src/timetable/studio/ledger-closeout'
   `)
 const check = async (name, fn) => { await fn(); console.log('  ✓ ' + name) }
 const date = '2026-09-10', period = {from:date,to:date}
@@ -128,6 +132,11 @@ await check('교과가 다른 실시 원장은 운영 교과에만 집계하고 
     const checked=withOutcomes(ledger,await loadOutcomes(source.ctx,ledger.slots))
     const totals=summarizeLedger(checked.slots)
     const korean=totals.find(t=>t.subject==='국어')
+    const audit=closeout(checked,period,date,'','')
+    const confirmed=outcome==='completed'||outcome==='not_performed'
+    assert.equal(audit.rows.find(c=>c.subject==='기술·가정').difference,confirmed?-1:null)
+    assert.equal(audit.rows.find(c=>c.subject==='국어').difference,confirmed?Number(outcome==='completed'):null)
+    assert.equal(audit.unknown,confirmed?1:2)
     assert.deepEqual([korean.completed,korean.missed,korean.unknown],
       [Number(outcome==='completed'),Number(outcome==='not_performed'),Number(outcome===null||outcome==='needs_review')])
     assert.equal(totals.find(t=>t.subject==='기술·가정').completed,0)
@@ -209,4 +218,68 @@ await check('화면 진입만으로 조회하거나 명부 식별자를 표시�
   assert.match(html,/운영표·실시 기록 대조/)
   assert.doesNotMatch(html,/viewer-account|viewer|가교사|개인 메모/)
   assert.equal(calls.length,0)
+})
+
+await check('누계 기준일까지 원본·승인·실시를 나누고 인정 고사는 한 번만 집계한다',async()=>{
+  const original=structuredClone(register)
+  original.rows[0][5]='국어'
+  const source=fixture((key,{data})=>{
+    if(key==='timetable_execution_get'){
+      data.current={...current,version:2,correctionReason:'비공개 사유'}
+      data.history=[data.current,{...current,outcome:'not_performed'}]
+    }
+  })
+  const ledger=await source.load(period,register,original)
+  const checked=withOutcomes(ledger,await loadOutcomes(source.ctx,ledger.slots))
+  const next='2026-09-11'
+  checked.slots.push({...checked.slots[0],date:next,result:'미실시'})
+  const result=closeout(checked,{from:date,to:next},date,'','')
+  assert.deepEqual([result.to,result.planned,result.completed,result.exams,result.missed,result.unknown],[date,3,1,1,0,1])
+  assert.equal(checked.slots[0].corrected,true)
+  assert.equal(checked.slots[0].result,'실시')
+  assert.deepEqual(checked.slots.map(s=>needsReview(s,date)),[true,false,true,false])
+  const row=s=>result.rows.find(c=>c.subject===s)
+  assert.deepEqual([row('국어').original,row('국어').planned,row('기술·가정').original,row('기술·가정').planned],[1,0,0,1])
+  assert.deepEqual([row('수학').exams,row('수학').difference,row('도덕').difference],[1,0,null])
+  const html=renderCloseout(result)
+  assert.match(html,/마감 차이/)
+  assert.match(html,/보류/)
+  assert.doesNotMatch(html+JSON.stringify(checked),/비공개 사유|개인 메모|가교사|recordedBy|correctionReason/)
+  assert.equal(original.rows[0][5],'국어')
+})
+
+await check('수업 미조회·미기록·재확인·누락은 감산하지 않고 미실시·취소는 편성 대조 차이만 계산한다',async()=>{
+  const base=(await fixture().load()).slots[0]
+  for (const [state,result,difference] of [
+    ['일치','실시',0],['일치','미실시',-1],['취소',undefined,-1],['운영 미확인',undefined,null],
+    ['일치','미조회',null],['일치','미기록',null],['일치','재확인',null],['일치','예정',null],
+  ]) {
+    const slot={...base,state,result,actual:result?base.actual:''}
+    const report=closeout({slots:[slot],gaps:[]},period,date,'1-1',base.actual)
+    assert.equal(report.rows[0].difference,difference)
+    assert.equal(report.unknown,Number(difference===null))
+    assert.equal(report.planned,1)
+    assert.equal(needsReview(slot,date),result!=='실시')
+    assert.equal(needsReview(slot,'2026-09-09'),false)
+  }
+})
+
+await check('빈 고사 교과와 연결 보류는 필터로 숨겨도 차이를 확정하지 않고 누계 밖은 합산하지 않는다',async()=>{
+  const legacy=structuredClone(register)
+  legacy.rows[1][5]=''
+  const ledger=await fixture().load(period,legacy)
+  assert.equal(ledger.slots[1].state,'고사 과목 미확인')
+  assert.equal(needsReview(ledger.slots[1],date),true)
+  const clean={...ledger.slots[0],result:'실시'}
+  const report=closeout({slots:[clean,ledger.slots[1]],gaps:[]},period,date,'1-1',clean.actual)
+  assert.equal(report.rows[0].difference,null)
+  assert.equal(report.unclear,1)
+  const gaps=[{date,reason:'교시 미확인',count:2},{date:'2026-09-11',reason:'교시 미확인',count:1}]
+  const held=closeout({slots:[clean],gaps},period,date,'','')
+  assert.equal(held.rows[0].difference,null)
+  assert.equal(held.gaps,2)
+  assert.match(renderCloseout(held),/전체 차이 보류/)
+  const empty=closeout({slots:[clean],gaps},period,'2026-09-09','','')
+  assert.equal(empty.rows.length+empty.gaps,0)
+  assert.match(renderCloseout(empty),/기준일 이후/)
 })

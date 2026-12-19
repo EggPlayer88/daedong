@@ -9,11 +9,12 @@ import { keyOf, type Register } from './register'
 
 export type Span = { from: string; to: string }
 type RecordKey = { id: string; version: number; startsAt: string; endsAt: string; zone: string }
-type State = '일치' | '교과 차이' | '학급표 없음' | '운영 미확인' | '교과 미확인' | '중복 배치' | '취소' | '고사 인정' | '집계 제외'
+type State = '일치' | '교과 차이' | '학급표 없음' | '운영 미확인' | '교과 미확인' | '중복 배치' | '취소' | '고사 인정' | '고사 과목 미확인' | '집계 제외'
 type Result = '예정' | '미조회' | '미기록' | '실시' | '미실시' | '재확인'
+export type RecordCheck = { outcome: ExecutionOutcome; corrected: boolean }
 export type LedgerSlot = {
   date: string; group: string; period: number; original: string; planned: string; actual: string
-  state: State; result?: Result; exchange?: '교환' | '이동'; record?: RecordKey
+  state: State; result?: Result; corrected?: boolean; exchange?: '교환' | '이동'; record?: RecordKey
 }
 type Gap = { date: string; reason: string; count: number }
 export type Ledger = { slots: LedgerSlot[]; gaps: Gap[] }
@@ -64,7 +65,7 @@ function schoolClock(zone: string) {
 
 function matchSlot(planned: string, kind: string, candidates: CourseSlot[]) {
   const live = candidates.filter(c => !c.cancelled)
-  if (kind === '고사' && planned) return { state: '고사 인정' as const, actual: '' }
+  if (kind === '고사') return { state: planned ? '고사 인정' as const : '고사 과목 미확인' as const, actual: '' }
   if (live.length > 1) return { state: '중복 배치' as const, actual: '' }
   if (!live.length) return { actual: '', state: !planned ? '집계 제외' as const
     : candidates.length ? '취소' as const : '운영 미확인' as const }
@@ -148,31 +149,33 @@ function recordKey(lesson: OperationLesson, view: OperationsView): RecordKey | u
 
 export const changed = (s: LedgerSlot) => s.original !== s.planned || s.result === '미실시' ||
   s.state === '교과 차이' || s.state === '취소' || s.state === '학급표 없음'
-export const uncertain = (s: LedgerSlot) => ['운영 미확인','중복 배치','교과 미확인'].includes(s.state) || s.result === '재확인'
+export const uncertain = (s: LedgerSlot) => ['운영 미확인','중복 배치','교과 미확인','고사 과목 미확인'].includes(s.state) || s.result === '재확인'
 export const includesSubject = (s: LedgerSlot, subject: string) => !subject || [s.original, s.planned, s.actual].includes(subject)
-export function withOutcomes(ledger: Ledger, outcomes: ReadonlyMap<string, ExecutionOutcome | null>): Ledger {
+export function withOutcomes(ledger: Ledger, outcomes: ReadonlyMap<string, RecordCheck | null>): Ledger {
   const labels = { completed: '실시', needs_review: '재확인', not_performed: '미실시' } as const
   return { ...ledger, slots: ledger.slots.map(s => {
     if (!s.record || !outcomes.has(s.record.id)) return s
     const result = outcomes.get(s.record.id)
-    return { ...s, result: result ? labels[result] : '미기록' }
+    return { ...s, result: result ? labels[result.outcome] : '미기록', corrected: !!result?.corrected }
   }) }
 }
 
 export function summarizeLedger(slots: LedgerSlot[]) {
-  type Count = { group: string; subject: string; planned: number; exams: number; operational: number
+  type Count = { group: string; subject: string; original: number; planned: number; exams: number; operational: number
     completed: number; missed: number; unknown: number; future: number }
   const totals = new Map<string, Count>()
   function item(group: string, subject: string) {
     const key = keyOf(group, subject)
-    if (!totals.has(key)) totals.set(key, { group, subject, planned: 0, exams: 0, operational: 0, completed: 0, missed: 0, unknown: 0, future: 0 })
+    if (!totals.has(key)) totals.set(key, { group, subject, original: 0, planned: 0, exams: 0, operational: 0, completed: 0, missed: 0, unknown: 0, future: 0 })
     return totals.get(key)!
   }
   for (const s of slots) {
+    if (s.original) item(s.group, s.original).original++
     if (s.planned) {
       const count = item(s.group, s.planned)
       count.planned++
       if (s.state === '고사 인정') count.exams++
+      else if (!s.actual && s.state !== '취소') count.unknown++
     }
     if (!s.actual) continue
     const count = item(s.group, s.actual)

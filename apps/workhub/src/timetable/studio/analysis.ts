@@ -138,7 +138,7 @@ export function makeSuggestions(report: HoursReport, item: HoursItem, limit = 3)
     if (!available) continue
     suggestions.push({
       kind: 'makeup', date: row[0], period: row[3],
-      text: `${label} 보강 후보 · ${when(row)} → ${current.subject} 1시간. 보강 추천에서 교사·교실 확인 후 시간표를 변경해야 반영됩니다.`,
+      text: `${label} 시수상 보강 후보 · ${when(row)} → ${current.subject} 1시간. 보강 추천에서 승인 대기와 교사·교실 확인 후 시간표를 변경해야 반영됩니다.`,
     })
     surplus.set(row[5], available - 1)
     if (suggestions.length >= Math.min(missing, limit)) break
@@ -152,7 +152,7 @@ export function makeSuggestions(report: HoursReport, item: HoursItem, limit = 3)
     const earlier = later && future.find(row => row[0] < later[0] && row[5] !== current.subject && row[1] === later[1])
     if (earlier && later) suggestions.push({
       kind: 'exchange', date: earlier[0], period: earlier[3],
-      text: `${current.className} 앞당기기 후보 · ${when(earlier)} ↔ ${when(later)}. 맞교환만 하면 연간 시수는 그대로입니다. 양쪽 교사·교실 일정을 확인한 뒤 별도로 신청하세요.`,
+      text: `${current.className} 시수상 앞당기기 후보 · ${when(earlier)} ↔ ${when(later)}. 연간 시수는 그대로입니다. 승인 대기와 양쪽 교사·교실을 확인하세요.`,
     })
   }
   return suggestions

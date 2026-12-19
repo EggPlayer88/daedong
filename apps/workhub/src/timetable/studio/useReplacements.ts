@@ -45,5 +45,6 @@ export function useReplacements({connection,member,revision,onAccessLost}:Props,
   const current = busy ? undefined : response?.data
   const overlay:Result = useMemo(() => current ? mergeReplacements({year,rows},current)
     : {rows,applied:0,conflicts:0},[current,year,rows])
-  return { ...overlay, busy, failed: !busy && !current, missingApprovers: !busy && response?.missingApprovers===true, refresh }
+  return { ...overlay, busy, failed: !busy && !current, missingApprovers: !busy && response?.missingApprovers===true,
+    approved:current?.rows, refresh }
 }

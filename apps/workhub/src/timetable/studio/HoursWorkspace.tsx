@@ -13,6 +13,7 @@ import { AutoProposal } from './AutoProposal'
 import type { OptimizerOptions } from './optimizer'
 import advisorStyles from './advisor.css?inline'
 import { useAvailability } from './useAvailability'
+import { usePlanProgress } from './usePlanProgress'
 import { Goals, goalsKey, readGoals } from './Goals'
 import { DayComparison } from './DayComparison'
 import { ClassWeek } from './ClassWeek'
@@ -248,11 +249,12 @@ function HoursBoard(props:Loaded) {
   const exams=useMemo(()=>report.rows.filter(r=>r[6]==='고사').length,[report])
   const sharedStaff=shared?.staffCurrent&&shared.version!==ignoreStaff?shared.staff:null
   const staff=canEdit&&props.current&&version!==undefined?(props.staff?.version===version?props.staff:sharedStaff??undefined):undefined
-  const resources=useAvailability(report, props, (page==='makeup'||aiActive||agent&&needsResources) && !editing, staff)
+  const resources=useAvailability(report, props, (page==='makeup'||aiActive||agent&&needsResources) && !editing, staff, approvals.refresh)
   const totals=hoursTotals(report.items)
   const known=totals.count
   const rule=curriculum?.termWeeks
   const canReview=canEdit&&allowPlan&&!referenceOnly&&!custom&&!!rule&&!locked
+  const progress=usePlanProgress(plan,setPlan,resources,approvals.approved,allowPlan&&!locked,member)
   useEffect(()=>{
     if(!ticket||agent||page!=='makeup')return
     if(!plan.includes(ticket)){selectNew(undefined);return}
@@ -428,7 +430,7 @@ function HoursBoard(props:Loaded) {
         <small>{!known?'목표 미설정':rule&&!custom?'학기별 주당 × '+rule+'주':'직접 설정'}</small></div>
       <div><span>부족 합계</span><strong className={totals.short?'hr-attention':''}>{known?number(totals.missing)+'시간':'—'}</strong>
         {totals.short?<button className="hr-link" type="button" onClick={()=>makeup()}>{totals.short}건 보강 검토 →</button>
-          :<small>{known?'비교 교과 충족':'목표 입력 후 비교'}</small>}</div>
+          :<small>{known?'편성 기준 충족':'목표 입력 후 비교'}</small>}</div>
     </div>
     <div className="hr-basis">
       <details><summary>집계 기준</summary>
@@ -486,12 +488,12 @@ function HoursBoard(props:Loaded) {
     </div>}
     {page==='makeup'&&<AutoProposal resources={resources} report={report} plan={plan} onChange={setPlan} staff={!!staff}
       allow={allowPlan} referenceOnly={referenceOnly} options={auto} onOptions={setAuto}/>}
-    {page==='makeup'&&<MakeupDesk onAskAI={openAI} resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
+    {page==='makeup'&&<MakeupDesk progress={progress} onAskAI={openAI} resources={resources} report={report} initialKey={focus} onCompare={compare} onOpenExchange={onOpenExchange}
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}
     </div>
     {page==='makeup'&&plan.length>0&&<>
       <div ref={approvalRef} tabIndex={-1} hidden={covered||aiLock||!allowPlan||custom||!rule}>
-      <PlanApproval connection={props.connection} member={member} report={report} plan={plan} resources={resources} focusPick={ticket}
+      <PlanApproval onRequested={progress.requested} connection={props.connection} member={member} report={report} plan={plan} resources={resources} focusPick={ticket}
         onLockChange={setRequestLock} onOpenExchange={onOpenExchange} onAccessLost={props.onAccessLost}/>
       </div>
       {!covered&&custom&&<small>실제 변경 요청은 학교 기준으로 복귀한 뒤 검토해 주세요.</small>}

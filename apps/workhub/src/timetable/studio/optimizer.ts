@@ -264,6 +264,7 @@ function searchPlans<T>(needs:Need[], state:Simulation, fixed:MakeupPick[], chec
   return proposals(base, {
     needs, fixed, fits:(p,peers)=>compatible(p,peers,fits),
     teacher:check.assignee ? p=>check.assignee!(p,weekly) : undefined,
+    workload:check.dailyWorkload ? p=>check.dailyWorkload!(p,weekly) : undefined,
     surplus:p=>{
       const donor = state.totals.get(keyOf(p.className,p.from))!
       return donor.after - donor.target

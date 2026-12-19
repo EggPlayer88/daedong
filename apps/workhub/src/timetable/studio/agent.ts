@@ -132,7 +132,7 @@ function shortages(report:HoursReport):AgentAnswer {
   const missing=report.items.length-totals.count
   lines.push(dateLabel(report.coverageEnd)+'까지 편성 기준'+(missing?' · 목표 미설정 '+missing+'건 제외':''))
   return {
-    title:items.length?'연간 목표 대비 '+totals.missing+'시간 부족':'목표를 정한 모든 교과가 연간 시수를 채워요.',
+    title:items.length?'연간 목표 대비 '+totals.missing+'시간 부족':'편성 기준으로 목표 미달 교과가 없어요.',
     text:lines.join('\n'),links:[go('summary'),...(items.length?[go('makeup')]:[])],sonnet:true,
   }
 }
@@ -148,17 +148,20 @@ function answer(source:AgentSource, question:string):AgentAnswer {
   const exchange=/교환|맞바|바꾸기신청|대강|대체수업|이동요청|교체후보|바꿀수있|바꿀수업/.test(q)
   const edit=/수정|바꿔|바꾸|변경|정정|고쳐|교체|편집/.test(q)
   const hours=/시수|부족|남았|몇시간|몇차시|미달|초과|누계|목표|예상|누적|언제|몇교시|지필|고사|과목별|교과별|학급별/.test(q)
-  if(/취소해|지마|지말|말아|지워|비워|삭제|지않|말고|아니라|하면|되면|바꾸면|다면|안바꿔|안바꾸/.test(q))
+  const guardText=/시수|보강/.test(q)?q.replace(/(최소화|유지|분산|우선)하면서/g,'$1하고'):q
+  if(/취소해|지마|지말|말아|지워|비워|삭제|지않|말고|아니라|하면|되면|바꾸면|다면|안바꿔|안바꾸/.test(guardText))
     return {text:'조건이나 취소 요청은 자동 처리하지 않아요. 현재 시간표를 확인해 주세요.',links:[go('week',date,group)]}
   if(/공개|게시/.test(q)&&/바꾸고|바꾼뒤|교환하고|수정한|수정하고|반영하고|보강하고/.test(q))
     return {text:'편집을 먼저 검토한 뒤 공개를 따로 요청해 주세요.'}
   if(!/배포|공개|게시|전송|거절|반려|철회|동의|승인|처리현황|신청현황|요청현황|현황|목록|모니터|대강|대체수업|이동요청|나이스|엑셀/.test(q)){
     if(/연쇄|다자|순환교환/.test(q)&&/교환|교체|바꿔|옮겨/.test(q))return searchChain(source,question,slots)
     if(/학년말|연말|졸업식까지|전교|전체학급|전학급|학교전체/.test(q)&&
-       /시수|보강|부족|미달/.test(q)&&/조정|최적|맞춰|해결|채워|짜줘|보강안|만들/.test(q))
+       /시수|보강|부족|미달/.test(q)&&/조정|최적|맞춰|해결|채워|짜줘|보강안|만들|최소|분산|우선|기존.*유지/.test(q))
       return source.canConfirm?annualDraft(source,question):unavailable
     const proposal=parseAgentMakeup(source,question)
     if(proposal)return 'error' in proposal?{text:proposal.error,sonnet:true}:
+      proposal.priority==='preserve'||proposal.preferredClass?
+        {title:'학년 말 시수 조정',text:'',plan:{kind:'makeup',intent:proposal,annual:true}}:
       {title:'보강안 비교',text:'',plan:{kind:'makeup',intent:proposal},sonnet:true}
     const edits=multiEdit(source,question,slots)
     if(edits)return edits
