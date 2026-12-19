@@ -3,7 +3,7 @@ import { addDays, fail, iso, range, record } from '../../neis/contracts'
 import type { HoursRow } from './analysis'
 
 export type DeskIntent = {
-  tab:'sync'|'edit'|'publish'
+  tab:'sync'|'edit'|'week'|'publish'
   date?:string; to?:string; group?:string; period?:number; subject?:string
   otherDate?:string; otherPeriod?:number; action?:'swap'|'change'|'makeup'
   refresh?:boolean
@@ -127,7 +127,7 @@ export function publicationDelta(changes:PublicationChange[]|undefined,span:Span
   return {rows,added,cleared,changed:rows.length-added-cleared}
 }
 
-export function verifyDeskReceipt(raw:unknown,member:Scope,year:number,version:number,action:'apply'|'publish'){
+export function verifyDeskReceipt(raw:unknown,member:Scope,year:number,version:number,action:'apply'|'apply_batch'|'publish'){
   const r=scoped(raw,member,year)
   if(r.contract!=='desk.receipt.v1'||r.action!==action||r.version!==version+1||!natural(r.count))return fail()
   return r.count

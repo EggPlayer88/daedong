@@ -6,7 +6,7 @@ from datetime import datetime
 from _provider import day, hash_value, NeisError
 from _hwpx_basic import CheckError
 from _internal_timetable import _check, _key, _index, _days, _term, _category, school_key
-from _desk_state import fields, views, stamp, next_revision, _slot, ranges, differences, publication_changes
+from _desk_state import fields, views, stamp, next_revision, _slot, _overlay, ranges, differences, publication_changes
 from _internal_store import load, append
 
 
@@ -170,6 +170,36 @@ def _apply(config, candidate, data, working, changes):
     return len(seen)
 
 
+def _apply_batch(config, candidate, working, steps):
+    """한 학급의 편집을 순서대로 검증하고 최종 차이만 한 판에 남긴다."""
+    _check(isinstance(steps, list) and 1 <= len(steps) <= 24)
+    staged = {"desk": fields({})}
+    group = None
+    current = working
+    for edits in steps:
+        # 직전 교환 결과를 기준으로 재검사한다. 나이스 차이 결정·교사 공개는 받지 않는다.
+        _apply(config, staged, {"edits": edits, "decisions": []}, current, [])
+        if group is None:
+            group = edits[0][1]
+            original = [r for r in working if r[2] == group]
+        _check(edits[0][1] == group)
+        current = _overlay(config, original, staged["desk"]["manual"])
+
+    # 원상복귀된 칸은 기존 엑셀·나이스 결정과 수동 편집 상태까지 그대로 보존한다.
+    before, after = _index(original), _index(current)
+    desk = fields(candidate)
+    count = 0
+    for key in before.keys() | after.keys():
+        raw = _raw(after.get(key))
+        if raw != _raw(before.get(key)):
+            slot = _slot(config, key)
+            desk["manual"][slot] = raw
+            desk["kept"].pop(slot, None)
+            count += 1
+    _check(count > 0)
+    return count
+
+
 def _publish(config, candidate, data, working):
     start, end = _span(config, data)
     selected = set(_days(start, end))
@@ -192,7 +222,8 @@ def _publish(config, candidate, data, working):
 def run(client, config, base, school_id, member, action, body, verify, sync):
     _check(isinstance(body, dict) and isinstance(action, str))
     shape = {"inspect": {"from","to"}, "refresh": {"from","to"}, "refresh_window": {"from","to"},
-             "apply": {"token","decisions","edits"}, "publish": {"token","from","to"}}
+             "apply": {"token","decisions","edits"}, "apply_batch": {"token","steps"},
+             "publish": {"token","from","to"}}
     _check(action in shape and set(body) == shape[action])
     scope = {"schoolId": school_id, "memberId": member, "year": config["year"]}
     # 전체 갱신도 매번 기존 N1 범위·권한·최근 조회 검사를 통과한다.
@@ -226,8 +257,9 @@ def run(client, config, base, school_id, member, action, body, verify, sync):
     if not hmac.compare_digest(token, body["token"]):
         raise CheckError("CONFLICT", 409)
     candidate = next_revision(config, state, school, member)
-    if action == "apply":
-        count = _apply(config, candidate, body, working, changes)
+    if action in ("apply", "apply_batch"):
+        count = (_apply_batch(config, candidate, working, body["steps"]) if action == "apply_batch"
+                 else _apply(config, candidate, body, working, changes))
         _check(any(r[5] for r in views(config, base, candidate)[1]))
     else:
         count = _publish(config, candidate, body, working)
