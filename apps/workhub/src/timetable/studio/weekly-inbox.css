@@ -1,0 +1,31 @@
+.hr-studio .wi-inbox {gap:12px;container-type:inline-size}
+.wi-inbox .wi-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.wi-inbox .wi-week span{min-width:154px}
+.wi-inbox .wi-week {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  gap:8px;text-align:center;color:var(--ink);font-size:14px;font-weight:650}
+.hr-studio .wi-week button {width:40px;height:40px;line-height:1;padding:0;font-size:24px}
+.wi-inbox .wi-refresh{display:flex;gap:6px;justify-content:center}
+.hr-studio .wi-refresh button{font-size:13px;min-height:34px;padding:5px 11px}
+.wi-inbox .wi-filters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.hr-studio .wi-filters button {display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;
+  font-size:14px;padding:9px 2px;background:var(--wash);color:var(--soft);border-color:transparent}
+.hr-studio .wi-filters button[aria-pressed=true] {background:var(--tint);border-color:var(--blue);color:var(--blue)}
+.wi-filters strong {font-size:16px;color:var(--blue)}
+.wi-inbox .wi-items {list-style:none;padding:0;margin:0}
+.wi-items li+li {border-top:1px solid var(--hair)}
+.hr-studio .wi-items button {display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;text-align:left;gap:12px;padding:12px 6px;width:100%;border-color:transparent}
+.wi-inbox .wi-main {display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.wi-inbox .wi-status {display:inline-block;border-radius:8px;background:var(--tint);color:var(--blue);font-size:13px;
+  line-height:1.5;padding:4px 9px}
+.wi-inbox .wi-status[data-action=waiting] {background:var(--wash);color:var(--soft)}
+.wi-items [aria-hidden=true] {color:var(--soft);font-size:20px}
+@container (max-width:520px) {
+  .wi-inbox .wi-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  .wi-inbox .wi-week span{min-width:0}
+  .hr-studio .wi-filters button {font-size:13px;line-height:1.25;flex-direction:column;gap:2px}
+  .hr-studio .wi-items button {padding:10px 2px;gap:8px}
+  .wi-inbox .wi-main {display:grid;gap:2px}
+  .wi-inbox .wi-status {padding:3px 6px;font-size:12px}
+  .wi-inbox .wi-week {font-size:13px}
+}

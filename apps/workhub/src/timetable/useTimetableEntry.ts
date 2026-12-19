@@ -51,6 +51,7 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
   const [publicationDraft, setPublicationDraft] = useState<{ id: string; version: number }>()
   const [exchangeDate, setExchangeDate] = useState<string>()
   const [exchangeDraft, setExchangeDraft] = useState<import('./operations-contracts').ExchangeInput>()
+  const [inboxItem, setInboxItem] = useState<{mode:'exchange'|'interventions'; requestId?:string}>()
   const [consumedIntent, setConsumedIntent] = useState('')
   const consumeIntent = useCallback((token: string) => setConsumedIntent(token), [])
   const consumePublicationDraft = useCallback(() => setPublicationDraft(undefined), [])
@@ -63,12 +64,21 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
     if (!studio) route.save(next, false)
     setExchangeDate(undefined)
     setExchangeDraft(undefined)
+    setInboxItem(undefined)
     setMode(next)
   }
   function openExchange(date = props.date, proposal?: import('./operations-contracts').ExchangeInput) {
     if (locked || !studio || !canManage) return
+    setInboxItem(undefined)
     setExchangeDate(date)
     setExchangeDraft(proposal)
+    setMode('operations')
+  }
+  function openInboxItem(mode:'exchange'|'interventions', date:string, requestId?:string) {
+    if (locked || !studio || !canManage || selectedMode!=='hours') return
+    setInboxItem({mode,requestId})
+    setExchangeDate(date)
+    setExchangeDraft(undefined)
     setMode('operations')
   }
   function openBasicTimetable(date: string) {
@@ -103,7 +113,7 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
     studio, coreOnly, inConversation, management, canManage, selectedMode, locked, recovering,
     hasEditorRecovery, hasImportRecovery: Boolean(importRecovery.request), rosterDate,
     exchangeDate, exchangeDraft, publicationDraft, consumedIntent, consumeIntent, consumePublicationDraft,
-    notifyLock, navigate, openExchange, openPublication, openBasicTimetable,
+    notifyLock, navigate, openExchange, openPublication, openBasicTimetable, inboxItem, openInboxItem,
     entryStep, panel, openPanel, selectTool, openTool, clearPanel:()=>setPanel(undefined),
   }
 }

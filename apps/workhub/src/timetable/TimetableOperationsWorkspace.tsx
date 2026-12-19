@@ -156,9 +156,19 @@ export function TimetableOperationsPanel({ initialExchangeDraft, coreOnly = fals
     if (initialLessonId) { setRecordLessonId(initialLessonId); setTab('shared'); route.save('shared', false) }
   }, [initialLessonId, navLocked])
   useEffect(() => {
-    if (!initialRequestId || handledRequest.current === initialRequestId || locked) return
-    handledRequest.current = initialRequestId; setRequestMode('exchange'); setRequestSelection({ requestId: initialRequestId, token: ++selectionToken.current }); setTab('exchange'); route.save('exchange', false)
-  }, [initialRequestId, locked])
+    if (!initialRequestId || handledRequest.current === initialRequestId || navLocked) return
+    // 관리실에서 선택한 대강·보강은 같은 번호의 교환 요청으로 열지 않는다.
+    if (initialOperationMode==='interventions') {
+      if (!interventions) return
+      setRequestMode('interventions')
+      setInterventionLink({requestId:initialRequestId})
+    } else {
+      setRequestMode('exchange')
+      setRequestSelection({ requestId: initialRequestId, token: ++selectionToken.current })
+    }
+    handledRequest.current = initialRequestId
+    setTab('exchange'); route.save('exchange', false)
+  }, [initialRequestId, initialOperationMode, interventions, navLocked])
   useEffect(() => {
     if (!initialNotificationId || !interventions || resolvedNotification.current === initialNotificationId || navLocked) return
     let cancelled = false; setSourceError('')
