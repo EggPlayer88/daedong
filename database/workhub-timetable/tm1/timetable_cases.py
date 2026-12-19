@@ -96,14 +96,23 @@ def tests(I, school, mid, uid, other, admin):
                   and forbidden(lambda: call(other, 'timetable_course_hours', school_date.year)))
 
             # 같은 학급·교사의 두 수업을 서로 바꾸는 T2 요청은 별도 승인만 필요하다.
-            left, lv, right, rv = row("""SELECT a.id,a.version,b.id,b.version
+            # 같은 주라도 편성 조건이나 학사 변경에 따라 교환할 수 없는 교시가 있다.
+            pair = row("""SELECT a.id,a.version,b.id,b.version
                 FROM workhub.timetable_lessons a JOIN workhub.timetable_lessons b
                 ON a.school_id=b.school_id AND a.publication_id=b.publication_id
                 AND a.groups=b.groups AND a.teacher_ids=b.teacher_ids AND a.starts_at<b.starts_at
                 AND date_trunc('week',a.occurrence_date::timestamp)=date_trunc('week',b.occurrence_date::timestamp)
                 WHERE a.school_id=%s AND a.teacher_ids=ARRAY[%s] AND a.starts_at>now()
                   AND a.state='scheduled' AND b.state='scheduled' AND NOT a.pinned AND NOT b.pinned
-                ORDER BY a.starts_at,b.starts_at LIMIT 1""", (school, mid))
+                  AND a.changed_by <> 'school_day' AND b.changed_by <> 'school_day'
+                  AND workhub_private.t2_targets(a,'Asia/Seoul')
+                      @> jsonb_build_array(workhub_private.t2_time(b.starts_at,b.ends_at))
+                  AND workhub_private.t2_targets(b,'Asia/Seoul')
+                      @> jsonb_build_array(workhub_private.t2_time(a.starts_at,a.ends_at))
+                ORDER BY a.starts_at,b.starts_at,a.id,b.id LIMIT 1""", (school, mid))
+            if pair is None:
+                raise AssertionError('TM1 합성 시간표에 양쪽 모두 교환할 수 있는 수업 쌍이 없습니다.')
+            left, lv, right, rv = pair
             swap = dict(kind='swap', lessonId=left, expectedVersion=lv, otherLessonId=right,
                         otherExpectedVersion=rv, reason='전담 교사의 합성 교환')
             view = data(call(mid, 'timetable_operations_exchange_preview', swap))

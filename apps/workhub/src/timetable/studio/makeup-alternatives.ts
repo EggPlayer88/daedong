@@ -1,0 +1,128 @@
+import type { MakeupPick } from './makeup-plan'
+import { keyOf } from './register'
+
+type Goal = '학급 분산' | '교사 분산' | '다른 교시'
+type Input = {
+  needs: {count:number; choices:MakeupPick[]}[]
+  surplus: (p:MakeupPick) => number
+  fits: (p:MakeupPick, peers:MakeupPick[]) => boolean
+  teacher?: (p:MakeupPick) => number | undefined
+  fixed: MakeupPick[]
+}
+export type Proposal<T> = {
+  title: '부족 우선' | Goal
+  classes: number
+  classPeak: number
+  teacherPeak?: number
+  result: T
+}
+const target = (p:MakeupPick) => keyOf(p.className,p.to)
+const donor = (p:MakeupPick) => keyOf(p.className,p.from)
+const classDay = (p:MakeupPick) => p.date + '/' + p.className
+const increment = (m:Map<string,number>, key:string, amount:number) => m.set(key,(m.get(key) ?? 0) + amount)
+
+// 이미 담아 둔 보강도 당일 부담에는 포함한다. 담당 교사가 확인되지 않으면 분산 수치를 추정하지 않는다.
+function loads(rows:MakeupPick[], teacher:Input['teacher']) {
+  const group = new Map<string,number>(), daily = new Map<string,number>(), staff = new Map<string,number>()
+  const teacherDay = (p:MakeupPick) => {
+    const id = teacher?.(p)
+    return id === undefined ? undefined : p.date + '/' + id
+  }
+  let known = !!teacher
+  function change(p:MakeupPick, amount:number) {
+    increment(group,p.className,amount)
+    increment(daily,classDay(p),amount)
+    const id = teacherDay(p)
+    if (id === undefined) known = false
+    else increment(staff,id,amount)
+  }
+  for (const p of rows) change(p,1)
+  return {group,daily,staff,teacherDay,change,known}
+}
+
+// 추가 시수를 줄이지 않고 한 자리씩 교체한다. 교사 분산과 대체 교시는 기존 수혜 학급·과목도 보존한다.
+function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher}:Input) {
+  const next = [...base]
+  const load = loads([...fixed,...base],teacher)
+  if (goal === '교사 분산' && !load.known) return next
+  const used = new Map<string,number>(), open = new Map<string,number>()
+  const choices = new Map<string,MakeupPick[]>()
+  for (const n of needs) if (n.choices.length) {
+    const k = target(n.choices[0])
+    open.set(k,n.count)
+    choices.set(k,n.choices)
+  }
+  const all = [...choices.values()].flat()
+  const days = new Map<string,Set<MakeupPick>>()
+  function reserve(p:MakeupPick) {
+    if (!days.has(p.date)) days.set(p.date,new Set())
+    days.get(p.date)!.add(p)
+  }
+  for (const p of fixed) reserve(p)
+  for (const p of base) {
+    reserve(p)
+    increment(used,donor(p),1)
+    increment(open,target(p),-1)
+  }
+  const cost = (p:MakeupPick) => {
+    if (goal === '교사 분산') {
+      const name = load.teacherDay(p)
+      return name === undefined ? Infinity : load.staff.get(name) ?? 0
+    }
+    // 한 학급에 몰리기 전 다른 반을 먼저 살피고, 동률이면 같은 반의 다른 날짜를 우선한다.
+    return (load.group.get(p.className) ?? 0) * (base.length + fixed.length + 1) + (load.daily.get(classDay(p)) ?? 0)
+  }
+  // 대규모 학기 자료에서도 대안 탐색량을 제한한다. 기본안의 시수는 항상 유지한다.
+  let comparisons = 120000, checks = 2000
+  for (let i=0;i<base.length && comparisons>0 && checks>0;i++) {
+    const old = base[i]
+    load.change(old,-1)
+    days.get(old.date)!.delete(old)
+    increment(used,donor(old),-1)
+    increment(open,target(old),1)
+    let best = old, score = cost(old)
+    const pool = goal === '학급 분산' ? all : choices.get(target(old))!
+    for (const p of pool) {
+      if (score === 0 && goal !== '다른 교시' || --comparisons < 0) break
+      if (p===old || !open.get(target(p)) || (used.get(donor(p)) ?? 0) >= surplus(p)) continue
+      const value = cost(p)
+      if (goal !== '다른 교시' && value >= score) continue
+      const peers = [...(days.get(p.date) ?? [])]
+      if (peers.some(q=>q.className === p.className && (q.period===p.period || q.to===p.to))) continue
+      if (--checks < 0) break
+      if (!fits(p,peers)) continue
+      best=p
+      score=value
+      if (goal === '다른 교시') break
+    }
+    next[i] = best
+    if (goal === '다른 교시' && best!==old) break
+    reserve(best)
+    load.change(best,1)
+    increment(used,donor(best),1)
+    increment(open,target(best),-1)
+  }
+  return next
+}
+
+export function proposals<T>(base:MakeupPick[], input:Input, verify:(rows:MakeupPick[])=>T | undefined,
+  compare:boolean): Proposal<T>[] {
+  const results:Proposal<T>[] = []
+  const seen:Set<MakeupPick>[] = []
+  function add(title:Proposal<T>['title'], rows:MakeupPick[]) {
+    // 같은 후보 객체의 순서만 바뀐 안은 한 번만 표시한다.
+    if (seen.some(set=>rows.every(p=>set.has(p)))) return
+    const result = verify(rows)
+    if (!result) return
+    const {group,daily,staff,known} = loads([...input.fixed,...rows], compare ? input.teacher : undefined)
+    results.push({title, result, classes:group.size, classPeak:Math.max(0,...daily.values()),
+      teacherPeak:known?Math.max(0,...staff.values()):undefined})
+    seen.push(new Set(rows))
+  }
+  add('부족 우선',base)
+  if (compare && base.length && results.length) {
+    for (const goal of ['교사 분산','학급 분산'] as const) add(goal,adjust(goal,base,input))
+    if (results.length===1) add('다른 교시',adjust('다른 교시',base,input))
+  }
+  return results
+}

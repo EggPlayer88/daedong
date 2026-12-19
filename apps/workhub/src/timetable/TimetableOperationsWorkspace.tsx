@@ -47,7 +47,7 @@ import styles from './operations.css?inline'
 import themeStyles from './timetable-theme.css?inline'
 
 type Tab = 'shared' | 'publish' | 'exchange'
-interface Props { coreOnly?: boolean; canManageRoster?: boolean; presentation?: 'page' | 'assistant'; initialOperationTab?: 'shared' | 'publish' | 'exchange'; initialOperationMode?: 'exchange' | 'interventions'; embeddedHeader?: boolean; connection: SupabaseConnection; member: Membership; date: string; revision?: number; onNavigationLockChange?: (locked: boolean) => void; onWorkflowResult?: WorkflowResultListener; initialLessonId?: string; initialDate?: string; initialRequestId?: string; initialNotificationId?: string; initialIntent?: { kind: 'makeup'; lessonId: string; token: string }; onInitialIntentConsumed?: (token: string) => void; initialDraftId?: string; initialDraftVersion?: number; onInitialDraftConsumed?: () => void; onOpenLesson?: (lessonId: string, date: string) => void }
+interface Props { initialExchangeDraft?: ExchangeInput; coreOnly?: boolean; canManageRoster?: boolean; presentation?: 'page' | 'assistant'; initialOperationTab?: 'shared' | 'publish' | 'exchange'; initialOperationMode?: 'exchange' | 'interventions'; embeddedHeader?: boolean; connection: SupabaseConnection; member: Membership; date: string; revision?: number; onNavigationLockChange?: (locked: boolean) => void; onWorkflowResult?: WorkflowResultListener; initialLessonId?: string; initialDate?: string; initialRequestId?: string; initialNotificationId?: string; initialIntent?: { kind: 'makeup'; lessonId: string; token: string }; onInitialIntentConsumed?: (token: string) => void; initialDraftId?: string; initialDraftVersion?: number; onInitialDraftConsumed?: () => void; onOpenLesson?: (lessonId: string, date: string) => void }
 interface PanelProps extends Omit<Props, 'connection'> { rosterOperatingServer?: RosterOperatingServer; renderBasicDay?: (date: string, locked: boolean) => ReactNode; server: TimetableOperationsServer; extensions?: OperationsExtensions; publicationExecution?: PublicationExecutionServer; schoolDayExecution?: SchoolDayExecutionServer; executionRecords?: TimetableExecutionRecordsServer; interventions?: TimetableInterventionsServer; assistantServer?: AssistantServer;annualServer?:AnnualOperations }
 const operatingAssistantHttp: AssistantHttpPort = { async send(payload, expectedUserId, writing) { const { legacyAssistantHttp } = await import('../assistant/legacy-http'); return legacyAssistantHttp.send(payload, expectedUserId, writing) } }
 type OperationsCommand = OperationCommand | PublicationCommitCommand | SchoolDayCommitCommand
@@ -69,7 +69,7 @@ export function TimetableOperationsWorkspace(props: Props & { aiEnabled?: boolea
   const assistantServer = useMemo(() => createAssistantServer(props.connection, operatingAssistantHttp, {policyReads:true}), [props.connection])
   return <TimetableOperationsPanel key={recoveryScope(props.member)} {...props} rosterOperatingServer={rosterOperatingServer} renderBasicDay={(date, locked) => <BasicTimetableDay key={date} connection={props.connection} member={props.member} date={date} revision={props.revision} locked={locked} onOpenWeekly={props.onOpenBasicTimetable} />} annualServer={annualServer} server={server} executionRecords={executionRecords} extensions={extensions} publicationExecution={publicationExecution} schoolDayExecution={schoolDayExecution} interventions={interventions} assistantServer={props.aiEnabled === false ? undefined : assistantServer} />
 }
-export function TimetableOperationsPanel({ coreOnly = false, presentation = 'page', initialOperationTab, initialOperationMode, embeddedHeader = false, server, rosterOperatingServer, canManageRoster = false, member, date, revision = 0, onNavigationLockChange, onWorkflowResult, extensions, publicationExecution, schoolDayExecution, executionRecords, interventions, assistantServer, annualServer, initialLessonId, initialDate, initialRequestId, initialNotificationId, initialIntent, onInitialIntentConsumed, initialDraftId, initialDraftVersion, onInitialDraftConsumed, onOpenLesson, renderBasicDay }: PanelProps) {
+export function TimetableOperationsPanel({ initialExchangeDraft, coreOnly = false, presentation = 'page', initialOperationTab, initialOperationMode, embeddedHeader = false, server, rosterOperatingServer, canManageRoster = false, member, date, revision = 0, onNavigationLockChange, onWorkflowResult, extensions, publicationExecution, schoolDayExecution, executionRecords, interventions, assistantServer, annualServer, initialLessonId, initialDate, initialRequestId, initialNotificationId, initialIntent, onInitialIntentConsumed, initialDraftId, initialDraftVersion, onInitialDraftConsumed, onOpenLesson, renderBasicDay }: PanelProps) {
   const id = useId(), pendingStore = usePendingRequest(member, 'timetableOperations')
   const route = useEditDraft<Tab>(member, 'timetable-operations-tab'), publishMemory = useEditDraft<unknown>(member, 'timetable-publish'), exchangeMemory = useEditDraft<unknown>(member, 'timetable-exchanges')
   const schoolDayMemory = useEditDraft<unknown>(member, 'timetable-school-day')
@@ -85,7 +85,9 @@ export function TimetableOperationsPanel({ coreOnly = false, presentation = 'pag
   const [recordOpen, setRecordOpen] = useState<{ lessonId: string; token: number }>()
   const [requestMode, setRequestMode] = useState<'exchange' | 'interventions'>(() => interventionPending.request || interventionAssistantPending.request ? 'interventions' : pendingStore.request || exchangeMemory.dirty ? 'exchange' : interventionMemory.dirty || initialIntent ? 'interventions' : initialOperationMode ?? 'exchange')
   const [interventionLink, setInterventionLink] = useState<{ requestId?: string; schoolDayChangeId?: string }>()
-  const [proposalSelection, setProposalSelection] = useState<{ input: ExchangeInput; token: number }>()
+  const [proposalSelection, setProposalSelection] = useState<{ input: ExchangeInput; token: number } | undefined>(
+    () => initialExchangeDraft ? { input: initialExchangeDraft, token: -1 } : undefined,
+  )
   const [assistantOpenToken, setAssistantOpenToken] = useState(0)
   const resolvedNotification = useRef(''), [sourceError, setSourceError] = useState('')
   const pending = pendingStore.request as (TimetableRecovery & { command: OperationsCommand }) | undefined
@@ -103,7 +105,7 @@ export function TimetableOperationsPanel({ coreOnly = false, presentation = 'pag
     if (interventionPending.request || interventionAssistantPending.request) return 'exchange'
     if (initialRecordsRecovery.request) return 'shared'
     if (pending) return restorePublication ? 'publish' : 'exchange'
-    if (initialRequestId || initialNotificationId || initialIntent || interventionMemory.dirty) return 'exchange'
+    if (initialRequestId || initialNotificationId || initialIntent || initialExchangeDraft || interventionMemory.dirty) return 'exchange'
     if (initialLessonId) return 'shared'
     const last = route.initial === 'publish' && !showPublication ? undefined : route.initial
     if (publishMemory.initial || exchangeMemory.initial || schoolDayMemory.initial) return last ?? (exchangeMemory.initial ? 'exchange' : 'publish')

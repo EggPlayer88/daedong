@@ -312,6 +312,73 @@ class DeskTest(unittest.TestCase):
         self.assertEqual([subject(working, period=p) for p in (1, 2)], ["과학", "수학"])
         self.assertEqual(self.teacher(), before)
 
+    def test_batch_uses_previous_step_and_saves_one_private_revision(self):
+        self.publish(MON, WED)
+        visible, before = self.teacher(), self.desk()
+        body = {"token": before["token"], "steps": [
+            [[MON, GROUP, 1, "과학"], [MON, GROUP, 2, "수학"]],
+            [[MON, GROUP, 2, "사회"], [TUE, GROUP, 1, "수학"]],
+            [[TUE, GROUP, 3, "[보강]영어"]], [[TUE, GROUP, 2, ""]]]}
+        receipt = self.desk("apply_batch", body)
+        self.assertEqual(receipt, {"contract": "desk.receipt.v1", "action": "apply_batch",
+                                   "year": CONFIG["year"], "schoolId": "s", "memberId": "m",
+                                   "version": before["version"] + 1, "count": 5})
+        self.assertEqual(self.desk()["publicationChanges"], [
+            [MON, GROUP, 1, "수학", "과학"], [MON, GROUP, 2, "과학", "사회"],
+            [TUE, GROUP, 1, "사회", "수학"], [TUE, GROUP, 2, "과학", ""],
+            [TUE, GROUP, 3, "", "[보강]영어"]])
+        self.assertIn([TUE, 2, GROUP, 3, "[보강]영어", "영어", "수업·활동"], self.send(READ)["rows"])
+        self.assertEqual(self.teacher(), visible)
+        with self.assertRaises(service.CheckError) as conflict:
+            self.desk("apply_batch", body)
+        self.assertEqual(conflict.exception.code, "CONFLICT")
+        self.assertEqual(len(self.client.objects), 2)
+
+    def test_batch_restored_cell_keeps_excel_decision_without_manual_override(self):
+        self.excel("국어", "과학")
+        self.apply(decisions=[[MON, GROUP, 1, "keep"]])
+        receipt = self.desk("apply_batch", {"token": self.desk()["token"], "steps": [
+            [[MON, GROUP, 1, "수학"]], [[MON, GROUP, 1, "국어"]], [[MON, GROUP, 2, "영어"]]]})
+        self.assertEqual(receipt["count"], 1)
+        self.assertNotIn([MON, GROUP, 1], [r[:3] for r in self.desk()["changes"]])
+        self.assertIn([MON, GROUP, 1, "국어", "영어", "excel", True], self.desk("refresh")["changes"])
+
+    def test_batch_rejects_invalid_late_steps_without_partial_writes(self):
+        self.base.append(["2026-12-19", 2, GROUP, 1, "토요휴업일", "", "휴업·방학"])
+        token = self.desk()["token"]
+        first = [[MON, GROUP, 1, "영어"]]
+        for invalid in (None, [], [first, []], [first, "x"], [first, [["x"]]], [first, first],
+                        [first, [[MON, OTHER, 2, "영어"]]], [first, [[WED, GROUP, 1, "영어"]]],
+                        [first, [[MON, GROUP, 1, "과학"], [MON, GROUP, 2, "수학"]]],
+                        [first, [["2026-12-19", GROUP, 2, "사회"]]],
+                        [first, [["2026-12-20", GROUP, 2, "사회"]]],
+                        [first, [[TUE, GROUP, 2, "api"]]], [first, [[MON, GROUP, 1, "수학"]]]):
+            with self.subTest(steps=invalid), self.assertRaises(service.NeisError):
+                self.desk("apply_batch", {"token": token, "steps": invalid})
+        with self.assertRaises(service.NeisError):
+            self.desk("apply_batch", {"token": token, "steps": [first], "publish": True})
+        self.assertEqual(self.client.objects, {})
+        self.assertEqual(self.send(READ)["rows"], self.base)
+
+    def test_batch_bound_member_management_and_limit(self):
+        steps = [[[MON, GROUP, 1, "영어"]], [[MON, GROUP, 1, "사회"]]] * 12
+        body = {"token": self.desk()["token"], "steps": steps}
+        with self.assertRaises(service.NeisError):
+            self.desk("apply_batch", dict(body, steps=steps + steps[:1]))
+        with self.assertRaises(service.CheckError) as conflict:
+            self.desk("apply_batch", body, member="other")
+        self.assertEqual(conflict.exception.code, "CONFLICT")
+        with patch.object(service, "_manager", side_effect=[True, False]), self.assertRaises(service.CheckError):
+            self.desk("apply_batch", body)
+        self.client.admin = False
+        with self.assertRaises(service.CheckError):
+            self.desk("apply_batch", body)
+        self.assertEqual(self.client.objects, {})
+        self.client.delegated = True
+        self.assertEqual(self.desk("apply_batch", body)["count"], 1)
+        self.assertEqual(subject(self.send(READ)["rows"]), "사회")
+        self.assertEqual(len(self.client.objects), 1)
+
     def test_exam_preserved_even_when_provider_reclassifies_it(self):
         self.api = items(WED, "도덕")
         self.assertEqual(self.desk("refresh")["refreshStatus"], "kept")

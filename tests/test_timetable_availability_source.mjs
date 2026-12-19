@@ -80,6 +80,25 @@ await check('날짜를 정렬·중복 제거하고 학교 시각으로 구분하
   assert.equal('requests' in days.get(date),false)
 })
 
+await check('교환 판정은 동의·승인이 남은 수업 번호만 보관하고 요청 사유는 제외한다',async()=>{
+  for (const state of ['awaiting_consent', 'awaiting_approval', 'withdrawn']) {
+    const source = fixture((key,{data})=>{
+      if(key!=='timetable_operations_get')return
+      const time={startsAt:'2026-12-15T00:30:00.000Z', endsAt:'2026-12-15T01:15:00.000Z'}
+      const before={...lesson,allowedTargets:[time]}
+      const requester=lesson.teachers[0]
+      const accepted=state==='awaiting_approval'
+      data.requests=[{id:'test',version:1,proposalHash:'a'.repeat(64),state,kind:'move',
+        requester,requesterIsViewer:false,createdAt:asOf,expiresAt:'2025-01-02T00:00:00.000Z',reason:'민감한 사유',
+        changes:[{before,after:{...before,version:2,time}}],
+        participants:[{...requester,response:accepted?'accepted':'pending',respondedAt:accepted?asOf:null}],actions:[]}]
+    })
+    const day=(await source.load()).get(date)
+    assert.deepEqual([...day.pendingLessonIds],state==='withdrawn'?[]:['l'])
+    assert.doesNotMatch(JSON.stringify(day),/민감한 사유/)
+  }
+})
+
 await check('공개 이력과 운영 수업이 모두 없는 날만 기본표 참고용으로 구분한다',async()=>{
   for (const state of ['미공개','이력만 있음','부분 수업','조회 실패']) {
     const source=fixture((key,r)=>{

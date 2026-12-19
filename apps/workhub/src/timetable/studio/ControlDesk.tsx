@@ -12,14 +12,17 @@ import {
   contains, editPlan, keyAt, maxChoices, publicationDelta, publishSpans, readDesk, selectedChanges, syncSpan, termFor,
   validDate, validSpan, verifyDeskReceipt, type Choice, type Correction, type Desk, type DeskIntent, type Span,
 } from './desk'
+import { editImpact } from './edit-impact'
+import { WeeklyEditor } from './WeeklyEditor'
+import type { WeekState } from './weekly-edits'
 import styles from './desk.css?inline'
 
 type Props = EditContext & {
   register:Register; date:string; school:string; server:NeisServer
   initial:DeskIntent; onBack:()=>void; onRefresh:()=>void; onLock:(v:boolean)=>void
 }
-type Review = {action:'apply'; plan:Correction}|{action:'publish'; span:Span}
-const tabs=[['sync','나이스 대조'],['edit','학급표 편집'],['publish','교사 공개']] as const
+type Review = {action:'apply'; plan:Correction}|{action:'apply_batch'; plan:Correction; steps:import('./desk').Edit[][]}|{action:'publish'; span:Span}
+const tabs=[['sync','나이스 대조'],['week','주간 편집기'],['edit','학급표 편집'],['publish','교사 공개']] as const
 const num=(n:number)=>n.toLocaleString('ko-KR')
 const sorted=(a:string,b:string)=>a.localeCompare(b,'ko',{numeric:true})
 const when=(d:string)=>d.slice(5).replace('-','/')+' '+'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
@@ -66,6 +69,9 @@ export function ControlDesk(props:Props) {
   const obsolete=!!desk&&stale&&(tab!=='sync'||desk.version<(internal?.version??0))
   const groups=useMemo(()=>[...new Set(rows.map(r=>r[2]))].sort(sorted),[rows])
   const [group,pick]=useState(initial.group??'')
+  const [week,setWeek]=useState<WeekState>(()=>({
+    group:initial.group&&groups.includes(initial.group)?initial.group:groups[0],day:base,history:[],cursor:0,
+  }))
   const periods=useMemo(()=>rows.reduce((p,r)=>Math.max(p,r[3]),1),[rows])
 
   useEffect(()=>{
@@ -93,6 +99,7 @@ export function ControlDesk(props:Props) {
 
   function reset(){
     show(undefined);check(false);select(new Map());mark(false);warn('')
+    setWeek(w=>({...w,history:[],cursor:0}))
     fill({tab:'edit',action:'change',date:base,otherDate:base})
   }
   function reject(e:unknown,writing:boolean){
@@ -166,13 +173,16 @@ export function ControlDesk(props:Props) {
   function preview(next:Review){
     if(!allowed||loading.current||!desk||halt||done||obsolete)return
     if(next.action==='publish'&&!validSpan(next.span,term))return
-    if(next.action==='apply'&&!next.plan.rows.length)return
+    if(next.action!=='publish'&&!next.plan.rows.length)return
     check(false);warn('');show(next)
   }
+  const invalidBatch=review?.action==='apply_batch'&&(props.hoursStatus==='pending'||
+    !!(props.report&&editImpact(props.report,rows,review.plan).error))
   async function approve(){
-    if(!allowed||loading.current||!desk||!review||!checked||done||halt||obsolete)return
+    if(!allowed||loading.current||!desk||!review||!checked||done||halt||obsolete||invalidBatch)return
     const action=review.action
     const body=review.action==='publish'?{token:desk.token,from:review.span.from,to:review.span.to}:
+      review.action==='apply_batch'?{token:desk.token,steps:review.steps}:
       {token:desk.token,edits:review.plan.edits,decisions:review.plan.decisions}
     const id=++generation.current
     loading.current=true
@@ -181,9 +191,9 @@ export function ControlDesk(props:Props) {
       const raw=await server.desk(member,year,action,body)
       if(id!==generation.current)return
       const count=verifyDeskReceipt(raw,member,year,desk.version,action)
-      if(count!==(review.action==='apply'?review.plan.rows.length:rows.filter(r=>publishable(r,review.span)).length))
+      if(count!==(review.action!=='publish'?review.plan.rows.length:rows.filter(r=>publishable(r,review.span)).length))
         throw new NeisError('RESULT_UNKNOWN')
-      if (review.action==='apply') setReviewDates([...new Set(review.plan.edits.map(r=>r[0]).filter(d=>d>=date))])
+      if (review.action!=='publish') setReviewDates([...new Set(review.plan.edits.map(r=>r[0]).filter(d=>d>=date))])
       finish(review.action==='publish'?dateLabel(review.span)+' 학급표를 교사에게 공개했습니다.':
         num(review.plan.rows.length)+'칸을 확정했습니다. 교사 공개 시간표는 그대로입니다.')
       reset()
@@ -201,7 +211,7 @@ export function ControlDesk(props:Props) {
   const plan=useMemo(()=>tab==='edit'&&desk ? editPlan(rows,desk.subjects,edit,termFor(year),periods) : '',
     [tab,desk,rows,edit,year,periods])
   const impact=useEditImpact(rows, !allowed||stale||done||halt ? undefined :
-    review?.action==='apply'?review.plan:typeof plan==='string'?undefined:plan, props)
+    review&&review.action!=='publish'?review.plan:typeof plan==='string'?undefined:plan, props,review?.action==='apply_batch')
   const reload=<div className="hr-line"><p>시간표가 갱신되었습니다. 새 시간표에서 다시 확인해 주세요.</p>
     <button type="button" className="hr-primary" onClick={onRefresh}>새 시간표 확인</button></div>
   return <section className="hr-card hr-desk" aria-label="학급표 관리">
@@ -223,7 +233,7 @@ export function ControlDesk(props:Props) {
     :!internal?.canConfirm?<p role="alert">학급표 관리 권한이 없습니다.</p>
     :!desk?(!busy&&<button type="button" onClick={()=>void inspect(false)} disabled={!allowed}>다시 확인</button>)
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
-      {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked}
+      {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked&&!invalidBatch}
         context={props} impact={stale?<small>갱신한 시수는 확정 후 다시 확인해 주세요.</small>:impact}
         check={check} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
       :<>
@@ -238,6 +248,10 @@ export function ControlDesk(props:Props) {
           year={year} annual={annual} refreshYear={retry=>void refreshYear(retry)}
           term={term} span={sync} setSpan={changeSync} refresh={()=>void inspect(true)}
           preview={()=>preview({action:'apply',plan:selectedChanges(desk.changes,choices)})}/>
+        :tab==='week'?<WeeklyEditor state={week} groups={groups} today={date} desk={desk} periods={periods} term={term}
+          register={register} context={props}
+          onChange={next=>{setWeek(next);mark(next.cursor>0);warn('')}}
+          preview={(plan,steps)=>preview({action:'apply_batch',plan,steps})}/>
         :tab==='edit'?<EditPanel intent={edit} groups={groups} periods={periods} register={register} desk={desk} term={term} plan={plan} impact={impact}
           fill={update=>{mark(true);fill({...edit,...update})}} preview={plan=>preview({action:'apply',plan})}/>
         :<PublishPanel desk={desk} register={register} date={date} span={publish} term={term} setSpan={changePublish} context={props}
@@ -553,6 +567,7 @@ function FinalReview({review,register,desk,school,checked,check,onBack,approve,i
       </div>
       {impact}
       {!!review.plan.edits.length&&<small>실제 교사·교실 배정은 그대로 유지됩니다.</small>}
+      {review.action==='apply_batch'&&<strong>교사·교실 배정은 교환·보강 요청에서 다시 확인합니다.</strong>}
     </>}
     <div className="hr-line hd-confirm">
       <label><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>

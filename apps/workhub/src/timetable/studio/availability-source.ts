@@ -22,6 +22,7 @@ export type AvailabilityDay = {
   draftConditions?: Pick<TimetableBasis, 'fixed' | 'unavailable'>
   lessons: OperationLesson[]
   references?: OperationReferenceView['lessons']
+  pendingLessonIds?: ReadonlySet<string>
   asOf?: string
   complete: boolean
   weeklyOnly?: boolean
@@ -71,10 +72,15 @@ function linkedMembers(roster: Published, snapshot: Snapshot) {
 // 교환 요청 사유와 편성 초안은 화면 상태에 넘기지 않는다.
 function attachOperations(days: Map<string, AvailabilityDay>, dates: string[], view: OperationsView, refs: OperationReferenceView) {
   const references = new Map(refs.lessons.map(ref => [ref.lessonId, ref]))
+  // 동의·승인 중인 교환에 포함된 수업만 표시한다. 요청자·사유는 보관하지 않는다.
+  const pending = new Set(view.requests
+    .filter(r => r.state === 'awaiting_consent' || r.state === 'awaiting_approval')
+    .flatMap(r => r.changes.map(c => c.after.id)))
   const batch = new Set(dates)
   for (const date of dates) {
     const day = days.get(date)!
     day.asOf = view.asOf
+    day.pendingLessonIds = pending
     day.references = []
     day.complete = day.roster.timeZone === view.timeZone && view.publications.some(p => covers(date, p))
     // 공개 기간에 포함된 빈 날은 휴업일일 수 있다. 정상 조회된 미공개 날짜만 기본표 참고에 사용한다.

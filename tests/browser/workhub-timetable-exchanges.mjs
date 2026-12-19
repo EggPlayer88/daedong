@@ -17,7 +17,47 @@ async function preview(){await page.getByRole('button',{name:'변경 전후 미�
 async function submit(){await page.getByLabel('변경되는 수업·시간·관련 교사를 확인했으며 나는 이 변경안에 동의합니다',{exact:true}).check();await page.getByRole('button',{name:'내 동의와 변경 요청 보내기',exact:true}).click();await page.waitForFunction(()=>window.pending.count()===0&&window.actualWrites>0);await page.getByRole('button',{name:'요청 상태 새로 확인',exact:true}).waitFor()}
 async function request(kind){await page.evaluate(kind=>window.addRequest(kind),kind);await page.getByRole('heading',{name:kind==='own'?'내 교사 · 수업 교환':'상대 교사 · 수업 교환',exact:true}).waitFor()}
 async function action(label){await page.getByRole('button',{name:label,exact:true}).click();const panel=page.getByRole('region',{name:'변경 요청 응답 확인',exact:true});await panel.getByLabel('현재 수업과 변경 내용을 확인했습니다',{exact:true}).check();await panel.getByRole('button',{name: /^(승인하고 시간표에 반영|확인한 변경에 동의|확인한 요청 철회|확인한 요청 반려)$/}).click();await page.waitForFunction(()=>window.pending.count()===0&&window.actualWrites>0)}
+// 관리실 편집기에서 넘어온 두 수업을 최신 운영표와 대조한다. 작성 화면은 자동으로 열려야 한다.
+const editorDraft={kind:'swap',lessonId:'one',expectedVersion:3,otherLessonId:'two',otherExpectedVersion:5,reason:'학급표에서 검토한 국어·과학 교환'}
+async function openEditorDraft(staleId){
+  await page.goto('http://127.0.0.1:5187/exchanges')
+  await page.evaluate(()=>{window.deferTimetableFixture=true})
+  await page.addScriptTag({content:bundle.outputFiles[0].text})
+  await page.evaluate(({draft,staleId})=>{
+    window.initialDate=window.future
+    window.initialExchangeDraft=draft
+    const [one,two]=window.view.lessons
+    one.version=3;two.version=5
+    if(staleId)window.view.lessons.find(l=>l.id===staleId).version++
+    window.mount()
+  },{draft:editorDraft,staleId})
+  await page.getByLabel('변경할 내 수업',{exact:true}).waitFor()
+}
+const exchangeCalls=()=>page.evaluate(()=>window.calls.filter(c=>c.name.endsWith('_exchange_preview')||c.name.endsWith('_execute')))
 try{
+await openEditorDraft()
+await page.waitForFunction(()=>document.querySelector('[aria-label="교환할 상대 수업"]')?.value==='two')
+assert.equal(await page.getByLabel('요청할 변경 종류',{exact:true}).inputValue(),'swap')
+assert.equal(await page.getByLabel('변경할 내 수업',{exact:true}).inputValue(),'one')
+assert.equal(await page.getByLabel('변경 요청 사유',{exact:true}).inputValue(),editorDraft.reason)
+assert.deepEqual(await exchangeCalls(),[])
+await preview()
+assert.deepEqual((await exchangeCalls()).map(c=>c.args.p_input),[editorDraft])
+assert.equal(await page.getByRole('button',{name:'내 동의와 변경 요청 보내기',exact:true}).isDisabled(),true)
+assert.equal(await page.evaluate(()=>window.actualWrites),0)
+passed.push('학급표 편집기에서 온 두 교시와 사유는 직접 미리보기를 누르기 전까지 입력만 채운다')
+console.log('  ✓ '+passed.at(-1))
+for(const staleId of ['one','two']){
+  await openEditorDraft(staleId)
+  await page.getByRole('alert').filter({hasText:'수업 판이나 허용 시간'}).waitFor()
+  assert.equal(await page.getByLabel('변경할 내 수업',{exact:true}).inputValue(),'')
+  assert.equal(await page.getByLabel('교환할 상대 수업',{exact:true}).inputValue(),'')
+  assert.equal(await page.getByLabel('변경 요청 사유',{exact:true}).inputValue(),'')
+  assert.equal(await page.getByRole('button',{name:'변경 전후 미리보기',exact:true}).isDisabled(),true)
+  assert.deepEqual(await exchangeCalls(),[])
+}
+passed.push('편집기에서 고른 두 교시 중 한쪽이라도 판이 달라지면 교환 초안을 채우지 않는다')
+console.log('  ✓ '+passed.at(-1))
 await check('정상 전송 대기와 응답 유실 안내를 구별하고 같은 번호로만 결과를 복구한다',async()=>{
  await compose('move');await preview();await page.evaluate(()=>{window.holdNextExecute=true;window.failOnce=true});
  await page.getByLabel('변경되는 수업·시간·관련 교사를 확인했으며 나는 이 변경안에 동의합니다',{exact:true}).check();await page.getByRole('button',{name:'내 동의와 변경 요청 보내기',exact:true}).click();

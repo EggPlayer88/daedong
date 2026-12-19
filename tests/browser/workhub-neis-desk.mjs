@@ -12,6 +12,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   import { createRoot } from 'react-dom/client'
   import { createNeisServer } from './apps/workhub/src/neis/server'
   import { NeisError } from './apps/workhub/src/neis/contracts'
+  import { computeHours } from './apps/workhub/src/timetable/studio/analysis'
   import { ControlDesk } from './apps/workhub/src/timetable/studio/ControlDesk'
   import { HoursWorkspace } from './apps/workhub/src/timetable/studio/HoursWorkspace'
   import { TimetableWorkspace } from './apps/workhub/src/timetable/TimetableWorkspace'
@@ -27,6 +28,16 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       [date,2,'2-1',1,'사회','사회','수업·활동'],[tomorrow,2,'1-1',3,'과학','과학','수업·활동'],
       ['2026-08-13',2,'1-1',1,'국어','국어','수업·활동'],['2026-08-13',1,'1-1',2,'여름방학','','학기 경계'],
       ['2026-03-12',1,'3-1',7,'수학','수학','수업·활동']]}
+  const weekRows=register.rows.slice()
+  for(let n=0;n<5;n++){
+    const day='2026-12-'+(14+n),subjects=['수학','영어','사회','과학','국어']
+    for(let p=1;p<=7;p++){
+      if(weekRows.some(r=>r[0]===day&&r[2]==='1-1'&&r[3]===p)||p===7&&n%2===0)continue
+      const s=subjects[(p+n)%5]
+      weekRows.push([day,2,'1-1',p,s,s,'수업·활동'])
+    }
+  }
+  const weekReport=computeHours(weekRows,[{className:'1-1',subject:'국어',hours:9}],register.cutoff,date,2026)
   const connection={info:()=>({basisDate:date,schools:[{id:'s'}],memberships:[member]}),
     getIdentity:async()=>({userId:'u',approved:true})}
   const request=async payload=>{
@@ -69,7 +80,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     if(window.scenario==='conflict')throw new NeisError('CONFLICT')
     if(window.scenario==='denied')throw new NeisError('FORBIDDEN')
     const count=action==='publish'?register.rows.filter(r=>r[0]>=body.from&&r[0]<=body.to&&r[6]!=='학기 경계').length:
-      body.decisions.length+body.edits.length
+      action==='apply_batch'?new Set(body.steps.flat().map(r=>r.slice(0,3).join('/'))).size:body.decisions.length+body.edits.length
     return {data:{...scope,contract:'desk.receipt.v1',action,count,version:4}}
   }
   const server=createNeisServer(connection,request)
@@ -79,7 +90,8 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     window.calls=[];window.scenario=scenario;window.locked=false;window.closedDesk=''
     root.render(<StrictMode><main className="hr-studio"><style>{css}</style>
       <ControlDesk key={++nonce} initial={initial} member={member} date={date} school="시험중학교"
-        register={register} current={true} server={server} onBack={()=>window.closedDesk='back'}
+        register={initial.tab==='week'?{...register,rows:weekRows}:register} report={initial.tab==='week'?weekReport:undefined}
+        current={true} server={server} onBack={()=>window.closedDesk='back'}
         onRefresh={()=>window.closedDesk='reload'} onLock={value=>window.locked=value}
         onAccessLost={()=>window.closedDesk='lost'}/>
     </main></StrictMode>)
@@ -232,6 +244,49 @@ try{
   await final()
   await by('새 시간표 확인').waitFor()
   assert.deepEqual((await calls())[1].body.edits,[['2026-12-17','1-1',1,'과학'],['2026-12-18','1-1',3,'수학']])
+  const weekIntent={tab:'week',date:'2026-12-17',group:'1-1'}
+  await start(weekIntent)
+  const slot=(x,y)=>page.locator('.we [data-x="'+x+'"][data-y="'+y+'"]')
+  assert.equal(await slot(3,2).isDisabled(),true)
+  await slot(3,1).dragTo(slot(4,3))
+  await by('교환 · 편집안에 추가').click()
+  await page.waitForFunction(()=>window.locked)
+  assert.equal(await page.getByLabel('편집할 학급').isDisabled(),true)
+  assert.equal(await by('교사 공개').isDisabled(),true)
+  await page.getByText('시수 변동 없음',{exact:true}).waitFor()
+  await slot(3,1).press('Enter')
+  await page.getByLabel('새 과목').selectOption('국어')
+  await page.getByRole('table',{name:'학급별 시수 변화'}).waitFor()
+  await by('과목 변경 · 편집안에 추가').click()
+  await by('↶ 되돌리기').click()
+  assert.equal(await slot(3,1).locator('strong').innerText(),'과학')
+  await by('↷ 다시 실행').click()
+  assert.equal(await slot(3,1).locator('strong').innerText(),'국어')
+  await shot('weekly')
+  await page.setViewportSize({width:360,height:840})
+  await shot('weekly-mobile')
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await by('편집안 검토').click()
+  await by('다시 편집').click()
+  assert.equal(await slot(3,1).locator('strong').innerText(),'국어')
+  await by('편집안 검토').click()
+  await final()
+  await page.getByText(/2칸을 확정했습니다/).waitFor()
+  assert.deepEqual((await calls()).map(r=>r.action),['inspect','apply_batch'])
+  assert.deepEqual((await calls())[1].body,{token:'b'.repeat(64),steps:[
+    [['2026-12-17','1-1',1,'과학'],['2026-12-18','1-1',3,'수학']],[['2026-12-17','1-1',1,'국어']],
+  ]})
+  await start(weekIntent,'conflict')
+  await slot(3,1).click()
+  await slot(4,7).click()
+  await by('이동 · 편집안에 추가').click()
+  await by('편집안 검토').click()
+  await final()
+  await page.getByText(/검토 중 시간표가 바뀌었습니다/).waitFor()
+  assert.deepEqual((await calls())[1].body.steps,[[['2026-12-18','1-1',7,'수학']],[['2026-12-17','1-1',1,'']]])
+  assert.equal(await by('학급표 확정').count(),0)
+  await page.setViewportSize({width:1120,height:850})
+  console.log('  ✓ 주간 드래그·터치·키보드, 고사 보호, 누계·되돌리기, 최종 한 건, 동시 수정 차단')
   await start({...edit,action:'makeup',period:4})
   assert.equal(await by('변경안 검토').isDisabled(),true)
   await page.getByLabel('과목 선택').selectOption('국어')
