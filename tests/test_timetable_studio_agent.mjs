@@ -157,4 +157,29 @@ test('무료 대화 진입과 명시적 Sonnet 전환을 구분해 렌더링한�
   assert.doesNotMatch(render({...source,current:false}),/<textarea/)
   assert.doesNotMatch(render({...source,canConfirm:false}),/과목 바꾸기/)
 })
+test('연쇄 교환은 첫 수업과 희망 교시를 유지하며 지정을 바꿔도 맞교환으로 바뀌지 않는다',()=>{
+  const reply=ask('1-1 내일 1교시를 2교시로 연쇄 교환해줘')
+  assert.deepEqual(reply.plan,{kind:'swap',chain:true,request:{group:'1-1',date:d1,period:1,otherDate:d1,otherPeriod:2}})
+  assert.equal(refineDraft(source,reply.plan,'3교시로').plan.chain,true)
+  assert.equal(refineDraft(source,ask('1-1 내일 1교시 교환 후보').plan,'연쇄 교환으로 찾아줘').plan.chain,true)
+  assert.ok(ask('연쇄 교환해줘').pending)
+  for(const q of ['1-1 내일 1교시 2교시 3교시 연쇄 교환','1-1 내일 1교시를 1교시로 연쇄 교환',
+    '1-1 내일 1교시 연쇄 교환하지 마','1-1 내일 1교시 1-2 2교시 연쇄 교환'])assert.equal(ask(q).plan,undefined,q)
+})
+test('학년 말 조정안의 범위·제외 조건과 권한을 확인한다',()=>{
+  for(const q of ['학년 말 시수 자동 조정해줘','학년 말까지 부족한 시수 최대한 채워줘','전교 보강안 만들어줘']){
+    const reply=ask(q)
+    assert.equal(reply.plan?.annual,true,q)
+    assert.equal(reply.sonnet,undefined)
+    assert.equal(answerAgent({...source,canConfirm:false},q).plan,undefined)
+  }
+  const reply=ask('1-1 수학 학년 말 시수 조정해줘')
+  const change=refineDraft(source,reply.plan,'금요일과 1교시 제외')
+  assert.equal(change.plan.annual,true)
+  assert.deepEqual(change.plan.intent.options,{className:'1-1',subject:'수학',excludeWeekdays:[5],excludePeriods:[1]})
+  assert.equal(ask('학년 말 경제학 시수 자동 조정해줘').plan,undefined)
+  assert.equal(ask('학년 말 시수 조정하지 마').plan,undefined)
+  assert.equal(ask('학년 말 시수 알려줘').plan,undefined)
+  assert.deepEqual(source,untouched)
+})
 console.log('시간표 도우미 '+count+'건 전부 통과')
