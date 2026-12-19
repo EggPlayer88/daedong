@@ -6,6 +6,8 @@ import type { Snapshot } from '../../teacher-roster/contracts'
 import { createPublishedRosterServer, type Published } from '../../teacher-roster/published'
 import { createTeacherRosterServer } from '../../teacher-roster/server'
 import type { TimetableBasis, TimetableDraft } from '../contracts'
+import type { InterventionsView } from '../interventions-contracts'
+import { createTimetableInterventionsServer } from '../interventions-server'
 import { timetableDateOffset, timetableLocalDate, timetableWeekStart } from '../operations-calendar'
 import type { OperationLesson, OperationsView } from '../operations-contracts'
 import type { OperationReferenceView } from '../operations-next-contracts'
@@ -14,6 +16,7 @@ import { createTimetableOperationsExtensions } from '../operations-next-server'
 import { createTimetableOperationsServer } from '../operations-server'
 import { createTimetableServer } from '../server'
 import { loadPlans } from './comparison'
+import { pendingChanges } from './pending-changes'
 
 export type AvailabilityDay = {
   roster: Published
@@ -23,6 +26,8 @@ export type AvailabilityDay = {
   lessons: OperationLesson[]
   references?: OperationReferenceView['lessons']
   pendingLessonIds?: ReadonlySet<string>
+  pendingCourses?: ReturnType<typeof pendingChanges>['courses']
+  pendingReservations?: ReturnType<typeof pendingChanges>['reservations']
   asOf?: string
   complete: boolean
   weeklyOnly?: boolean
@@ -70,17 +75,15 @@ function linkedMembers(roster: Published, snapshot: Snapshot) {
 
 // T2 참조 조회는 원본과 같은 조회 시점·수업 판·학급·공간 목록을 검증한다.
 // 교환 요청 사유와 편성 초안은 화면 상태에 넘기지 않는다.
-function attachOperations(days: Map<string, AvailabilityDay>, dates: string[], view: OperationsView, refs: OperationReferenceView) {
+function attachOperations(days: Map<string, AvailabilityDay>, dates: string[], view: OperationsView, refs: OperationReferenceView,
+                          pending:ReturnType<typeof pendingChanges>) {
   const references = new Map(refs.lessons.map(ref => [ref.lessonId, ref]))
-  // 동의·승인 중인 교환에 포함된 수업만 표시한다. 요청자·사유는 보관하지 않는다.
-  const pending = new Set(view.requests
-    .filter(r => r.state === 'awaiting_consent' || r.state === 'awaiting_approval')
-    .flatMap(r => r.changes.map(c => c.after.id)))
   const batch = new Set(dates)
   for (const date of dates) {
     const day = days.get(date)!
     day.asOf = view.asOf
-    day.pendingLessonIds = pending
+    day.pendingLessonIds = pending.ids
+    day.pendingReservations = pending.reservations
     day.references = []
     day.complete = day.roster.timeZone === view.timeZone && view.publications.some(p => covers(date, p))
     // 공개 기간에 포함된 빈 날은 휴업일일 수 있다. 정상 조회된 미공개 날짜만 기본표 참고에 사용한다.
@@ -152,6 +155,8 @@ export async function loadAvailability(
     }
     const operations = createTimetableOperationsServer(connection)
     const extension = createTimetableOperationsExtensions(connection)
+    const interventions = createTimetableInterventionsServer(connection)
+    const courses:AvailabilityDay['pendingCourses']=[]
     // 운영 조회는 시작과 끝이 모두 범위 안인 수업만 준다. 자정을 걸친 수업도 감지하도록 양쪽 하루를 둔다.
     while (eligible.length) {
       const from = timetableDateOffset(eligible[0], -1)
@@ -160,10 +165,31 @@ export async function loadAvailability(
       const until = timetableDateOffset(batch[batch.length - 1], 2)
       const view = await operations.get(member.id, from, until)
       if (!current()) return
+      // T2와 T3를 같은 범위로 조회한 뒤 원래 조회 시점의 참조 판을 마지막으로 확인한다.
+      let extra:InterventionsView
+      try {
+        extra=await interventions.get(member.id, from, until)
+      } catch(error) {
+        if(!current())return
+        if(!(error instanceof ServiceError && error.code==='NOT_READY')) throw error
+        // 별도 승인자 부족 시 운영표가 전혀 없는 날의 기본표 참고만 유지한다.
+        const gate=await interventions.readiness(member.id)
+        if(!current())return
+        if(gate.available||gate.reason!=='approvers_missing')throw error
+        const refs=await extension.references(member.id, view)
+        if(!current())return
+        attachOperations(days,batch,view,refs,{ids:new Set(),reservations:[],courses:[]})
+        for(const date of batch)days.get(date)!.complete=false
+        continue
+      }
+      if(!current())return
       const refs = await extension.references(member.id, view)
       if (!current()) return
-      attachOperations(days, batch, view, refs)
+      const pending=pendingChanges(view,extra,refs)
+      courses.push(...pending.courses)
+      attachOperations(days, batch, view, refs, pending)
     }
+    for(const day of days.values())if(day.asOf)day.pendingCourses=courses
     return days
   } catch (error) {
     if (!current()) return
