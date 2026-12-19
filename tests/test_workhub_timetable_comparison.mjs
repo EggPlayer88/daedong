@@ -77,7 +77,7 @@ await check('구형 고사·행사·방학·휴업과 주제선택 원문은 과
 })
 await check('기본표 약칭은 허용된 집계 교과와만 대조하고 진로탐색·진로와 직업·진로활동을 구분한다',()=>{
   const read = path => JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'))
-  const aliases = read('../apps/workhub/src/timetable/studio/subject-aliases.json')
+  const aliases = read('../apps/main/api/neis/_assets/subject-aliases.json')
   const profile = read('../apps/main/api/neis/_assets/class-hours-profile.json')
   const allowed = new Set([...profile.subjects,...Object.values(profile.aliases)])
   for(const subject of Object.values(aliases)) assert.ok(allowed.has(subject),subject)

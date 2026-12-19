@@ -44,6 +44,13 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     window.calls.push(payload)
     if(payload.kind!=='desk')throw Error('unexpected')
     const {action,body}=payload
+    if(action==='publication_check'){
+      if(window.scenario==='failedCheck')throw new NeisError('QUERY_FAILED')
+      const blocked=window.scenario==='blockedCheck'
+      return {data:{...scope,contract:'desk.publication-check.v1',from:body.from,to:body.to,version:3,
+        reviewToken:blocked?null:'d'.repeat(64),matched:2,unlinked:body.from===date?1:0,unmatched:0,superseded:0,
+        conflicts:blocked?[[date,'1-1',1,'수학','과학','승인 보강']]:[]}}
+    }
     if(action==='share'){
       if(window.rejectShared)throw new NeisError('CONFLICT')
       window.shared={...scope,contract:'desk.shared.v1',version:1,deskVersion:3,targets:body.value,
@@ -169,7 +176,7 @@ const shot=async name=>{
 }
 const final=async(button='학급표 확정')=>{
   assert.equal(await by(button).isDisabled(),true)
-  assert.equal((await calls()).length,1)
+  assert.equal((await calls()).length,button==='교사에게 공개'?2:1)
   await page.getByRole('checkbox').check()
   await by(button).click()
 }
@@ -301,6 +308,19 @@ try{
   await by('새 시간표 확인').waitFor()
   assert.deepEqual((await calls())[1].body.edits,[['2026-12-17','1-1',4,'국어']])
   console.log('  ✓ 교환·보강 초안 자동 실행 금지, 같은 반 교환, 고사 차단, 선택 과목만 반영')
+  await start({tab:'publish'},'failedCheck')
+  await by('공개 범위 검토').click()
+  await page.getByText(/공개를 보류했습니다/).waitFor()
+  assert.equal(await by('교사에게 공개').count(),0)
+  await start({tab:'publish'},'blockedCheck')
+  await by('공개 범위 검토').click()
+  await page.getByText(/공개 보류 · 1칸/).waitFor()
+  assert.equal(await by('교사에게 공개').count(),0)
+  await page.getByRole('button',{name:/1-1반 1교시 학급표 수정/}).click()
+  assert.equal(await page.getByLabel('과목 선택').inputValue(),'과학')
+  assert.equal(await page.getByLabel('변경할 수업 날짜').inputValue(),'2026-12-17')
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect','publication_check'])
+  console.log('  ✓ 대조 실패·승인 불일치 공개 차단, 해당 교시로 바로 이동하고 저장하지 않음')
   await start({tab:'publish'})
   await by('지난 수업').click()
   assert.equal(await page.getByLabel('종료일').inputValue(),'2026-12-16')
@@ -327,7 +347,9 @@ try{
   await shot('publish')
   await final('교사에게 공개')
   await by('새 시간표 확인').waitFor()
-  assert.deepEqual((await calls())[1],{kind:'desk',action:'publish',memberId:'m',year:2026,body:{token:'b'.repeat(64),from:'2026-12-17',to:'2026-12-17'}})
+  assert.deepEqual((await calls())[1],{kind:'desk',action:'publication_check',memberId:'m',year:2026,body:{token:'b'.repeat(64),from:'2026-12-17',to:'2026-12-17'}})
+  assert.deepEqual((await calls())[2],{kind:'desk',action:'publish',memberId:'m',year:2026,
+    body:{token:'b'.repeat(64),from:'2026-12-17',to:'2026-12-17',reviewToken:'d'.repeat(64),acceptGaps:true}})
   console.log('  ✓ 교사 공개 전 지난 수업·오늘·내일부터 범위 분리, 기존 공개 겹침 고지, 최종 확인')
   await start({tab:'publish',date:'2026-08-13'})
   await by('공개 범위 검토').click()
@@ -337,6 +359,7 @@ try{
   assert.deepEqual((await dayTable.locator('tbody tr').first().locator('td').allTextContents()).slice(0,2),['국어','–'])
   await final('교사에게 공개')
   await page.getByText(/학급표를 교사에게 공개했습니다/).waitFor()
+  assert.equal((await calls())[2].body.acceptGaps,false)
   console.log('  ✓ 전환일 공개 미리보기·확정 건수는 2학기 실제 수업만 포함')
   await start({tab:'publish',date:'2026-03-12',to:'2026-12-17'},'bulk')
   await by('공개 범위 검토').click()
@@ -345,7 +368,7 @@ try{
   await by('다음 교시 목록').click()
   assert.equal(await compared.locator('tbody tr').count(),2)
   assert.equal(await by('다음 교시 목록').isDisabled(),true)
-  assert.deepEqual((await calls()).map(r=>r.action),['inspect'])
+  assert.deepEqual((await calls()).map(r=>r.action),['inspect','publication_check'])
   console.log('  ✓ 재공개 전후 원문·빈칸·선택 기간·필터 확인, 변경 82칸을 40칸씩 검토')
   await start(edit,'stale')
   await by('새 시간표 확인').waitFor()

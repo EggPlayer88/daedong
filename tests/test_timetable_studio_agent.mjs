@@ -182,4 +182,27 @@ test('학년 말 조정안의 범위·제외 조건과 권한을 확인한다',(
   assert.equal(ask('학년 말 시수 알려줘').plan,undefined)
   assert.deepEqual(source,untouched)
 })
+test('학년 말 조정 대화에서 교사 부담·변경 최소·학급 우선순위와 후속 제외 조건을 유지한다',()=>{
+  for(const [phrase,priority] of [['교사 부담 최소','teacher'],['수업이 적은 교사 우선','teacher'],
+      ['기존 시간표는 최대한 유지','preserve'],['변경 최소화','preserve'],['부족 시수 우선','shortage'],['학급별 분산','class']]){
+    const query='학년 말 시수 조정해줘, '+phrase
+    const reply=ask(query)
+    assert.equal(reply.plan?.intent.priority,priority,query)
+    assert.equal(reply.plan.annual,true)
+    assert.equal(reply.sonnet,undefined)
+  }
+  const plan=ask('1-1 우선 학년 말 시수 조정해줘 금요일 제외').plan
+  assert.equal(ask('기존표 유지하면서 학년 말 시수 조정해줘').plan.intent.priority,'preserve')
+  assert.equal(ask('학년 말 부족 시수 채워주고 기존 시간표 최대한 유지해줘').plan.intent.priority,'preserve')
+  assert.equal(ask('학년 말 시수 조정 가능하면 기존표 유지').plan,undefined)
+  assert.deepEqual(plan.intent,{priority:'shortage',preferredClass:'1-1',options:{excludeWeekdays:[5]}})
+  const updated=refineDraft(source,plan,'교사 부담 최소화')
+  assert.equal(updated.plan.intent.priority,'teacher')
+  const changed=refineDraft(source,updated.plan,'부족 시수 우선')
+  assert.deepEqual(changed.plan.intent,plan.intent)
+  const only=ask('1-1만 학년 말 부족 시수 조정해줘').plan
+  assert.equal(only.intent.options.className,'1-1')
+  assert.equal(refineDraft(source,only,'1-2 우선').plan,undefined)
+  assert.equal(ask('1-9 우선 학년 말 시수 조정').plan,undefined)
+})
 console.log('시간표 도우미 '+count+'건 전부 통과')

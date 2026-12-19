@@ -25,12 +25,15 @@ const contracts = {
   teacher_roster_published:'teacher-roster.v1', teacher_roster_get:'teacher-roster.v1',
   timetable_get:'timetable.v1', timetable_operations_get:'timetable-operations.v1',
   timetable_operations_references:'timetable-operations.next.v1',
+  timetable_interventions_get:'timetable-interventions.v1',
+  timetable_interventions_readiness:'timetable-interventions.v1',
 }
 
-// 실제 읽기 어댑터를 통과시킨다. 아래 다섯 조회 외의 호출은 실패한다.
+// 실제 읽기 어댑터를 통과시킨다. 아래 읽기 조회 외의 호출은 실패한다.
 function fixture(edit = () => {}) {
   let pending = 0, max = 0
   const calls = [], member = {...viewer}
+  let latest
   const connection = {
     info:()=>({basisDate:date,memberships:[member],schools:[{id:viewer.schoolId}]}),
     getIdentity:async()=>({userId:viewer.userId,approved:true}),
@@ -52,9 +55,12 @@ function fixture(edit = () => {}) {
         timetable_operations_get:()=>({from,until,asOf,timeZone,canPublish:true,canRequest:true,drafts:[],requests:[],
           publications:[{id:'p',version:1,title:'운영판',from:term.from,until:term.until,publishedAt:asOf}],lessons:hasLesson?[lesson]:[]}),
         timetable_operations_references:()=>({from,until,asOf:args.p_source_as_of,lessons:hasLesson?[reference]:[]}),
+        timetable_interventions_get:()=>({from,until,asOf,timeZone:latest.timeZone,lessons:latest.lessons,teachers:lesson.teachers,requests:[],closures:[]}),
+        timetable_interventions_readiness:()=>({available:false,reason:'approvers_missing'}),
       }[key]()
       const response = structuredClone({contract:contracts[key],schoolId:viewer.schoolId,memberId:viewer.id,data})
       edit(key,response,member)
+      if(key==='timetable_operations_get')latest=response.data
       return response
     },
   }
@@ -99,6 +105,44 @@ await check('교환 판정은 동의·승인이 남은 수업 번호만 보관�
   }
 })
 
+await check('교과 보강과 휴강도 날짜별 운영표와 같은 범위로 읽고 반려·철회·승인 이후에는 대기에서 제외한다',async()=>{
+  for(const state of ['awaiting_consent','awaiting_approval','rejected','withdrawn','applied','expired','stale']){
+    const replacement=state!=='awaiting_approval'
+    const source=fixture((key,{data})=>{
+      if(key!=='timetable_interventions_get')return
+      const reason='사유 비공개', requester=lesson.teachers[0]
+      const pick={className:'1-1',date,period:1,from:'과학',to:'수학'}
+      const teacher={id:'other',name:'변경교사'}
+      const accepted=['awaiting_approval','applied'].includes(state)
+      const input={lessonId:lesson.id,expectedVersion:1,reason,...(replacement?
+        {kind:'replace_course',courseId:'math',teacherId:teacher.id,roomIds:['math-room'],pick}:{kind:'cancel'})}
+      const after={...lesson,version:2,...(replacement?{label:'수학',teachers:[teacher]}:{state:'cancelled'})}
+      data.requests=[{id:'t3',version:1,proposalHash:'b'.repeat(64),state,kind:input.kind,input,requester,
+        requesterIsViewer:false,createdAt:'2024-12-31T00:00:00.000Z',expiresAt:state==='expired'?asOf:'2025-01-02T00:00:00.000Z',
+        reason,changes:[{before:lesson,after}],actions:[],
+        participants:(replacement?[requester,teacher]:[requester]).map(t=>({...t,response:accepted?'accepted':'pending',respondedAt:accepted?asOf:null}))}]
+    })
+    const day=(await source.load()).get(date)
+    const pending=state.startsWith('awaiting')
+    assert.deepEqual([...day.pendingLessonIds],pending?['l']:[])
+    assert.equal(day.pendingCourses.length,pending&&replacement?1:0)
+    assert.doesNotMatch(JSON.stringify(day),/사유 비공개|변경교사/)
+    const args=method=>source.calls.find(c=>c.key===method).args
+    assert.deepEqual(args('timetable_operations_get'),args('timetable_interventions_get'))
+  }
+})
+
+await check('변경 요청 조회 중 판·조회 순서가 달라지거나 조회가 실패하면 추천하지 않는다',async()=>{
+  for(const edit of [data=>{data.lessons[0].version++},data=>{data.asOf='2024-12-31T23:59:59.000Z'},data=>{data.timeZone='UTC'}]){
+    await assert.rejects(fixture((key,r)=>{if(key==='timetable_interventions_get')edit(r.data)}).load(),{code:'CONFLICT'})
+  }
+  const lost=fixture((key,r)=>{if(key==='timetable_interventions_get'){delete r.data;r.error={code:'FORBIDDEN'}}})
+  await assert.rejects(lost.load(),{code:'FORBIDDEN'})
+  const stopped=fixture()
+  assert.equal(await stopped.load([date],()=>stopped.calls.at(-1)?.key!=='timetable_interventions_get'),undefined)
+  assert.equal(stopped.calls.at(-1).key,'timetable_interventions_get')
+})
+
 await check('공개 이력과 운영 수업이 모두 없는 날만 기본표 참고용으로 구분한다',async()=>{
   for (const state of ['미공개','이력만 있음','부분 수업','조회 실패']) {
     const source=fixture((key,r)=>{
@@ -109,6 +153,20 @@ await check('공개 이력과 운영 수업이 모두 없는 날만 기본표 �
     const day=(await source.load()).get(date)
     assert.equal(!!day.weeklyOnly,state==='미공개')
     assert.equal(day.complete,false)
+  }
+})
+
+await check('승인 담당자 부족은 운영 수업 없는 날만 기본표 참고, 권한이 없으면 참고도 보류한다',async()=>{
+  for (const reason of ['approvers_missing','not_allowed']) {
+    const source=fixture((key,r)=>{
+      if(key==='timetable_interventions_get'){delete r.data;r.error={code:'NOT_READY'}}
+      if(key==='timetable_operations_get')r.data.publications=[{...r.data.publications[0],until:next}]
+      if(key==='timetable_interventions_readiness')r.data.reason=reason
+    })
+    const days=await source.load([date,next])
+    assert.equal(days.get(date).complete,false)
+    assert.equal(!!days.get(date).weeklyOnly,false)
+    assert.equal(!!days.get(next).weeklyOnly,reason==='approvers_missing')
   }
 })
 const fixed = {lessonId:'practice-lesson-c1',slotId:'practice-2-1'}
