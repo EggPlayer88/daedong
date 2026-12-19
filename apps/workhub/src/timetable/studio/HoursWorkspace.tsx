@@ -28,6 +28,7 @@ import { localTime, matchesRegister, type StaffPreview } from './internal'
 import { ControlDesk } from './ControlDesk'
 import type { DeskIntent } from './desk'
 import { TimetableAgent, type AgentDestination, type AgentTurn } from './TimetableAgent'
+import { annualDraft } from './agent-plans'
 import { defaults, type Filters } from './grid'
 import gridStyles from './grid.css?inline'
 import styles from './hours.css?inline'
@@ -51,6 +52,16 @@ type Loaded = Props & {register:Register; shared?:SharedState; onShare:(next:Sha
 const number = (n:number)=>n.toLocaleString('ko-KR')
 const short = (d:string)=>d.slice(5).replace('-','.')
 const pages = [['summary','교과별 시수'],['week','주간 시간표'],['compare','나이스 대조'],['makeup','보강 추천']] as const
+const tools = {
+  annual:'M4 19h16M6 15v-4m6 4V6m6 9V9',
+  week:'M3 6h18v15H3zM8 3v5m8-5v5M3 11h18M9 11v10m6-10v10',
+  exchange:'M3 7h17l-4-4m5 14H4l4 4',
+  publish:'M3 12Q12 -1 21 12Q12 25 3 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+}
+function ToolIcon({name}:{name:keyof typeof tools}){
+  return <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={tools[name]}/></svg>
+}
 export type StudioMemory = {
   scope:string; page:Page; day:string; group:string; filter:Filters; plan:MakeupPick[]
   custom?:boolean; focus?:string; course?:string; compareGroup?:string; period?:number; internalVersion?:number
@@ -308,6 +319,12 @@ function HoursBoard(props:Loaded) {
     if(!canEdit||locked||!props.current)return
     showAgent(false);setShowNotice(false);setDesk(intent)
   }
+  function openAgent(question?:string){
+    if(locked||!props.current)return
+    setDesk(undefined)
+    startWith(question?{question,reply:annualDraft({report,register:effective,date,canConfirm:canEdit,current:props.current},question)}:undefined)
+    showAgent(true)
+  }
   if(editing)return <Goals curriculum={curriculum} focus={target} saveError={saveError} report={report} initial={mine} classes={groups} subjects={subjects} year={year} onCancel={()=>edit(false)} onSave={apply} changeLock={props.onNavigationLockChange}/>
   return <>
     {collaborating&&<SharedDesk tab={panel} register={register} data={shared} member={member} server={props.server}
@@ -326,7 +343,7 @@ function HoursBoard(props:Loaded) {
         if(text)setAiDraft(current=>current.text.trim()&&!current.automatic&&current.text!==text?current:{text,automatic:false})
         openAI()
       }}/>}
-    {working&&desk&&<ControlDesk connection={props.connection} report={report} staff={staff}
+    {working&&desk&&<ControlDesk connection={props.connection} report={report} staff={staff} onAgent={()=>openAgent()}
       onOpenExchange={onOpenExchange} hoursStatus={!allowPlan?'pending':custom?'custom':'school'} initial={desk} register={register} member={member} server={props.server} date={date}
       current={props.current} school={props.connection.info().schools.find(s=>s.id===member.schoolId)?.name||'현재 학교'}
       onBack={()=>setDesk(undefined)} onRefresh={()=>props.onRefresh()} onLock={setDeskBusy} onAccessLost={props.onAccessLost}/>}
@@ -342,27 +359,35 @@ function HoursBoard(props:Loaded) {
     {(aiLock||requestLock)&&<small role="status">{aiLock?'시수 분석 요청을 확인하고 있습니다…':'변경 요청을 확인하고 있습니다…'}</small>}
     <div ref={node=>{node?.toggleAttribute('inert',locked||covered)}} className="ha-body" style={covered?{display:'none'}:undefined}>
     <section className="hr-launch" aria-label="시간표 바로가기">
-      <div className="hr-controls">
-        <button type="button" className="hr-primary" disabled={!props.current||locked} onClick={()=>{startWith(undefined);showAgent(true)}}><span aria-hidden="true">✦ </span>시간표 AI</button>
+      <div className="hr-controls hr-main-actions">
+        <button type="button" className="hr-primary" disabled={!props.current||locked} onClick={()=>openAgent()}><span aria-hidden="true">✦ </span>시간표 AI</button>
+        {canEdit&&<>
+          <button type="button" className="hr-release" disabled={!props.current||locked} onClick={()=>openAgent('학년 말 부족 시수 자동 조정해줘')}><ToolIcon name="annual"/>학년 말 조정</button>
+          <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'week',group,date:day})}><ToolIcon name="week"/>주간 편집기</button>
+        </>}
+        <button type="button" disabled={!props.current||locked} onClick={()=>go('exchange',date)}><ToolIcon name="exchange"/>교환·대강</button>
+        {canEdit&&<div className="hr-release-area">
+          {!!register.desk?.unpublished&&<small className="hr-attention">공개 후 변경 {number(register.desk.unpublished)}칸</small>}
+          <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'publish'})}><ToolIcon name="publish"/>교사 공개</button>
+        </div>}
+      </div>
+      <div className="hr-controls hr-secondary" role="group" aria-label="시간표 자료와 배정">
         {canEdit&&<>
           <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync',refresh:true})}>나이스 반영</button>
           <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync'})}>차이 확인 <b>{number(register.desk!.pending)}</b></button>
         </>}
         {internal?.canConfirm&&<button type="button" disabled={!props.current||locked} onClick={()=>go('excel')}>내부 시간표<span aria-hidden="true"> · 엑셀</span></button>}
-      </div>
-      <div className="hr-controls">
         {canEdit&&<>
-          <button type="button" className="hr-release" disabled={!props.current||locked} onClick={()=>review({tab:'week',group,date:day})}>주간 편집기</button>
           <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'edit'})}>학급표 편집</button>
         </>}
         {props.onAdminTool&&<button type="button" disabled={!props.current||locked} onClick={()=>go('assignment')}>교사 배정</button>}
-        <button type="button" disabled={!props.current||locked} onClick={()=>go('exchange',date)}>교환·대강</button>
         {canEdit&&shared&&<button type="button" disabled={!props.current||locked} onClick={()=>openPanel('targets')}>공동 자료</button>}
-        {canEdit&&<button type="button" className="hr-release" disabled={!props.current||locked} onClick={()=>review({tab:'publish'})}>교사 공개</button>}
+        {register.desk&&<details>
+          <summary>갱신·공개 기록</summary>
+          <small>자동 조회 매일 06:00{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
+            {register.desk.publishedAt?' · 최근 공개 '+localTime(register.desk.publishedAt):' · 학급표 미공개'}</small>
+        </details>}
       </div>
-      {register.desk&&<small>자동 조회 매일 06:00{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
-        {register.desk.publishedAt?' · 최근 공개 '+localTime(register.desk.publishedAt):' · 학급표 미공개'}
-        {!!register.desk.unpublished&&<strong className="hr-attention"> · 공개 후 변경 {number(register.desk.unpublished)}칸</strong>}</small>}
     </section>
     <header className="hr-line"><div><h2>{year}학년도 학급 시수</h2>
       <small>나이스 · {groups.length}학급 · {coverageEnd}까지{custom?' · 내 설정':shared?.targets.length?' · 공동 목표 '+shared.targets.length+'건':''}</small>

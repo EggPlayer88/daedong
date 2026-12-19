@@ -344,3 +344,7 @@ export function optimizeMakeup(
 ): OptimizerResult {
   return makeupProposals(report,plan,check,options,false)[0].result
 }
+
+// 학년 말 조정도 일반 보강과 같은 후보·공강·교실 판정을 쓴다.
+export { available, candidates, compatible, inScope, preferConsecutive, searchPlans, validOptions }
+export type { Need }

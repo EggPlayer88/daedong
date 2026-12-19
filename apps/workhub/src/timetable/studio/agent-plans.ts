@@ -6,8 +6,8 @@ import type { AgentSwapRequest } from './agent-swap'
 
 export type AgentPlan =
   | {kind:'edits'; intents:DeskIntent[]}
-  | {kind:'swap'; request:AgentSwapRequest}
-  | {kind:'makeup'; intent:AgentMakeupIntent}
+  | {kind:'swap'; request:AgentSwapRequest; chain?:true}
+  | {kind:'makeup'; intent:AgentMakeupIntent; annual?:true}
 
 type Slot = {group:string;date:string;period:number;subject:string}
 type Kind = '변경'|'교환'|'후보'|'보강'
@@ -84,6 +84,32 @@ export function searchSwap(source:AgentSource,question:string,slots:Slots):Agent
   return {title:group+' · 교환 후보',text:'',plan:{kind:'swap',request:{date,group,period,otherDate}}}
 }
 
+// 연쇄 교환은 두 교시를 맞바꾸는 요청과 구별한다. 두 번째 교시는 첫 수업이 이동할 목적지다.
+export function searchChain(source:AgentSource,question:string,slots:Slots):AgentAnswer {
+  const {dates,periods,groups,rest}=slots
+  if(!source.canConfirm)return {text:'이 작업은 시간표 확정 권한이 필요해요.'}
+  if(periods.length>2||dates.length>2||groups.length>1||/제외|빼고|피해|부터|까지|[~∼]|선생님|교사만|[0-9]+명|보강|수정/.test(rest))
+    return {text:'같은 주에 이동할 첫 수업과 원하는 교시만 지정해 주세요.'}
+  const answer=searchSwap(source,question,{...slots,periods:periods.slice(0,1)})
+  if(answer.plan?.kind!=='swap')return answer
+  const request=answer.plan.request
+  if(periods.length===2){
+    request.otherDate=dates[1]??request.date
+    request.otherPeriod=periods[1]
+    if(request.date===request.otherDate&&request.period===request.otherPeriod)return {text:'출발 교시와 다른 교시를 골라 주세요.'}
+  }
+  return {title:request.group+' · 연쇄 교환',text:'',plan:{kind:'swap',request,chain:true}}
+}
+
+// 지정한 학급·과목·제외 조건은 보강 도우미와 같은 규칙으로 해석한다.
+export function annualDraft(source:AgentSource,question:string):AgentAnswer {
+  const normalized=question.replace(/학년\s*말(?:까지)?|졸업식까지|연말(?:까지)?|전교(?:생)?|학교\s*전체|전\s*학급/g,' ')
+    .replace(/조정안?|최대한|달성|미달|변경\s*최소화|맞춰|해결|부족분/g,' ')
+  const intent=parseAgentMakeup(source,'보강안 '+normalized)
+  if(!intent||'error' in intent)return {text:intent?.error??'학년 말 조정 조건을 확인해 주세요.'}
+  return {title:'학년 말 시수 조정',text:'',plan:{kind:'makeup',intent,annual:true}}
+}
+
 export function multiEdit(source:AgentSource, question:string, slots:Slots):AgentAnswer|undefined {
   if(slots.periods.length<2||!/변경|수정|바꿔|바꾸|편집|정정|고쳐/.test(question))return
   const parts=question.split(/(?:[,;\n]|그리고|바꾸고|바꿔서|변경하고|수정하고|하고\s+|(?<=로)\s+(?=\d+\s*교시))/).map(s=>s.trim()).filter(Boolean)
@@ -121,7 +147,7 @@ export function refineDraft(source:AgentSource, plan:AgentPlan, phrase:string):A
     }
     if(add.options.excludeDates)options.excludeDates=[...new Set([...(options.excludeDates??[]),...add.options.excludeDates])]
     const priority=add.priority==='shortage'?plan.intent.priority:add.priority
-    return {title:'보강안 비교',text:'',plan:{kind:'makeup',intent:{options,priority}}}
+    return {title:plan.annual?'학년 말 시수 조정':'보강안 비교',text:'',plan:{...plan,intent:{options,priority}}}
   }
   if(plan.kind==='edits'&&plan.intents.length===1){
     const {date,group,period,action}=plan.intents[0]
@@ -129,10 +155,14 @@ export function refineDraft(source:AgentSource, plan:AgentPlan, phrase:string):A
     if(date&&group&&period&&subject)return prepare(source,action==='makeup'?'보강':'변경',[{date,group,period,subject}])
   }
   if(plan.kind==='swap'){
+    if(/^(?:연쇄|다자|연쇄교환|연쇄교환안)(?:으로|도|으로도)?(?:찾아줘|보여줘|해줘|비교해줘)?[?!.]*$/.test(compact))
+      return {title:plan.request.group+' · 연쇄 교환',text:'',plan:{...plan,chain:true}}
     const slots=readAgentSlots(phrase,source.date,source.report,source.register.rows)
     if(slots.periods.length===1&&slots.dates.length<=1&&!slots.groups.length&&/^(?:로|와|랑|하고|와비교|와교환|로바꿔줘|로해줘|는|은)?[?!.]*$/.test(slots.rest.replace(/\s/g,''))){
       if(slots.error)return {text:slots.error}
       const {date,group,period,otherDate}=plan.request
+      if(plan.chain)return {title:group+' · 연쇄 교환',text:'',plan:{...plan,
+        request:{date,group,period,otherDate:slots.dates[0]??otherDate??date,otherPeriod:slots.periods[0]}}}
       return prepare(source,'교환',[{date,group,period,subject:''},
         {date:slots.dates[0]??otherDate??date,group,period:slots.periods[0],subject:''}])
     }

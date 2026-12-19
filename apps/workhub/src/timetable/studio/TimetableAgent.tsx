@@ -4,6 +4,7 @@ import type { DeskIntent } from './desk'
 import { AgentSwap } from './AgentSwap'
 import { AgentEdit } from './AgentEdit'
 import { AgentMakeup } from './AgentMakeup'
+import { YearAdjustment } from './YearAdjustment'
 import { refineDraft } from './agent-plans'
 import type { EditContext } from './EditImpact'
 import type { MakeupPick } from './makeup-plan'
@@ -84,7 +85,6 @@ export function TimetableAgent(props:Props) {
   }
   const sample=register.rows.find(r=>r[0]>=date&&r[6]==='수업·활동'&&!register.beforeApproval?.has([r[0],r[2],r[3]].join('/')))
   const hint=sample ? sample[2]+' '+sample[0].slice(5).replace('-','/')+' '+sample[3]+'교시 무슨 수업이야?' : '부족한 과목을 알려줘'
-  const example=sample&&sample[2]+' '+sample[0].slice(5).replace('-','/')+' '+sample[3]+'교시 교환 후보 찾아줘'
   return <section className="ta-panel" aria-label="시간표 도우미">
     <style>{styles}</style>
     <header className="hr-line">
@@ -99,8 +99,9 @@ export function TimetableAgent(props:Props) {
         <h3>{canConfirm?'어떤 수업을 조정할까요?':'어떤 수업을 확인할까요?'}</h3>
         {canConfirm&&<div className="ta-actions">
           <button type="button" aria-label="과목 바꾸기" onClick={()=>ask('과목 바꿔줘')}><b>과목 바꾸기</b><small>편집 전후 시수 비교</small></button>
-          <button type="button" onClick={()=>ask(example??'교환 후보 찾아줘')}><b>교환 후보</b><small>{sample?sample[2]+' · '+sample[0].slice(5).replace('-','/')+' '+sample[3]+'교시':'교사·교실 가능 여부'}</small></button>
+          <button type="button" onClick={()=>ask('교환 후보 찾아줘')}><b>교환 후보</b><small>맞교환 · 연쇄 교환</small></button>
           <button type="button" onClick={()=>ask('교사 부담을 분산해서 보강안 만들어줘')}><b>보강안 비교</b><small>부족 시수와 교사 부담</small></button>
+          <button type="button" onClick={()=>ask('학년 말 부족 시수 자동 조정해줘')}><b>학년 말 조정</b><small>전 학급 부족 시수 비교</small></button>
         </div>}
         <div className="ta-samples">{[...samples.slice(0,3),canConfirm?samples[3]:['나이스','나이스 대조']].map(([topic,text])=>
           <button key={text} type="button" onClick={()=>ask(topic==='나이스'&&canConfirm?'나이스 '+text:text)}><span>{topic}</span>{text}</button>)}</div>
@@ -122,12 +123,18 @@ export function TimetableAgent(props:Props) {
             {last.reply.title&&<strong>{last.reply.title}</strong>}
             {!!last.reply.text&&<p>{last.reply.text}</p>}
             {context&&plan&&<div className="ta-proposal">
-              {plan.kind==='swap'&&<AgentSwap request={plan.request} context={context} register={register}/>}
+              {plan.kind==='swap'&&<AgentSwap request={plan.request} context={context} register={register}
+                onDesk={props.onDesk} chain={plan.chain} onMode={chain=>{
+                  const {request}=plan
+                  const reply={...last.reply,title:request.group+(chain?' · 연쇄 교환':' · 교환 후보'),text:'',
+                    plan:{...plan,chain:chain?true as const:undefined}}
+                  show(prev=>[...prev.slice(0,-1),{...last,reply}])
+                }}/>}
               {plan.kind==='edits'&&<AgentEdit context={context} register={register} intents={plan.intents}
                 onDesk={props.onDesk} plan={makeup?.plan} onPlan={makeup?.canApprove?makeup.onReview:undefined}/>}
-              {plan.kind==='makeup'&&makeup&&<AgentMakeup intent={plan.intent} report={report}
-                resources={makeup.resources} plan={makeup.plan} allow={makeup.allow} referenceOnly={makeup.referenceOnly}
-                canApprove={makeup.canApprove} onReview={makeup.onReview}/>}
+              {plan.kind==='makeup'&&makeup&&(plan.annual?
+                <YearAdjustment intent={plan.intent} report={report} {...makeup}/>:
+                <AgentMakeup intent={plan.intent} report={report} {...makeup}/>)}
             </div>}
             <div className="hr-controls">
               {last.reply.links?.filter(link=>!(context&&last.reply.plan&&'desk' in link)).map((link,n)=><button key={link.label} type="button" className={!plan&&!n?'hr-primary':''} onClick={()=>review(link)}>{link.label}</button>)}

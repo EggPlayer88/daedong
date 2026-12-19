@@ -4,7 +4,7 @@ import { editPlan, termFor, validSpan, type DeskIntent } from './desk'
 import { localTime } from './internal'
 import type { Register } from './register'
 import { namedSubjects, readAgentSlots } from './agent-slots'
-import { multiEdit, searchSwap, type AgentPlan } from './agent-plans'
+import { annualDraft, multiEdit, searchChain, searchSwap, type AgentPlan } from './agent-plans'
 import { parseAgentMakeup } from './agent-makeup'
 
 export type AgentSource = {
@@ -153,6 +153,10 @@ function answer(source:AgentSource, question:string):AgentAnswer {
   if(/공개|게시/.test(q)&&/바꾸고|바꾼뒤|교환하고|수정한|수정하고|반영하고|보강하고/.test(q))
     return {text:'편집을 먼저 검토한 뒤 공개를 따로 요청해 주세요.'}
   if(!/배포|공개|게시|전송|거절|반려|철회|동의|승인|처리현황|신청현황|요청현황|현황|목록|모니터|대강|대체수업|이동요청|나이스|엑셀/.test(q)){
+    if(/연쇄|다자|순환교환/.test(q)&&/교환|교체|바꿔|옮겨/.test(q))return searchChain(source,question,slots)
+    if(/학년말|연말|졸업식까지|전교|전체학급|전학급|학교전체/.test(q)&&
+       /시수|보강|부족|미달/.test(q)&&/조정|최적|맞춰|해결|채워|짜줘|보강안|만들/.test(q))
+      return source.canConfirm?annualDraft(source,question):unavailable
     const proposal=parseAgentMakeup(source,question)
     if(proposal)return 'error' in proposal?{text:proposal.error,sonnet:true}:
       {title:'보강안 비교',text:'',plan:{kind:'makeup',intent:proposal},sonnet:true}

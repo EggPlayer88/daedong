@@ -20,17 +20,18 @@ import styles from './desk.css?inline'
 
 type Props = EditContext & {
   register:Register; date:string; school:string; server:NeisServer
-  initial:DeskIntent; onBack:()=>void; onRefresh:()=>void; onLock:(v:boolean)=>void
+  initial:DeskIntent; onBack:()=>void; onRefresh:()=>void; onLock:(v:boolean)=>void; onAgent?:()=>void
 }
 type Review = {action:'apply'; plan:Correction}|{action:'apply_batch'; plan:Correction; steps:import('./desk').Edit[][]}|{action:'publish'; span:Span}
 const tabs=[['sync','나이스 대조'],['week','주간 편집기'],['edit','학급표 편집'],['publish','교사 공개']] as const
 const num=(n:number)=>n.toLocaleString('ko-KR')
 const sorted=(a:string,b:string)=>a.localeCompare(b,'ko',{numeric:true})
-const when=(d:string)=>d.slice(5).replace('-','/')+' '+'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
+const weekday=(d:string)=>'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
+const when=(d:string)=>d.slice(5).replace('-','/')+' '+weekday(d)
 const dateLabel=(span:Span)=>span.from===span.to?span.from:span.from+' ~ '+span.to
 const statusText={
-  none:'',updated:'최신 자료를 불러왔습니다.',recent:'30분 내 조회한 자료입니다.',
-  kept:'확인되지 않은 교시는 기존 자료를 유지합니다.',empty:'나이스에 조회할 수업이 없어 기존 자료를 유지합니다.',
+  none:'',updated:'최신 자료',recent:'30분 내 조회',
+  kept:'누락된 교시는 기존 표 유지',empty:'나이스 수업 없음 · 기존 표 유지',
 }
 const denied=['CANCELLED','FORBIDDEN','INACTIVE_MEMBERSHIP','UNAUTHENTICATED']
 
@@ -227,10 +228,19 @@ export function ControlDesk(props:Props) {
     <button type="button" className="hr-primary" onClick={onRefresh}>새 시간표 확인</button></div>
   return <section className="hr-card hr-desk" aria-label="학급표 관리">
     <style>{styles}</style>
-    <header className="hr-line">
-      <div><h2 ref={title} tabIndex={-1}>{review?'최종 확인':'학급표 관리'}</h2>
+    <header className="hr-line hd-head">
+      <div className="hd-title"><h2 ref={title} tabIndex={-1}>{review?'최종 확인':'학급표 관리'}</h2>
         <small>{school} · {year}학년도</small></div>
-      {!halt&&!done&&<button type="button" onClick={stale?onRefresh:back} disabled={!!busy||allowed&&hasInput}>시수표로 돌아가기</button>}
+      {!halt&&!done&&<div className="hr-controls">
+        <button type="button" aria-label="시수표로 돌아가기" onClick={stale?onRefresh:back} disabled={!!busy||allowed&&hasInput}>
+          <span aria-hidden="true">← </span>시수표<span className="hd-back-long">로 돌아가기</span>
+        </button>
+        {props.onAgent&&allowed&&desk&&!stale&&!changed&&!review&&<button type="button" className="hd-agent"
+          disabled={locked} onClick={props.onAgent}><span aria-hidden="true">✦ </span>시간표 AI</button>}
+        {hasInput&&!review&&<button type="button" className="hd-reset" disabled={!allowed||!!busy} onClick={reset}>
+          {choices.size?'선택 초기화':'입력 초기화'}
+        </button>}
+      </div>}
     </header>
     {progress?<RefreshProgress progress={progress} stop={()=>{
       stopping.current=true;setProgress({...progress,stopping:true})
@@ -248,12 +258,12 @@ export function ControlDesk(props:Props) {
         context={props} impact={stale?<small>갱신한 시수는 확정 후 다시 확인해 주세요.</small>:impact}
         check={check} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
       :<>
-        <div className="hr-line">
+        <div className="hr-line hd-tools">
           <nav className="hr-controls hr-nav" aria-label="학급표 관리 도구">
             {tabs.map(([key,text])=><button type="button" key={key} aria-pressed={tab===key}
-              disabled={hasInput&&tab!==key} onClick={()=>changeTab(key)}>{text}{key==='sync'?' '+num(desk.changes.length):''}</button>)}
+              disabled={hasInput&&tab!==key} onClick={()=>changeTab(key)}>{text}
+              {key==='sync'&&<> <span className="hd-count">{num(desk.changes.length)}</span></>}</button>)}
           </nav>
-          {hasInput&&<button type="button" onClick={reset}>{choices.size?'선택 초기화':'입력 초기화'}</button>}
         </div>
         {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} queried={queried} group={group} pick={pick} choices={choices} select={select}
           year={year} annual={annual} refreshYear={retry=>void refreshYear(retry)}
@@ -294,10 +304,12 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
   const {changes,refreshStatus:status}=desk
   const classes=[...new Set(changes.map(r=>r[1]))].sort(sorted)
   const filtered=changes.filter(row=>(!group||row[1]===group)&&
-    (filter==='all'||filter===row[5]||filter==='selected'&&choices.has(keyAt(row))||filter==='range'&&contains(span,row[0])))
+    (filter==='all'||filter===row[5]||filter==='selected'&&choices.has(keyAt(row))||
+      filter==='unselected'&&!choices.has(keyAt(row))||filter==='range'&&contains(span,row[0])))
   const last=Math.max(0,Math.ceil(filtered.length/pageSize)-1), index=Math.min(page,last)
   const visible=filtered.slice(index*pageSize,(index+1)*pageSize)
   const count=choices.size, valid=validSpan(span,term,refreshDays)
+  const apiCount=[...choices.values()].filter(value=>value==='api').length
   const canAdd=count<maxChoices
   const chooseAll=new Map(choices)
   for(const r of visible)if(!chooseAll.has(keyAt(r)))chooseAll.set(keyAt(r),'keep')
@@ -308,41 +320,49 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
     select(next)
   }
   return <>
-    <div className="hr-detail">
-      <div className="hr-line">
-        <div><h3>나이스 반영</h3><small>{queried&&status!=='none'?dateLabel(queried):'학년도 전체'} · {desk.fetchedAt?'최근 조회 '+localTime(desk.fetchedAt):'조회 기록 없음'}</small></div>
+    <div className="hr-detail hd-sync">
+      <div className="hd-ranged">
+        <div className="hd-query">
+          <h3>기간 조회 <small>최대 {refreshDays}일</small></h3>
+          <small>{desk.fetchedAt?'최근 조회 '+localTime(desk.fetchedAt):'조회 기록 없음'}</small>
+        </div>
         <div className="hr-controls">
           <Dates span={span} term={term} setSpan={setSpan}/>
           <button type="button" disabled={!valid||!!count} onClick={refresh}>최신 자료 조회</button>
         </div>
+        {!valid?<p role="alert">학년도 안에서 최대 {refreshDays}일을 선택해 주세요.</p>:status!=='none'&&
+          <p role="status" className={status==='empty'||status==='kept'?'hr-attention':'hr-muted'}>
+            {queried&&dateLabel(queried)+' · '}{statusText[status]}
+          </p>}
       </div>
-      {!valid?<p role="alert">학년도 안에서 최대 {refreshDays}일을 선택해 주세요.</p>:
-        <p className={status==='empty'||status==='kept'?'hr-attention':'hr-muted'}>{statusText[status]} 엑셀·직접 편집한 교시는 선택한 칸만 바뀝니다.</p>}
       <AnnualRefresh year={year} report={annual} start={refreshYear} disabled={!!count}/>
     </div>
-    <div className="hr-line">
+    <div className="hr-line hd-filters">
       <div className="hr-controls">
         <select aria-label="나이스 비교 범위" value={filter} onChange={e=>{choose(e.target.value);move(0)}}>
           <option value="all">학년도 전체</option><option value="range">위 기간만</option>
-          <option value="excel">엑셀</option><option value="manual">직접 편집</option><option value="exam">고사 보호</option><option value="selected">선택한 교시</option>
+          <option value="unselected">미선택 교시</option><option value="selected">선택한 교시</option>
+          <option value="excel">엑셀</option><option value="manual">직접 편집</option><option value="exam">고사 보호</option>
         </select>
         <select aria-label="나이스 비교 학급" value={group} onChange={e=>{pick(e.target.value);move(0)}}>
           <option value="">전체 학급</option>
           {[...new Set([...classes,...(group?[group]:[])])].map(c=><option key={c} value={c}>{c}반</option>)}
         </select>
-        <strong>{num(filtered.length)}칸</strong>
       </div>
-      {!!visible.length&&<button type="button" disabled={chooseAll.size===count||chooseAll.size>maxChoices}
-        onClick={()=>select(chooseAll)}>이 페이지 미선택 칸 유지</button>}
+      <div className="hr-controls">
+        <strong>차이 {num(filtered.length)}칸</strong>
+        {!!visible.length&&<button type="button" disabled={chooseAll.size===count||chooseAll.size>maxChoices}
+          onClick={()=>select(chooseAll)}>이 페이지 미선택 칸 유지</button>}
+      </div>
     </div>
-    {visible.length?<div className="hr-scroll hd-table" aria-label="나이스 차이" tabIndex={0} key={[index,group,filter].join('/')}>
+    {visible.length?<div className="hr-scroll hd-table hd-compare" aria-label="나이스 차이" tabIndex={0} key={[index,group,filter].join('/')}>
       <table><thead><tr><th>날짜 · 학급</th><th>현재</th><th>나이스</th><th>적용할 기준</th></tr></thead>
         <tbody>{visible.map(row=>{
           const [day,c,p,before,after,source,available]=row, id=keyAt(row), action=choices.get(id)
           const basis=source==='exam'?'고사 보호':source==='excel'?'엑셀':'편집', label=day+' '+c+'반 '+p+'교시'
           return <tr key={id} data-active={!!action}>
             <th scope="row">{when(day)} · {c}반 {p}교시</th>
-            <td data-caption="현재">{before||'빈칸'} <small>{basis}</small></td>
+            <td data-caption="현재">{before||'빈칸'} <small className="hd-basis">{basis}</small></td>
             <td data-caption="나이스">{after||'빈칸'}</td>
             <td><div className="hr-controls">
               <button type="button" aria-label={label+' 현재 유지'} aria-pressed={action==='keep'}
@@ -354,13 +374,16 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
         })}</tbody>
       </table>
     </div>:<p className="hr-muted" role="status">{changes.length?'조건에 맞는 교시가 없습니다.':'판단이 필요한 차이가 없습니다.'}</p>}
-    {!!changes.length&&<div className="hr-line">
+    {!!changes.length&&<div className="hr-line hd-actions">
       {last>0&&<div className="hr-controls">
         <button type="button" disabled={!index} onClick={()=>move(index-1)}>이전</button>
         <small>{index+1} / {last+1}</small>
         <button type="button" disabled={index===last} onClick={()=>move(index+1)}>다음</button>
       </div>}
-      <small aria-live="polite">{canAdd?'':'한 번에 최대 '+num(maxChoices)+'칸 · '}총 {num(count)}칸 선택</small>
+      <div aria-live="polite"><strong>총 {num(count)}칸 선택</strong>
+        <small>{canAdd?'':'한 번에 최대 '+num(maxChoices)+'칸 · '}
+          현재 유지 {num(count-apiCount)} · 나이스 반영 {num(apiCount)} · 미선택 {num(changes.length-count)}
+        </small></div>
       <button type="button" className="hr-primary" disabled={!count} onClick={preview}>선택한 교시 검토</button>
     </div>}
   </>
@@ -376,33 +399,44 @@ function EditPanel({register,desk,term,intent,periods,groups,fill,preview,plan,i
   const picker=(d:string|undefined,p:number|undefined,second=false)=>{
     const slots=new Map(register.rows.filter(r=>r[0]===d&&r[2]===group).map(r=>[r[3],r]))
     const label=second?'맞바꿀 수업':'변경할 수업'
-    return <div className="hd-stack">
+    const chooseDate=(day:string)=>fill(second?{otherDate:day,otherPeriod:undefined}:{date:day,period:undefined})
+    const day=validDate(d,term)?d:undefined
+    return <div className="hd-stack hd-pick">
       <div className="hr-line">
-        <h3>{label}</h3>
-        <input type="date" aria-label={label+' 날짜'} min={term.from} max={term.to} value={d??''}
-          onChange={e=>fill(second?{otherDate:e.target.value,otherPeriod:undefined}:{date:e.target.value,period:undefined})}/>
+        <h3>{label} {day&&<small>{weekday(day)}요일</small>}</h3>
+        <div className="hr-controls hd-day">
+          <button type="button" aria-label={label+' 전날'} disabled={!day||day===term.from}
+            onClick={()=>day&&chooseDate(addDays(day,-1))}>‹</button>
+          <input type="date" aria-label={label+' 날짜'} min={term.from} max={term.to} value={d??''}
+            onChange={e=>chooseDate(e.target.value)}/>
+          <button type="button" aria-label={label+' 다음 날'} disabled={!day||day===term.to}
+            onClick={()=>day&&chooseDate(addDays(day,1))}>›</button>
+        </div>
       </div>
       <div className="hd-slots" role="group" aria-label={label}>
         {Array.from({length:periods},(_,i)=>i+1).map(n=>{
           const r=slots.get(n), name=r?.[4]||'빈칸'
-          return <button type="button" key={n} aria-pressed={n===p}
-            disabled={!validDate(d,term)||(r?r[6]!=='수업·활동':second||action==='swap')}
+          const protectedBy=r&&r[6]!=='수업·활동'?r[6]:''
+          return <button type="button" key={n} aria-pressed={n===p} data-empty={!r}
+            disabled={!day||(r?!!protectedBy:second||action==='swap')}
+            aria-description={protectedBy?protectedBy+' · 편집 불가':undefined}
             aria-label={label+' '+n+'교시 '+name} onClick={()=>fill(second?{otherPeriod:n}:{period:n})}>
-            <small>{n}교시</small>{name}
+            <small>{n}교시</small>{name}{protectedBy&&protectedBy!==name&&<small>{protectedBy}</small>}
           </button>
         })}
       </div>
     </div>
   }
   return <>
-    <div className="hr-line">
+    <div className="hr-controls hd-mode">
       <select aria-label="편집 학급" value={group} onChange={e=>fill({group:e.target.value,period:undefined,otherPeriod:undefined})}>
         {!groups.includes(group??'')&&<option value={group}>학급 선택</option>}
         {groups.map(c=><option key={c} value={c}>{c}반</option>)}
       </select>
-      <div className="hr-controls">
+      <div className="hr-controls" role="group" aria-label="편집 방식">
         {([['change','과목 변경'],['swap','교시 교환'],['makeup','보강']] as const).map(([key,text])=>
-          <button type="button" key={key} aria-pressed={action===key} onClick={()=>fill({action:key,subject:undefined,otherPeriod:undefined})}>{text}</button>)}
+          <button type="button" key={key} aria-pressed={action===key}
+            onClick={()=>{if(action!==key)fill({action:key,subject:undefined,otherPeriod:undefined})}}>{text}</button>)}
       </div>
     </div>
     {picker(date,period)}
@@ -416,9 +450,10 @@ function EditPanel({register,desk,term,intent,periods,groups,fill,preview,plan,i
         </select>
       </label>}
     {impact}
-    <div className="hr-line">
-      <div>{typeof plan==='string'?<p className="hr-muted">{plan}</p>:<strong>{plan.rows.map(r=>r[2]+'교시 '+(r[3]||'빈칸')+' → '+(r[4]||'빈칸')).join(' · ')}</strong>}
-        <p><small>학급표만 변경 · 교환과 보강은 별도 승인</small></p></div>
+    <div className="hr-line hd-actions">
+      <div aria-live="polite">{typeof plan==='string'?<p className="hr-muted">{plan}</p>:<strong>
+        {plan.rows.map(r=>when(r[0])+' '+r[2]+'교시 '+(r[3]||'빈칸')+' → '+(r[4]||'빈칸')).join(' · ')}</strong>}
+        <small>학급표만 변경 · 교환과 보강은 별도 승인</small></div>
       <button type="button" className="hr-primary" disabled={typeof plan==='string'}
         onClick={()=>{if(typeof plan!=='string')preview(plan)}}>변경안 검토</button>
     </div>
@@ -550,8 +585,8 @@ function PublishPanel({desk,register,date,span,term,setSpan,preview,context}:Pub
       <Dates span={span} term={term} setSpan={setSpan}/>
     </div>
     {valid?<Impact desk={desk} register={register} span={span} context={context}/>:<p role="alert">해당 학년도의 시작일과 종료일을 확인해 주세요.</p>}
-    <div className="hr-line">
-      <small>선택한 날짜의 전체 학급표를 교사에게 공개합니다.</small>
+    <div className="hr-line hd-actions">
+      <small>선택 기간의 모든 학급 공개</small>
       <button type="button" className="hr-primary" disabled={!valid||!register.rows.some(r=>contains(span,r[0])&&(r[6]==='수업·활동'||r[6]==='고사'))} onClick={preview}>공개 범위 검토</button>
     </div>
   </>
@@ -577,8 +612,7 @@ function FinalReview({review,register,desk,school,checked,check,onBack,approve,i
         </table>
       </div>
       {impact}
-      {!!review.plan.edits.length&&<small>실제 교사·교실 배정은 그대로 유지됩니다.</small>}
-      {review.action==='apply_batch'&&<strong>교사·교실 배정은 교환·보강 요청에서 다시 확인합니다.</strong>}
+      {!!review.plan.edits.length&&<small>교사·교실 배정 유지{review.action==='apply_batch'&&' · 교환·보강 요청 시 다시 확인'}</small>}
     </>}
     <div className="hr-line hd-confirm">
       <label><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>

@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import {loadBrowserModule} from './helpers/load-browser-module.mjs'
+
+const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,chainHandoff,agentWeek,editedWeek}=
+  await loadBrowserModule(`
+    export * from '../apps/workhub/src/timetable/studio/analysis'
+    export * from '../apps/workhub/src/timetable/studio/swap-check'
+    export * from '../apps/workhub/src/timetable/studio/agent-swap'
+    export * from '../apps/workhub/src/timetable/studio/chain-swap'
+    export * from '../apps/workhub/src/timetable/studio/agent-edit'
+    export * from '../apps/workhub/src/timetable/studio/weekly-edits'
+  `)
+
+const today='2026-12-15', date='2026-12-16', later='2026-12-17', group='1-1'
+const test=(name,run)=>{run();console.log('  ✓ '+name)}
+function sample(dates=[date,date,date]){
+  const subjects=['수학','영어','국어','과학','미술','체육'].slice(0,dates.length)
+  const cls={id:'class',grade:1,number:1,name:group}
+  const teachers=subjects.map((s,i)=>({id:'t'+i,name:s+' 교사',kind:'person'}))
+  const people=teachers.map((t,i)=>({id:'m'+i,name:t.name}))
+  const rooms=subjects.map((s,i)=>({id:'r'+i,name:s+'실'}))
+  const slots=dates.map((d,i)=>({id:'s'+i,period:i+1,day:new Date(d).getUTCDay(),start:540+i*55,end:585+i*55}))
+  const courses=subjects.map((subject,i)=>({id:'c'+i,subject,name:subject,classId:cls.id,teacherId:teachers[i].id}))
+  const plan={id:'plan',termId:'term',from:'2026-09-01',until:'2027-02-01',classes:[cls],teachers,slots,courses,
+    lessons:courses.map((c,i)=>({id:'w'+i,courseId:c.id,slotId:slots[i].id}))}
+  const basis={id:'basis',revision:1,termId:'term',sourceFingerprint:'sample',unsupportedFeatures:[],fixed:[],unavailable:[],
+    resources:[cls,...people,...rooms].map(({id,name})=>({id,label:name,kind:id===cls.id?'class':id[0]==='m'?'teacher':'room',capacity:1})),
+    slots:slots.map(s=>({id:s.id,day:s.day,startMinute:s.start,endMinute:s.end,periods:1})),
+    lessons:courses.map((c,i)=>({id:'b'+i,courseId:c.id,label:c.name,periods:1,
+      resourceIds:[people[i].id,cls.id,rooms[i].id],allowedSlotIds:slots.map(s=>s.id)}))}
+  const times=slots.map((s,i)=>({startsAt:new Date(Date.parse(dates[i])+(s.start-540)*60000).toISOString(),
+    endsAt:new Date(Date.parse(dates[i])+(s.end-540)*60000).toISOString()}))
+  const lessons=courses.map((c,i)=>({id:'lesson'+i,version:i+1,label:c.name,teachers:[people[i]],roomNames:[rooms[i].name],
+    time:times[i],state:'scheduled',canRequest:i===0,allowedTargets:[times[(i+1)%slots.length]]}))
+  const data=new Map([...new Set(dates)].map(d=>{
+    const daily=lessons.filter((_,i)=>dates[i]===d)
+    return [d,{roster:{date:d,available:true,plans:[plan],timeZone:'Asia/Seoul'},
+      members:new Map(teachers.map((t,i)=>[t.id,people[i].id])),basis,asOf:today+'T14:00:00.000Z',
+      complete:true,lessons:daily,references:daily.map(l=>({lessonId:l.id,version:l.version,
+        groups:[cls],rooms:[rooms[lessons.indexOf(l)]]}))}]
+  }))
+  const rows=subjects.map((s,i)=>[dates[i],2,group,i+1,s,s,'수업·활동'])
+  const register={rows,year:2026,internal:{version:4,canConfirm:true}}
+  const report=computeHours(rows,[],today)
+  const pair=()=>swapPairing(register,report,{date,group,period:1})
+  const check=()=>createSwapChecker(data,report)
+  const rank=target=>rankChains(pair(),data,check(),target)
+  const desk={version:4,subjects}
+  return {rows,register,desk,report,pair,check,rank,data,day:data.get(date),basis,lessons,slots,plan,times,people,rooms}
+}
+
+test('모든 맞교환이 막혀도 세 방향 모두 가능한 순환만 찾고 교과·담당·교실을 함께 보존한다',()=>{
+  const f=sample()
+  const before=structuredClone([f.register,f.data])
+  assert.ok(rankSwaps(f.pair(),f.data,f.check()).every(c=>c.check.status==='blocked'))
+  const choices=f.rank()
+  assert.equal(choices.length,1)
+  const [best]=choices
+  assert.equal(best.status,'confirmed')
+  assert.deepEqual(best.moves.map(m=>[m.from[3],m.to[3],m.teacher,m.room]),[
+    [1,2,'수학 교사','수학실'],[2,3,'영어 교사','영어실'],[3,1,'국어 교사','국어실']])
+  assert.deepEqual([best.load.before,best.load.after],[1,1])
+  assert.equal(best.input,undefined)
+  assert.doesNotMatch(JSON.stringify(choices),/lessonId|expectedVersion/)
+  assert.deepEqual([f.register,f.data],before)
+})
+test('네 교시가 필요하면 네 방향을 확인하고 지정한 도착 교시는 자동 대체하지 않는다',()=>{
+  const f=sample([date,date,later,later])
+  const [best]=f.rank({date,period:2})
+  assert.deepEqual(best.moves.map(m=>m.to[3]),[2,3,4,1])
+  assert.deepEqual(best.load.teachers[1].values,[{date,before:1,after:0},{date:later,before:0,after:1}])
+  assert.deepEqual(best.load.teachers[3].values,[{date,before:0,after:1},{date:later,before:1,after:0}])
+  assert.deepEqual(f.rank({date:later}),[])
+  assert.deepEqual(f.rank({date,period:3}),[])
+  assert.deepEqual(f.rank({date,period:2}),[best])
+  f.data.get(later).asOf=today+'T15:00:00.000Z'
+  assert.deepEqual(f.rank(),[])
+})
+test('교사·교실·허용 교시·승인 대기·고정·기초판·수업 길이·판이 하나라도 어긋나면 순환이 끊긴다',()=>{
+  for(const change of [
+    f=>f.basis.unavailable.push({resourceId:'m1',day:3,startMinute:650,endMinute:695}),
+    f=>f.basis.unavailable.push({resourceId:'r2',day:3,startMinute:540,endMinute:585}),
+    f=>f.basis.lessons[0].allowedSlotIds=['s0'],
+    f=>f.lessons[2].allowedTargets=[],
+    f=>f.day.pendingLessonIds=new Set(['lesson1']),
+    f=>f.basis.fixed=[{lessonId:'b2',slotId:'s2'}],
+    f=>f.day.basis=null,
+    f=>f.day.references[1].version++,
+    f=>f.lessons[1].state='performed',
+    f=>f.day.members.delete('t2'),
+    f=>f.slots[2].end++,
+    f=>f.day.references[0].rooms=[f.rooms[1]],
+    f=>f.register.beforeApproval=new Map([[date+'/1-1/3',f.rows[2]]]),
+    f=>f.rows[1][6]='고사',
+    f=>f.report.rows[2][5]='체육',
+    f=>f.rows[2][0]='2026-12-21',
+    f=>f.rows[2][2]='2-1',
+  ]){
+    const f=sample()
+    change(f)
+    assert.deepEqual(f.rank(),[],String(change))
+  }
+})
+test('기본표 참고안은 운영표와 섞지 않고 주간 편집으로도 넘기지 않는다',()=>{
+  const f=sample([date,date,later])
+  const unpublish=d=>Object.assign(d,{complete:false,weeklyOnly:true,lessons:[],references:[]})
+  unpublish(f.day)
+  assert.deepEqual(f.rank(),[])
+  unpublish(f.data.get(later))
+  const [best]=f.rank()
+  assert.equal(best.status,'reference')
+  assert.equal(best.load.reference,true)
+  assert.equal(chainHandoff(best,f.register,f.report),undefined)
+  f.basis.fixed=[{lessonId:'b1',slotId:'s1'}]
+  assert.deepEqual(f.rank(),[])
+})
+test('낮은 하루 최대 부담을 우선하고 순서가 달라도 상위 다섯 안을 동일하게 제시한다',()=>{
+  const f=sample([date,later,date,date,date,later])
+  f.lessons.forEach(l=>l.allowedTargets=f.times)
+  f.data.get(later).lessons.push({...f.lessons[0],id:'extra',time:{startsAt:later+'T05:00:00Z',endsAt:later+'T05:45:00Z'}})
+  f.data.get(later).references.push({...f.day.references[0],lessonId:'extra'})
+  const choices=f.rank()
+  assert.equal(choices.length,5)
+  assert.ok(choices.every(c=>c.load.after===1&&c.moves[0].to[0]===date))
+  assert.equal(f.rank({date:later})[0].load.after,2)
+  f.rows.reverse()
+  assert.deepEqual(f.rank(),choices)
+})
+test('연쇄 교환 학급표를 한 번에 되돌리며 원과목·수업 판·목표 칸이 바뀌면 부분 편집을 차단한다',()=>{
+  const f=sample()
+  const [best]=f.rank()
+  const handoff=chainHandoff(best,f.register,f.report)
+  assert.equal(handoff.agentEdits.chain,true)
+  assert.deepEqual(handoff.agentEdits.edits.map(e=>e[3]),['국어','수학','영어'])
+  assert.doesNotMatch(JSON.stringify(handoff),/교사|실|lesson|teacher|room/)
+  const open=(initial=handoff,desk=f.desk)=>agentWeek(initial,f.register,f.report,desk)
+  const week=open()
+  assert.equal(week.history.length,1)
+  assert.deepEqual(editedWeek(f.rows,week).plan.edits,handoff.agentEdits.edits)
+  assert.deepEqual(editedWeek(f.rows,{...week,cursor:0}).plan.edits,[])
+  assert.equal(typeof open(handoff,{...f.desk,version:5}),'string')
+  const broken=structuredClone(handoff)
+  broken.agentEdits.edits[1][3]='과학'
+  assert.equal(typeof open(broken,{...f.desk,subjects:[...f.desk.subjects,'과학']}),'string')
+  f.register.internal.canConfirm=false
+  assert.equal(chainHandoff(best,f.register,f.report),undefined)
+  f.register.internal.canConfirm=true
+  f.register.rows=structuredClone(f.rows)
+  f.register.rows[1][4]='[보강]영어'
+  assert.equal(chainHandoff(best,f.register,f.report),undefined)
+  assert.equal(typeof open(),'string')
+})
+test('기본표가 같아도 운영 수업의 길이가 다르거나 교시가 겹치면 제외한다',()=>{
+  const f=sample()
+  const snapshot=f.check()
+  const results=new Map()
+  for(const a of f.rows)for(const b of f.rows)results.set(a[3]+'/'+b[3],snapshot(a,b))
+  const swap=(a,b)=>results.get(a[3]+'/'+b[3])
+  assert.equal(rankChains(f.pair(),f.data,swap).length,1)
+  f.lessons[1].time.endsAt=date+'T01:35:00Z'
+  assert.deepEqual(rankChains(f.pair(),f.data,swap),[])
+  f.lessons[1].time=f.lessons[0].time
+  assert.deepEqual(rankChains(f.pair(),f.data,swap),[])
+})
+test('깨진 자료와 중복 칸에는 후보를 제시하지 않는다',()=>{
+  const f=sample(), p=f.pair()
+  assert.deepEqual(rankChains(null,f.data,f.check()),[])
+  assert.deepEqual(rankChains({...p,others:[...p.others,p.others[0]]},f.data,f.check()),[])
+  assert.deepEqual(rankChains(p,new Map(),f.check()),[])
+})

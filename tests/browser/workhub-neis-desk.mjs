@@ -91,7 +91,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     root.render(<StrictMode><main className="hr-studio"><style>{css}</style>
       <ControlDesk key={++nonce} initial={initial} member={member} date={date} school="시험중학교"
         register={initial.tab==='week'?{...register,rows:weekRows}:register} report={initial.tab==='week'?weekReport:undefined}
-        current={true} server={server} onBack={()=>window.closedDesk='back'}
+        current={true} server={server} onBack={()=>window.closedDesk='back'} onAgent={()=>window.closedDesk='agent'}
         onRefresh={()=>window.closedDesk='reload'} onLock={value=>window.locked=value}
         onAccessLost={()=>window.closedDesk='lost'}/>
     </main></StrictMode>)
@@ -189,9 +189,15 @@ try{
   assert.equal(await by('나이스 학년도 전체 갱신').isDisabled(),true)
   assert.equal(await by('교사 공개').isDisabled(),true)
   await shot('sync')
-  await page.setViewportSize({width:350,height:840})
+  await page.setViewportSize({width:320,height:840})
   await shot('mobile')
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.getByText('현재 유지 1 · 나이스 반영 1 · 미선택 2').waitFor()
+  await page.getByLabel('나이스 비교 범위').selectOption('unselected')
+  assert.equal(await page.getByLabel('나이스 차이').locator('tbody tr').count(),2)
+  assert.equal(await by('2026-03-12 3-1반 7교시 현재 유지').count(),0)
+  assert.equal(await by('2026-12-17 1-1반 2교시 나이스 반영').isDisabled(),true)
+  await page.getByLabel('나이스 비교 범위').selectOption('all')
   await page.getByLabel('나이스 비교 학급').selectOption('1-1')
   await by('선택한 교시 검토').click()
   await by('다시 편집').click()
@@ -403,6 +409,12 @@ try{
   await by('학급표 편집').click()
   await by('변경할 수업 1교시 수학').click()
   await page.waitForFunction(()=>window.locked)
+  assert.equal(await by('시간표 AI').isDisabled(),true)
+  await by('변경할 수업 다음 날').click()
+  assert.equal(await page.getByLabel('변경할 수업 날짜').inputValue(),'2026-12-18')
+  assert.equal(await by('변경할 수업 1교시 빈칸').getAttribute('aria-pressed'),'false')
+  await by('변경할 수업 전날').click()
+  assert.equal(await by('변경할 수업 1교시 수학').getAttribute('aria-pressed'),'false')
   await by('입력 초기화').click()
   await page.waitForFunction(()=>!window.locked)
   await by('시수표로 돌아가기').click()
@@ -411,6 +423,9 @@ try{
   assert.equal(await page.evaluate(()=>window.summary),2)
   assert.deepEqual((await calls()).map(r=>r.action),['inspect','inspect','refresh','inspect','inspect'])
   assert.deepEqual(faults,[])
+  await by('시간표 AI').click()
+  await page.getByRole('textbox',{name:'시간표 질문'}).waitFor()
+  assert.deepEqual((await calls()).map(r=>r.action),['inspect','inspect','refresh','inspect','inspect'])
   console.log('  ✓ 시수표 바로가기 → 나이스 갱신·시수 재조회 → 편집 잠금 → 교사 공개 검토, 자동 확정 없음')
   await page.evaluate(()=>window.mountHours(true))
   await by('교사 배정').click()

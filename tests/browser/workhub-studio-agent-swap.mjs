@@ -12,23 +12,24 @@ const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../../',impor
   import {computeHours} from './apps/workhub/src/timetable/studio/analysis'
   import theme from './apps/workhub/src/timetable/studio/hours.css?inline'
   const today='2026-12-15',date='2026-12-16',group={id:'class',name:'1-1'}
-  const people=['수학 선생님','과학 선생님'].map((name,i)=>({id:'m'+i,name}))
-  const rooms=['수학실','과학실'].map((name,i)=>({id:'r'+i,name}))
-  const slots=[1,2].map((period,i)=>({id:'s'+i,day:3,period,start:540+i*55,end:585+i*55}))
+  const names=window.cycle?['수학','과학','영어']:['수학','과학']
+  const people=names.map((subject,i)=>({id:'m'+i,name:subject+' 선생님'}))
+  const rooms=names.map((subject,i)=>({id:'r'+i,name:subject+'실'}))
+  const slots=names.map((_,i)=>({id:'s'+i,day:3,period:i+1,start:540+i*55,end:585+i*55}))
   const teachers=people.map((p,i)=>({name:p.name,id:'t'+i,kind:'person'}))
-  const courses=['수학','과학'].map((subject,i)=>({id:'c'+i,subject,name:subject,teacherId:teachers[i].id,classId:group.id,weeklyHours:1}))
+  const courses=names.map((subject,i)=>({id:'c'+i,subject,name:subject,teacherId:teachers[i].id,classId:group.id,weeklyHours:1}))
   const plan={id:'p',termId:'term',from:'2026-09-01',until:'2027-01-01',
     classes:[{...group,grade:1,number:1}],teachers,courses,slots,
     lessons:courses.map((c,i)=>({id:'w'+i,courseId:c.id,slotId:slots[i].id}))}
   const basis={id:'basis',revision:1,termId:'term',sourceFingerprint:'sample',unsupportedFeatures:[],fixed:[],unavailable:[],
     resources:[group,...people,...rooms].map(({id,name})=>({id,label:name,kind:id==='class'?'class':id[0]==='m'?'teacher':'room',capacity:1})),
     slots:slots.map(s=>({id:s.id,day:3,startMinute:s.start,endMinute:s.end,periods:1})),
-    lessons:courses.map((c,i)=>({id:'l'+i,courseId:c.id,label:c.name,periods:1,allowedSlotIds:['s0','s1'],
+    lessons:courses.map((c,i)=>({id:'l'+i,courseId:c.id,label:c.name,periods:1,allowedSlotIds:slots.map(s=>s.id),
       resourceIds:[people[i].id,group.id,rooms[i].id]}))}
   const times=slots.map(s=>({startsAt:new Date(Date.parse(date)+(s.start-540)*60000).toISOString(),
     endsAt:new Date(Date.parse(date)+(s.end-540)*60000).toISOString()}))
   const lessons=courses.map((c,i)=>({id:'op'+i,version:i+4,label:c.name,teachers:[people[i]],state:'scheduled',
-    time:times[i],allowedTargets:[times[1-i]],canRequest:i===1,roomNames:[rooms[i].name],groupNames:[group.name]}))
+    time:times[i],allowedTargets:[times[(i+1)%names.length]],canRequest:i===1,roomNames:[rooms[i].name],groupNames:[group.name]}))
   const references=lessons.map((l,i)=>({lessonId:l.id,version:l.version,groups:[group],rooms:[rooms[i]]}))
   const day={roster:{date,available:true,timeZone:'Asia/Seoul',plans:[plan]},members:new Map(teachers.map((t,i)=>[t.id,people[i].id])),
     basis,complete:true,lessons,references,asOf:'2026-12-15T14:00:00.000Z'}
@@ -46,7 +47,7 @@ const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../../',impor
   const root=createRoot(document.getElementById('root'))
   root.render(<section className="hr-studio"><style>{theme}</style>
     <TimetableAgent current canConfirm date={today} register={register} report={report} context={context}
-      onDesk={()=>window.calls.push('desk')} onGo={()=>window.calls.push('go')}
+      onDesk={intent=>window.calls.push(intent)} onGo={()=>window.calls.push('go')}
       onSonnet={()=>window.calls.push('paid')} onBack={()=>window.calls.push('back')}/>
   </section>)
 `},jsx:'automatic',bundle:true,format:'iife',loader:{'.css':'text'},write:false,
@@ -107,6 +108,36 @@ try{
   assert.equal((await calls()).length,2)
   assert.deepEqual(errors,[])
   console.log('✓ 대화로 교환 후보 조회·두 교사와 교실 대조·요청서 전달·승인 대기 차단·늦은 응답·320px')
+  await page.goto('about:blank')
+  await page.setContent('<main id="root"></main>')
+  await page.evaluate(()=>window.cycle=true)
+  await page.addScriptTag({content:bundle.outputFiles[0].text})
+  await send()
+  await choices.getByText(/교환 가능한 수업을 찾지 못했어요/).waitFor()
+  await choices.getByRole('button',{name:'연쇄 교환'}).click()
+  const editor=choices.getByRole('button',{name:'주간 편집기에서 검토'})
+  await editor.waitFor()
+  assert.equal(await choices.getByRole('listitem').count(),3)
+  assert.equal(await open.count(),0)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  await ask.fill('3교시로')
+  await ask.press('Enter')
+  await choices.getByText(/만족하는 연쇄 교환이 없어요/).waitFor()
+  assert.equal(await editor.count(),0)
+  await reset.click()
+  await ask.fill('1-1 12월 16일 1교시를 2교시로 연쇄 교환해줘')
+  await ask.press('Enter')
+  await editor.waitFor()
+  assert.deepEqual(await calls(),[])
+  await page.setViewportSize({width:1240,height:970})
+  if(process.env.WORKHUB_QA_OUTPUT)await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'chain.png'),fullPage:true})
+  await editor.click()
+  const [intent]=await calls()
+  assert.equal(intent.tab,'week')
+  assert.equal(intent.agentEdits.chain,true)
+  assert.deepEqual(intent.agentEdits.edits.map(e=>e.slice(2)).sort(),[[1,'영어'],[2,'수학'],[3,'과학']])
+  assert.deepEqual(errors,[])
+  console.log('✓ 맞교환 불가 → 연쇄 교환 · 이동 목적지 유지 · 세 교시를 한 번에 편집기로 전달')
 }finally{
   await browser.close()
 }
