@@ -109,13 +109,40 @@
 .hr-launch .hr-secondary details{margin-inline-start:auto;font-size:13px}
 .hr-launch .hr-secondary details[open]{width:100%;padding:4px 8px}
 .hr-secondary summary{font-size:13px;padding:6px}
+.hr-studio .hr-launch .hr-inbox-toggle[aria-expanded=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.hr-studio .hr-launch .hr-tools-toggle{display:none}
+.hr-launch .hr-secondary b[data-pending=false]{background:var(--wash);color:var(--soft)}
+.hr-studio .hr-inbox-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;scroll-margin-top:1rem;outline:none}
+.hr-inbox-panel .hr-close-inbox{justify-self:end;font-size:13px;color:var(--soft);padding:5px 12px;min-height:34px}
+.hr-studio .hr-balance{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);border-radius:18px;border:1px solid var(--hair);background:var(--paper)}
+.hr-studio .hr-balance .hr-metrics{border:0}
+.hr-studio .hr-priority{display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--hair);padding:10px 14px;font-size:13px}
+.hr-studio .hr-priority>span{color:var(--soft);font-weight:600;padding:0 6px}
+.hr-studio .hr-priority button{display:flex;align-items:center;justify-content:center;gap:6px;background:var(--wash);font-size:13px;min-height:36px;font-weight:600;padding:6px 10px;border-color:transparent;word-break:keep-all}
+.hr-priority button b{color:var(--risk);white-space:nowrap}
+.hr-studio .hr-priority .hr-all-short{background:transparent;color:var(--blue)}
+.hr-studio .hr-priority .hr-closeout{margin-inline-start:auto;color:var(--blue);background:var(--tint)}
+.hr-priority .hr-closeout svg{flex-shrink:0}
 @container(max-width:800px){
   .hr-launch .hr-controls{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
   .hr-studio .hr-launch button{padding:8px 3px;min-height:42px;gap:4px}
-  .hr-launch .hr-release-area{grid-column:1/-1;justify-content:flex-end;margin:0}
-  .hr-launch .hr-release-area button{padding-inline:12px}
+  .hr-launch .hr-release-area{display:contents}
+  .hr-launch .hr-release-area small{grid-column:1/-1;grid-row:4;text-align:center}
+  .hr-launch .hr-release-area button{padding-inline:4px}
   .hr-launch .hr-secondary details{grid-column:1/-1;margin:0;text-align:center}
   .hr-launch .hr-secondary button{background:var(--wash)}
+}
+@container (max-width:620px){
+  .hr-studio .hr-launch .hr-tools-toggle{display:flex;background:none;justify-content:space-between;font-size:13px;color:var(--soft);border:0;border-top:1px solid var(--hair);border-radius:0;padding:6px 14px;gap:8px}
+  .hr-launch .hr-tools-toggle b{color:var(--blue);font-weight:600;margin-left:auto}
+  .hr-studio .hr-launch .hr-secondary[data-open=false]{display:none}
+  .hr-studio .hr-target-tools{gap:6px}
+  .hr-studio .hr-target-tools button{padding:6px 9px;font-size:13px}
+  .hr-studio .hr-priority{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:10px 12px}
+  .hr-studio .hr-priority>span{grid-column:1}
+  .hr-studio .hr-priority .hr-all-short{grid-column:2;grid-row:1}
+  .hr-studio .hr-priority button:not(.hr-all-short){grid-column:1/-1;min-height:40px;justify-content:space-between;margin:0}
+  .hr-studio .hr-priority button.hr-closeout{justify-content:center}
 }
 @media(max-width:560px){
   .hr-studio .hr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}

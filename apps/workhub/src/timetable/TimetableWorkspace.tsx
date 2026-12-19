@@ -42,7 +42,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
     studio, coreOnly, inConversation, management, canManage, selectedMode, locked, recovering,
     hasEditorRecovery, hasImportRecovery, rosterDate, exchangeDate, exchangeDraft, publicationDraft,
     consumedIntent, consumeIntent, consumePublicationDraft, notifyLock,
-    navigate, openExchange, openPublication, openBasicTimetable,
+    navigate, openExchange, openPublication, openBasicTimetable, inboxItem, openInboxItem,
     entryStep, panel, openPanel, selectTool, openTool, clearPanel,
   } = useTimetableEntry(props, server)
   // 주소만으로 관리 화면이나 시수 자료를 열지 않는다. 권한 재확인 중에도 원번호 복구는 유지한다.
@@ -62,6 +62,9 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
     : <header className="timetable-entry-header ws-page-intro"><div>{inConversation ? <h3>시간표 업무</h3> : selectedMode === 'editor' ? <strong>시간표</strong> : <h1>시간표</h1>}</div>
       <TimetableEntryNavigation mode={selectedMode} locked={locked} canManage={canManage} coreOnly={coreOnly} onOpenStudio={props.onOpenStudio} editorRecovery={hasEditorRecovery} importRecovery={hasImportRecovery} managementError={management.status === 'error'} onRetry={management.retry} onNavigate={navigate} />
     </header>}
+    {studio&&canManage&&selectedMode==='operations'&&inboxItem&&<div className="timetable-actions">
+      <button type="button" className="secondary" disabled={locked} onClick={()=>navigate('hours')}>승인함으로 돌아가기</button>
+    </div>}
     {selectedMode === 'classes' ? <Suspense fallback={<p role="status">학급 시간표를 확인하고 있습니다.</p>}>
       <TeacherPublication connection={props.connection} member={props.member} date={props.date} revision={props.revision}/>
     </Suspense> : selectedMode === 'hours' && panel==='roster' && canOpenRoster ? <>
@@ -77,7 +80,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
         advisorRequested={panel==='advisor'} onAdvisorOpened={clearPanel}
         agentRequested={panel==='agent'} onAgentOpened={clearPanel}
         onOpenRoster={canOpenRoster?()=>openPanel('roster'):undefined}
-        onAdminTool={openTool}
+        onAdminTool={openTool} onOpenInboxItem={openInboxItem}
         onNavigationLockChange={notifyLock} onOpenExchange={openExchange} />
     </Suspense> : selectedMode === 'roster' ? <Suspense fallback={<p role="status">기본 시간표를 여는 중…</p>}><PublishedRoster key={rosterDate} connection={props.connection} member={props.member} date={rosterDate}/></Suspense> : selectedMode === 'editor'
       ? <TimetableWorkspacePanel {...props} initialPreparationStep={entryStep} server={server} assistantServer={assistantServer} preparationServer={preparationServer} setupServer={setupServer} targetServer={targetServer} onOpenOperations={openPublication} onOpenPublished={props.onOpenCore ?? (() => navigate('operations'))} onNavigationLockChange={notifyLock} />
@@ -86,6 +89,8 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
       : <Suspense fallback={<p role="status">시간표 운영 화면을 준비하는 중…</p>}><TimetableOperationsWorkspace embeddedHeader {...props} aiEnabled={!props.delegated}
           coreOnly={coreOnly} canManageRoster={canManage} onOpenBasicTimetable={openBasicTimetable}
           initialOperationTab={exchangeDate ? 'exchange' : studio ? 'publish' : props.initialOperationTab}
+          initialOperationMode={inboxItem?.mode??props.initialOperationMode}
+          initialRequestId={inboxItem?inboxItem.requestId:props.initialRequestId}
           initialDate={exchangeDate ?? props.initialDate} initialExchangeDraft={studio && canManage ? exchangeDraft : undefined}
           initialIntent={props.initialIntent?.token !== consumedIntent ? props.initialIntent : undefined} onInitialIntentConsumed={consumeIntent}
           initialDraftId={publicationDraft?.id} initialDraftVersion={publicationDraft?.version} onInitialDraftConsumed={consumePublicationDraft}

@@ -12,6 +12,7 @@ const bundle=buildSync({
     import {computeHours} from './apps/workhub/src/timetable/studio/analysis'
     import {MakeupDesk} from './apps/workhub/src/timetable/studio/MakeupDesk'
     import {AutoProposal} from './apps/workhub/src/timetable/studio/AutoProposal'
+    import {OperationLedger} from './apps/workhub/src/timetable/studio/OperationLedger'
     import advisor from './apps/workhub/src/timetable/studio/advisor.css?inline'
     import base from './apps/workhub/src/timetable/studio/hours.css?inline'
     const row = (day,slot,name) => [day,2,'1-1',slot,name,name,'수업·활동']
@@ -57,6 +58,30 @@ const bundle=buildSync({
       </div>
     }
     window.compare=()=>{window.events=[];root.render(<Compare/>)}
+    window.ledger=()=>{
+      window.events=[]
+      const member={id:'viewer',userId:'local',schoolId:'school',active:true,role:'teacher',validFrom:'2026-03-01',validThrough:'2027-02-28'}
+      const date='2026-12-16'
+      const connection={
+        info:()=>({basisDate:date,memberships:[member],schools:[{id:member.schoolId}]}),
+        getIdentity:async()=>({userId:member.userId,approved:true}),
+        async rpcVerified(name,{p_from:from,p_until:until}){
+          window.events.push(name)
+          const roster=name==='workhub_teacher_roster_get'
+          const data=roster?{revision:1,terms:[],teachers:[],classes:[],members:[],plans:[],links:[]}:
+            {from,until,asOf:'2026-12-16T07:00:00.000Z',timeZone:'Asia/Seoul',canPublish:true,canRequest:true,
+              drafts:[],requests:[],publications:[],lessons:[]}
+          return {contract:roster?'teacher-roster.v1':'timetable-operations.v1',schoolId:member.schoolId,memberId:member.id,data}
+        },
+      }
+      const register={year:2026,cutoff:date,coverageEnd:'2027-02-28',rows:[
+        row(date,1,'과학'),row(date,2,'수학').with(6,'고사'),row('2026-12-17',1,'과학'),
+      ]}
+      root.render(<div className="hr-studio"><style>{base}</style>
+        <OperationLedger openRequest={1} current connection={connection} member={member} date={date} register={register}
+          onCompare={(...args)=>window.events.push(args)} onOpenExchange={day=>window.events.push(day)}
+          onAccessLost={()=>window.events.push('권한 없음')}/></div>)
+    }
   `},
   bundle:true,write:false,jsx:'automatic',loader:{'.css':'text'},logLevel:'silent',
 })
@@ -154,6 +179,36 @@ try {
   assert.deepEqual(errors,[])
   assert.deepEqual(external,[])
   console.log('  ✓ 보강안 비교 · 교사 분산안만 검토안에 추가하고 수동 선택은 유지')
+  await page.evaluate(()=>window.ledger())
+  await button('운영표 대조').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.events),[])
+  await button('운영표 대조').click()
+  const closeout=page.getByRole('group',{name:'마감 교과 필터'})
+  await closeout.getByRole('button',{name:'미확인'}).click()
+  assert.equal(await button(/마감 교시 보기/).count(),1)
+  await button('1-1 과학 마감 교시 보기').click()
+  const slots=page.getByLabel('운영 대조 결과')
+  assert.equal(await slots.locator('tbody tr').count(),1)
+  assert.match(await slots.innerText(),/2026-12-16/)
+  await slots.getByRole('button',{name:'나이스'}).click()
+  await button('마감 목록으로').click()
+  assert.equal(await button('1-1 과학 마감 교시 보기').evaluate(el=>el===document.activeElement),true)
+  await page.setViewportSize({width:320,height:760})
+  await closeout.getByRole('button',{name:'고사 인정'}).click()
+  assert.equal(await button(/마감 교시 보기/).count(),1)
+  const [full]=await Promise.all([page.waitForEvent('download'),button('마감 CSV').click()])
+  assert.equal(readFileSync(await full.path(),'utf8').split('\n').length,3)
+  await button('1-1 수학 마감 교시 보기').click()
+  assert.match(await slots.innerText(),/고사 인정/)
+  assert.ok(await slots.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.ok(await page.getByLabel('학급별 마감 차이').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await slots.getByRole('button',{name:'운영'}).click()
+  await capture('closeout-mobile')
+  assert.deepEqual(await page.evaluate(()=>window.events),['workhub_teacher_roster_get','workhub_timetable_operations_get',
+    'workhub_teacher_roster_get',['2026-12-16','1-1',1],'2026-12-16'])
+  assert.deepEqual(errors,[])
+  assert.deepEqual(external,[])
+  console.log('  ✓ 마감 수동 조회 · 교과별 미확인·고사 교시와 나이스·운영 이동, 목록 복귀, 전체 CSV, 320px')
 } finally {
   await browser.close()
 }

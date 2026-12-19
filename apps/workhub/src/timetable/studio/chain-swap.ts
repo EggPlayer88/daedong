@@ -19,6 +19,27 @@ export type ChainChoice = {
 type Target = {date:string; period?:number}
 const key = (row:HoursRow)=>[row[0],row[2],row[3]].join('/')
 
+// 재조회 때마다 바뀌는 조회 시각과 추천 순위는 빼고 실제 수업 판·담당·교실·부담을 대조한다.
+// 소속 번호·운영 수업 ID·일과 시각은 화면, 복사문, 편집안 어디에도 내보내지 않는다.
+const identity = new WeakMap<ChainChoice,string>()
+export function sameChain(previous:ChainChoice,current:ChainChoice) {
+  return identity.has(previous)&&identity.get(previous)===identity.get(current)
+}
+
+// 협의문에는 교사·교실·업무 사유나 원본 자유 입력 없이 학교의 집계 교과만 넣는다.
+export function chainSummary(choice:ChainChoice) {
+  if(choice.status!=='confirmed'||!identity.has(choice))return
+  const group=choice.moves[0].from[2]
+  if(!/^[1-9]\d?-[1-9]\d?$/.test(group))return
+  const at=(row:HoursRow)=>row[0].slice(5).replace('-','/')+' '+row[3]+'교시'
+  const lines=['[연쇄 교환 협의안] '+group]
+  for(const {from,to} of choice.moves){
+    if(!from[5]||rawSubject.get(from[4])!==from[5])return
+    lines.push(from[5]+' · '+at(from)+' → '+at(to))
+  }
+  return [...lines,'가능 여부를 알려주세요. 아직 확정 전입니다.'].join('\n')
+}
+
 function position(row:HoursRow,source:AvailabilitySource){
   const day=source.get(row[0])
   if(!day?.asOf||day.roster.date!==row[0]||!day.roster.available||!row[5]||row[6]!=='수업·활동')return
@@ -154,10 +175,29 @@ export function rankChains(pair:Pair,source:AvailabilitySource,swap:(a:HoursRow,
         const n=count(path.find(e=>e.from.row[0]===date)!.from,id)!
         return {date,before:n,after:n+Number(to.row[0]===date)-Number(from.row[0]===date)}
       })}))
-      return {status:reference?'reference':'confirmed',load:{reference,teachers,before,after},
+      const choice:ChainChoice={status:reference?'reference':'confirmed',load:{reference,teachers,before,after},
         moves:path.map(({from,to,side})=>({from:from.row,to:to.row,teacher:side.teacher,room:side.room}))}
+      const slots=path.map(({from,id,side})=>{
+        const basis=from.day.basis
+        const ref=from.day.references?.find(r=>r.lessonId===side.lessonId)
+        return [from.plan,from.start,from.end,basis?.id,basis?.revision,basis?.sourceFingerprint,
+          id,side.lessonId,side.version,times.get(from),ref?.rooms.map(r=>r.id).sort(),ref?.groups.map(g=>g.id).sort()]
+      })
+      identity.set(choice,JSON.stringify([choice,slots]))
+      return choice
     })
   }catch{return []}
+}
+
+// 추천 순위가 다섯 위 밖으로 밀려도 검토 중인 순환만 따로 계산해 본다.
+// 첫 이동을 고정하면 최대 네 교시 안에서 가능한 순환은 네 가지 이하다.
+export function recheckChain(previous:ChainChoice,pair:Pair,source:AvailabilitySource,
+  swap:(a:HoursRow,b:HoursRow)=>SwapCheck) {
+  if(!identity.has(previous))return
+  const slots=new Set(previous.moves.map(m=>key(m.from)))
+  const target=previous.moves[0].to
+  return rankChains({...pair,others:pair.others.filter(r=>slots.has(key(r)))},source,swap,
+    {date:target[0],period:target[3]}).find(choice=>sameChain(previous,choice))
 }
 
 // 교환 요청을 여러 건으로 나누지 않는다. 교사·교실·수업 ID를 제거한 학급표 편집안만 전달한다.

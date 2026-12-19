@@ -105,6 +105,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   }
   window.mountHours=(studio=false)=>{
     window.calls=[];window.scenario='ok';window.summary=0
+    window.weeklyVisits=[]
     const subjects=['국어','영어','과학','수학','사회']
     const sample=register.rows.slice()
     for(let i=0;i<102;i++){
@@ -129,6 +130,27 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     }
     connection.rpcVerified=async (name,params)=>{
       if(name==='workhub_timetable_readiness')return {contract:'timetable.v1',schoolId:'s',memberId:'m',data:{available:true}}
+      if(/^workhub_timetable_(operations|interventions)_(get|readiness)$/.test(name)){
+        const t3=name.includes('interventions')
+        const wrap=data=>({contract:t3?'timetable-interventions.v1':'timetable-operations.v1',schoolId:'s',memberId:'m',data})
+        if(name.endsWith('readiness'))return wrap(t3?{available:true,reason:null}:{available:true})
+        const {p_from:from,p_until:until}=params
+        window.weeklyVisits.push([name,from])
+        const requester={id:'other',name:'합성 교사'}
+        const time=h=>({startsAt:'2026-12-22T0'+h+':00:00.000Z',endsAt:'2026-12-22T0'+h+':45:00.000Z'})
+        const before={id:t3?'hist':'math',label:t3?'역사':'수학',time:time(t3?3:1),version:1,groupNames:['1-1'],
+          roomNames:['1-1'],teachers:[requester],state:'scheduled',canRequest:false,allowedTargets:t3?[]:[time(2)]}
+        const after={...before,version:2,...(t3?{state:'cancelled'}:{time:time(2)})}
+        const kind=t3?'cancel':'move',reason='합성 근거',createdAt='2026-12-16T06:00:00.000Z'
+        const item={id:t3?'cancel-test':'move-test',kind,reason,createdAt,state:'awaiting_approval',version:1,
+          requester,requesterIsViewer:false,changes:[{before,after}],proposalHash:'a'.repeat(64),
+          actions:['approve','rejectApproval'],expiresAt:'2026-12-21T06:00:00.000Z',
+          participants:[{...requester,response:'accepted',respondedAt:createdAt}],
+          ...(t3?{input:{kind,lessonId:before.id,expectedVersion:1,reason}}:{})}
+        const found=from<='2026-12-22'&&until>'2026-12-22'&&!(window.omitRequest&&t3)
+        return wrap({from,until,asOf:'2026-12-17T03:00:00.000Z',timeZone:'Asia/Seoul',requests:found?[item]:[],
+          lessons:found?[before]:[],...(t3?{teachers:[requester],closures:[]}:{canPublish:false,canRequest:false,drafts:[],publications:[]})})
+      }
       if(name==='workhub_teacher_roster_get'){
         window.rosterReads++
         return {contract:'teacher-roster.v1',schoolId:'s',memberId:'m',data:{
@@ -491,4 +513,53 @@ try{
   assert.deepEqual((await calls()).map(r=>r.action),['shared','share'])
   assert.deepEqual(faults,[])
   console.log('  ✓ 관리자 공동 목표 검토·재조회·다른 반 유지·판 충돌 시 재저장 차단')
+  await page.clock.setFixedTime(new Date('2026-12-17T03:05:00.000Z'))
+  await page.evaluate(()=>{window.shared=undefined;window.mountHours(true)})
+  await by('승인함').waitFor()
+  await by('시수 마감').click()
+  await by('운영표 대조').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.weeklyVisits),[])
+  await by('승인함').click()
+  const inbox=page.getByRole('region',{name:'주간 승인함'})
+  await inbox.getByText('이번 주 대기 중인 요청이 없습니다.').waitFor()
+  assert.equal(await page.evaluate(()=>window.weeklyVisits.length),2)
+  await by('다음 주').click()
+  await inbox.getByRole('button',{name:/내 승인 2/}).waitFor()
+  await page.locator('.hr-inbox-panel').scrollIntoViewIfNeeded()
+  if(process.env.WORKHUB_QA_OUTPUT)await page.locator('.hr-inbox-panel').screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'weekly-requests.png')})
+  await inbox.getByRole('button',{name:'이번 주'}).click()
+  await inbox.getByText('이번 주 대기 중인 요청이 없습니다.').waitFor()
+  await page.setViewportSize({width:320,height:760})
+  const tools=page.getByRole('button',{name:/자료·배정.*나이스 차이 4건/})
+  assert.equal(await by('교사 배정').count(),0)
+  await tools.click()
+  await by('교사 배정').waitFor()
+  await tools.click()
+  await inbox.getByRole('button',{name:'다음 주'}).click()
+  await inbox.getByRole('button',{name:/내 승인 2/}).waitFor()
+  assert.doesNotMatch(await inbox.innerText(),/합성 근거|합성 교사|[a-f]{32}|move-test|cancel-test/)
+  assert.ok(await inbox.evaluate(node=>node.scrollWidth<=node.clientWidth+1))
+  await shot('weekly-inbox')
+  await inbox.getByRole('button',{name:/휴강.*요청 열기/}).click()
+  await page.locator('[data-request-id="cancel-test"][data-highlight=true]').waitFor()
+  await page.waitForFunction(()=>document.activeElement?.dataset.requestId==='cancel-test')
+  await by('승인함으로 돌아가기').click()
+  await inbox.getByRole('button',{name:/내 승인 2/}).waitFor()
+  await inbox.getByRole('button',{name:/이동.*요청 열기/}).click()
+  await page.getByRole('heading',{name:/합성 교사 · 수업 이동/}).waitFor()
+  await by('승인함으로 돌아가기').click()
+  await inbox.getByRole('button',{name:/내 승인 2/}).waitFor()
+  await page.evaluate(()=>{window.omitRequest=true})
+  await inbox.getByRole('button',{name:/휴강.*요청 열기/}).click()
+  await page.getByText(/최신 목록에서 선택한 요청을 찾지 못했습니다/).waitFor()
+  assert.equal(await page.locator('[data-request-id="cancel-test"]').count(),0)
+  await by('승인함으로 돌아가기').click()
+  await inbox.getByRole('button',{name:'내 승인 1',exact:true}).waitFor()
+  await inbox.getByRole('button',{name:'이번 주'}).click()
+  await inbox.getByText('이번 주 대기 중인 요청이 없습니다.').waitFor()
+  await by('승인함 닫기').click()
+  assert.equal(await inbox.count(),0)
+  assert.deepEqual(await calls(),[])
+  assert.deepEqual(faults,[])
+  console.log('  ✓ 주간 승인함은 열 때만 조회 · 교환과 휴강의 원 요청 이동 · 선택한 주 복귀 · 320px · 자동 쓰기 없음')
 }finally{await browser.close()}

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
 
-const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,chainHandoff,agentWeek,editedWeek}=
+const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,chainHandoff,chainSummary,sameChain,recheckChain,agentWeek,editedWeek,render}=
   await loadBrowserModule(`
+    import {renderToStaticMarkup} from 'react-dom/server'
+    import {ChainReview} from '../apps/workhub/src/timetable/studio/chain-review'
+    export const render=choice=>renderToStaticMarkup(<ChainReview choice={choice}/>)
     export * from '../apps/workhub/src/timetable/studio/analysis'
     export * from '../apps/workhub/src/timetable/studio/swap-check'
     export * from '../apps/workhub/src/timetable/studio/agent-swap'
@@ -114,8 +117,77 @@ test('기본표 참고안은 운영표와 섞지 않고 주간 편집으로도 �
   assert.equal(best.status,'reference')
   assert.equal(best.load.reference,true)
   assert.equal(chainHandoff(best,f.register,f.report),undefined)
+  assert.equal(chainSummary(best),undefined)
+  assert.doesNotMatch(render(best),/협의문/)
   f.basis.fixed=[{lessonId:'b1',slotId:'s1'}]
   assert.deepEqual(f.rank(),[])
+})
+test('협의안은 이동 교시와 집계 교과만 사용하며 동의 요청이나 내부 번호를 만들지 않는다',()=>{
+  const f=sample([date,date,later,later])
+  const [choice]=f.rank()
+  assert.equal(chainSummary(choice),[
+    '[연쇄 교환 협의안] 1-1',
+    '수학 · 12/16 1교시 → 12/16 2교시',
+    '영어 · 12/16 2교시 → 12/17 3교시',
+    '국어 · 12/17 3교시 → 12/17 4교시',
+    '과학 · 12/17 4교시 → 12/16 1교시',
+    '가능 여부를 알려주세요. 아직 확정 전입니다.',
+  ].join('\n'))
+  assert.doesNotMatch(JSON.stringify(choice),/lesson\d|m\d|r\d|basis|09:00/)
+  const view=render(choice)
+  assert.match(view,/영어 · 영어 교사/)
+  assert.match(view,/12\/16 1 → 0교시 · 12\/17 0 → 1교시/)
+  assert.match(view,/협의문 미리보기/)
+  assert.doesNotMatch(view,/lesson\d|\d\d:\d\d|basis|제출|승인 요청/)
+  assert.equal(chainSummary(structuredClone(choice)),undefined)
+  f.rows[0][4]='기타 원본'
+  assert.equal(chainSummary(choice),undefined)
+})
+test('다시 확인은 조회 시각만 달라지면 유지하고 같은 표시 이름의 다른 수업·교실·교사와 승인 대기를 차단한다',()=>{
+  const previous=sample().rank()[0]
+  const verify=f=>recheckChain(previous,f.pair(),f.data,f.check())
+  const fresh=sample()
+  fresh.day.asOf=today+'T14:01:00.000Z'
+  assert.ok(sameChain(previous,verify(fresh)))
+  assert.equal(sameChain(previous,structuredClone(previous)),false)
+  for(const change of [
+    f=>{f.lessons[1].version++;f.day.references[1].version++},
+    f=>{f.lessons[1].id='replacement';f.day.references[1].lessonId='replacement'},
+    f=>f.basis.revision++,
+    f=>f.basis.sourceFingerprint='new',
+    f=>f.plan.id='new',
+    f=>{f.people[0].id='m9';f.basis.resources.find(r=>r.id==='m0').id='m9'
+      f.basis.lessons[0].resourceIds[0]='m9';f.day.members.set('t0','m9')},
+    f=>{f.rooms[1].id='r9';f.basis.resources.find(r=>r.id==='r1').id='r9';f.basis.lessons[1].resourceIds[2]='r9'},
+  ]){
+    const f=sample()
+    change(f)
+    assert.deepEqual(f.rank()[0],previous,String(change))
+    assert.equal(verify(f),undefined,String(change))
+  }
+  for(const change of [
+    f=>f.day.pendingLessonIds=new Set(['lesson2']),
+    f=>f.day.pendingCourses=[{date,className:group,period:2,from:'영어',to:'과학'}],
+    f=>f.basis.fixed=[{lessonId:'b2',slotId:'s2'}],
+    f=>f.day.pendingReservations=[{start:f.times[1].startsAt,end:f.times[1].endsAt,teachers:['m0'],rooms:[]}],
+  ]){
+    const f=sample()
+    change(f)
+    assert.equal(verify(f),undefined,String(change))
+  }
+})
+test('상위 다섯 안에서 벗어나도 기존 순환만 다시 계산하며 교사 부담이 달라지면 중단한다',()=>{
+  const f=sample([date,date,date,date,date,later])
+  f.lessons.forEach(l=>l.allowedTargets=f.times)
+  const choice=f.rank({date:later})[0]
+  assert.ok(choice)
+  assert.ok(!f.rank().some(c=>sameChain(choice,c)))
+  const verify=()=>recheckChain(choice,f.pair(),f.data,f.check())
+  assert.ok(sameChain(choice,verify()))
+  f.data.get(later).lessons.push({...f.lessons[0],id:'extra',time:{startsAt:later+'T06:00:00Z',endsAt:later+'T06:45:00Z'}})
+  f.data.get(later).references.push({...f.day.references[0],lessonId:'extra'})
+  assert.ok(f.rank({date:later}).length)
+  assert.equal(verify(),undefined)
 })
 test('낮은 하루 최대 부담을 우선하고 순서가 달라도 상위 다섯 안을 동일하게 제시한다',()=>{
   const f=sample([date,later,date,date,date,later])

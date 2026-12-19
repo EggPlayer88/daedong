@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { isTimetableInternalId } from '../display-labels'
 import type { EditContext } from './EditImpact'
 import type { Register } from './register'
 import type { HoursReport, HoursRow } from './analysis'
 import { useWeekChecks } from './useWeekChecks'
 import { rankSwaps, swapPairing, type AgentSwapRequest } from './agent-swap'
-import { chainHandoff, rankChains, type ChainChoice } from './chain-swap'
+import { chainHandoff, rankChains, recheckChain, sameChain, type ChainChoice } from './chain-swap'
+import { ChainReview } from './chain-review'
 import type { DeskIntent } from './desk'
 import styles from './agent-swap.css?inline'
 
@@ -12,7 +14,8 @@ type Props={request:AgentSwapRequest;context:EditContext;register:Register;chain
 type Choice=ReturnType<typeof rankSwaps>[number]
 const label={confirmed:'교환 가능',reference:'참고 후보',unknown:'확인 필요',blocked:'교환 불가'}
 const short=(day:string)=>day.slice(5).replace('-','/')
-const slot=(r:HoursRow)=>short(r[0])+' '+r[3]+'교시 '+r[4]
+const slot=(r:HoursRow)=>short(r[0])+' '+r[3]+'교시 '+(
+  isTimetableInternalId(r[4])||/\d{1,2}:\d{2}/.test(r[4])?'수업':r[4])
 
 export function SwapComparison({first,choices,report,onOpenExchange,exact,custom}:{
   first:HoursRow; choices:Choice[]; report:HoursReport; onOpenExchange:EditContext['onOpenExchange']
@@ -58,41 +61,62 @@ export function SwapComparison({first,choices,report,onOpenExchange,exact,custom
   </>
 }
 
-function ChainComparison({choices,report,register,onDesk,context,first,request}:Props & {
-  choices:ChainChoice[];report:HoursReport;first:HoursRow
+function ChainComparison({choices,report,register,onDesk,context,pair,request,checks}:Props & {
+  choices?:ChainChoice[];report:HoursReport;pair:Parameters<typeof rankChains>[0];checks:ReturnType<typeof useWeekChecks>
 }){
-  const [selection,select]=useState<ChainChoice>()
-  const choice=selection&&choices.includes(selection)?selection:choices[0]
+  const {first}=pair
+  const [selection,select]=useState<{wanted:ChainChoice;checked:boolean}>()
+  const editing=useRef<{requested:typeof selection;pair:typeof pair;context:EditContext}>(undefined)
+  const {source,swap,busy,retry,refresh}=checks
+  const choice=useMemo(()=>{
+    if(!choices||!source||!swap)return
+    if(!selection)return choices[0]
+    const {wanted}=selection
+    return choices.find(c=>sameChain(wanted,c))??recheckChain(wanted,pair,source,swap)
+  },[selection,choices,pair,source,swap])
   const handoff=choice?.status==='confirmed'&&context.current?chainHandoff(choice,register,report):undefined
+  // 검토안이 바뀌거나 조회가 실패하면 자동 이동도 취소한다. 재시도 후에는 편집기를 직접 열어야 한다.
+  useEffect(()=>{
+    if(busy||!editing.current)return
+    const pending=editing.current
+    editing.current=undefined
+    if(pending.requested===selection&&pending.pair===pair&&pending.context.member===context.member&&
+      pending.context.connection===context.connection&&pending.context.staff===context.staff&&handoff)onDesk(handoff)
+  },[busy,selection,handoff,onDesk,pair,context])
+  function confirm(open:boolean){
+    if(!refresh)return
+    if(!choice){refresh();return}
+    const next={wanted:choice,checked:true}
+    editing.current=open?{requested:next,pair,context}:undefined
+    select(next)
+    refresh()
+  }
   const goal=request.otherDate&&short(request.otherDate)+(request.otherPeriod?' '+request.otherPeriod+'교시':'')
+  if(busy)return <p role="status">교사와 교실을 확인하고 있어요.</p>
+  if(!choices)return <div role="status">교사와 교실을 확인하지 못했어요.
+    {retry&&<button type="button" onClick={retry}>배정 다시 확인</button>}</div>
   return <>
     <div className="hr-line"><b>{first[2]} · {slot(first)}</b><small>{goal?'이동 희망 '+goal:'같은 주 · 3~4교시'}</small></div>
-    {!choice?<p role="status">교사와 교실 조건을 모두 만족하는 연쇄 교환이 없어요.</p>:<>
-      {choices.length>1&&<div className="ta-swap-list" role="group" aria-label="연쇄 교환 선택">
-        {choices.map((c,i)=><button type="button" key={i} aria-pressed={c===choice} onClick={()=>select(c)}>
-          {i+1}안 · {c.moves.length}교시 · {c.status==='confirmed'?'운영표':'기본표 참고'}
-          <small>첫 이동 → {short(c.moves[0].to[0])} {c.moves[0].to[3]}교시</small>
-          <small>하루 최대 {c.load.before} → {c.load.after}교시</small>
-        </button>)}
-      </div>}
-      <div className="ta-cycle" aria-live="polite">
-        <div className="hr-line"><b>{choice.moves.length}교시 순환</b>
-          <span className="hr-met">교과별 시수 유지</span></div>
-        <ol aria-label="수업 이동 순서">{choice.moves.map(({from,to,teacher,room},i)=>
-          <li key={i}>
-            <span className="ta-index">{i+1}</span>
-            <div><b>{from[4]}</b><small>{teacher} · {room}</small></div>
-            <span>{short(from[0])} {from[3]}교시 <b>→</b> {short(to[0])} {to[3]}교시</span>
-          </li>)}</ol>
-        <div className="hr-line"><b>하루 최대 수업</b><b>{choice.load.before} → {choice.load.after}교시</b></div>
-        {choice.load.teachers.map(({name,values},i)=><small key={i}>{name} · {values.map(v=>
-          short(v.date)+' '+v.before+' → '+v.after+'교시').join(' / ')}</small>)}
-      </div>
+    {!choice&&selection&&<p className="hr-attention" role="alert">배정이나 수업 조건이 달라져 검토를 중단했어요.
+      {!!choices.length&&' 새로 검토할 안을 골라 주세요.'}</p>}
+    {(choices.length>1||choices.length===1&&!choice)&&<div className="ta-swap-list" role="group" aria-label="연쇄 교환 선택">
+      {choices.map((c,i)=><button type="button" key={i} aria-pressed={c===choice}
+        onClick={()=>select({wanted:c,checked:false})}>
+        {i+1}안 · {c.moves.length}교시 · {c.status==='confirmed'?'운영표':'기본표 참고'}
+        <small>첫 이동 → {short(c.moves[0].to[0])} {c.moves[0].to[3]}교시</small>
+        <small>하루 최대 {c.load.before} → {c.load.after}교시</small>
+      </button>)}
+    </div>}
+    {!choices.length&&<p role="status">교사와 교실 조건을 모두 만족하는 연쇄 교환이 없어요.</p>}
+    {choice&&<>
+      {selection?.checked&&<small className="hr-met" role="status">선택한 안의 교사·교실과 수업 조건이 같아요.</small>}
+      <ChainReview choice={choice}/>
       <small>{choice.status==='reference'?'기본표 참고안 · 운영 수업 확인 필요':
-        handoff?'학급표 편집용 · 교사 배정은 변경되지 않아요.':'학급표 원본과 배정을 다시 확인해 주세요.'}</small>
+        handoff?'학급표 초안만 작성해요. 운영표 일괄 승인은 지원하지 않아요.':'학급표 원본과 배정을 다시 확인해 주세요.'}</small>
     </>}
     <div className="hr-controls">
-      {handoff&&<button type="button" className="hr-primary" onClick={()=>onDesk(handoff)}>주간 편집기에서 검토</button>}
+      {handoff&&<button type="button" className="hr-primary" onClick={()=>confirm(true)}>주간 편집기에서 검토</button>}
+      {refresh&&<button type="button" onClick={()=>confirm(false)}>교사·교실 다시 확인</button>}
       {context.onOpenExchange&&<button type="button" onClick={()=>context.onOpenExchange?.(first[0])}>교환·승인 현황</button>}
     </div>
   </>
@@ -119,8 +143,8 @@ export function AgentSwap(props:Props){
     </div>
     {!pair||!report?<p role="status">최신 시간표와 승인 내역을 확인해 주세요.</p>
       :'error' in pair?<p role="status">{pair.error}</p>
+      :chain?<ChainComparison {...props} pair={pair} checks={checks} choices={chains} report={report}/>
       :checks.busy?<p role="status">교사와 교실을 확인하고 있어요.</p>
-      :chains?<ChainComparison {...props} first={pair.first} choices={chains} report={report}/>
       :!choices?.length?<div role="status">교사와 교실을 확인하지 못했어요.
         {checks.retry&&<button type="button" onClick={checks.retry}>배정 다시 확인</button>}</div>
       :<SwapComparison first={pair.first} choices={choices} report={report} exact={pair.exact}

@@ -65,6 +65,7 @@ function InterventionsPanel(props: Props) {
   const [linkedIntent, setLinkedIntent] = useState<Props['initialIntent']>(), [replaceConfirmed, setReplaceConfirmed] = useState(false)
   const [query, setQuery] = useState(''), [filter, setFilter] = useState<InterventionRequestFilter>('all'), [kindFilter, setKindFilter] = useState<InterventionKind | ''>(''), [shownCount, setShownCount] = useState(20)
   const linkedToken = useRef(''), requestNodes = useRef(new Map<string, HTMLLIElement>())
+  const focusedRequest = useRef<HTMLLIElement|null>(null)
   const life = useRef(0), running = useRef(false), current = useRef(props), latestSource = useRef(source)
   current.current = props; latestSource.current = source
   const pending = recovery.request, locked = busy || !!pending, dirty = Boolean(form.reason || form.teacherId || form.targetStart || form.targetEnd || preview || selectedAction)
@@ -119,6 +120,16 @@ function InterventionsPanel(props: Props) {
     if (linkedIntent && !dirty && !locked && !aiLocked && !props.disabled && ready) openLessonIntent()
   }, [linkedIntent, dirty, locked, aiLocked, props.disabled, ready, source])
   useEffect(() => { setShownCount(20) }, [query, filter, kindFilter])
+  useEffect(() => {
+    const id=props.initialRequestId
+    if (!id || !ready || loading || locked || dirty || props.disabled || aiLocked) return
+    const element=requestNodes.current.get(id)
+    // 운영표가 뒤늦게 열려 주간 범위가 바뀌면 요청 행도 새로 그려진다.
+    if (!element || element===focusedRequest.current || element.closest('[hidden]')) return
+    focusedRequest.current=element
+    element.focus({preventScroll:true})
+    element.scrollIntoView({block:'center'})
+  }, [props.initialRequestId, source, ready, loading, locked, dirty, props.disabled, aiLocked])
   function change(patch: Partial<Form>) { setForm(value => ({ ...value, ...patch })); setPreview(undefined); setConfirmed(false); setError('') }
   function buildInput(): InterventionInput {
     if (!source) throw new ServiceError('NOT_READY')
@@ -289,7 +300,9 @@ function InterventionsPanel(props: Props) {
     </section>}
     <section aria-label="대강 보강 요청 현황"><h4>요청 현황</h4><p className="timetable-muted">내 확인 {mineCount}건 · 진행 중 {pendingCount}건 · 조회 기간 전체 {source.requests.length}건</p>
       {!!source.requests.length && <div className="tt-intervention-filters"><label>요청 검색<input aria-label="수업 변경 요청 검색" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="수업·학급·교사·사유" /></label><label>진행 상태<select aria-label="수업 변경 요청 상태" value={filter} onChange={e => setFilter(e.target.value as InterventionRequestFilter)}><option value="all">전체</option><option value="mine">내 확인 필요</option><option value="pending">진행 중</option><option value="finished">완료·종료</option></select></label><label>변경 종류<select aria-label="수업 변경 요청 종류" value={kindFilter} onChange={e => setKindFilter(e.target.value as InterventionKind | '')}><option value="">모든 변경</option>{Object.entries(interventionLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></label></div>}
-      {!source.requests.length ? <p>조회 기간의 요청이 없습니다.</p> : !filtered.length && <p role="status">검색 조건에 맞는 요청이 없습니다.</p>}
+      {props.initialRequestId&&!selectedRequest
+        ? <p role="status">이 기간의 최신 목록에서 선택한 요청을 찾지 못했습니다.</p>
+        : !source.requests.length ? <p>조회 기간의 요청이 없습니다.</p> : !filtered.length && !selectedRequest && <p role="status">검색 조건에 맞는 요청이 없습니다.</p>}
       <ul className="tt-intervention-requests">{shown.map(row => <li key={row.id} tabIndex={-1} ref={node => { if (node) requestNodes.current.set(row.id, node); else requestNodes.current.delete(row.id) }} data-request-id={row.id} data-highlight={row.id === props.initialRequestId}><strong>{interventionLabels[row.kind]} · {interventionStateLabels[interventionDisplayState(row, now)]}</strong><p>{row.changes[0].after.label} · {row.changes[0].after.groupNames.join(', ')} · {displayDate(row.changes[0].after.time.startsAt)}{row.changes.length > 1 ? ` 외 ${row.changes.length - 1}개 수업` : ''}</p>{row.kind==='replace_course' && row.changes.map(({before,after})=>
         <p key={after.id}>{before?.label} · {before?.teachers.map(t=>t.name).join(', ')} · {before?.roomNames.join(', ')||'교실 미지정'} → {after.label} · {after.teachers.map(t=>t.name).join(', ')} · {after.roomNames.join(', ')}</p>
       )}<p>{row.reason}</p><p className="timetable-muted">요청: {row.requester.name} · 동의 {row.participants.filter(person => person.response === 'accepted').length}/{row.participants.length}명</p>
