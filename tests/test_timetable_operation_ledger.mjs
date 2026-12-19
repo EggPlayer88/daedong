@@ -2,16 +2,18 @@ import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
 const { loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords, summarizeLedger, changed, render,
-  closeout, needsReview, renderCloseout } =
+  closeout, needsReview, renderCloseout, filterNames, reviewFilters, reviewSlots } =
   await loadBrowserModule(`
     import { renderToStaticMarkup } from 'react-dom/server'
     import { OperationLedger } from '../apps/workhub/src/timetable/studio/OperationLedger'
     import { LedgerCloseout } from '../apps/workhub/src/timetable/studio/LedgerCloseout'
     export const render = props => renderToStaticMarkup(<OperationLedger {...props}/>)
-    export const renderCloseout = summary => renderToStaticMarkup(<LedgerCloseout summary={summary} busy={false}/>)
+    export const renderCloseout = (summary, busy=false) => renderToStaticMarkup(
+      <LedgerCloseout summary={summary} busy={busy} onInspect={()=>{}} onFilter={()=>{}}/>)
     export * from '../apps/workhub/src/timetable/studio/operation-ledger'
     export * from '../apps/workhub/src/timetable/studio/operation-ledger-source'
     export * from '../apps/workhub/src/timetable/studio/ledger-closeout'
+    export * from '../apps/workhub/src/timetable/studio/ledger-review'
   `)
 const check = async (name, fn) => { await fn(); console.log('  ✓ ' + name) }
 const date = '2026-09-10', period = {from:date,to:date}
@@ -214,7 +216,7 @@ await check('권한 회수, 소속 변경, 학급 판·실시 원장 판 불일�
 
 await check('화면 진입만으로 조회하거나 명부 식별자를 표시하지 않는다',async()=>{
   const {ctx,calls}=fixture()
-  const html=render({...ctx,register,date,current:true})
+  const html=render({...ctx,register,date,current:true})+render({...ctx,register,date,current:true,openRequest:1})
   assert.match(html,/운영표·실시 기록 대조/)
   assert.doesNotMatch(html,/viewer-account|viewer|가교사|개인 메모/)
   assert.equal(calls.length,0)
@@ -282,4 +284,72 @@ await check('빈 고사 교과와 연결 보류는 필터로 숨겨도 차이를
   const empty=closeout({slots:[clean],gaps},period,'2026-09-09','','')
   assert.equal(empty.rows.length+empty.gaps,0)
   assert.match(renderCloseout(empty),/기준일 이후/)
+})
+
+await check('마감 목록은 미확인과 차이를 구분하고, 고사·미실시는 실제 해당 교시만 보여 준다',async()=>{
+  const source=fixture()
+  const [first,exam,missing]=(await source.load()).slots
+  const slots=[
+    {...first,actual:'국어',state:'교과 차이',result:'실시'}, exam, missing,
+    {...first,period:5,result:'미실시'}, {...first,period:6,result:'실시'},
+    {...first,period:7,result:undefined,state:'취소',actual:''},
+    {...first,group:'1-2',result:'실시'}, {...first,date:'2026-09-11',result:'미실시'},
+  ]
+  const summary=closeout({slots,gaps:[]},{from:date,to:'2026-09-11'},date,'','')
+  const before=structuredClone(summary)
+  const matches=filter=>summary.rows.filter(reviewFilters[filter]).map(r=>r.subject)
+  assert.deepEqual(matches('미확인'),['도덕'])
+  assert.deepEqual(matches('차이 있음'),['국어','기술·가정'])
+  assert.deepEqual(matches('고사 인정'),['수학'])
+  assert.deepEqual(matches('미실시'),['기술·가정'])
+  const row=(filter,subject)=>reviewSlots(slots,summary,{group:'1-1',subject,filter}).map(s=>s.period)
+  assert.deepEqual(row('미확인','도덕'),[4])
+  assert.deepEqual(row('차이 있음','도덕'),[])
+  assert.deepEqual(row('차이 있음','기술·가정'),[1,5,7])
+  assert.deepEqual(row('차이 있음','국어'),[1])
+  assert.deepEqual(row('고사 인정','수학'),[2])
+  assert.deepEqual(row('차이 있음','수학'),[])
+  assert.deepEqual(row('미실시','기술·가정'),[5])
+  assert.deepEqual(row('전체','기술·가정'),[1,5,6,7])
+  const html=renderCloseout(summary)
+  assert.match(html,/aria-label="마감 교과 필터"/)
+  for(const name of filterNames) assert.ok(html.includes('aria-label="'+name+'"'))
+  assert.match(html,/aria-label="1-1 수학 마감 교시 보기"/)
+  assert.match(html,/마감 CSV/)
+  assert.doesNotMatch(renderCloseout(summary,true),/<button(?![^>]*disabled)/)
+  assert.deepEqual(summary,before)
+  assert.equal(source.calls.includes('timetable_execution_get'),false)
+})
+
+await check('교과가 바뀐 미확인은 양쪽 교과에서 찾고 선택한 원장만 읽으며 확인 직후에도 결과를 유지한다',async()=>{
+  const source=fixture((key,{data})=>{
+    if(key==='timetable_execution_get'){
+      data.current=current
+      data.history=[current]
+    }
+  })
+  const [first]=(await source.load()).slots
+  const slots=[
+    {...first,actual:'국어',state:'교과 차이'},
+    {...first,period:4,original:'국어',planned:'도덕',actual:'도덕',record:{...first.record,id:'other'}},
+    {...first,period:5,actual:'국어',result:'실시',record:{...first.record,id:'done'}},
+  ]
+  const summary=closeout({slots,gaps:[]},period,date,'','')
+  const review={group:'1-1',subject:'국어',filter:'미확인'}
+  assert.equal(summary.unknown,2)
+  assert.equal(summary.rows.filter(reviewFilters['미확인']).length,3)
+  assert.equal(summary.rows.filter(reviewFilters['차이 있음']).length,0)
+  const focus=reviewSlots(slots,summary,review)
+  assert.deepEqual(focus,[slots[0]])
+  assert.deepEqual(reviewSlots(slots,summary,{...review,subject:'기술·가정'}),focus)
+  assert.deepEqual(reviewSlots(slots,summary,{...review,subject:'도덕'}),[slots[1]])
+  const outcomes=await loadOutcomes(source.ctx,focus)
+  assert.deepEqual([...outcomes.keys()],['lesson'])
+  const after=withOutcomes({slots,gaps:[]},outcomes).slots
+  assert.deepEqual(reviewSlots(after,summary,review),[])
+  const shown=reviewSlots(after,summary,{...review,checked:new Set(outcomes.keys())})
+  assert.deepEqual(shown,[after[0]])
+  assert.equal(shown[0].result,'실시')
+  assert.equal(pendingRecords(shown).length,0)
+  assert.equal(pendingRecords(after).length,1)
 })
