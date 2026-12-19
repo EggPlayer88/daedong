@@ -1,4 +1,5 @@
 import { isTimetableInternalId } from '../display-labels'
+import { timetableWeekStart } from '../operations-calendar'
 import type { HoursReport } from './analysis'
 import { dailyLoad, weeklyCounts } from './agent-swap'
 import { replacementInput, type AvailabilityCheck } from './availability'
@@ -57,6 +58,17 @@ export function agentWeek(initial:DeskIntent,register:Register,report:HoursRepor
   const intents=batch.edits.map(([date,group,period,subject]):DeskIntent=>({tab:'edit',action:'change',date,group,period,subject}))
   const verified=prepareAgentEdit(intents,register,report,desk.subjects)
   if(typeof verified==='string')return verified
+  if(batch.chain){
+    // 각 칸은 직전 칸의 원과목을 받아야 한다. 중간에 바뀐 칸을 다른 과목 변경으로 처리하지 않는다.
+    const {rows,edits}=verified.plan
+    const week=timetableWeekStart(date)
+    const terms=new Map(register.rows.map(r=>[keyAt([r[0],r[2],r[3]]),r[1]]))
+    if((rows.length!==3&&rows.length!==4)||verified.picks.length!==rows.length||
+      rows.some(([day,,,old],i)=>!old||day<report.today||timetableWeekStart(day)!==week||
+        terms.get(keyAt(rows[i]))!==terms.get(keyAt(rows[0]))||old!==rows[(i+1)%rows.length][4]))return stale
+    // 서버의 교시별 검증 단위는 유지하고, 화면에서는 연쇄 교환 전체를 함께 되돌린다.
+    return {group,day:date,cursor:1,history:[{steps:edits.map(edit=>[edit]),note:'교환'}]}
+  }
   return {group,day:date,cursor:intents.length,
     history:verified.plan.edits.map((edit,i)=>({steps:[[edit]],note:verified.plan.rows[i][3]?'과목 변경':'배정'}))}
 }
