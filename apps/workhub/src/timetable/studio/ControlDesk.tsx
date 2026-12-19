@@ -13,6 +13,7 @@ import {
   validDate, validSpan, verifyDeskReceipt, type Choice, type Correction, type Desk, type DeskIntent, type Span,
 } from './desk'
 import { editImpact } from './edit-impact'
+import { agentWeek } from './agent-edit'
 import { WeeklyEditor } from './WeeklyEditor'
 import type { WeekState } from './weekly-edits'
 import styles from './desk.css?inline'
@@ -73,6 +74,7 @@ export function ControlDesk(props:Props) {
     group:initial.group&&groups.includes(initial.group)?initial.group:groups[0],day:base,history:[],cursor:0,
   }))
   const periods=useMemo(()=>rows.reduce((p,r)=>Math.max(p,r[3]),1),[rows])
+  const agentPending=useRef(initial.tab==='week'&&!!initial.agentEdits)
 
   useEffect(()=>{
     title.current?.focus()
@@ -96,6 +98,15 @@ export function ControlDesk(props:Props) {
     return ()=>{active=false}
   },[allowed])
   useEffect(()=>{if(review||halt||done)title.current?.focus()},[!!review,halt,done])
+  // 서버의 현재 자료를 확인한 뒤 한 번만 채운다. 초기화·되돌리기 후에는 다시 덮어쓰지 않는다.
+  useEffect(()=>{
+    if(!agentPending.current||!desk||!allowed||busy)return
+    agentPending.current=false
+    const next=props.report&&props.hoursStatus!=='pending'?agentWeek(initial,register,props.report,desk):
+      '승인 내역 확인 후 다시 편집해 주세요.'
+    if(typeof next==='string'){warn(next);return}
+    setWeek(next);mark(true)
+  },[initial,register,props.report,props.hoursStatus,desk,busy,allowed])
 
   function reset(){
     show(undefined);check(false);select(new Map());mark(false);warn('')
