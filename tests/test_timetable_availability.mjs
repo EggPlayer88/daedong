@@ -56,6 +56,13 @@ function sample() {
 }
 {
   const day = sample()
+  day.pendingLessonIds=new Set(['op1'])
+  const pending=createAvailability(new Map([[date,day]]))(pick,[])
+  assert.equal(pending.status,'conflict')
+  assert.match(pending.reason,/승인/)
+  assert.ok(!replacementInput(day,pick))
+  console.log('  ✓ 교환 동의·승인 중인 교시는 보강 추천과 요청에서 제외')
+  day.pendingLessonIds.clear()
   const proposal = replacementInput(day, pick)
   assert.deepEqual(proposal, {
     kind: 'replace_course', lessonId: 'op1', expectedVersion: 1, courseId: 'courseb',

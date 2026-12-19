@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { computeHours, optimizeMakeup, simulateWeekly, simulateMakeup, createAvailability, replacementInput } = await loadBrowserModule(`
+const { computeHours, optimizeMakeup, simulateWeekly, simulateMakeup, createAvailability, replacementInput,
+  makeupProposals, weeklyProposals, render } = await loadBrowserModule(`
+  import {renderToStaticMarkup} from 'react-dom/server'
+  import {AutoProposal} from '../apps/workhub/src/timetable/studio/AutoProposal'
+  export const render = props=>renderToStaticMarkup(<AutoProposal {...props}/>)
   export * from '../apps/workhub/src/timetable/studio/analysis'
   export * from '../apps/workhub/src/timetable/studio/optimizer'
   export * from '../apps/workhub/src/timetable/studio/makeup-plan'
@@ -272,6 +276,65 @@ check('실제 자원 판정기로 교실 정원과 수업 고정·교사 불가�
   day.asOf = '2026-12-15T23:00:00.000Z'
   day.complete = false
   assert.deepEqual(run().added,[])
+})
+check('교사 분산안은 확정한 선택을 유지하고 같은 교사의 보강을 다른 날로 나눈다',()=>{
+  const report=make([row(today),row(today,'1-2',2),row(tomorrow,'1-2',3),row(later,'1-2')],
+    ['1-1','1-2'].flatMap(c=>goals(c,{과학:0,수학:1})))
+  const review=Object.assign(()=>possible,{assignee:()=>42})
+  const options={excludeDates:[later]}, plan=[original]
+  const before=structuredClone(report)
+  const choices=makeupProposals(report,plan,review,options)
+  assert.deepEqual(choices.map(c=>c.title),['부족 우선','교사 분산'])
+  assert.deepEqual(choices.map(c=>c.teacherPeak),[2,1])
+  assert.deepEqual(choices[0].result,optimizeMakeup(report,plan,review,options))
+  assert.equal(choices[1].result.added[0].date,tomorrow)
+  for(const {result} of choices) {
+    assert.equal(result.plan[0],original)
+    assert.equal(result.remaining,0)
+    assert.equal(simulateMakeup(report,result.plan,review).errors.size,0)
+  }
+  assert.deepEqual(plan,[original])
+  assert.deepEqual(report,before)
+  const html=render({report,plan,resources:{check:review},options,allow:true})
+  assert.match(html,/교사 분산/)
+  assert.match(html,/교사별 하루 최대 1교시/)
+  assert.match(html,/검토안에 1시간 추가/)
+  assert.equal(makeupProposals(report,plan,review,{excludeDates:[later,tomorrow]}).length,1)
+})
+check('시수 한도 안에서 다른 반도 보강하는 대안과 남은 과목을 다시 계산한다',()=>{
+  const report=make([row(today),row(tomorrow),row(later,'1-2')],[...goals('1-1',{과학:0,수학:4}),...goals('1-2',{과학:0,수학:1})])
+  const choices=makeupProposals(report,[],free,{limit:2})
+  assert.deepEqual(choices.map(c=>[c.title,c.classes,c.result.remaining]),[['부족 우선',1,3],['학급 분산',2,3]])
+  assert.deepEqual(choices[1].result.unresolved.map(r=>[r.className,r.subject,r.hours]),[['1-1','수학',3]])
+  assert.equal(choices[1].teacherPeak,undefined)
+  assert.equal(makeupProposals(report,[],free,{className:'1-1'}).length,1)
+})
+check('기본표 대안은 읽기 전용으로 비교하고 확인되지 않은 교시를 검토안에 넣지 않는다',()=>{
+  const report=make([row(tomorrow),row(later)],goals('1-1',{과학:0,수학:1}))
+  const review=Object.assign(()=>unknown,{weekly:()=>true})
+  const choices=weeklyProposals(report,review)
+  assert.deepEqual(choices.map(c=>c.result[0].date),[tomorrow,later])
+  assert.deepEqual(choices[0].result,simulateWeekly(report,review))
+  assert.equal(makeupProposals(report,[],review)[0].result.added.length,0)
+  const html=render({report,plan:[],resources:{check:review},options:{},allow:false,referenceOnly:true})
+  assert.match(html,/다른 교시/)
+  assert.doesNotMatch(html,/검토안에 .*시간 추가|승인 조건 확인/)
+  assert.equal(weeklyProposals(report,review,{excludeDates:[tomorrow]}).length,1)
+  assert.equal(weeklyProposals(report,review,{excludeDates:[tomorrow,later]}).length,0)
+})
+check('실제 교실 정원·고정 교시와 불가 교시가 대안에도 동일하게 적용된다',()=>{
+  const {day,report,basis}=sharedRoom()
+  const choices=()=>makeupProposals(report,[],createAvailability(new Map([[today,day]])))
+  for(const choice of choices()){
+    assert.equal(choice.teacherPeak,1)
+    assert.equal(choice.result.added.length,2)
+    assert.doesNotMatch(JSON.stringify(choice),/교사1-|member\//)
+  }
+  basis.fixed.push({lessonId:'1-1s',slotId:'s'})
+  basis.unavailable.push({resourceId:'교사1-2t',day:3,startMinute:540,endMinute:585})
+  const after=choices()
+  assert.equal(after.length,1)
+  assert.deepEqual(after[0].result.added,[{...original,className:'1-3'}])
 })
 check('9학급이 공강 교시를 공유해도 반별 초과분 총 144시간을 모두 분산하고 18시간을 미해결로 남긴다',()=>{
   const groups=Array.from({length:9},(_,i)=>[1+Math.floor(i/3),1+i%3].join('-'))

@@ -11,6 +11,8 @@ const bundle=buildSync({
     import {createRoot} from 'react-dom/client'
     import {computeHours} from './apps/workhub/src/timetable/studio/analysis'
     import {MakeupDesk} from './apps/workhub/src/timetable/studio/MakeupDesk'
+    import {AutoProposal} from './apps/workhub/src/timetable/studio/AutoProposal'
+    import advisor from './apps/workhub/src/timetable/studio/advisor.css?inline'
     import base from './apps/workhub/src/timetable/studio/hours.css?inline'
     const row = (day,slot,name) => [day,2,'1-1',slot,name,name,'수업·활동']
     const source=[
@@ -36,7 +38,25 @@ const bundle=buildSync({
           onOpenExchange={day=>window.events.push(day)}/> : <button onClick={()=>toggle(true)}>검토로 복귀</button>}
       </div>
     }
-    createRoot(document.getElementById('root')).render(<Harness/>)
+    const root=createRoot(document.getElementById('root'))
+    root.render(<Harness/>)
+    const groups=['1-1','1-2']
+    const report=computeHours([
+      row('2026-12-16',1,'과학'),row('2026-12-16',2,'과학').with(2,'1-2'),row('2026-12-17',3,'과학').with(2,'1-2')
+    ],groups.flatMap(className=>[{className,subject:'과학',hours:0},{className,subject:'수학',hours:1}]),
+      '2026-12-15','2026-12-16')
+    const selected=[{className:'1-1',date:'2026-12-16',period:1,from:'과학',to:'수학'}]
+    const check=Object.assign(()=>({status:'available',teacherStatus:'available',roomStatus:'available'}),{assignee:()=>1})
+    function Compare(){
+      const [plan,setPlan]=useState(selected)
+      const [options,setOptions]=useState({})
+      return <div className="hr-studio">
+        <style>{base+advisor}</style>
+        <AutoProposal report={report} resources={{check}} allow={true} plan={plan} options={options} onOptions={setOptions}
+          onChange={next=>{window.events.push(next.map(p=>[p.className,p.date,p.period]));setPlan(next)}}/>
+      </div>
+    }
+    window.compare=()=>{window.events=[];root.render(<Compare/>)}
   `},
   bundle:true,write:false,jsx:'automatic',loader:{'.css':'text'},logLevel:'silent',
 })
@@ -114,6 +134,26 @@ try {
   assert.deepEqual(errors,[])
   assert.deepEqual(external,[])
   console.log('  ✓ 좁은 화면과 목표 변경 후 무효 선택 검토, 재계산, 외부 요청 없음')
+  await page.evaluate(()=>window.compare())
+  await button(/교사 분산/).focus()
+  await page.keyboard.press('Space')
+  assert.equal(await button(/교사 분산/).getAttribute('aria-pressed'),'true')
+  assert.equal(await button(/부족 우선/).getAttribute('aria-pressed'),'false')
+  await page.getByText('12-17 · 3교시').waitFor()
+  assert.equal(await page.getByText('변경',{exact:true}).count(),1)
+  assert.deepEqual(await page.evaluate(()=>window.events),[])
+  await capture('proposals-mobile')
+  await page.setViewportSize({width:1180,height:860})
+  await capture('proposals-desktop')
+  await button('검토안에 1시간 추가').click()
+  assert.deepEqual(await page.evaluate(()=>window.events),[[['1-1','2026-12-16',1],['1-2','2026-12-17',3]]])
+  await button('자동 추가 취소').click()
+  assert.deepEqual(await page.evaluate(()=>window.events.at(-1)),[['1-1','2026-12-16',1]])
+  await button('전체 보강안 만들기').click()
+  assert.equal(await button(/부족 우선/).getAttribute('aria-pressed'),'true')
+  assert.deepEqual(errors,[])
+  assert.deepEqual(external,[])
+  console.log('  ✓ 보강안 비교 · 교사 분산안만 검토안에 추가하고 수동 선택은 유지')
 } finally {
   await browser.close()
 }
