@@ -1,0 +1,23 @@
+.hr-studio .ya-plan {gap:12px;line-height:1.5}
+.ya-head {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.ya-head b {border-radius:20px;background:var(--tint);color:var(--blue);font-size:13px;padding:6px 12px}
+.hr-studio .ya-head h3,.hr-studio .ya-head strong {font-size:clamp(20px,3vw,27px);letter-spacing:-.04em}
+.ya-head h3 span {font-weight:400;color:var(--soft)}
+.ya-head strong,.ya-plan td b {color:var(--blue)}
+.ya-track {background:var(--wash);height:6px;border-radius:8px;overflow:hidden}
+.ya-track div {height:100%;background:var(--blue);border-radius:8px}
+.ya-plan .ya-filter {padding-top:10px;border-top:1px solid var(--hair);gap:6px}
+.ya-plan .ya-load {font-size:14px;padding:6px 0;border-bottom:1px solid var(--hair)}
+.ya-plan .hr-scroll {max-height:300px}
+.ya-plan .ya-left {padding:12px 15px;background:var(--wash);border-radius:12px;font-size:14px}
+.ya-left>b {color:var(--risk)}
+.ya-left ul {padding:0;list-style:none;max-height:175px;overflow:auto;margin:4px 0 0}
+.ya-left li {display:flex;gap:4px 14px;flex-wrap:wrap;padding-block:4px}
+.ya-left li span {color:var(--soft)}
+.ya-plan details[open] summary {margin-bottom:6px}
+@media(max-width:560px){
+  .hr-studio .ya-plan {padding:10px;gap:9px}
+  .hr-studio .ya-plan table :is(th,td) {font-size:12px;padding:7px 5px}
+  .hr-studio .ya-plan :is(button,select) {padding-inline:8px}
+  .hr-studio .ya-plan .hr-line {gap:6px}
+}
