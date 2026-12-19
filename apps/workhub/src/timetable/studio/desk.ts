@@ -6,6 +6,7 @@ export type DeskIntent = {
   tab:'sync'|'edit'|'week'|'publish'
   date?:string; to?:string; group?:string; period?:number; subject?:string
   otherDate?:string; otherPeriod?:number; action?:'swap'|'change'|'makeup'
+  agentEdits?:{version:number; edits:Edit[]}
   refresh?:boolean
 }
 export type Span = { from:string; to:string }

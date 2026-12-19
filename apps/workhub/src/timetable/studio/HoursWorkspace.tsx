@@ -27,7 +27,7 @@ import { InternalTimetable, Coverage } from './InternalTimetable'
 import { localTime, matchesRegister, type StaffPreview } from './internal'
 import { ControlDesk } from './ControlDesk'
 import type { DeskIntent } from './desk'
-import { TimetableAgent, type AgentDestination } from './TimetableAgent'
+import { TimetableAgent, type AgentDestination, type AgentTurn } from './TimetableAgent'
 import { defaults, type Filters } from './grid'
 import gridStyles from './grid.css?inline'
 import styles from './hours.css?inline'
@@ -176,6 +176,10 @@ function HoursBoard(props:Loaded) {
   const [auto,setAuto]=useState<OptimizerOptions>()
   const [aiLock,setAiLock]=useState(false), [requestLock,setRequestLock]=useState(false)
   const [agent,showAgent]=useState(false), [desk,setDesk]=useState<DeskIntent>()
+  const [opening,startWith]=useState<AgentTurn>()
+  const [needsResources,loadPlan]=useState(false)
+  const [ticket,selectNew]=useState<MakeupPick>()
+  const approvalRef=useRef<HTMLDivElement>(null)
   const [deskBusy,setDeskBusy]=useState(false)
   const canEdit=!!internal?.canConfirm&&!!register.desk
   const working=canEdit&&!!desk
@@ -207,7 +211,7 @@ function HoursBoard(props:Loaded) {
   useEffect(()=>{
     if(collaborating)return
     if(props.agentRequested&&!locked&&!props.advisorRequested){
-      showAgent(true);props.onAgentOpened?.()
+      startWith(undefined);showAgent(true);props.onAgentOpened?.()
     }
     if(props.advisorRequested&&!locked){
       showAgent(false);setDesk(undefined)
@@ -233,10 +237,18 @@ function HoursBoard(props:Loaded) {
   const exams=useMemo(()=>report.rows.filter(r=>r[6]==='고사').length,[report])
   const sharedStaff=shared?.staffCurrent&&shared.version!==ignoreStaff?shared.staff:null
   const staff=canEdit&&props.current&&version!==undefined?(props.staff?.version===version?props.staff:sharedStaff??undefined):undefined
-  const resources=useAvailability(report, props, (page==='makeup'||aiActive) && !editing, staff)
+  const resources=useAvailability(report, props, (page==='makeup'||aiActive||agent&&needsResources) && !editing, staff)
   const totals=hoursTotals(report.items)
   const known=totals.count
   const rule=curriculum?.termWeeks
+  const canReview=canEdit&&allowPlan&&!referenceOnly&&!custom&&!!rule&&!locked
+  useEffect(()=>{
+    if(!ticket||agent||page!=='makeup')return
+    if(!plan.includes(ticket)){selectNew(undefined);return}
+    const section=approvalRef.current
+    section?.focus({preventScroll:true})
+    section?.scrollIntoView({block:'center'})
+  },[ticket,plan])
 
   const answer=useMemo(()=>question?askHours(report,question):'',[report,question])
   function setup(item?:HoursItem) {setSaveError('');setTarget(item);edit(true)}
@@ -269,6 +281,11 @@ function HoursBoard(props:Loaded) {
     setFocus(i?keyOf(i.className,i.subject):undefined)
     show('makeup')
   }
+  function reviewMakeup(next:MakeupPick[]){
+    if(!canReview||!agent||next.length<=plan.length||!plan.every((p,i)=>next[i]===p))return
+    selectNew(next[plan.length]);setPlan(next);setAuto(undefined)
+    showAgent(false);showAssist(false);makeup()
+  }
   function go(destination:AgentDestination,when=day,which=group){
     if(locked||!props.current)return
     showAgent(false)
@@ -298,7 +315,11 @@ function HoursBoard(props:Loaded) {
       onLock={setSharing} onChange={next=>{props.onShare(next);setAuto(undefined);setCustom(false);skipStaff(undefined)}}
       onBack={()=>openPanel(undefined)} onLoad={items=>{openPanel(undefined);setPlan(items);setAuto(undefined);makeup()}}
       onRefresh={()=>props.onRefresh()} onAccessLost={props.onAccessLost}/>}
-    {agent&&<TimetableAgent date={date} report={report} register={effective} current={props.current} canConfirm={canEdit}
+    {agent&&<TimetableAgent date={date} report={report} register={effective} current={props.current&&!locked} canConfirm={canEdit}
+      initial={opening}
+      context={{connection:props.connection,member,staff,report,current:props.current&&!locked,onAccessLost:props.onAccessLost,
+        hoursStatus:!allowPlan?'pending':custom?'custom':'school',onOpenExchange}}
+      makeup={{resources,allow:allowPlan,referenceOnly,plan,canApprove:canReview,onReview:reviewMakeup,active:loadPlan}}
       onBack={()=>showAgent(false)} onGo={go} onDesk={review} onSonnet={text=>{
         if(!props.current||locked)return
         showAgent(false)
@@ -322,7 +343,7 @@ function HoursBoard(props:Loaded) {
     <div ref={node=>{node?.toggleAttribute('inert',locked||covered)}} className="ha-body" style={covered?{display:'none'}:undefined}>
     <section className="hr-launch" aria-label="시간표 바로가기">
       <div className="hr-controls">
-        <button type="button" className="hr-primary" disabled={!props.current||locked} onClick={()=>showAgent(true)}><span aria-hidden="true">✦ </span>시간표 AI</button>
+        <button type="button" className="hr-primary" disabled={!props.current||locked} onClick={()=>{startWith(undefined);showAgent(true)}}><span aria-hidden="true">✦ </span>시간표 AI</button>
         {canEdit&&<>
           <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync',refresh:true})}>나이스 반영</button>
           <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync'})}>차이 확인 <b>{number(register.desk!.pending)}</b></button>
@@ -399,6 +420,11 @@ function HoursBoard(props:Loaded) {
         <button type="button" aria-pressed={paid} onClick={()=>openAI()}>Sonnet 전용 AI</button>
       </div><button type="button" aria-label="도우미 닫기" className="ha-close" onClick={()=>showAssist(false)}>×</button></div>
       <AdvisorPanel member={member} connection={props.connection} active={aiActive} report={report} resources={resources} plan={plan}
+        source={{date,report,register:effective,current:props.current&&!locked,canConfirm:canEdit}}
+        onCompare={turn=>{
+          if(!canEdit||locked||!props.current||!turn.reply.plan)return
+          startWith(turn);showAssist(false);showAgent(true)
+        }}
         question={aiDraft.text} setQuestion={text=>setAiDraft({text,automatic:false})} allowPlan={allowPlan} referenceOnly={referenceOnly} custom={custom} onLock={setAiLock} onAccessLost={props.onAccessLost}
         onDraft={o=>{setAuto(o);showAssist(false);makeup()}}/>
       {assist&&!paid&&<>
@@ -439,8 +465,8 @@ function HoursBoard(props:Loaded) {
       onEdit={()=>setup()} plan={plan} onPlanChange={setPlan} onFocus={setFocus}/>}
     </div>
     {page==='makeup'&&plan.length>0&&<>
-      <div hidden={covered||aiLock||!allowPlan||custom||!rule}>
-      <PlanApproval connection={props.connection} member={member} report={report} plan={plan} resources={resources}
+      <div ref={approvalRef} tabIndex={-1} hidden={covered||aiLock||!allowPlan||custom||!rule}>
+      <PlanApproval connection={props.connection} member={member} report={report} plan={plan} resources={resources} focusPick={ticket}
         onLockChange={setRequestLock} onOpenExchange={onOpenExchange} onAccessLost={props.onAccessLost}/>
       </div>
       {!covered&&custom&&<small>실제 변경 요청은 학교 기준으로 복귀한 뒤 검토해 주세요.</small>}

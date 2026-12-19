@@ -1,0 +1,11 @@
+.ta-panel .ta-swap,.ta-swap .ta-swap-choice {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.ta-swap .ta-swap-choice {border-radius:14px;background:var(--wash);padding:12px 14px;gap:6px}
+.ta-swap .ta-swap-choice [data-checked=true] {color:var(--blue)}
+.ta-swap small {display:block}
+.ta-swap .ta-swap-list {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));
+  gap:6px;max-height:150px;overflow-y:auto;padding:4px
+}
+.ta-swap .ta-swap-list button {text-align:left;padding:9px 10px}
+.ta-swap .ta-swap-list button[aria-pressed=true] {border-color:var(--blue)}
+.ta-swap .ta-swap-list small {margin-top:2px}

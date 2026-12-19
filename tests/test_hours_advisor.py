@@ -171,3 +171,28 @@ for bad in ({'grade':2},{'className':'3-2'},{'excludeWeekdays':[0]},{'excludePer
 s=Stub();s.answer={**ANSWER,'apply':True}
 assert s.run()['code']=='OUTPUT_INVALID'
 print('  ✓ 잘못된 제약은 전체 학급으로 확대하지 않고 AI가 만든 실행 지시는 거부')
+
+# 자유 답변이나 모델이 정한 권한은 사용하지 않는다. 모델에는 교사 명부와 운영 수업을 보내지 않는다.
+def proposed(positions, **extra):
+    client=Stub(delegated=True)
+    client.answer={**ANSWER,'propose':False,'className':'','subject':'','limit':0,
+                   'excludeWeekdays':[],'excludePeriods':[],'lessonDraft':positions,**extra}
+    result=client.run({**REQ,'question':'1-1 내일 2교시와 3교시 교환 검토'})
+    assert len(client.generated)==1 and client.generated==client.counted
+    schema=client.generated[0]['output_config']['format']['schema']
+    assert 'lessonDraft' in schema['required']
+    return result['thread']['exchanges'][0]['segments'][1]['text']
+
+
+a=dict(kind='swap',className='1-1',date='2026-12-17',period=2,subject='')
+b={**a,'period':3}
+assert proposed([a,b])=='시간표 초안\n교환 · 1-1 · 2026-12-17 · 2교시\n교환 · 1-1 · 2026-12-17 · 3교시'
+assert '후보 · 1-1' in proposed([{**a,'kind':'find'}])
+for kind,label in [('change','변경'),('makeup','보강')]:
+    assert label+' · 1-1 · 2026-12-17 · 2교시 · 수학' in proposed([{**a,'kind':kind,'subject':'수학'}])
+for patch in ({'kind':'apply'},{'kind':'find'},{'teacher':'unknown'},{'period':0},{'period':True},
+              {'period':2},{'subject':'수학'},{'date':'2026-12-14'},{'date':'2027-02-30'},{'className':'2-2'}):
+    assert '교시 조건을 확인하지' in proposed([a,{**b,**patch}])
+assert '교시 조건을 확인하지' in proposed([a,b],propose=True)
+assert '교시 조건을 확인하지' in proposed([a,b],excludeWeekdays=[5])
+print('  ✓ Sonnet 편집·교환·보강 위치만 해석하며 초안 혼합·중복·교사 지정·실행 지시는 차단')

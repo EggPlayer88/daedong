@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
 
-const {answerAgent,computeHours,render}=await loadBrowserModule(
+const {answerAgent,advisorDraft,refineDraft,computeHours,render}=await loadBrowserModule(
   "export * from '../apps/workhub/src/timetable/studio/agent'\n"+
+  "export * from '../apps/workhub/src/timetable/studio/agent-plans'\n"+
   "export {computeHours} from '../apps/workhub/src/timetable/studio/analysis'\n"+
   "import {TimetableAgent} from '../apps/workhub/src/timetable/studio/TimetableAgent'\n"+
   "import {renderToStaticMarkup} from 'react-dom/server'\n"+
@@ -68,6 +69,45 @@ test('과목 변경에 빠진 값만 이어서 묻는다',()=>{
   assert.deepEqual(intent(ask('국어로',next.pending)),
     {tab:'edit',action:'change',date:d1,group:'1-1',period:1,subject:'국어'})
   assert.ok(ask('내일 1-1 1교시 수학을 바꿔야 해').pending)
+})
+test('여러 과목을 바꿀 때 교시와 과목 쌍을 보존하고 불완전하면 전부 중단한다',()=>{
+  const edit=ask('1-1 내일 1교시는 국어로, 2교시는 영어로 바꿔줘')
+  assert.deepEqual(edit.plan.intents.map(d=>[d.date,d.period,d.subject]),[[d1,1,'국어'],[d1,2,'영어']])
+  for(const q of ['1-1 내일 1교시 국어로, 2교시 바이올린으로 변경','1-1 내일 1교시 국어로, 4교시 영어로 변경',
+    '1-1 내일 1교시 국어로, 1교시 영어로 변경','1-1 내일 1교시 국어로, 1-2 3교시 영어로 변경'])
+    assert.equal(ask(q).plan,undefined,q)
+  assert.equal(refineDraft(source,ask('1-1 내일 1교시 국어로 변경').plan,'영어로').plan.intents[0].subject,'영어')
+})
+test('교환 상대 탐색과 두 교시 지정, 보강 시수·제외 조건을 연속 대화로 구분한다',()=>{
+  const initial=ask('교환 후보 찾아줘')
+  const swap=ask('내일 1-1 1교시',initial.pending)
+  assert.equal(swap.plan.kind,'swap')
+  assert.equal(swap.plan.request.date,d1)
+  assert.equal(refineDraft(source,swap.plan,'2교시로 해줘').plan.request.otherPeriod,2)
+  assert.equal(ask('내일 1-1 1교시와 2교시 교환 요청서 만들어줘').plan.kind,'swap')
+  assert.equal(ask('내일 1-1 1교시 교환 승인 현황').plan,undefined)
+  const base=ask('1-1 수학 보강안 2시간 추천해줘')
+  const more=refineDraft(source,base.plan,'금요일과 1교시 제외')
+  assert.deepEqual(more.plan.intent.options,{className:'1-1',subject:'수학',limit:2,excludePeriods:[1],excludeWeekdays:[5]})
+  assert.equal(refineDraft(source,more.plan,'교사 부담을 분산해줘').plan.intent.priority,'teacher')
+  assert.equal(base.plan.intent.options.excludePeriods,undefined)
+  assert.equal(refineDraft({...source,current:false},base.plan,'금요일 제외'),undefined)
+})
+test('Sonnet 초안은 확인된 위치만 검토하며 자유 응답·보호 교시·이전 판·판단 불가 조건은 거부한다',()=>{
+  const line='변경 · 1-1 · 2026-12-18 · 2교시 · 수학'
+  const prefix='시간표 초안\n'
+  const note=prefix+line
+  assert.equal(advisorDraft(source,note).plan.intents[0].period,2)
+  assert.equal(advisorDraft(source,note.replace('변경','보강')).plan.intents[0].action,'makeup')
+  assert.equal(advisorDraft(source,prefix+'후보 · 1-1 · 2026-12-18 · 1교시').plan.kind,'swap')
+  assert.equal(advisorDraft(source,prefix+'교환 · 1-1 · 2026-12-18 · 1교시\n교환 · 1-1 · 2026-12-18 · 2교시').plan.request.otherPeriod,2)
+  for(const bad of [line,prefix,note+'\n'+line,note.replace('변경','승인'),note.replace('2교시','4교시'),
+    note.replace('수학','임의과목'),note.replace('수학','국어'),note.replace('2교시','02교시'),note+'\n실행']){
+    assert.equal(advisorDraft(source,bad),undefined,bad)
+  }
+  for(const override of [{current:false},{canConfirm:false},{register:{...source.register,beforeApproval:new Map([[d1+'/1-1/2',rows[2]]])}}]){
+    assert.equal(advisorDraft({...source,...override},note),undefined)
+  }
 })
 test('날짜 오류·없는 반·과목 혼동·조건부·보호 교시에는 편집 초안을 제시하지 않는다',()=>{
   for(const q of ['13월 2일 1-1 1교시 영어로 변경','내일 목요일 1-1 1교시 영어로 변경',

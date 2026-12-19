@@ -11,6 +11,7 @@ import { simulateMakeup } from './makeup-plan'
 type Props = Pick<WorkspaceProps,'connection'|'member'|'revision'> & { onAccessLost: () => void }
 export type ResourceReview = {
   busy: boolean; failed: boolean; check: AvailabilityCheck; refresh: () => void
+  source?: AvailabilitySource
 }
 const unknown: AvailabilityCheck = () => ({
   status:'unknown', teacherStatus:'unknown', roomStatus:'unknown',
@@ -45,6 +46,7 @@ export function useAvailability(report: HoursReport, props: Props, active: boole
   const same = request === result?.request
   return {
     busy: !same, failed: same && !check, check: check || unknown,
+    source: same ? result?.days : undefined,
     refresh: () => setVersion(v=>v+1),
   }
 }

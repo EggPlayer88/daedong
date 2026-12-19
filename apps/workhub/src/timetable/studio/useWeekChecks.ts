@@ -37,6 +37,7 @@ export function useWeekChecks(context:EditContext, days:string[]) {
   return {
     busy:!!request&&request!==result?.request,
     retry:request&&!source&&result?.request===request?()=>retry(n=>n+1):undefined,
+    source,
     ...checks,
     ready:!!checks&&hoursStatus!=='pending',
   }

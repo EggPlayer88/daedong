@@ -6,11 +6,15 @@ import { advisorService, buildQuestion, model, parseOptions, reservation, krwPer
   type HoursAccess, type HoursQuestion, type Turn } from './advisor'
 import { optimizeMakeup, simulateWeekly, type OptimizerOptions } from './optimizer'
 import type { ResourceReview } from './useAvailability'
+import type { AgentSource } from './agent'
+import type { AgentTurn } from './TimetableAgent'
+import { advisorDraft } from './agent-plans'
 
 type Props = HoursAccess & {
   report:HoursReport; resources?:ResourceReview; plan:MakeupPick[]; custom:boolean
   question:string; setQuestion:(v:string)=>void; active:boolean; allowPlan:boolean; referenceOnly:boolean
   onDraft:(options:OptimizerOptions)=>void; onLock:(locked:boolean)=>void; onAccessLost:()=>void
+  source?:AgentSource; onCompare?:(turn:AgentTurn)=>void
 }
 const samples=[
   ['부족 원인','부족 시수가 가장 큰 반과 원인을 검토해 줘.'],
@@ -85,6 +89,11 @@ export function AdvisorPanel(props:Props){
   if(!active)return null
   const last=turns.at(-1)
   const options=last?.conditions && parseOptions(last.conditions,report)
+  const source=props.source
+  const draft=last?.conditions&&source?.canConfirm&&source.current?advisorDraft(source,last.conditions):undefined
+  const compare=draft??(options&&source?.canConfirm&&source.current?{
+    title:'보강안 비교',text:'',plan:{kind:'makeup' as const,intent:{options,priority:'shortage' as const}},
+  }:undefined)
   const waiting=!!resources?.busy
   return <div className="hr-advisor">
     <div className="hr-line">
@@ -100,6 +109,9 @@ export function AdvisorPanel(props:Props){
       <b>{last.question}</b><p>{last.answer}</p>
       {last.conditions&&<div className="hr-line"><p>{last.conditions.replace(/제외 요일 · ([\d, ]+)/g,(_,s:string)=>'제외 요일 · '+s.split(', ').map(d=>' 일월화수목금토'[Number(d)+1]).join(' · '))}</p>
         {options&&<button type="button" className="hr-primary" disabled={(!props.allowPlan&&!canCompare)||busy||!!pending} onClick={()=>props.onDraft(options)}>{props.referenceOnly?'조건대로 참고안 보기':'조건대로 변경안 보기'}</button>}
+        {compare&&props.onCompare&&<button type="button" disabled={(!props.allowPlan&&!(options&&canCompare))||busy||!!pending}
+          onClick={()=>props.onCompare?.({question:last.question,reply:compare})}>시수·교사 부담 비교</button>}
+        {source?.canConfirm&&source.current&&!draft&&last.conditions.startsWith('시간표 초안\n')&&<small>현재 시간표와 초안이 맞지 않습니다. 수업을 다시 확인해 주세요.</small>}
       </div>}
     </div>}
     <form onSubmit={e=>{e.preventDefault();void request()}}>

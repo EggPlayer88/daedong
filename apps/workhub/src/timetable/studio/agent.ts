@@ -4,6 +4,8 @@ import { editPlan, termFor, validSpan, type DeskIntent } from './desk'
 import { localTime } from './internal'
 import type { Register } from './register'
 import { namedSubjects, readAgentSlots } from './agent-slots'
+import { multiEdit, searchSwap, type AgentPlan } from './agent-plans'
+import { parseAgentMakeup } from './agent-makeup'
 
 export type AgentSource = {
   date:string; report:HoursReport; register:Register; current:boolean; canConfirm:boolean
@@ -18,7 +20,7 @@ export type AgentLink = {label:string} & (
   { destination:AgentDestination; date?:string; group?:string } | { desk:DeskIntent }
 )
 export type AgentAnswer = {
-  text:string; title?:string; links?:AgentLink[]; pending?:string; sonnet?:boolean
+  text:string; title?:string; links?:AgentLink[]; pending?:string; sonnet?:boolean; plan?:AgentPlan
 }
 type Slots = ReturnType<typeof readAgentSlots>
 const go = (destination:AgentDestination,date?:string,group?:string):AgentLink =>
@@ -86,6 +88,7 @@ function draft(source:AgentSource, question:string, slots:Slots, action:NonNulla
   return {
     title:group+' · '+(swap?'교환':action==='makeup'?'보강':'과목 변경')+' 초안',
     text:detail.join('\n')+'\n검토 후 확정해야 반영돼요.',
+    plan:swap?{kind:'swap',request:{group,date,period,otherDate,otherPeriod}}:{kind:'edits',intents:[intent]},
     links:[preview('변경안 검토',intent),...links],
   }
 }
@@ -142,13 +145,27 @@ function answer(source:AgentSource, question:string):AgentAnswer {
   const [date]=slots.dates, [group]=slots.groups
   const page=(destination:AgentDestination,text:string):AgentAnswer=>({text,links:[go(destination,date,group)]})
   const specific=!!(date||group||slots.periods.length)
-  const exchange=/교환|맞바|바꾸기신청|대강|대체수업|이동요청/.test(q)
+  const exchange=/교환|맞바|바꾸기신청|대강|대체수업|이동요청|교체후보|바꿀수있|바꿀수업/.test(q)
   const edit=/수정|바꿔|바꾸|변경|정정|고쳐|교체|편집/.test(q)
   const hours=/시수|부족|남았|몇시간|몇차시|미달|초과|누계|목표|예상|누적|언제|몇교시|지필|고사|과목별|교과별|학급별/.test(q)
-  if(/취소해|지마|지말|말아|지워|비워|삭제|지않|말고|아니라|하면|되면|바꾸면|다면/.test(q))
+  if(/취소해|지마|지말|말아|지워|비워|삭제|지않|말고|아니라|하면|되면|바꾸면|다면|안바꿔|안바꾸/.test(q))
     return {text:'조건이나 취소 요청은 자동 처리하지 않아요. 현재 시간표를 확인해 주세요.',links:[go('week',date,group)]}
   if(/공개|게시/.test(q)&&/바꾸고|바꾼뒤|교환하고|수정한|수정하고|반영하고|보강하고/.test(q))
     return {text:'편집을 먼저 검토한 뒤 공개를 따로 요청해 주세요.'}
+  if(!/배포|공개|게시|전송|거절|반려|철회|동의|승인|처리현황|신청현황|요청현황|현황|목록|모니터|대강|대체수업|이동요청|나이스|엑셀/.test(q)){
+    const proposal=parseAgentMakeup(source,question)
+    if(proposal)return 'error' in proposal?{text:proposal.error,sonnet:true}:
+      {title:'보강안 비교',text:'',plan:{kind:'makeup',intent:proposal},sonnet:true}
+    const edits=multiEdit(source,question,slots)
+    if(edits)return edits
+    if((exchange||q.includes('교체'))&&slots.periods.length<2&&
+        (/후보|추천|찾|비교|가능|바꿀수|교환안/.test(q)||exchange&&slots.periods.length===1))
+      return searchSwap(source,question,slots)
+    if(exchange&&slots.periods.length===2&&slots.groups.length===1&&slots.dates.length)
+      return draft(source,question,slots,'swap')
+    if(/보강/.test(q)&&slots.periods.length===1&&slots.dates.length===1&&group&&namedSubjects(slots.rest,report).length)
+      return draft(source,question,slots,'makeup')
+  }
   const state=source.register.desk
   if(state&&/공개/.test(q)&&/언제|최근|했|됐|되었|시각|현황|상태/.test(q))
     return {text:state.publishedAt?'최근 교사 공개 · '+localTime(state.publishedAt)+(state.unpublished?'\n공개 후 달라진 교시 '+state.unpublished+'칸':''):'아직 교사에게 공개한 학급표가 없어요.',

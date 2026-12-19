@@ -21,16 +21,23 @@ preview의 added와 slots는 교사와 교실 조건까지 확인한 자동 변�
 weeklySamples는 날짜별 운영표가 없는 날에 기본표상 담당자 공강만 확인한 별도 참고 예시다. 예시 수가 전체 건수라는 보장은 없다.
 이 예시를 배정 가능, 시수 확보 또는 교실 확인으로 표현하지 않는다. 날짜별 운영 수업과 교실 확인이 필요함을 먼저 알린다.
 검토안 반영·교사 동의·승인은 별도다. 권한이나 교사 이름을 추측하거나 실제 수업을 확정·변경했다고 답하지 않는다.
-일반 분석에는 propose=false를 쓴다. 변경안을 원할 때만 propose=true와 다음 제약을 채운다.
+일반 분석에는 propose=false, lessonDraft=[]를 쓴다. 조건을 정한 보강 추천에만 propose=true와 다음 제약을 채운다.
 className은 '1-1' 같은 한 반, grade는 학년 정수, subject는 표의 보강 교과. 학급과 학년은 둘 중 하나만 사용한다.
 날짜는 YYYY-MM-DD, 요일 제외는 월=1~금=5, 교시 제외는 정수, limit은 추가할 최대 교시 수다. 제한 없으면 문자열은 '', 정수는 0, 배열은 [].
-요청한 조건을 전부 표현할 수 없거나 대상이 모호하면 임의로 범위를 넓히지 말고 propose=false로 간결하게 되묻는다.
+특정 수업 편집·교환 요청은 propose=false, 제약은 비우고 lessonDraft에 요청에서 명시한 학급·날짜·교시만 담는다. 현재 수업·가능 여부는 화면에서 확인한다.
+한 학급 안에서 과목 변경은 change(최대 8칸), 지정 보강은 makeup(한 칸), 맞교환은 swap(두 칸), 교환 상대 찾기는 find(한 칸)이다. subject는 change·makeup의 새 교과이며 swap·find는 빈 문자열이다.
+요청한 조건을 전부 표현할 수 없거나 대상이 모호하면 임의로 범위를 넓히지 말고 propose=false, lessonDraft=[]로 간결하게 되묻는다.
 teacher·room·student 개인정보나 식별자를 요구하지 않는다. answer는 1500자 안에서 작성한다."""
 _FIELDS = {'answer':'string', 'propose':'boolean', 'className':'string', 'grade':'integer',
            'subject':'string', 'fromDate':'string', 'untilDate':'string', 'limit':'integer',
            'excludeDates':'string[]', 'excludeWeekdays':'integer[]', 'excludePeriods':'integer[]'}
 SCHEMA = {'type':'object', 'additionalProperties':False, 'required':list(_FIELDS),
           'properties':{k:({'type':'array','items':{'type':v[:-2]}} if v.endswith('[]') else {'type':v}) for k,v in _FIELDS.items()}}
+_LESSON = {'kind':'string', 'className':'string', 'date':'string', 'period':'integer', 'subject':'string'}
+SCHEMA['required'].append('lessonDraft')
+SCHEMA['properties']['lessonDraft']={'type':'array', 'items':{
+    'type':'object', 'additionalProperties':False, 'required':list(_LESSON),
+    'properties':{k:{'type':v} for k,v in _LESSON.items()}}}
 
 
 def require(condition):
@@ -163,12 +170,43 @@ def conditions(value,context):
     return '\n'.join(out if len(out)>1 else out+['전체 학급·교과'])
 
 
+def lesson_note(slots,context):
+    """도우미가 해석한 위치만 보관한다. 가용성·시수·실제 승인 여부는 최신 자료에서 확인한다."""
+    labels={'change':'변경','makeup':'보강','swap':'교환','find':'후보'}
+    known={(r[0],r[1]) for r in context['rows']}
+    seen=set()
+    lines=['시간표 초안']
+    for slot in items(slots,8):
+        exact(slot,_LESSON)
+        kind,group=slot['kind'],slot['className']
+        require(kind in labels and kind==slots[0]['kind'] and group==slots[0]['className'])
+        require(any(c==group for c,_ in known))
+        d,p,s=day(slot['date']),number(slot['period'],20),slot['subject']
+        require(context['today']<=d<=context['coverageEnd'] and p>0 and (d,p) not in seen)
+        seen.add((d,p))
+        if kind in ('change','makeup'):
+            require((group,s) in known and ' · ' not in s)
+        else:
+            require(s=='')
+        lines.append(f'{labels[kind]} · {group} · {d} · {p}교시'+(f' · {s}' if s else ''))
+    require(seen and (kind=='change' or len(seen)==(2 if kind=='swap' else 1)))
+    return '\n'.join(lines)
+
+
 def answer(value,context):
-    exact(value,_FIELDS)
+    # 배포 직전에 시작한 기존 형식의 응답도 읽을 수 있게 한다.
+    exact(value,(*_FIELDS,'lessonDraft') if isinstance(value,dict) and 'lessonDraft' in value else _FIELDS)
     explanation=text(value['answer'],LIMITS['segmentChars'])
     require(type(value['propose']) is bool)
     segments=[{'text':explanation,'sourceKeys':[]}]
-    if value['propose']:
+    slots=items(value.get('lessonDraft',[]),8)
+    if slots:
+        try:
+            require(not value['propose'] and not any(value[k] for k in _FIELDS if k not in ('answer','propose')))
+            segments.append({'text':lesson_note(slots,context),'sourceKeys':[]})
+        except (ValueError,TypeError,CheckError):
+            segments.append({'text':'교시 조건을 확인하지 못했습니다. 학급과 날짜, 교시를 다시 알려 주세요.','sourceKeys':[]})
+    elif value['propose']:
         try:
             segments.append({'text':conditions(value,context),'sourceKeys':[]})
         except (ValueError,TypeError,CheckError):

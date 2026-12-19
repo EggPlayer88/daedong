@@ -81,10 +81,10 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
           days.set(date,{complete:true,roster:{available:true,timeZone:'Asia/Seoul',plans:[plan],date},
             members:new Map([['teacher','linked']]),basis:{termId:'term',unsupportedFeatures:[],fixed:[],
               slots:[{id:'slot',day,periods:1,startMinute:540,endMinute:585}],
-              resources:[{id:'room',kind:'room',capacity:1,label:'교실'},{id:'class',kind:'class'},{id:'linked',kind:'teacher'}],
+              resources:[{id:'room',kind:'room',capacity:1,label:'교실'},{id:'class',kind:'class'},{id:'linked',kind:'teacher',label:'시험 교사 B'}],
               unavailable:blocked?[{resourceId:'room',day,startMinute:530,endMinute:550}]:[],
               lessons:[{courseId:'to',periods:1,allowedSlotIds:['slot'],resourceIds:['room','class','linked']}]},
-            lessons:[{id:'source',version:1,label:'국어',teachers:[{id:'another'}],state:'scheduled',
+            lessons:[{id:'source',version:1,label:'국어',teachers:[{id:'another',name:'시험 교사 A'}],state:'scheduled',
               time:{startsAt:date+'T00:00:00.000Z',endsAt:date+'T00:45:00.000Z'}}],
             references:[{lessonId:'source',version:1,groups:[{id:'class'}],rooms:[]}]})
           if(window.weeklyOnly)Object.assign(days.get(date),{weeklyOnly:true,complete:false,lessons:[],references:[],asOf:'2026-12-15T01:00:00.000Z'})
@@ -461,7 +461,9 @@ try{
       body.action==='hoursAsk'?{requestKey,state:'pending',reason:'in_progress'}:
       {requestKey,state:'completed',thread:{id:'thread-1',mode:'school',version:1,title:'시수 분석',nextCursor:null,
         exchanges:[{id:'exchange',requestKey,intent:'school_advice',prompt:'[시수 도우미] '+body.question,
-          segments:[{text:'국어 시수가 부족한 반부터 확인할게요. 금요일은 제외했습니다.',citations:[]},
+          segments:body.question.includes('지정 보강')?[{text:'수업과 교실을 확인해 주세요.',citations:[]},
+            {text:'시간표 초안\n보강 · 1-1 · 2026-12-17 · 4교시 · 도덕',citations:[]}]:
+            [{text:'국어 시수가 부족한 반부터 확인할게요. 금요일은 제외했습니다.',citations:[]},
             {text:'변경안 조건\n교과 · 국어\n제외 요일 · 5',citations:[]}],createdAt:'2026-12-16T00:00:00Z',
           studentContext:null,proposal:null,execution:{quality:'review',reviewOf:null,model:'claude-sonnet-5-5'}}]}}
     return route.fulfill({json:{contract:'assistant.v1',schoolId:'school',memberId:'teacher',data:payload}})
@@ -554,4 +556,68 @@ try{
   assert.equal(await button('시수 CSV').count(),0)
   assert.deepEqual(errors,[])
   console.log('  ✓ 보강 충돌 제외·재조회·조회 실패·권한 회수 및 학교 기준 114건·직접 입력·0 보존')
+  // 같은 운영 수업 모형과 작은 합성 학교 목표만 사용해 대화부터 승인 화면 직전까지 확인한다.
+  const callsBefore=ai.length
+  Object.assign(data,{
+    cutoff:'2026-12-14',coverageEnd:'2026-12-18',
+    rows:[['2026-12-15',1],['2026-12-17',4],['2026-12-18',1]].map(([day,p])=>[day,2,'1-1',p,'국어','국어','수업·활동']),
+    internal:{version:3,confirmedAt:null,ranges:[],canConfirm:true},
+    desk:{pending:0,unpublished:0,receivedAt:null,publishedAt:null},
+    curriculum:{year:2026,termWeeks:17,source:'합성 시수',weeklySource:'합성 배정',rows:[
+      {grade:1,subject:'국어',firstWeekly:0,weekly:0,annual:0},
+      {grade:1,subject:'도덕',firstWeekly:0,weekly:1,annual:17},
+    ]},
+  })
+  await start()
+  await button('시간표 AI').click()
+  const input=page.getByLabel('시간표 질문',{exact:true})
+  await input.fill('교사 부담을 분산해서 보강안 만들어줘')
+  await input.press('Enter')
+  const review=page.getByRole('region',{name:'보강안 검토'})
+  await review.getByText('학교 전체 부족 17 → 15시간').waitFor()
+  await review.getByText('교사별 하루 수업 · 운영표와 비교').click()
+  await review.getByText('0 → 1교시').first().waitFor()
+  assert.doesNotMatch(await review.innerText(),/12\/18|linked|another/)
+  await width(320)
+  await page.setViewportSize({width:1240,height:1340})
+  await screenshot('14-agent-makeup')
+  await input.fill('금요일과 1교시 제외')
+  await input.press('Enter')
+  await review.getByText('학교 전체 부족 17 → 16시간').waitFor()
+  assert.doesNotMatch(await review.innerText(),/12\/15|12\/18/)
+  await review.getByRole('button',{name:'보강 승인 화면 열기'}).click()
+  const selected=page.getByLabel('승인 요청할 보강 교시')
+  await selected.waitFor()
+  assert.deepEqual(await selected.locator('option').allTextContents(),['1-1 · 2026-12-17 4교시 · 국어 → 도덕'])
+  await button('시간표 AI').click()
+  await input.fill('1-1 도덕 보강안 한 시간 추천해줘')
+  await input.press('Enter')
+  await review.getByText('학교 전체 부족 16 → 15시간').waitFor()
+  await review.getByRole('button',{name:'보강 승인 화면 열기'}).click()
+  await selected.waitFor()
+  assert.deepEqual(await selected.locator('option').allTextContents(),[
+    '1-1 · 2026-12-17 4교시 · 국어 → 도덕','1-1 · 2026-12-15 1교시 · 국어 → 도덕',
+  ])
+  await page.waitForFunction(()=>document.querySelector('[aria-label="승인 요청할 보강 교시"]')?.selectedIndex===1)
+  assert.equal(await button('승인 조건 확인').isEnabled(),true)
+  assert.equal(await button('보강 승인 요청 보내기').count(),0)
+  assert.equal(ai.length,callsBefore)
+  assert.deepEqual(errors,[])
+  console.log('  ✓ 시간표 AI → 부족·교사 부담 비교 → 두 교시만 승인 화면에 전달, 자동 요청·유료 호출 없음')
+  await start()
+  await button('시수 AI').click()
+  await aiInput.fill('1-1 12월 17일 4교시 도덕 지정 보강')
+  await button('Sonnet 분석 요청').click()
+  await button('이전 답변 확인').click()
+  await button('시수·교사 부담 비교').click()
+  await button('보강 승인 검토').waitFor()
+  await page.getByRole('table',{name:'학급별 시수 변화'}).getByText('1-1 · 도덕').waitFor()
+  await width(320)
+  await button('보강 승인 검토').click()
+  await selected.waitFor()
+  assert.deepEqual(await selected.locator('option').allTextContents(),['1-1 · 2026-12-17 4교시 · 국어 → 도덕'])
+  assert.equal(await button('보강 승인 요청 보내기').count(),0)
+  assert.deepEqual(ai.slice(callsBefore).filter(r=>r.action!=='hoursBudget').map(r=>r.action),['hoursAsk','hoursRecover'])
+  assert.deepEqual(errors,[])
+  console.log('  ✓ 모의 Sonnet 지정 보강 조건 복구 → 최신 시수·배정 확인 → 승인 교시 선택')
 }finally{await browser.close()}
