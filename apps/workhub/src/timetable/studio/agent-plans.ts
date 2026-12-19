@@ -104,7 +104,7 @@ export function searchChain(source:AgentSource,question:string,slots:Slots):Agen
 // 지정한 학급·과목·제외 조건은 보강 도우미와 같은 규칙으로 해석한다.
 export function annualDraft(source:AgentSource,question:string):AgentAnswer {
   const normalized=question.replace(/학년\s*말(?:까지)?|졸업식까지|연말(?:까지)?|전교(?:생)?|학교\s*전체|전\s*학급/g,' ')
-    .replace(/조정안?|최대한|달성|미달|변경\s*최소화|맞춰|해결|부족분/g,' ')
+    .replace(/조정안?|최대한|달성|미달|맞춰|해결|부족분/g,' ')
   const intent=parseAgentMakeup(source,'보강안 '+normalized)
   if(!intent||'error' in intent)return {text:intent?.error??'학년 말 조정 조건을 확인해 주세요.'}
   return {title:'학년 말 시수 조정',text:'',plan:{kind:'makeup',intent,annual:true}}
@@ -135,7 +135,7 @@ export function multiEdit(source:AgentSource, question:string, slots:Slots):Agen
 export function refineDraft(source:AgentSource, plan:AgentPlan, phrase:string):AgentAnswer|undefined {
   if(!source.current||!source.canConfirm||!phrase||phrase.length>500)return
   const compact=phrase.replace(/\s/g,'')
-  if(plan.kind==='makeup'&&!compact.includes('보강')&&/제외|빼고|빼줘|피해|분산|부담|나눠|최대|시간만/.test(compact)){
+  if(plan.kind==='makeup'&&!compact.includes('보강')&&/제외|빼고|빼줘|피해|분산|부담|나눠|최대|시간만|우선|최소|기존.*유지/.test(compact)){
     const add=parseAgentMakeup(source,'보강안 '+phrase.replace(/빼\s*줘/g,'제외'))
     if(!add||'error' in add)return {text:add?.error??'추가 조건을 확인해 주세요.'}
     const options={...plan.intent.options}
@@ -146,8 +146,14 @@ export function refineDraft(source:AgentSource, plan:AgentPlan, phrase:string):A
       if(add.options[k])options[k]=[...new Set([...(options[k]??[]),...add.options[k]])]
     }
     if(add.options.excludeDates)options.excludeDates=[...new Set([...(options.excludeDates??[]),...add.options.excludeDates])]
-    const priority=add.priority==='shortage'?plan.intent.priority:add.priority
-    return {title:plan.annual?'학년 말 시수 조정':'보강안 비교',text:'',plan:{...plan,intent:{options,priority}}}
+    const preferredClass=add.preferredClass??plan.intent.preferredClass
+    if(preferredClass&&(options.className&&options.className!==preferredClass||
+       options.grade&&!preferredClass.startsWith(options.grade+'-')))
+      return {text:'지정한 범위의 학급만 우선할 수 있어요.'}
+    const priority=add.priority==='shortage'&&!/부족.*우선/.test(compact)?plan.intent.priority:add.priority
+    const annual=plan.annual||priority==='preserve'||!!preferredClass
+    return {title:annual?'학년 말 시수 조정':'보강안 비교',text:'',
+      plan:{...plan,...(annual&&{annual:true}),intent:{options,priority,...(preferredClass&&{preferredClass})}}}
   }
   if(plan.kind==='edits'&&plan.intents.length===1){
     const {date,group,period,action}=plan.intents[0]

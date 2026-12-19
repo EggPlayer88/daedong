@@ -3,7 +3,7 @@ import type { HoursReport } from './analysis'
 import type { MakeupPick } from './makeup-plan'
 import type { ResourceReview } from './useAvailability'
 import { reviewAgentEdit } from './agent-edit'
-import { makeupScope, type AgentMakeupIntent } from './agent-makeup'
+import { makeupScope, priorityLabels, type AgentMakeupIntent } from './agent-makeup'
 import { download } from './register'
 import { yearAdjustment } from './year-adjustment'
 import styles from './year-adjustment.css?inline'
@@ -11,21 +11,25 @@ import styles from './year-adjustment.css?inline'
 type Props={
   intent:AgentMakeupIntent; report:HoursReport; resources?:ResourceReview; plan:MakeupPick[]
   allow:boolean; referenceOnly:boolean; canApprove:boolean; onReview:(next:MakeupPick[])=>void
+  onIntent?:(intent:AgentMakeupIntent)=>void
 }
 
-function Proposal({intent:{options},report,resources,plan,allow,referenceOnly,canApprove,onReview}:Props){
+function Proposal({intent,report,resources,plan,allow,referenceOnly,canApprove,onReview,onIntent}:Props){
+  const {options,priority,preferredClass}=intent
   const mode=referenceOnly?'reference':allow?'live':'blocked'
   const check=resources?.check
   const [selection,choose]=useState('')
-  const result=useMemo(()=>yearAdjustment(report,plan,check,mode,options),[report,plan,check,mode,options])
+  const result=useMemo(()=>yearAdjustment(report,plan,check,mode,options,intent),[report,plan,check,mode,intent])
   const {before,remaining,teacherPeak,classPeak,added,classes,courses,unresolved,next,reference}=result
   const burden=useMemo(()=>resources?.source&&added.length?
     reviewAgentEdit(report.today,next??added,resources.source,check,report):undefined,
     [resources?.source,check,report,next,added])
   if(result.blocked)return <p role="status">{result.blocked}</p>
   if(!report.items.some(i=>i.target!==null))return <p role="status">학교 목표 시수를 먼저 설정해 주세요.</p>
-  if(!before)return <p role="status">{plan.length?'기존 검토안 기준으로 ':''}목표를 정한 모든 교과의 시수가 충족됩니다.</p>
+  if(!before)return <p role="status">{plan.length?'검토안 반영 시':'편성 기준'} 목표를 정한 교과의 부족 시수는 0시간입니다.</p>
   const groups=[...new Set(courses.map(c=>c.className))].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}))
+  const priorityGroups=[...new Set(report.items.filter(i=>(!options.grade||i.className.startsWith(options.grade+'-'))&&
+    (!options.subject||i.subject===options.subject)).map(i=>i.className))].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}))
   const group=groups.includes(selection)?selection:''
   const inGroup=(p:{className:string})=>!group||p.className===group
   const changes=added.filter(inGroup)
@@ -41,11 +45,24 @@ function Proposal({intent:{options},report,resources,plan,allow,referenceOnly,ca
       <b>{reference?'기본표 참고안':classes+'학급'} · {added.length}교시 조정</b>
     </div>
     <div className="ya-track" aria-hidden="true"><div style={{width:100*reduced/before+'%'}}/></div>
+    {onIntent?<div className="hr-line ya-priority">
+      <select aria-label="학년 말 조정 기준" value={priority} onChange={e=>onIntent({...intent,priority:e.target.value as AgentMakeupIntent['priority']})}>
+        {Object.entries(priorityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select>
+      {!options.className&&priorityGroups.length>1&&<select aria-label="학년 말 우선 학급" value={preferredClass??''}
+        onChange={e=>onIntent({...intent,preferredClass:e.target.value||undefined})}>
+        <option value="">우선 학급 없음</option>
+        {priorityGroups.map(c=><option key={c} value={c}>{c} 우선</option>)}
+      </select>}
+    </div>:<small>{priorityLabels[priority]}{preferredClass&&' · '+preferredClass+' 우선'}</small>}
     <div className="hr-line">
       <small>{makeupScope(options)}</small>
       {added.length>0&&<small>하루 보강 최대 · 교사 {teacherPeak??'미확인'} · 학급 {classPeak}교시</small>}
     </div>
     {added.length>0&&<>
+      {priority==='preserve'&&<small>변경할 반·날짜 묶음 {result.classDays}개 · 가까운 일정부터 유지</small>}
+      {result.dailyPeak===undefined?<small>하루 수업 수 미확인 · 보강 횟수만 비교</small>:
+        result.dailyPeak>0?<small>수업이 늘어난 교사 · {reference?'기본표상 ':''}하루 최대 {result.dailyPeak}교시</small>:<small>하루 수업이 늘어나는 교사 없음</small>}
       {reference?<small>기본표 기준 · 운영 수업과 교실 확인 후 요청할 수 있어요.</small>
         :ready?<div className="hr-controls">
           <button type="button" className="hr-primary" onClick={()=>onReview(next)}>전체 {added.length}교시 승인 검토</button>

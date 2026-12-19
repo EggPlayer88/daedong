@@ -6,6 +6,7 @@
 .ya-head strong,.ya-plan td b {color:var(--blue)}
 .ya-track {background:var(--wash);height:6px;border-radius:8px;overflow:hidden}
 .ya-track div {height:100%;background:var(--blue);border-radius:8px}
+.hr-studio .ya-priority select {flex:1 1 130px;min-width:0;max-width:100%}
 .ya-plan .ya-filter {padding-top:10px;border-top:1px solid var(--hair);gap:6px}
 .ya-plan .ya-load {font-size:14px;padding:6px 0;border-bottom:1px solid var(--hair)}
 .ya-plan .hr-scroll {max-height:300px}

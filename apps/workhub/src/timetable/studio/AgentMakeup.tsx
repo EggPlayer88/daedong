@@ -51,7 +51,7 @@ function Results(props:Props) {
     [intent,report,resources?.check,resources?.failed,resources?.busy,plan,allow,referenceOnly])
   const [selected,select]=useState<Candidate>()
   // 다른 조건으로 다시 질문하거나 배정 상태가 바뀌면 이전 답변을 넘기지 않는다.
-  const preferred={shortage:'부족 우선',teacher:'교사 분산',class:'학급 분산'}[intent.priority]
+  const preferred={shortage:'부족 우선',teacher:'교사 분산',class:'학급 분산',preserve:'부족 우선'}[intent.priority]
   const choice=choices.find(c=>c===selected)??choices.find(c=>c.title===preferred)??choices[0]
   const result=useMemo(()=>choice?simulateMakeup(report,choice.next??choice.added):undefined,[choice,report])
   // 이름과 운영 수업은 이 화면에서만 대조한다. 검토안에는 교시와 교과만 넘긴다.
@@ -62,6 +62,7 @@ function Results(props:Props) {
   if(!choice||!initial||!result)return <>{scope}<p role="status">{message}</p>
     {resources?.failed&&<button type="button" onClick={resources.refresh}>공강 다시 확인</button>}</>
   const {added,next}=choice
+  const increased=load?.loads.filter(row=>row.after>row.before)
   const changes=result.changes.filter(item=>initial.totals.get(keyOf(item.className,item.subject))?.after!==item.after)
   const teacher=(c:Candidate)=>c.teacherPeak===undefined?'담당 미확인':'교사별 하루 최대 '+c.teacherPeak+'교시'
   return <>
@@ -74,7 +75,7 @@ function Results(props:Props) {
       <style>{comparisonStyle}</style>
       {choices.map(c=><button key={c.title} type="button" aria-pressed={c===choice} onClick={()=>select(c)}>
         <span>{c.title}<small>{c.added.length}교시</small></span>
-        <small>{teacher(c)}</small><small>반별 하루 최대 {c.classPeak}교시</small>
+        <small>보강 · {teacher(c)}</small><small>반별 하루 최대 {c.classPeak}교시</small>
       </button>)}
     </div>:<small>보강 부담 · {teacher(choice)} · 반별 하루 최대 {choice.classPeak}교시</small>}
     {!!plan.length&&<small>기존 검토안 {plan.length}교시를 유지하고 보강 부담에 포함했어요.</small>}
@@ -96,6 +97,7 @@ function Results(props:Props) {
         })}
       </div>
     </details>
+    {!!increased?.length&&!load?.incomplete&&<small>수업이 늘어난 교사 · {next?'':'기본표상 '}하루 최대 {Math.max(...increased.map(row=>row.after))}교시</small>}
     {!!load?.loads.length&&<details>
       <summary>교사별 하루 수업 · {next?'운영표와 비교':'기본표 참고'}</summary>
       <div className="ha-slots">
@@ -103,8 +105,8 @@ function Results(props:Props) {
           <span>{date.slice(5).replace('-','/')} · {name}</span><b>{before} → {after}교시</b>
         </div>)}
       </div>
-      {load.incomplete&&<small>교사 배정이 불분명한 날은 제외했습니다.</small>}
     </details>}
+    {load?.incomplete&&<small>배정 미확인 · 일부 날짜의 하루 수업은 비교에서 제외했어요.</small>}
     {!next?<small>기본표 기준입니다. 운영 수업과 교실을 확인한 뒤 승인 요청이 가능합니다.</small>:
       canApprove&&allow&&!referenceOnly&&!resources?.failed&&!resources?.busy&&(!load||load.eligible)?
         <div className="hr-controls">
