@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import type { HoursReport } from './analysis'
 import type { MakeupPick } from './makeup-plan'
 import type { ResourceReview } from './useAvailability'
-import { optimizeMakeup, simulateWeekly, type OptimizerOptions } from './optimizer'
+import { makeupProposals, weeklyProposals, type OptimizerOptions, type OptimizerResult } from './optimizer'
+import type { Proposal } from './makeup-alternatives'
+import comparisonStyle from './makeup-alternatives.css?inline'
 
 function scope(o:OptimizerOptions){
   return [o.className|| (o.grade?o.grade+'학년':'모든 학급'),o.subject||'모든 교과',
@@ -15,14 +17,41 @@ function scope(o:OptimizerOptions){
 type Props={report:HoursReport;resources?:ResourceReview;plan:MakeupPick[];onChange:(p:MakeupPick[])=>void;
   options?:OptimizerOptions; onOptions:(o?:OptimizerOptions)=>void; allow:boolean; referenceOnly:boolean; staff?:boolean}
 
+type Choice = Proposal<OptimizerResult> | Proposal<MakeupPick[]>
+const picks = (option:Choice) => Array.isArray(option.result)?option.result:option.result.added
+
+function CompareOptions({choices,current,select}:{choices:Choice[];current:Choice;select:(choice:Choice)=>void}){
+  const first = new Set(picks(choices[0]))
+  return <div className="ha-compare" role="group" aria-label="보강안 비교">
+    <style>{comparisonStyle}</style>
+    {choices.map(choice=>{
+      const changed=picks(choice).filter(p=>!first.has(p)).length
+      return <button type="button" key={choice.title} aria-pressed={choice===current} onClick={()=>select(choice)}>
+        <span>{choice.title}<small>{changed?changed+'교시 차이':'기준안'}</small></span>
+        <small>{choice.classes}학급 · 반별 하루 최대 {choice.classPeak}교시</small>
+        {choice.teacherPeak!==undefined&&<small>교사별 하루 최대 {choice.teacherPeak}교시</small>}
+      </button>
+    })}
+  </div>
+}
+
 export function AutoProposal({report,resources,plan,onChange,options,onOptions,allow,referenceOnly,staff}:Props){
   const [batch,mark]=useState<MakeupPick[]>([])
-  const result=useMemo(()=>options&&allow&&!resources?.busy&&!resources?.failed?
-    optimizeMakeup(report,plan,resources?.check,options):undefined,[report,resources?.check,resources?.busy,resources?.failed,plan,options,allow])
+  const [selected,select]=useState<Choice>()
+  const plans=useMemo(()=>options&&allow&&!resources?.busy&&!resources?.failed?
+    makeupProposals(report,plan,resources?.check,options):[],[report,resources?.check,resources?.busy,resources?.failed,plan,options,allow])
+  const first=plans[0]?.result
   // 기본표만으로 검토한 교시는 검토안·승인 경로에 전달하지 않는다.
   const canCompare=referenceOnly&&!plan.length&&!!resources&&!resources.busy&&!resources.failed
-  const weekly=useMemo(()=>options&&resources&&!plan.length&&(canCompare||result&&!result.blocked&&!result.added.length)
-    ?simulateWeekly(report,resources.check,options):[],[report,result,resources?.check,options,plan.length,canCompare])
+  const references=useMemo(()=>options&&resources&&!plan.length&&(canCompare||first&&!first.blocked&&!first.added.length)
+    ?weeklyProposals(report,resources.check,options):[],[report,first,resources?.check,options,plan.length,canCompare])
+  const choices:Choice[]=references.length?references:plans
+  // 조회나 조건이 바뀌면 새 기준안으로 돌아간다. 이전 선택의 교시를 다시 넣지 않는다.
+  const current=choices.find(c=>c===selected)??choices[0]
+  const result=plans.find(c=>c===current)?.result??first
+  const weekly=references.find(c=>c===current)?.result??[]
+  const base = current&&current!==choices[0]?new Set(picks(choices[0])):undefined
+  const badge = (p:MakeupPick) => base&&!base.has(p)&&<em className="ha-diff">변경</em>
   const undo=batch.length>0&&batch.every(p=>plan.includes(p))
   return <section className="ha-proposal hr-card" aria-label="보강 변경안 자동 생성">
     <div className="hr-line">
@@ -38,6 +67,10 @@ export function AutoProposal({report,resources,plan,onChange,options,onOptions,a
     {referenceOnly&&!!plan.length&&<small role="status">기존 검토안은 유지됩니다. 선택을 모두 해제하면 기본표를 따로 비교할 수 있습니다.</small>}
     {referenceOnly&&!plan.length&&!resources&&<small role="status">비교할 예정 수업이 없습니다.</small>}
     {options&&canCompare&&!weekly.length&&<small role="status">조건에 맞는 기본표 공강이 없습니다. 날짜별 운영 수업이 있는 날은 제외합니다.</small>}
+    {choices.length>1&&<>
+      <strong>{weekly.length?'참고안':'보강안'} 비교 · {picks(current).length+plan.length}교시{plan.length?' (기존 '+plan.length+'교시 포함)':''}</strong>
+      <CompareOptions choices={choices} current={current} select={select}/>
+    </>}
     {result&&(result.blocked?<small role="status">{result.blocked}</small>:<>
       <div className="hr-line">
         <div>{result.added.length?<><b>추가 {result.added.length}시간</b> · 학교 전체 부족 {result.remaining+result.added.length} → {result.remaining}시간</>:
@@ -48,7 +81,7 @@ export function AutoProposal({report,resources,plan,onChange,options,onOptions,a
       </div>
       {!!result.added.length&&<div className="ha-slots" aria-label="자동 생성한 교시">
         {result.added.map(p=><div key={[p.date,p.period,p.className].join('/')}>
-          <b>{p.className}</b><span>{p.date.slice(5)} · {p.period}교시</span><span>{p.from} → <b>{p.to}</b></span>
+          <b>{p.className}</b><span>{p.date.slice(5)} · {p.period}교시</span><span>{p.from} → <b>{p.to}</b></span>{badge(p)}
         </div>)}
       </div>}
     </>)}
@@ -61,7 +94,7 @@ export function AutoProposal({report,resources,plan,onChange,options,onOptions,a
             <b>{p.className}</b><span>{p.date.slice(5)} · {p.period}교시</span>
             <span>{p.from} → <b>{p.to}</b>
               {teachers?<small>엑셀 · {teachers.from} → {teachers.to}</small>:staff&&<small>기본표 기준</small>}
-            </span>
+            </span>{badge(p)}
           </div>
         })}</div>
       </section>}

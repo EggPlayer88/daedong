@@ -2,6 +2,7 @@ import { iso } from '../../neis/contracts'
 import type { HoursReport } from './analysis'
 import type { Availability, AvailabilityCheck } from './availability'
 import { simulateMakeup, type MakeupChange, type MakeupPick } from './makeup-plan'
+import { proposals, type Proposal } from './makeup-alternatives'
 import { keyOf } from './register'
 
 export type OptimizerOptions = {
@@ -257,8 +258,22 @@ function preferConsecutive(needs: Need[], state: Simulation, teachers: NonNullab
     (pairs.get(b) ?? 0) - (pairs.get(a) ?? 0) || (pairs.has(a) ? 0 : surplus(b) - surplus(a)))
 }
 
+function searchPlans<T>(needs:Need[], state:Simulation, fixed:MakeupPick[], check:AvailabilityCheck, fits:Fits,
+  limit:number, weekly:boolean, compare:boolean, verify:(p:MakeupPick[])=>T | undefined) {
+  const base = search(needs,state,fixed,fits,limit)
+  return proposals(base, {
+    needs, fixed, fits:(p,peers)=>compatible(p,peers,fits),
+    teacher:check.assignee ? p=>check.assignee!(p,weekly) : undefined,
+    surplus:p=>{
+      const donor = state.totals.get(keyOf(p.className,p.from))!
+      return donor.after - donor.target
+    },
+  },verify,compare)
+}
+
 // 운영표가 한 건도 없는 날짜의 기본표만 따로 계산한다. 확정 판정·검토안·승인 입력은 생성하지 않는다.
-export function simulateWeekly(report: HoursReport, check: AvailabilityCheck, options: OptimizerOptions = {}): MakeupPick[] {
+export function weeklyProposals(report: HoursReport, check: AvailabilityCheck, options: OptimizerOptions = {},
+  compare=true): Proposal<MakeupPick[]>[] {
   const weekly = check.weekly
   if (!weekly || !validOptions(options)) return []
   try {
@@ -266,24 +281,32 @@ export function simulateWeekly(report: HoursReport, check: AvailabilityCheck, op
     const fits: Fits = (pick, peers) => pick.date > report.today && weekly(pick, peers)
     const needs = inScope(state, options).map(item => candidates(state, item, options, fits))
     if (check.excel && options.limit !== 1) preferConsecutive(needs, state, check.excel, fits)
-    const rows = search(needs, state, [], fits, options.limit ?? state.remaining)
-    const verified = simulateMakeup(report, rows)
-    if (verified.errors.size || verified.selected.size !== rows.length ||
-        !rows.every(p => fits(p, rows.filter(r => r !== p && r.date === p.date)))) return []
-    return rows
+    return searchPlans(needs,state,[],check,fits,options.limit ?? state.remaining,true,compare,rows=>{
+      if (!rows.length) return
+      const verified = simulateMakeup(report, rows)
+      if (verified.errors.size || verified.selected.size !== rows.length ||
+          !rows.every(p => fits(p, rows.filter(r => r !== p && r.date === p.date)))) return
+      return rows
+    })
   } catch { return [] }
 }
 
-export function optimizeMakeup(
+export function simulateWeekly(report: HoursReport, check: AvailabilityCheck, options: OptimizerOptions = {}): MakeupPick[] {
+  return weeklyProposals(report,check,options,false)[0]?.result ?? []
+}
+
+export function makeupProposals(
   report: HoursReport, plan: MakeupPick[], check?: AvailabilityCheck, options: OptimizerOptions = {},
-): OptimizerResult {
+  compare=true,
+): Proposal<OptimizerResult>[] {
   const initial = simulateMakeup(report, plan)
   const { deficit } = initial
   const scope = inScope(initial, options)
-  const stop = (blocked: string): OptimizerResult => ({
+  const stop = (blocked: string): Proposal<OptimizerResult>[] => [{
+    title:'부족 우선', classes:0, classPeak:0, result:{
     plan: [...plan], added: [], deficit, remaining: initial.remaining, blocked,
     unresolved: scope.map(({className, subject, target, after}) => ({className, subject, hours:target-after, reason:blocked})),
-  })
+  }}]
   if (!validOptions(options)) return stop('학년·반, 기간·제외 요일과 교시, 추가할 시수를 확인해 주세요.')
   if (initial.errors.size) return stop('기존 선택의 교시와 목표를 다시 확인해 주세요.')
   if (!check) return stop('담당 교사와 교실 사용 조건을 먼저 확인해 주세요.')
@@ -294,22 +317,30 @@ export function optimizeMakeup(
     }
     const needs = scope.map(item => candidates(state, item, options))
     const limit = options.limit ?? state.remaining
-    const added = search(needs, state, plan, (p, peers) => available(check(p, peers)), limit)
-    const next = [...plan, ...added]
-    const verified = simulateMakeup(report, next, check)
-    if (verified.errors.size || verified.selected.size !== next.length ||
-        [...verified.conditions.values()].some(a => !available(a))) {
-      return stop('교사·교실 또는 시수 조건이 바뀌었습니다. 다시 확인해 주세요.')
-    }
-    const unresolved: Unresolved[] = []
-    for (const {item, choices, reason} of needs) {
-      const {className, subject} = item
-      const after = verified.totals.get(keyOf(className,subject))!
-      const hours = after.target - after.after
-      if (hours > 0) unresolved.push({className, subject, hours,
-        reason: !choices.length ? reason : added.length >= limit ? '지정한 추가 시수에 도달했습니다.' :
-          '초과분과 날짜 분산, 교사·교실 조건을 모두 만족하는 추가 교시를 찾지 못했습니다.'})
-    }
-    return { plan:next, added, deficit, remaining:verified.remaining, blocked:'', unresolved }
+    const fits: Fits = (p, peers) => available(check(p, peers))
+    const plans = searchPlans(needs,state,plan,check,fits,limit,false,compare,added=>{
+      const next = [...plan, ...added]
+      const verified = simulateMakeup(report, next, check)
+      if (verified.errors.size || verified.selected.size !== next.length ||
+          [...verified.conditions.values()].some(a => !available(a))) return
+      const unresolved: Unresolved[] = []
+      for (const {item, choices, reason} of needs) {
+        const {className, subject} = item
+        const after = verified.totals.get(keyOf(className,subject))!
+        const hours = after.target - after.after
+        if (hours > 0) unresolved.push({className, subject, hours,
+          reason: !choices.length ? reason : added.length >= limit ? '지정한 추가 시수에 도달했습니다.' :
+            '초과분과 날짜 분산, 교사·교실 조건을 모두 만족하는 추가 교시를 찾지 못했습니다.'})
+      }
+      return { plan:next, added, deficit, remaining:verified.remaining, blocked:'', unresolved }
+    })
+    return plans.length ? plans : stop('교사·교실 또는 시수 조건이 바뀌었습니다. 다시 확인해 주세요.')
   } catch { return stop('담당 교사와 교실 사용 조건을 다시 조회해 주세요.') }
+}
+
+// 시수 도우미의 계산·전달 형식은 유지한다. 선택 가능한 대안은 관리실 안에서만 계산한다.
+export function optimizeMakeup(
+  report: HoursReport, plan: MakeupPick[], check?: AvailabilityCheck, options: OptimizerOptions = {},
+): OptimizerResult {
+  return makeupProposals(report,plan,check,options,false)[0].result
 }

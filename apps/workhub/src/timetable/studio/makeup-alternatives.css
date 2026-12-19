@@ -1,0 +1,42 @@
+.hr-studio .ha-compare {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,206px),1fr));
+  gap:10px;
+}
+.hr-studio .ha-compare button {
+  display:grid;
+  align-content:start;
+  gap:4px;
+  padding:13px 15px;
+  text-align:left;
+  border-radius:12px;
+  min-width:0;
+  white-space:normal;
+  font-variant-numeric:tabular-nums;
+}
+.hr-studio .ha-compare button[aria-pressed="true"] {
+  border-color:var(--blue);
+  background:var(--wash);
+  color:var(--blue);
+  box-shadow:inset 0 0 0 1px var(--blue);
+}
+.hr-studio .ha-compare button>span {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:4px;
+  padding-bottom:4px;
+  font-size:15px;
+  font-weight:700;
+}
+.hr-studio .ha-compare button>small {color:var(--soft);font-weight:500}
+.hr-studio .ha-compare button>span small {color:inherit}
+.hr-studio .ha-slots .ha-diff {
+  color:var(--blue);
+  border-radius:7px;
+  background:var(--wash);
+  padding:2px 7px;
+  font-style:normal;
+  font-size:12px;
+  font-weight:600;
+}
