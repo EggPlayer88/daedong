@@ -20,7 +20,8 @@ class Client(SupabaseClient):
     def public_rpc(self,name,args,authorization):
         if name not in ("workhub_neis_status", "workhub_school_admin_readiness",
                         "workhub_timetable_readiness", "workhub_timetable_operations_readiness",
-                        "workhub_teacher_roster_get"):
+                        "workhub_teacher_roster_get", "workhub_timetable_course_hours",
+                        "workhub_timetable_operations_get", "workhub_timetable_operations_references"):
             raise CheckError("INVALID_INPUT",400)
         return parse_json(self._request("POST","/rest/v1/rpc/"+name,args,authorization=authorization,maximum=4000000))
 
@@ -152,8 +153,11 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             return shared.run(client, internal_config, base, school_id, member, payload["action"], payload["body"],
                               guarded, lambda: client.public_rpc(
                                   "workhub_teacher_roster_get", {"p_member_id": member}, authorization))
+        def read_schedule(name, params):
+            return client.public_rpc(name, {"p_member_id": member, **params}, authorization)
+
         return desk.run(client, internal_config, base, school_id, member, payload["action"],
-                        payload["body"], guarded, sync)
+                        payload["body"], guarded, sync, read_schedule)
 
     assignments = None
     books = None

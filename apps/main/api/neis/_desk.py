@@ -219,11 +219,12 @@ def _publish(config, candidate, data, working):
     return len(entries)
 
 
-def run(client, config, base, school_id, member, action, body, verify, sync):
+def run(client, config, base, school_id, member, action, body, verify, sync, read_schedule):
     _check(isinstance(body, dict) and isinstance(action, str))
     shape = {"inspect": {"from","to"}, "refresh": {"from","to"}, "refresh_window": {"from","to"},
              "apply": {"token","decisions","edits"}, "apply_batch": {"token","steps"},
-             "publish": {"token","from","to"}}
+             "publication_check": {"token","from","to"},
+             "publish": {"token","from","to","reviewToken","acceptGaps"}}
     _check(action in shape and set(body) == shape[action])
     scope = {"schoolId": school_id, "memberId": member, "year": config["year"]}
     # 전체 갱신도 매번 기존 N1 범위·권한·최근 조회 검사를 통과한다.
@@ -256,6 +257,18 @@ def run(client, config, base, school_id, member, action, body, verify, sync):
     _check(isinstance(body["token"], str) and re.fullmatch("[0-9a-f]{64}", body["token"]))
     if not hmac.compare_digest(token, body["token"]):
         raise CheckError("CONFLICT", 409)
+    if action in ("publication_check", "publish"):
+        from _publication_review import review_publication
+        # 검토 때와 실제 공개 직전에 같은 소속으로 다시 조회한다. 화면이 넘긴 과목은 쓰지 않는다.
+        review = review_publication(read_schedule, scope, config, working, _span(config, body), token)
+        if action == "publication_check":
+            verify()
+            return {"data": {**scope, **review, "version": state["version"]}}
+        if (not review["reviewToken"] or not isinstance(body["reviewToken"], str)
+                or not re.fullmatch("[0-9a-f]{64}", body["reviewToken"])
+                or not hmac.compare_digest(body["reviewToken"], review["reviewToken"])
+                or body["acceptGaps"] is not bool(review["unlinked"] or review["unmatched"] or review["superseded"])):
+            raise CheckError("CONFLICT", 409)
     candidate = next_revision(config, state, school, member)
     if action in ("apply", "apply_batch"):
         count = (_apply_batch(config, candidate, working, body["steps"]) if action == "apply_batch"

@@ -10,6 +10,7 @@ import {
 } from './annual-refresh'
 import {
   contains, editPlan, keyAt, maxChoices, publicationDelta, publishSpans, readDesk, selectedChanges, syncSpan, termFor,
+  readPublicationCheck, type PublicationCheck, type PublicationConflict,
   validDate, validSpan, verifyDeskReceipt, type Choice, type Correction, type Desk, type DeskIntent, type Span,
 } from './desk'
 import { editImpact } from './edit-impact'
@@ -22,7 +23,7 @@ type Props = EditContext & {
   register:Register; date:string; school:string; server:NeisServer
   initial:DeskIntent; onBack:()=>void; onRefresh:()=>void; onLock:(v:boolean)=>void; onAgent?:()=>void
 }
-type Review = {action:'apply'; plan:Correction}|{action:'apply_batch'; plan:Correction; steps:import('./desk').Edit[][]}|{action:'publish'; span:Span}
+type Review = {action:'apply'; plan:Correction}|{action:'apply_batch'; plan:Correction; steps:import('./desk').Edit[][]}|{action:'publish'; span:Span; result:PublicationCheck}
 const tabs=[['sync','나이스 대조'],['week','주간 편집기'],['edit','학급표 편집'],['publish','교사 공개']] as const
 const num=(n:number)=>n.toLocaleString('ko-KR')
 const sorted=(a:string,b:string)=>a.localeCompare(b,'ko',{numeric:true})
@@ -182,10 +183,35 @@ export function ControlDesk(props:Props) {
       if(id===generation.current){loading.current=false;setProgress(undefined);note('')}
     }
   }
-  function preview(next:Review){
+  async function checkSchedule(){
+    if(!allowed||loading.current||!desk||review||halt||done||obsolete||!validSpan(publish,term))return
+    const id=++generation.current
+    loading.current=true
+    check(false);warn('');note('승인 보강과 운영표 대조 중…')
+    try{
+      const raw=await server.desk(member,year,'publication_check',{token:desk.token,...publish})
+      if(id!==generation.current||!canContinue.current)return
+      const result=readPublicationCheck(raw,member,year,desk.version,publish)
+      show({action:'publish',span:publish,result})
+    }catch(e){
+      if(id!==generation.current)return
+      if(e instanceof NeisError && ['NOT_READY','QUERY_FAILED','INVALID_RESPONSE'].includes(e.code)){
+        warn(e.code==='NOT_READY'?'운영표와 보강 승인 준비 상태를 확인해 주세요.':'공개를 보류했습니다. 기간을 줄여 다시 대조해 주세요.')
+      }else reject(e,false)
+    }finally{
+      if(id===generation.current){loading.current=false;note('')}
+    }
+  }
+  function correct([day,group,period,,actual,reason]:PublicationConflict){
+    if(loading.current||!desk||!allowed||obsolete)return
+    const subject=reason==='취소'?'':desk.subjects.find(s=>s===actual)
+    show(undefined);check(false);warn('');open('edit')
+    fill({tab:'edit',date:day,group,period,subject,action:'change',otherDate:day})
+    mark(true)
+  }
+  function preview(next:Exclude<Review,{action:'publish'}>){
     if(!allowed||loading.current||!desk||halt||done||obsolete)return
-    if(next.action==='publish'&&!validSpan(next.span,term))return
-    if(next.action!=='publish'&&!next.plan.rows.length)return
+    if(!next.plan.rows.length)return
     check(false);warn('');show(next)
   }
   const invalidBatch=review?.action==='apply_batch'&&(props.hoursStatus==='pending'||
@@ -193,7 +219,8 @@ export function ControlDesk(props:Props) {
   async function approve(){
     if(!allowed||loading.current||!desk||!review||!checked||done||halt||obsolete||invalidBatch)return
     const action=review.action
-    const body=review.action==='publish'?{token:desk.token,from:review.span.from,to:review.span.to}:
+    if(review.action==='publish'&&!review.result.token)return
+    const body=review.action==='publish'?{token:desk.token,...review.span,reviewToken:review.result.token,acceptGaps:review.result.gaps}:
       review.action==='apply_batch'?{token:desk.token,steps:review.steps}:
       {token:desk.token,edits:review.plan.edits,decisions:review.plan.decisions}
     const id=++generation.current
@@ -256,7 +283,7 @@ export function ControlDesk(props:Props) {
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
       {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked&&!invalidBatch}
         context={props} impact={stale?<small>갱신한 시수는 확정 후 다시 확인해 주세요.</small>:impact}
-        check={check} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
+        check={check} correct={correct} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
       :<>
         <div className="hr-line hd-tools">
           <nav className="hr-controls hr-nav" aria-label="학급표 관리 도구">
@@ -276,7 +303,7 @@ export function ControlDesk(props:Props) {
         :tab==='edit'?<EditPanel intent={edit} groups={groups} periods={periods} register={register} desk={desk} term={term} plan={plan} impact={impact}
           fill={update=>{mark(true);fill({...edit,...update})}} preview={plan=>preview({action:'apply',plan})}/>
         :<PublishPanel desk={desk} register={register} date={date} span={publish} term={term} setSpan={changePublish} context={props}
-          preview={()=>preview({action:'publish',span:publish})}/>}
+          preview={()=>void checkSchedule()}/>}
       </>}
     </fieldset>}
   </section>
@@ -543,7 +570,7 @@ function ClassPreview({register,span}:{register:Register;span:Span}){
     </div>:<p>이날은 모든 학급이 빈칸으로 공개됩니다.</p>}
   </details>
 }
-function Impact({desk,register,span,context}:Publication){
+function Impact({desk,register,span,context,reviewed}:Publication&{reviewed?:boolean}){
   const lessons=register.rows.filter(r=>publishable(r,span))
   const dates=new Set(lessons.map(r=>r[0]))
   // 수업이 없는 반도 기존 공개본이 빈칸으로 바뀔 수 있으므로 함께 표시한다.
@@ -556,7 +583,7 @@ function Impact({desk,register,span,context}:Publication){
     <h3>{dateLabel(span)} · 전체 학급</h3>
     <div className="hr-line"><strong>{groups.size}개 학급 · 편성 {num(dates.size)}일 · {num(lessons.length)}칸</strong>
       {!!pending&&<span className="hr-attention">나이스 미결정 {num(pending)}칸은 현재 학급표 기준</span>}</div>
-    <PublicationWarning rows={register.rows} span={span} context={context}/>
+    {!reviewed&&<PublicationWarning rows={register.rows} span={span} context={context}/>}
     {!!groups.size&&<div className="hd-totals">{[...groups].sort(([a],[b])=>sorted(a,b)).map(([c,n])=>
       <span key={c}>{c}반 <strong>{num(n)}</strong></span>)}</div>}
     {!!overlaps.length&&<p className="hr-attention">이미 공개한 기간과 겹칩니다. 해당 날짜는 빈칸까지 교체됩니다.</p>}
@@ -592,14 +619,47 @@ function PublishPanel({desk,register,date,span,term,setSpan,preview,context}:Pub
   </>
 }
 
-function FinalReview({review,register,desk,school,checked,check,onBack,approve,impact,context}:{
+function ScheduleCheck({result,correct}:{result:PublicationCheck;correct:(row:PublicationConflict)=>void}){
+  const [limit,more]=useState(20)
+  const {conflicts,matched,unlinked,unmatched,superseded}=result
+  return <div className="hr-detail">
+    <div className="hr-line">
+      {conflicts.length?<strong role="alert" className="hr-attention">공개 보류 · {num(conflicts.length)}칸 조정 필요</strong>
+        :<strong className="hr-met">승인·운영 대조 완료</strong>}
+      <small>운영표 일치 {num(matched)}칸</small>
+      {!!unlinked&&<small className="hr-attention">운영표 미연결 {num(unlinked)}칸</small>}
+      {!!unmatched&&<small className="hr-attention">학급·교시 미확인 {num(unmatched)}건</small>}
+      {!!superseded&&<small className="hr-attention">연간 승인 후 재변경 {num(superseded)}건</small>}
+    </div>
+    {!!conflicts.length&&<div className="hr-scroll hd-table" tabIndex={0}>
+      <table aria-label="공개 전 조정할 교시">
+        <thead><tr><th>날짜 · 학급</th><th>학급표</th><th>승인·운영</th><th>확인</th></tr></thead>
+        <tbody>{conflicts.slice(0,limit).map(row=>{
+          const [day,group,period,before,after,reason]=row
+          return <tr key={keyAt(row)}>
+            <th scope="row">{when(day)} · {group}반 {period}교시</th>
+            <td data-caption="학급표">{before||'빈칸'}</td>
+            <td data-caption="승인·운영"><strong>{after||reason}</strong>{after&&<small> · {reason}</small>}</td>
+            <td>{after||reason==='취소'?<button type="button" onClick={()=>correct(row)}
+              aria-label={when(day)+' '+group+'반 '+period+'교시 학급표 수정'}>학급표 수정</button>:'운영표 확인 필요'}</td>
+          </tr>
+        })}</tbody>
+      </table>
+      {limit<conflicts.length&&<button type="button" onClick={()=>more(limit+20)}>다음 교시 더 보기</button>}
+    </div>}
+  </div>
+}
+
+function FinalReview({review,register,desk,school,checked,check,onBack,approve,impact,context,correct}:{
+  correct:(row:PublicationConflict)=>void
   impact:ReactNode;context:EditContext
   review:Review;register:Register;desk:Desk;school:string;checked:boolean;check:(v:boolean)=>void;onBack:()=>void;approve:()=>void
 }){
   const publish=review.action==='publish'
   const cleared=publish?0:review.plan.rows.filter(r=>r[3]&&!r[4]).length
   return <>
-    {publish?<Impact desk={desk} register={register} span={review.span} context={context}/>:<>
+    {publish?<><ScheduleCheck result={review.result} correct={correct}/>
+      <Impact desk={desk} register={register} span={review.span} context={context} reviewed/></>:<>
       <div className="hr-line"><h3>학급표 {num(review.plan.rows.length)}칸</h3>
         {!!cleared&&<strong className="hr-attention">{cleared}칸이 비워집니다.</strong>}</div>
       <div className="hr-scroll hd-table" tabIndex={0} aria-label="반영할 교시">
@@ -614,13 +674,14 @@ function FinalReview({review,register,desk,school,checked,check,onBack,approve,i
       {impact}
       {!!review.plan.edits.length&&<small>교사·교실 배정 유지{review.action==='apply_batch'&&' · 교환·보강 요청 시 다시 확인'}</small>}
     </>}
-    <div className="hr-line hd-confirm">
+    {publish&&!review.result.token?<button type="button" onClick={onBack}>공개 기간 다시 선택</button>:<div className="hr-line hd-confirm">
       <label><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>
-        {school} {publish?'전체 학급표의 공개 기간과 빈칸을 확인했습니다.':'학급표에만 반영하고 교사 공개본은 유지합니다.'}</label>
+        {school} {publish?review.result.gaps?'기간과 빈칸을 확인했고 대조되지 않은 교시는 학급표대로 공개합니다.':
+          '전체 학급표의 공개 기간과 빈칸을 확인했습니다.':'학급표에만 반영하고 교사 공개본은 유지합니다.'}</label>
       <div className="hr-controls">
         <button type="button" onClick={onBack}>다시 편집</button>
         <button type="button" disabled={!checked} className="hr-primary" onClick={approve}>{publish?'교사에게 공개':'학급표 확정'}</button>
       </div>
-    </div>
+    </div>}
   </>
 }

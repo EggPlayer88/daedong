@@ -98,7 +98,7 @@ export function PublicationWarning({rows,span,context}:{rows:HoursRow[]; span:Sp
   if (!current || hoursStatus==='pending') return <p className="hr-attention">승인한 수업과의 차이 미확인</p>
   const list = publishedDifferences(differences,span)
   return list.length ? <details>
-    <summary><span className="hr-attention">승인한 교과와 {list.length}칸 차이 · 학급표 기준으로 공개</span></summary>
+    <summary><span className="hr-attention">승인한 교과와 {list.length}칸 차이 · 공개 전 조정 필요</span></summary>
     <div className="hr-scroll" tabIndex={0}>{list.map(r=>
       <p key={[r.date,r.group,r.period].join('/')}>{position(r)} · {r.group}반 · 공개 {r.before || '빈칸'} / 승인 {r.subject}</p>)}</div>
   </details> : null
