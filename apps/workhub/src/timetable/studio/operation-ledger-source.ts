@@ -4,14 +4,13 @@ import { addDays, iso, range } from '../../neis/contracts'
 import { recoveryScope } from '../../services/recovery-scope'
 import { ServiceError } from '../../services/service-values'
 import { createTeacherRosterServer } from '../../teacher-roster/server'
-import type { ExecutionOutcome } from '../execution-records'
 import { createTimetableExecutionRecordsServer } from '../execution-records-server'
 import policy from '../execution-records-policy.json'
 import limits from '../operations-next-limits.json'
 import { createTimetableOperationsExtensions } from '../operations-next-server'
 import { createTimetableOperationsServer } from '../operations-server'
 import type { Register } from './register'
-import { createLedger, type LedgerSlot, type Span } from './operation-ledger'
+import { createLedger, type LedgerSlot, type RecordCheck, type Span } from './operation-ledger'
 
 type Context = {
   connection: SupabaseConnection; member: Membership
@@ -77,10 +76,10 @@ export function pendingRecords(slots: LedgerSlot[]) {
 
 export const recordBatchSize = policy.pageSize
 // 실시 원장의 조회 단위는 한 수업이다. 사용자가 요청한 범위 안에서만 두 건씩 읽고
-// 결과 코드 외에 개인 메모·정정 사유·기록자·이력은 화면, 내보내기, AI에 전달하지 않는다.
+// 최신 결과와 정정 여부만 남긴다. 개인 메모·정정 사유·기록자·이력은 화면과 내보내기, AI에 전달하지 않는다.
 export async function loadOutcomes(ctx: Context, slots: LedgerSlot[]) {
   const current = stillCurrent(ctx)
-  const outcomes = new Map<string, ExecutionOutcome | null>()
+  const outcomes = new Map<string, RecordCheck | null>()
   const batch = pendingRecords(slots).slice(0, recordBatchSize)
   ctx.progress(0, batch.length)
   for (let i = 0; i < batch.length; i += 2) {
@@ -91,7 +90,7 @@ export async function loadOutcomes(ctx: Context, slots: LedgerSlot[]) {
       if (lesson.version !== item.version || details.timeZone !== item.zone || lesson.state === 'cancelled' ||
           lesson.startsAt !== item.startsAt || lesson.endsAt !== item.endsAt || lesson.endsAt > details.asOf ||
           entry && (entry.lessonVersion !== item.version || entry.recordedAt < item.endsAt)) throw new ServiceError('CONFLICT')
-      outcomes.set(item.id, entry?.outcome ?? null)
+      outcomes.set(item.id, entry ? { outcome: entry.outcome, corrected: entry.version > 1 } : null)
     }))
     if (!current()) return
     ctx.progress(outcomes.size, batch.length)

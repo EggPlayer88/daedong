@@ -38,7 +38,7 @@ export function HoursOverview({ classes,items,curriculum,selected,onInspect }:Pr
             <div className="hr-class-title">
               <h3>{name}</h3>
               <span className={missing?'hr-short':count?'hr-met':'hr-muted'}>
-                {missing?'부족 '+missing+'시간':count?'비교 교과 충족':'목표 미설정'}
+                {missing?'부족 '+missing+'시간':count?'편성 기준 충족':'목표 미설정'}
               </span>
             </div>
             <table aria-label={name+' 교과별 누계와 목표'}>
