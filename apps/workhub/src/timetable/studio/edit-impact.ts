@@ -5,7 +5,7 @@ import { contains, keyAt, type Correction, type Span } from './desk'
 import type { MakeupPick } from './makeup-plan'
 import { keyOf } from './register'
 
-const rawSubject = new Map([
+export const rawSubject = new Map([
   ...subjects.map(s => [s, s] as const), ...Object.entries(aliases),
   ...Object.values(exclusions).flat().map(s => [s, ''] as const), ['', ''] as const,
 ])

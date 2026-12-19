@@ -13,7 +13,7 @@ export type EditContext = {
   connection?:WorkspaceProps['connection']; member:WorkspaceProps['member']; current:boolean
   report?:HoursReport; hoursStatus?:'school'|'custom'|'pending'
   staff?:StaffPreview
-  onAccessLost:()=>void; onOpenExchange?:(date:string)=>void
+  onAccessLost:()=>void; onOpenExchange?:(date:string,proposal?:import('../operations-contracts').ExchangeInput)=>void
 }
 const position = (row:{date:string;period:number}) => row.date.slice(5).replace('-','/')+' '+row.period+'교시'
 
@@ -55,11 +55,11 @@ function ResourceLine({pick, peers, check}:{pick:MakeupPick; peers:MakeupPick[];
   </div>
 }
 
-export function useEditImpact(rows:HoursRow[], plan:Correction|undefined, context:EditContext) {
+export function useEditImpact(rows:HoursRow[], plan:Correction|undefined, context:EditContext, hoursOnly=false) {
   const {report,hoursStatus,current} = context
   const impact = useMemo(() => plan && current && report && hoursStatus !== 'pending'
     ? editImpact(report,rows,plan) : undefined,[rows,report,plan,current,hoursStatus])
-  const picks = impact?.picks ?? []
+  const picks = hoursOnly ? [] : impact?.picks ?? []
   const {busy,check,retry} = useChecks(picks,context)
   if (!plan || !report || !plan.rows.some(r=>r[3]!==r[4])) return null
   if (!impact || impact.error) return <p className="hr-attention">{impact?.error ?? '승인 내역 확인 전 · 변경 후 시수 미산출'}</p>

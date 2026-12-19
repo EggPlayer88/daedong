@@ -37,7 +37,7 @@ import internalStyles from './internal.css?inline'
 const archivalYear = 2026
 type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {
   memory?:MutableRefObject<StudioMemory|null>
-  onOpenExchange:(date?:string)=>void
+  onOpenExchange:(date?:string,proposal?:import('../operations-contracts').ExchangeInput)=>void
   onOpenRoster?:()=>void
   onAdminTool?:(destination:Exclude<AgentDestination,Page|'excel'|'exchange'>,date?:string)=>void
   agentRequested?:boolean
@@ -330,7 +330,10 @@ function HoursBoard(props:Loaded) {
         {internal?.canConfirm&&<button type="button" disabled={!props.current||locked} onClick={()=>go('excel')}>내부 시간표<span aria-hidden="true"> · 엑셀</span></button>}
       </div>
       <div className="hr-controls">
-        {canEdit&&<button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'edit'})}>학급표 편집</button>}
+        {canEdit&&<>
+          <button type="button" className="hr-release" disabled={!props.current||locked} onClick={()=>review({tab:'week',group,date:day})}>주간 편집기</button>
+          <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'edit'})}>학급표 편집</button>
+        </>}
         {props.onAdminTool&&<button type="button" disabled={!props.current||locked} onClick={()=>go('assignment')}>교사 배정</button>}
         <button type="button" disabled={!props.current||locked} onClick={()=>go('exchange',date)}>교환·대강</button>
         {canEdit&&shared&&<button type="button" disabled={!props.current||locked} onClick={()=>openPanel('targets')}>공동 자료</button>}
@@ -417,7 +420,7 @@ function HoursBoard(props:Loaded) {
     {page==='summary'&&<HourGrid onAskAI={openAI} curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
       onEdit={setup} onOpenExchange={onOpenExchange} onCompare={compare} onMakeup={makeup} onWeek={week}/>}
     {page==='week'&&<ClassWeek register={effective} day={day} group={group} classes={groups} onDate={pickDay}
-      onGroup={pickGroup} onCompare={compare} today={date} initialSubject={course} onInspect={inspect}/>}
+      onGroup={pickGroup} onCompare={compare} onEdit={canEdit&&props.current?()=>review({tab:'week',group,date:day}):undefined} today={date} initialSubject={course} onInspect={inspect}/>}
     {page==='compare'&&<DayComparison register={effective} current={props.current} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}
       onOpenExchange={onOpenExchange} initialGroup={compareGroup} initialPeriod={period} onWeek={week} onAccessLost={props.onAccessLost}/>}
     {page==='makeup'&&canEdit&&<div className="hr-line hr-staff">

@@ -50,6 +50,7 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
   const [panel, setPanel] = useState<'agent'|'advisor'|'roster'>()
   const [publicationDraft, setPublicationDraft] = useState<{ id: string; version: number }>()
   const [exchangeDate, setExchangeDate] = useState<string>()
+  const [exchangeDraft, setExchangeDraft] = useState<import('./operations-contracts').ExchangeInput>()
   const [consumedIntent, setConsumedIntent] = useState('')
   const consumeIntent = useCallback((token: string) => setConsumedIntent(token), [])
   const consumePublicationDraft = useCallback(() => setPublicationDraft(undefined), [])
@@ -61,11 +62,13 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
     if (locked || next === mode || !canOpen(next)) return
     if (!studio) route.save(next, false)
     setExchangeDate(undefined)
+    setExchangeDraft(undefined)
     setMode(next)
   }
-  function openExchange(date = props.date) {
+  function openExchange(date = props.date, proposal?: import('./operations-contracts').ExchangeInput) {
     if (locked || !studio || !canManage) return
     setExchangeDate(date)
+    setExchangeDraft(proposal)
     setMode('operations')
   }
   function openBasicTimetable(date: string) {
@@ -99,7 +102,7 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
   return {
     studio, coreOnly, inConversation, management, canManage, selectedMode, locked, recovering,
     hasEditorRecovery, hasImportRecovery: Boolean(importRecovery.request), rosterDate,
-    exchangeDate, publicationDraft, consumedIntent, consumeIntent, consumePublicationDraft,
+    exchangeDate, exchangeDraft, publicationDraft, consumedIntent, consumeIntent, consumePublicationDraft,
     notifyLock, navigate, openExchange, openPublication, openBasicTimetable,
     entryStep, panel, openPanel, selectTool, openTool, clearPanel:()=>setPanel(undefined),
   }

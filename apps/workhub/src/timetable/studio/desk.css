@@ -52,7 +52,9 @@
 @container desk (max-width:400px){
   .hr-studio .hr-desk input[type=date]{font-size:14px;flex:1 0 110px;width:100%;padding:5px}
   .hr-studio .hr-desk .hr-primary{width:100%}
+  .hr-studio .hr-desk .hr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .hr-studio .hr-desk .hr-nav button{padding:7px 4px;font-size:13px}
+  .hr-studio .hr-desk .hr-detail .hr-scroll table :is(th,td){font-size:12px;padding:7px 5px}
   .hr-studio .hr-desk .hd-confirm .hr-controls{width:100%}
   .hr-studio .hr-desk .hd-confirm button{flex:1 1 0}
 }

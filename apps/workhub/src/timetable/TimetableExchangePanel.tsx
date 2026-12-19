@@ -174,7 +174,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     if (unavailable || !view) return
     const next: ExchangeDraft = proposal.kind === 'swap' ? { kind: 'swap', lessonId: proposal.lessonId, otherLessonId: proposal.otherLessonId, targetKey: '', reason: proposal.reason } : { kind: 'move', lessonId: proposal.lessonId, otherLessonId: '', targetKey: timeKey(proposal.target), reason: proposal.reason }
     // AI의 오래된 판이나 현재 공식 허용 시간 밖 제안은 직접 입력처럼 보이게 채우지 않는다.
-    if (canonical(inputFor(next, view)) !== canonical(proposal)) { setError('제안 이후 수업 판이나 허용 시간이 바뀌었습니다. 최신 수업으로 다시 상담해 주세요. 기존 입력은 유지합니다.'); return }
+    if (canonical(inputFor(next, view)) !== canonical(proposal)) { setError('제안 이후 수업 판이나 허용 시간이 바뀌었습니다. 최신 수업을 다시 선택해 주세요. 기존 입력은 유지합니다.'); return }
     update(next); setReplaceProposal(undefined); setSelected(undefined); setActionConfirmed(false)
     setNotice('확인한 제안을 입력에 채웠습니다. 서버에서 변경 전후를 다시 확인한 뒤 직접 보내 주세요.')
   }
@@ -248,7 +248,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     <header className="timetable-exchange-heading"><h2 id={id + '-title'}>수업 변경 요청</h2></header>
     <div ref={feedback} tabIndex={-1}>{error && <p role="alert" className="timetable-error">{error}</p>}{notice && <p role="status" className="timetable-notice">{notice}</p>}</div>
     {replaceSource && visible && <section className="ttops-pending" aria-label="기존 변경 요청 입력 보존"><p>작성 중인 요청이 있습니다. 시간표에서 선택한 수업으로 바꾸면 보내지 않은 입력을 비웁니다.</p><button type="button" disabled={unavailable} onClick={replaceSelectedSource}>기존 입력을 비우고 선택한 수업으로 시작</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceSource(undefined)}>기존 입력 계속 작성</button></section>}
-    {replaceProposal && visible && <section className="ttops-pending" aria-label="AI 제안과 기존 입력 확인"><p>작성 중인 입력을 보관했습니다. 확인한 AI 제안으로 바꾸려면 아래 버튼을 눌러 주세요.</p><p>{replaceProposal.reason}</p><button type="button" disabled={unavailable} onClick={() => adoptExternalProposal(replaceProposal)}>기존 입력 대신 확인한 AI 제안 채우기</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceProposal(undefined)}>기존 입력 계속 작성</button></section>}
+    {replaceProposal && visible && <section className="ttops-pending" aria-label="교환 제안과 기존 입력 확인"><p>작성 중인 입력을 보관했습니다. 확인한 제안으로 바꾸려면 아래 버튼을 눌러 주세요.</p><p>{replaceProposal.reason}</p><button type="button" disabled={unavailable} onClick={() => adoptExternalProposal(replaceProposal)}>기존 입력 대신 확인한 제안 채우기</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceProposal(undefined)}>기존 입력 계속 작성</button></section>}
     {!visible ? <p role="status">{loading ? '현재 수업과 요청 권한을 확인하고 있습니다.' : '현재 권한과 수업을 확인할 때까지 보관한 변경 요청 입력을 숨깁니다.'}</p> : view && <>
       <section className="tt-exchange-overview" aria-label="변경 요청 빠른 이동">
         <div className="tt-workflow-title"><strong>내 요청 현황</strong><nav className="tt-workflow-jumps" aria-label="교환 요청 화면 이동"><button type="button" disabled={!view.canRequest || unavailable} onClick={() => jumpTo('compose')}>새 요청 작성</button><button type="button" className="secondary" onClick={() => jumpTo('requests')}>동의·승인 확인</button></nav></div>

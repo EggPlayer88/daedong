@@ -6,7 +6,7 @@ import styles from './class-week.css?inline'
 type Props = {
   register:Register; day:string; group:string; classes:string[]; onDate:(v:string)=>void; onGroup:(v:string)=>void
   onCompare:(date:string,group?:string,period?:number)=>void
-  today?:string; initialSubject?:string; onInspect?:(group:string,subject:string)=>void
+  onEdit?:()=>void; today?:string; initialSubject?:string; onInspect?:(group:string,subject:string)=>void
 }
 const label = (d:string)=>d.slice(5).replace('-','/')+' '+'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
 const slotId = (date:string,period:number)=>date+'/'+period
@@ -14,7 +14,7 @@ function category(date:string,subject:string,kind:string,cutoff:string) {
   if(!subject)return kind
   return (kind==='고사'?'고사 · ':'')+(date<=cutoff?'누계':'예정')
 }
-export function ClassWeek({register,day,group,classes,onDate,onGroup,onCompare,today,initialSubject,onInspect}:Props) {
+export function ClassWeek({register,day,group,classes,onDate,onGroup,onCompare,onEdit,today,initialSubject,onInspect}:Props) {
   const [subject,select] = useState(initialSubject??'')
   const [filter,mode] = useState('all')
   const [active,pick] = useState(''), panelId=useId()
@@ -64,6 +64,7 @@ export function ClassWeek({register,day,group,classes,onDate,onGroup,onCompare,t
       <select aria-label="주간 시간표 학급" value={group} onChange={e=>{pick('');onGroup(e.target.value)}}>
         {classes.map(c=><option key={c} value={c}>{c}반</option>)}
       </select>
+      {onEdit&&<button type="button" className="hr-primary" onClick={onEdit}>이 주 편집</button>}
       {today&&today>=term.from&&today<=term.to&&<button type="button" onClick={()=>move(today)}>오늘</button>}
       <div className="hr-controls">
         <button type="button" aria-label="이전 주" onClick={()=>move(addDays(day,-7))} disabled={span.from<=term.from}>‹</button>

@@ -40,7 +40,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
   const importServer = useMemo(() => createTimetableImportServer(props.connection), [props.connection])
   const {
     studio, coreOnly, inConversation, management, canManage, selectedMode, locked, recovering,
-    hasEditorRecovery, hasImportRecovery, rosterDate, exchangeDate, publicationDraft,
+    hasEditorRecovery, hasImportRecovery, rosterDate, exchangeDate, exchangeDraft, publicationDraft,
     consumedIntent, consumeIntent, consumePublicationDraft, notifyLock,
     navigate, openExchange, openPublication, openBasicTimetable,
     entryStep, panel, openPanel, selectTool, openTool, clearPanel,
@@ -86,7 +86,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
       : <Suspense fallback={<p role="status">시간표 운영 화면을 준비하는 중…</p>}><TimetableOperationsWorkspace embeddedHeader {...props} aiEnabled={!props.delegated}
           coreOnly={coreOnly} canManageRoster={canManage} onOpenBasicTimetable={openBasicTimetable}
           initialOperationTab={exchangeDate ? 'exchange' : studio ? 'publish' : props.initialOperationTab}
-          initialDate={exchangeDate ?? props.initialDate}
+          initialDate={exchangeDate ?? props.initialDate} initialExchangeDraft={studio && canManage ? exchangeDraft : undefined}
           initialIntent={props.initialIntent?.token !== consumedIntent ? props.initialIntent : undefined} onInitialIntentConsumed={consumeIntent}
           initialDraftId={publicationDraft?.id} initialDraftVersion={publicationDraft?.version} onInitialDraftConsumed={consumePublicationDraft}
           onNavigationLockChange={notifyLock} /></Suspense>}
