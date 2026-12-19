@@ -110,7 +110,10 @@ try {
     const week = page.getByRole('region', { name: '주간 시간표', exact: true })
     const first = week.getByRole('button', { name: /국어/ }).first()
     const name = await first.getAttribute('aria-label')
-    assert.match(name, /국어 1회.*1학년 1반.*한소연.*2026-12-21/)
+    // 합성 자료의 기준일은 실행일에 따라 달라진다. 주간표의 첫 수업은 그 주 월요일이다.
+    const monday = new Date((await page.evaluate(() => window.cross.basisDate)) + 'T00:00:00Z')
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7)
+    assert.match(name, new RegExp('국어 1회.*1학년 1반.*한소연.*' + monday.toISOString().slice(0,10)))
     assert.doesNotMatch(name, /\d{1,2}:\d{2}/)
     assert.equal(await first.locator('small').count(), 0)
     const compactHeight = (await first.boundingBox()).height
@@ -206,7 +209,10 @@ try {
       await page.locator('.ws-context').waitFor({state:'hidden'})
       assert(await nav().getByRole('button',{name:'메시지',exact:true}).isVisible())
       const day=page.locator('.ttboard-days')
-      const lesson=day.getByRole('button',{name:/국어 1회.*1학년 1반.*2026-12-21/}).first()
+      // 모바일 일간표는 월요일이 아니라 시험 교사의 기준일을 바로 연다.
+      const selectedDate=await page.evaluate(()=>window.cross.basisDate)
+      assert.match(selectedDate,/^\d{4}-\d{2}-\d{2}$/)
+      const lesson=day.getByRole('button',{name:new RegExp('국어 1회.*1학년 1반.*'+selectedDate)}).first()
       const first=await lesson.boundingBox()
       assert.doesNotMatch(await lesson.getAttribute('aria-label'), /\d{1,2}:\d{2}/)
       assert.doesNotMatch(await day.innerText(), /\d{1,2}:\d{2}/)
