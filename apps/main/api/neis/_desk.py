@@ -78,7 +78,8 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
     desk = fields(candidate)
     source = _index(base)
     previous = _index(views(config, base, state)[0])
-    results = _window_results(config, start, end, previous, days) if report is not None else {}
+    # 일자별 보고서 출력 여부와 무관하게 자동·수동·학년도 갱신 모두 같은 원본을 보호한다.
+    results = _window_results(config, start, end, previous, days)
     incomplete = False
     updated = False
     for d, rows in days.items():

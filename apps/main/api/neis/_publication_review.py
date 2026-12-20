@@ -66,6 +66,35 @@ def _windows(start, end):
         first = until
 
 
+def _times(lesson, zone):
+    a, b = (datetime.fromisoformat(lesson["time"][k].replace("Z", "+00:00")) for k in ("startsAt", "endsAt"))
+    _require(a.tzinfo and b.tzinfo and a < b)
+    return a.astimezone(zone), b.astimezone(zone)
+
+
+def _moves(view, zone, first, until):
+    # T2는 이동 전·후 날짜를 걸치는 요청을 모두 준다. 출발일을 맡은 구간에서만 한 번 읽는다.
+    for request in view["requests"]:
+        if request["kind"] != "move" or request["state"] != "applied":
+            continue
+        change, = request["changes"]
+        before, after = change["before"], change["after"]
+        a, b = _times(before, zone)
+        date = a.date().isoformat()
+        if not first <= date < until or not any(p["from"] <= date < p["until"] for p in view["publications"]):
+            continue
+        c, d = _times(after, zone)
+        _require(isinstance(after["id"], str) and after["id"] and before["id"] == after["id"]
+                 and isinstance(after["label"], str) and after["label"] and before["label"] == after["label"]
+                 and before["state"] == after["state"] == "scheduled"
+                 and isinstance(after["groupNames"], list) and before["groupNames"] == after["groupNames"]
+                 and type(before["version"]) is int and type(after["version"]) is int
+                 and after["version"] == before["version"] + 1 > 1 and b - a == d - c and a != c
+                 and a.isocalendar()[:2] == c.isocalendar()[:2])
+        if len(after["groupNames"]) == 1:
+            yield (a, b, after["id"], after["version"], c, d, after["label"], after["groupNames"][0])
+
+
 def _window(call, part):
     first, until = part
     params = {"p_from": (day(first) - timedelta(days=1)).isoformat(),
@@ -73,33 +102,64 @@ def _window(call, part):
     view = call("workhub_timetable_operations_get", "timetable-operations.v1", params)
     _require(view["from"] == params["p_from"] and view["until"] == params["p_until"]
              and view["canPublish"] is True and isinstance(view["lessons"], list)
-             and isinstance(view["publications"], list))
+             and isinstance(view["publications"], list) and isinstance(view["requests"], list))
+    zone = ZoneInfo(view["timeZone"])
+    moves = list(_moves(view, zone, first, until))
     if not view["lessons"]:
-        return view["timeZone"], []
+        return view["timeZone"], [], moves, {}
     refs = call("workhub_timetable_operations_references", "timetable-operations.next.v1",
                 {**params, "p_source_as_of": view["asOf"]})
     _require(all(view[key] == refs[key] for key in ("from", "until", "asOf")))
     by_id = {r["lessonId"]: r for r in refs["lessons"]}
     _require(len(by_id) == len(refs["lessons"]) == len(view["lessons"]))
-    zone = ZoneInfo(view["timeZone"])
-    entries = []
+    # 도착일을 포함한 조회에는 그 이동 요청도 들어 있다. 일반 수업까지 두 번 보관하지 않는다.
+    moved = {r["changes"][0]["after"]["id"] for r in view["requests"]
+             if r["kind"] == "move" and r["state"] == "applied"}
+    entries, positions = [], {}
     for lesson in view["lessons"]:
         ref = by_id.pop(lesson["id"])
         if ref["version"] != lesson["version"]:
             raise CheckError("CONFLICT", 409)
-        _require(lesson["state"] in ("scheduled", "performed", "cancelled") and ref["groups"]
+        _require(type(lesson["version"]) is int and lesson["state"] in ("scheduled", "performed", "cancelled") and ref["groups"]
                  and sorted(g["name"] for g in ref["groups"]) == sorted(lesson["groupNames"]))
-        a, b = (datetime.fromisoformat(lesson["time"][k].replace("Z", "+00:00")) for k in ("startsAt", "endsAt"))
-        _require(a.tzinfo and b.tzinfo and a < b)
-        a, b = a.astimezone(zone), b.astimezone(zone)
+        a, b = _times(lesson, zone)
         date = a.date().isoformat()
+        covered = any(p["from"] <= date < p["until"] for p in view["publications"])
+        # 앞뒤 하루도 이동 결과의 최신 판을 확인하는 데만 쓰고, 교시·시수는 중복 집계하지 않는다.
+        if lesson["id"] in moved and covered and lesson["state"] != "cancelled" and len(ref["groups"]) == 1:
+            positions[lesson["id"]] = (lesson["version"], a, b, lesson["label"], lesson["groupNames"][0],
+                                        ref["groups"][0]["id"])
         if not first <= date < until:
             continue
-        covered = any(p["from"] <= date < p["until"] for p in view["publications"])
         # 시각·요청 목록은 조회마다 달라진다. 수업 판과 배치만 재확인에 사용한다.
         entries.append((date, a, b, covered, lesson["id"], lesson["version"], lesson["state"],
                         lesson["label"], [g["id"] for g in ref["groups"]]))
-    return view["timeZone"], entries
+    return view["timeZone"], entries, moves, positions
+
+
+def _departures(call, results, start, end):
+    moves = [move for _, _, rows, _ in results for move in rows]
+    if not moves:
+        return
+    # 날짜별 조회에는 해당 날짜의 현재 수업만 담긴다. 기존 14일 구간 전체와 양끝 여유일을
+    # 먼저 활용하고, 그 밖의 목적지만 같은 주 안에서 앞·뒤 최대 두 구간으로 보완한다.
+    targets = {target.date() for _, _, _, _, target, *_ in moves}
+    left, right = day(start) - timedelta(days=1), day(end) + timedelta(days=1)
+    checks = [positions for _, _, _, positions in results]
+    for missing in ([d for d in targets if d < left], [d for d in targets if d > right]):
+        if missing:
+            part = min(missing).isoformat(), (max(missing) + timedelta(days=1)).isoformat()
+            zone, _, _, positions = _window(call, part)
+            _require(zone == results[0][0])
+            checks.append(positions)
+    for a, b, identity, version, c, d, label, name in moves:
+        current = {rows[identity] for rows in checks if identity in rows}
+        if len(current) > 1:
+            raise CheckError("CONFLICT", 409)
+        if current:
+            row = current.pop()
+            if row[:-1] == (version, c, d, label, name):
+                yield a, b, row[-1], label, [identity, version, c.isoformat(), d.isoformat()]
 
 
 def _compare(call, scope, config, working, span, token):
@@ -115,29 +175,39 @@ def _compare(call, scope, config, working, span, token):
     official = {_subject(v): v for v in [*config["subjects"], *config["aliases"].values()]}
     conflicts, dates, seen = {}, {}, set()
     active, cancelled, versions = defaultdict(list), set(), []
+    unplaced = defaultdict(list)
     unmatched = 0
     windows = list(_windows(start, end))
     with ThreadPoolExecutor(max_workers=min(3, len(windows))) as pool:
         results = list(pool.map(lambda part: _window(call, part), windows))
-    _require(len({zone for zone, _ in results}) == 1)
-    for _, entries in results:
+    _require(len({zone for zone, *_ in results}) == 1)
+
+    def identify(date, a, b, group_id):
+        if date not in dates:
+            dates[date] = _groups(roster, date)
+        match = dates[date].get(group_id)
+        if not match or match[2] not in config["classes"]:
+            return None
+        midnight = a.replace(hour=0, minute=0, second=0, microsecond=0)
+        slots = [s for s in match[0]["slots"] if s["day"] == a.isoweekday()
+                 and midnight + timedelta(minutes=s["start"]) == a
+                 and midnight + timedelta(minutes=s["end"]) == b]
+        if len(slots) == 1:
+            return (date, match[2], slots[0]["period"]), match[0], match[1]
+
+    for _, entries, _, _ in results:
         for date, a, b, covered, identity, version, state, label, group_ids in entries:
-            _require(identity not in seen and type(version) is int)
+            _require(identity not in seen)
             seen.add(identity)
             versions.append([identity, version, state, a.isoformat(), b.isoformat(), label, group_ids])
-            if date not in dates:
-                dates[date] = _groups(roster, date)
             for group_id in group_ids:
-                match = dates[date].get(group_id)
-                midnight = a.replace(hour=0, minute=0, second=0, microsecond=0)
-                slots = [s for s in match[0]["slots"] if s["day"] == a.isoweekday()
-                         and midnight + timedelta(minutes=s["start"]) == a
-                         and midnight + timedelta(minutes=s["end"]) == b] if match else []
-                if not covered or len(slots) != 1 or match[2] not in config["classes"]:
-                    unmatched += int(state != "cancelled")
+                match = identify(date, a, b, group_id) if covered else None
+                if not match:
+                    if state != "cancelled":
+                        unmatched += 1
+                        unplaced[date, group_id].append((a, b))
                     continue
-                plan, group, name = match
-                key = (date, name, slots[0]["period"])
+                key, plan, group = match
                 if state == "cancelled":
                     cancelled.add(key)
                 else:
@@ -190,17 +260,36 @@ def _compare(call, scope, config, working, span, token):
                 del conflicts[key]
             block(key, "승인 보강", item["to"])
         accepted[key] = item["to"]
-    if seen and call("workhub_teacher_roster_get", "teacher-roster.v1", {})["revision"] != roster["revision"]:
+
+    # 이동은 원래 칸에 취소 행을 남기지 않는다. 최신 수업과 연결된 출발 칸에 원래 교과가
+    # 그대로 남아 있고 다른 수업이나 승인으로 대체되지 않은 경우에만 비우기를 안내한다.
+    departures = []
+    for a, b, group_id, label, proof in _departures(call, results, start, end):
+        match = identify(a.date().isoformat(), a, b, group_id)
+        if not match:
+            continue
+        key, plan, group = match
+        departures.append([key, *proof])
+        if (key in active or key in cancelled or key in accepted or key not in sources or
+                any(a < e and b > s for s, e in unplaced.get((key[0], group_id), []))):
+            continue
+        subject = _course(plan, group, label)
+        if (sources[key][6] == "수업·활동" and subject in official and _subject(planned(key)) == subject
+                and len(kinds[key[1], subject]) == 1):
+            block(key, "이동 전", "")
+    if (seen or departures) and call("workhub_teacher_roster_get", "teacher-roster.v1", {})["revision"] != roster["revision"]:
         raise CheckError("CONFLICT", 409)
 
     unlinked = sum(1 for key, row in sources.items() if row[6] == "수업·활동" and row[5]
-                   and key not in active and key not in cancelled and key not in accepted)
+                   and key not in active and key not in cancelled and key not in accepted and key not in conflicts)
     # TA1은 후속 변경된 과거 판의 연간 건수만 제공한다. 선택 기간의 확정 충돌과 구분한다.
     review = {"contract": "desk.publication-check.v1", "from": start, "to": end,
               "conflicts": [conflicts[k] for k in sorted(conflicts)], "matched": len(matched),
               "unlinked": unlinked, "unmatched": unmatched, "superseded": approvals["conflicts"]}
-    review["reviewToken"] = None if conflicts else hash_value([
-        token, scope, span, roster["revision"], sorted(versions), sorted(accepted.items()), review])
+    evidence = [token, scope, span, roster["revision"], sorted(versions), sorted(accepted.items()), review]
+    if departures:
+        evidence.append(sorted(departures))
+    review["reviewToken"] = None if conflicts else hash_value(evidence)
     return review
 
 

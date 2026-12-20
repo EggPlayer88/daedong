@@ -46,10 +46,11 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     const {action,body}=payload
     if(action==='publication_check'){
       if(window.scenario==='failedCheck')throw new NeisError('QUERY_FAILED')
-      const blocked=window.scenario==='blockedCheck'
+      const moved=window.scenario==='movedCheck'
+      const blocked=window.scenario==='blockedCheck'||moved
       return {data:{...scope,contract:'desk.publication-check.v1',from:body.from,to:body.to,version:3,
         reviewToken:blocked?null:'d'.repeat(64),matched:2,unlinked:body.from===date?1:0,unmatched:0,superseded:0,
-        conflicts:blocked?[[date,'1-1',1,'수학','과학','승인 보강']]:[]}}
+        conflicts:moved?[[date,'1-1',1,'수학','','이동 전']]:blocked?[[date,'1-1',1,'수학','과학','승인 보강']]:[]}}
     }
     if(action==='share'){
       if(window.rejectShared)throw new NeisError('CONFLICT')
@@ -352,6 +353,14 @@ try{
   assert.equal(await page.getByLabel('변경할 수업 날짜').inputValue(),'2026-12-17')
   assert.deepEqual((await calls()).map(c=>c.action),['inspect','publication_check'])
   console.log('  ✓ 대조 실패·승인 불일치 공개 차단, 해당 교시로 바로 이동하고 저장하지 않음')
+  await start({tab:'publish'},'movedCheck')
+  await by('공개 범위 검토').click()
+  await page.getByText('빈칸 · 이동 전 자리').waitFor()
+  assert.equal(await by('교사에게 공개').count(),0)
+  await page.getByRole('button',{name:/1-1반 1교시 학급표 수정/}).click()
+  assert.equal(await page.getByLabel('과목 선택').inputValue(),'__empty')
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect','publication_check'])
+  console.log('  ✓ 이동 전 자리는 공개를 멈추고 비우기 초안만 준비')
   await start({tab:'publish'})
   await by('지난 수업').click()
   assert.equal(await page.getByLabel('종료일').inputValue(),'2026-12-16')

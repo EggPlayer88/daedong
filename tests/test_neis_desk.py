@@ -238,6 +238,32 @@ class DeskTest(unittest.TestCase):
             self.assertEqual(self.send(READ)["rows"], self.base)
         self.assertEqual(self.client.objects, {})
 
+    def test_manual_and_cron_preserve_incomplete_periods_and_mixed_holidays(self):
+        # 아홉 학급이 모두 있어도 한 학급 마지막 교시가 빠졌거나 휴업·수업이 섞이면 보류한다.
+        for values in (items()[:-1], items(first="토요휴업일")):
+            self.api = values
+            self.assertEqual(self.desk("refresh")["refreshStatus"], "kept")
+            self.assertEqual(self.cron()["status"], "partial")
+            self.assertEqual(self.send(READ)["rows"], self.base)
+            self.assertEqual(self.client.objects, {})
+
+    def test_partial_refresh_compares_latest_and_only_saves_complete_dates(self):
+        # 한 번 더 받은 3교시는 원래 기준 파일에 없다. 이후 응답에서 이 교시만 누락돼도 보호한다.
+        extra = {**items()[-1], "period": 3, "subject": "역사"}
+        self.api = items() + [extra]
+        self.assertEqual(self.desk("refresh")["refreshStatus"], "updated")
+        self.client.clock = "2026-12-17T04:01:00Z"
+        self.api = items(first="미술") + items(TUE, "국어")
+        self.assertEqual(self.cron()["status"], "partial")
+        current = self.send(READ)["rows"]
+        self.assertEqual(subject(current), "영어")
+        self.assertEqual(subject(current, group=CONFIG["classes"][-1], period=3), "역사")
+        self.assertEqual(subject(current, day=TUE), "국어")
+        # 실제로 온전한 응답이 도착하면 같은 날 다시 반영할 수 있어야 한다.
+        self.api = items(first="미술") + [extra]
+        self.assertEqual(self.desk("refresh")["refreshStatus"], "updated")
+        self.assertEqual(subject(self.send(READ)["rows"]), "미술")
+
     def test_refresh_window_distinguishes_missing_days_periods_holidays_and_empty_breaks(self):
         self.api = items(MON) + items(TUE, second=None) + items(WED, "도덕")
         result = self.desk("refresh_window")
@@ -536,6 +562,135 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(self.review()["conflicts"], [])
         self.client.lesson()
         self.assertEqual(self.review()["conflicts"], [[MON, GROUP, 1, "수학", "", "중복 배치"]])
+
+    def moved(self, start=MON, end=MON, group=GROUP, label="수학"):
+        before, _ = self.client.lesson(label, day=start, group=group)
+        self.client.operations.pop()
+        current, ref = self.client.lesson(label, day=end, group=group, period=3)
+        current["version"] = ref["version"] = 2
+        return {"kind": "move", "state": "applied", "changes": [{"before": before, "after": dict(current)}]}
+
+    def requests_for(self, *requests):
+        # T2는 수업의 현재 위치와 달리 요청은 첫 이동일~마지막 이동일을 걸치기만 해도 반환한다.
+        original = self.client.public_rpc
+
+        def supply(name, args, authorization):
+            result = original(name, args, authorization)
+            if name == "workhub_timetable_operations_get":
+                for request in requests:
+                    days = [(datetime.fromisoformat(lesson["time"]["startsAt"]) + timedelta(hours=9)).date().isoformat()
+                            for change in request["changes"] for lesson in change.values()]
+                    if min(days) < args["p_until"] and max(days) >= args["p_from"]:
+                        result["data"]["requests"].append(request)
+            return result
+
+        return patch.object(self.client, "public_rpc", side_effect=supply)
+
+    def test_move_needs_both_ends_corrected_before_republishing(self):
+        self.publish(MON, MON)
+        visible, previous = self.teacher(), self.ready()
+        for group in CONFIG["classes"]:
+            if group != GROUP:
+                self.client.lesson(group=group)
+            self.client.lesson("과학", period=2, group=group)
+        with self.requests_for(self.moved(label="담당 수학 1회")):
+            origin = [MON, GROUP, 1, "수학", "", "이동 전"]
+            self.assertEqual(self.review()["conflicts"], [origin, [MON, GROUP, 3, "", "수학", "운영표"]])
+            self.apply(edits=[[MON, GROUP, 3, "수학"]])
+            review = self.review()
+            self.assertEqual(review["conflicts"], [origin])
+            self.assertEqual((review["matched"], review["unlinked"], review["reviewToken"]),
+                             (2 * len(CONFIG["classes"]), 0, None))
+            self.assertNotIn("비공개 교사", json.dumps(review, ensure_ascii=False))
+            self.assertNotIn("lesson-", json.dumps(review))
+            with self.assertRaises(service.CheckError):
+                self.desk("publish", dict(previous, token=self.desk()["token"], acceptGaps=True))
+            self.assertEqual(self.teacher(), visible)
+            self.apply(edits=[[MON, GROUP, 1, ""]])
+            self.assertFalse(self.ready()["acceptGaps"])
+            self.publish(MON, MON)
+            self.assertEqual([r[2:4] for r in self.teacher()["rows"] if r[1] == GROUP],
+                             [[2, "과학"], [3, "수학"]])
+
+    def test_move_checks_other_days_once_and_binds_destination_version(self):
+        moves = [self.moved(end=WED), self.moved(end="2026-12-18", group=OTHER)]
+        with self.requests_for(*moves):
+            review = self.review()
+            self.assertEqual(review["conflicts"], [[MON, g, 1, "수학", "", "이동 전"] for g in (GROUP, OTHER)])
+            self.assertEqual(len(self.client.windows), 2)
+            self.assertEqual(review["matched"], 0)
+            self.client.windows.clear()
+            self.review(MON, "2026-12-18")
+            self.assertEqual(len(self.client.windows), 1)
+            for group in (GROUP, OTHER):
+                self.apply(edits=[[MON, group, 1, ""]])
+            body = self.ready()
+            _, current, ref = self.client.operations[0]
+            current["version"] = ref["version"] = 3
+            with self.assertRaises(service.CheckError) as caught:
+                self.desk("publish", body)
+            self.assertEqual(caught.exception.code, "CONFLICT")
+            self.assertEqual(self.teacher()["published"], [])
+
+    def test_move_never_clears_another_lesson_or_superseded_position(self):
+        request = self.moved(end=TUE)
+        _, current, ref = self.client.operations[0]
+        with self.requests_for(request):
+            self.assertEqual(self.review()["conflicts"], [[MON, GROUP, 1, "수학", "", "이동 전"]])
+            self.assertEqual(len(self.client.windows), 1)
+            request["state"] = "awaiting_approval"
+            self.assertEqual(self.review()["conflicts"], [])
+            request["state"] = "applied"
+            current["state"] = "cancelled"
+            current["version"] = ref["version"] = 3
+            self.assertEqual(self.review()["conflicts"], [])
+            current["state"] = "scheduled"
+            self.assertEqual(self.review()["conflicts"], [])
+            current["version"] = ref["version"] = 2
+            ref["groups"][0]["id"] = "unlinked"
+            self.assertEqual(self.review()["conflicts"], [])
+            ref["groups"][0]["id"] = "class-" + GROUP
+            self.client.lesson()
+            self.assertEqual(self.review()["conflicts"], [])
+            self.client.operations.pop()
+            replacement, _ = self.client.lesson("영어")
+            self.assertEqual(self.review()["conflicts"], [[MON, GROUP, 1, "수학", "영어", "운영표"]])
+            replacement["time"]["startsAt"] = "2026-12-14T00:00:00.000Z"
+            review = self.review()
+            self.assertEqual((review["conflicts"], review["unmatched"]), ([], 1))
+            self.client.operations.pop()
+            self.apply(edits=[[MON, GROUP, 1, "역사"]])
+            self.assertEqual(self.review()["conflicts"], [])
+            self.assertEqual(self.review()["unlinked"], 2 * len(CONFIG["classes"]))
+
+    def test_returned_move_and_exam_keep_original_class_slot(self):
+        request = self.moved(end=TUE)
+        change = request["changes"][0]
+        returned = dict(change["before"], version=3)
+        back = {"kind": "move", "state": "applied", "changes": [{"before": change["after"], "after": returned}]}
+        _, _, ref = self.client.operations.pop()
+        self.client.operations.append((MON, returned, dict(ref, version=3)))
+        with self.requests_for(request, back, self.moved(start=WED, end=TUE, group=OTHER)):
+            self.assertEqual(self.review()["matched"], 1)
+            self.assertEqual(self.review()["conflicts"], [])
+            self.assertEqual(self.review(WED, WED)["conflicts"], [])
+
+    def test_followup_move_across_windows_only_uses_latest_lesson(self):
+        first = self.moved(end=TUE, label="수학")
+        _, current, ref = self.client.operations.pop()
+        target, _ = self.client.lesson(day=WED, period=3)
+        self.client.operations.pop()
+        latest = dict(current, time=target["time"], version=3)
+        self.client.operations.append((WED, latest, dict(ref, version=3)))
+        second = {"kind": "move", "state": "applied", "changes": [{"before": current, "after": latest}]}
+        self.apply(edits=[[TUE, GROUP, 3, "수학"]])
+        self.apply(edits=[[WED, GROUP, 3, "수학"]])
+        with self.requests_for(first, second):
+            # 첫 12일은 화요일까지이고 현재 수업은 다음 구간에 있다.
+            review = self.review("2026-12-04", WED)
+            self.assertEqual(len(self.client.windows), 2)
+            self.assertEqual(review["matched"], 1)
+            self.assertEqual(review["conflicts"], [[TUE, GROUP, 3, "수학", "", "이동 전"]])
 
     def test_exam_and_subject_alias_preserve_confirmed_excel(self):
         self.excel("기술·가정", "과학")

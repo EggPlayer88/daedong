@@ -16,8 +16,8 @@ const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,chainHand
 
 const today='2026-12-15', date='2026-12-16', later='2026-12-17', group='1-1'
 const test=(name,run)=>{run();console.log('  ✓ '+name)}
-function sample(dates=[date,date,date]){
-  const subjects=['수학','영어','국어','과학','미술','체육'].slice(0,dates.length)
+function sample(dates=[date,date,date], provided){
+  const subjects=provided??['수학','영어','국어','과학','미술','체육'].slice(0,dates.length)
   const cls={id:'class',grade:1,number:1,name:group}
   const teachers=subjects.map((s,i)=>({id:'t'+i,name:s+' 교사',kind:'person'}))
   const people=teachers.map((t,i)=>({id:'m'+i,name:t.name}))
@@ -45,7 +45,7 @@ function sample(dates=[date,date,date]){
   const rows=subjects.map((s,i)=>[dates[i],2,group,i+1,s,s,'수업·활동'])
   const register={rows,year:2026,internal:{version:4,canConfirm:true}}
   const report=computeHours(rows,[],today)
-  const pair=()=>swapPairing(register,report,{date,group,period:1})
+  const pair=()=>swapPairing(register,report,{date,group,period:1},'chain')
   const check=()=>createSwapChecker(data,report)
   const rank=target=>rankChains(pair(),data,check(),target)
   const desk={version:4,subjects}
@@ -66,6 +66,17 @@ test('모든 맞교환이 막혀도 세 방향 모두 가능한 순환만 찾고
   assert.equal(best.input,undefined)
   assert.doesNotMatch(JSON.stringify(choices),/lessonId|expectedVersion/)
   assert.deepEqual([f.register,f.data],before)
+})
+test('서로 다른 교사가 수학을 분담하면 1·3교시를 포함한 네 수업 순환이 가능하고 맞교환 후보는 그대로다',()=>{
+  const f=sample([date,date,date,date],['수학','영어','수학','과학'])
+  assert.deepEqual(swapPairing(f.register,f.report,{date,group,period:1}).others.map(r=>r[3]),[2,4])
+  const [choice]=f.rank()
+  assert.equal(choice?.status,'confirmed')
+  assert.deepEqual(choice.moves.map(m=>m.to[3]),[2,3,4,1])
+  assert.equal(chainRequest(choice,f.people[0].id)?.input.others.length,3)
+  assert.ok(chainHandoff(choice,f.register,f.report))
+  f.lessons[2].teachers=f.lessons[0].teachers
+  assert.deepEqual(f.rank(),[])
 })
 test('네 교시가 필요하면 네 방향을 확인하고 지정한 도착 교시는 자동 대체하지 않는다',()=>{
   const f=sample([date,date,later,later])

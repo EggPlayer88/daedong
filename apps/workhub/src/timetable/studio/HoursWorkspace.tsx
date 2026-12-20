@@ -520,7 +520,7 @@ function HoursBoard(props:Loaded) {
       register={effective} original={register} current={allowPlan} onCompare={compare}
       onOpenExchange={onOpenExchange} onAccessLost={props.onAccessLost}/></div>}
     {page==='summary'&&<HourGrid onAskAI={openAI} curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}
-      onEdit={setup} onOpenExchange={onOpenExchange} onCompare={compare} onMakeup={makeup} onWeek={week}/>}
+      beforeApproval={effective.beforeApproval} onEdit={setup} onOpenExchange={onOpenExchange} onCompare={compare} onMakeup={makeup} onWeek={week}/>}
     {page==='week'&&<ClassWeek register={effective} day={day} group={group} classes={groups} onDate={pickDay}
       onGroup={pickGroup} onCompare={compare} onEdit={canEdit&&props.current?()=>review({tab:'week',group,date:day}):undefined} today={date} initialSubject={course} onInspect={inspect}/>}
     {page==='compare'&&<DayComparison register={effective} current={props.current} day={day} onDate={pickDay} today={date} member={member} connection={props.connection} server={props.server}

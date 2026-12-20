@@ -10,7 +10,7 @@ type Pairing = {first:HoursRow; others:HoursRow[]; dates:string[]; exact:boolean
 const slot = (r:HoursRow)=>[r[0],r[2],r[3]].join('/')
 
 // 운영 교환은 같은 주에만 가능하다. 지정한 상대 교시가 없으면 다른 교시로 자동 대체하지 않는다.
-export function swapPairing(register:Register, report:HoursReport, request:AgentSwapRequest):Pairing {
+export function swapPairing(register:Register, report:HoursReport, request:AgentSwapRequest, mode:'pair'|'chain'='pair'):Pairing {
   try {
     const {date,group,period,otherDate,otherPeriod}=request
     const week=timetableWeekStart(date), end=timetableDateOffset(week,6)
@@ -34,8 +34,10 @@ export function swapPairing(register:Register, report:HoursReport, request:Agent
       if(slot(first)===slot(candidates[0]))return {error:'서로 다른 두 교시를 지정해 주세요.'}
       if(subjectKey(first[5])===subjectKey(candidates[0][5]))return {error:'다른 과목의 수업을 지정해 주세요.'}
     }
-    const others=candidates.filter(r=>!blocked(r)&&r[0]>=report.today&&r[1]===first[1]&&subjectKey(r[5])!==subjectKey(first[5]))
-    if(!others.length)return {error:'같은 주에 맞바꿀 수 있는 다른 과목이 없어요.'}
+    // 네 교시 순환에서 첫째와 셋째는 같은 과목을 분담할 수 있다. 각 이동의 교과와 전원 중복은 순환 탐색 때 검사한다.
+    const others=candidates.filter(r=>!blocked(r)&&r[0]>=report.today&&r[1]===first[1]&&slot(r)!==slot(first)&&
+      (mode==='chain'||subjectKey(r[5])!==subjectKey(first[5])))
+    if(!others.length)return {error:mode==='chain'?'같은 주에 연쇄 교환할 수업이 없어요.':'같은 주에 맞바꿀 수 있는 다른 과목이 없어요.'}
     const dates=Array.from(new Set([date,...others.map(r=>r[0])])).sort()
     return {first,others,dates,exact}
   } catch {return {error:'교환할 학급과 두 수업의 날짜를 확인해 주세요.'}}
