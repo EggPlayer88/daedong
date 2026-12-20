@@ -6,7 +6,7 @@ const m = await loadBrowserModule(`
   import { createEditDrafts, EditDraftsProvider } from '../apps/workhub/src/app/edit-drafts'
   import { recoveryScope } from '../apps/workhub/src/app/pending-requests'
   import { TimetableExchangePanel } from '../apps/workhub/src/timetable/TimetableExchangePanel'
-  export function renderChainDraft(chainIds) {
+  export function renderChainDraft(chainIds, approval) {
     const member = { id: 'one', schoolId: 'school', userId: 'user' }, drafts = createEditDrafts()
     drafts.bind(recoveryScope(member), 'timetable-exchanges').save({
       kind: 'chain', lessonId: 'one', targetKey: '', otherLessonId: '', reason: '보관한 연쇄 사유', chainIds,
@@ -19,6 +19,16 @@ const m = await loadBrowserModule(`
       groupNames: ['1반'], roomNames: [], state: 'scheduled', canRequest: !i,
     }))
     const view = { lessons, requests: [], canRequest: true, from: '2099-01-05', until: '2099-01-06', timeZone: 'UTC' }
+    if (approval) {
+      const before = lessons[0], requester = before.teachers[0]
+      view.requests.push({
+        id: 'exchange', kind: 'move', state: 'awaiting_approval', requester, requesterIsViewer: true,
+        createdAt: '2026-01-05T00:00:00.000Z', expiresAt: slots[0].startsAt, reason: '수업 이동',
+        changes: [{before,after:{...before,version:2,time:slots[2]}}],
+        participants: [{...requester,response:'accepted'}], actions: ['withdraw','approve','rejectApproval'],
+        ...approval,
+      })
+    }
     return renderToStaticMarkup(<EditDraftsProvider store={drafts}>
       <TimetableExchangePanel member={member} view={view} />
     </EditDraftsProvider>)
@@ -40,7 +50,7 @@ check('보관한 연쇄 순서를 그대로 보여 주고 잘못된 상대 목�
   }
 })
 check('교사의 동의와 담당자 승인을 서버 actions대로 나눈다', () => {
-  const rows = [request(), request({ id: 'manager', state: 'awaiting_approval', actions: ['approve', 'rejectApproval'] }), request({ id: 'own', requesterIsViewer: true, actions: ['withdraw'] })]
+  const rows = [request(), request({ id: 'manager', state: 'awaiting_approval', participants: [{ id: 'other', response: 'accepted' }], actions: ['approve', 'rejectApproval'] }), request({ id: 'own', requesterIsViewer: true, actions: ['withdraw'] })]
   assert.deepEqual(m.selectExchangeRequests(rows, 'consent', '', now).map(r => r.id), ['incoming'])
   assert.deepEqual(m.selectExchangeRequests(rows, 'approval', '', now).map(r => r.id), ['manager'])
   assert.equal(m.selectExchangeRequests(rows, 'mine', '', now).length, 2)
@@ -54,9 +64,26 @@ check('응답 기한이 지난 요청은 지금 응답할 건수에서 제외하
   assert.equal(row.state, 'awaiting_consent')
 })
 check('자기 승인 버튼을 집계에 다시 만들지 않는다', () => {
-  const row = request({ requesterIsViewer: true, actions: ['approve', 'withdraw'] })
+  const row = request({ requesterIsViewer: true, state: 'awaiting_approval', participants: [{ id: 'me', response: 'accepted' }], actions: ['approve', 'rejectApproval', 'withdraw'] })
   assert.deepEqual(m.visibleExchangeActions(row), ['withdraw'])
   assert.equal(m.exchangeAttention(row, now).approval, false)
+  const permitted = { ...row, canSelfApprove: true }
+  assert.deepEqual(m.visibleExchangeActions(permitted), permitted.actions)
+  assert.equal(m.exchangeAttention(permitted, now).approval, true)
+  assert.equal(m.exchangeAttention({ ...permitted, actions: ['withdraw'] }, now).approval, false)
+  assert.equal(m.exchangeAttention({ ...permitted, state: 'awaiting_consent' }, now).approval, false)
+  assert.equal(m.exchangeAttention({ ...permitted, participants: request().participants }, now).approval, false)
+  assert.equal(m.exchangeAttention({ ...permitted, expiresAt: new Date(now).toISOString() }, now).approval, false)
+})
+check('지정 승인 담당자의 본인 요청에만 직접 승인·반려 확인과 안내를 표시한다', () => {
+  const html = m.renderChainDraft([], { canSelfApprove: true })
+  assert.match(html, /지정 승인 담당자는 본인이 참여한 변경도/)
+  assert.match(html, /승인하고 시간표에 반영/)
+  assert.match(html, /승인하지 않음/)
+  assert.doesNotMatch(html, /다른 승인 담당자가 확인해야 합니다/)
+  for (const approval of [{}, { canSelfApprove: 'true' }, { canSelfApprove: null }, { canSelfApprove: true, actions: ['withdraw'] }]) {
+    assert.doesNotMatch(m.renderChainDraft([], approval), /지정 승인 담당자는 본인이 참여한 변경도|승인하고 시간표에 반영|승인하지 않음/)
+  }
 })
 check('교사·수업·학급·사유의 여러 검색어를 모두 만족한 요청만 찾는다', () => {
   const rows = [request(), request({ id: 'different', reason: '출장', requester: { id: 'else', name: '최교사' } })]

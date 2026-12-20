@@ -9,7 +9,12 @@ export const activeExchange = (request: ExchangeRequestView) => request.state ==
 
 // 목록의 분류는 버튼과 같은 서버 actions를 사용한다. 권한이나 요청 상태를 새로 만들어 내지 않는다.
 export function visibleExchangeActions(request: ExchangeRequestView): RequestAction[] {
-  return request.actions.filter(action => !(action === 'approve' && request.requesterIsViewer))
+  return request.actions.filter(action => {
+    if (action !== 'approve' && action !== 'rejectApproval') return true
+    return (!request.requesterIsViewer || request.canSelfApprove === true) &&
+      request.state === 'awaiting_approval' && request.participants.length > 0 &&
+      request.participants.every(person => person.response === 'accepted')
+  })
 }
 export function exchangeAttention(request: ExchangeRequestView, now: number) {
   const actions = Date.parse(request.expiresAt) > now ? visibleExchangeActions(request) : []

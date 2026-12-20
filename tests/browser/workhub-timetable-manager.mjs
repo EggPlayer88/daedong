@@ -26,6 +26,7 @@ const bundle = buildSync({ stdin:{resolveDir:root,loader:'jsx',contents:`
    switch(name){
      case 'site_seasonal_status': return ok({contract:'site.seasonal.v1',feature:'assessment-plan',enabled:false,version:1,updatedAt:null,canManage:false})
      case 'workhub_participant_access':
+     case 'workhub_timetable_exchange_access':
      case 'workhub_messaging_pilot_access': return unavailable
      case 'workhub_timetable_manager_access':
        if(scenario==='missing')return unavailable

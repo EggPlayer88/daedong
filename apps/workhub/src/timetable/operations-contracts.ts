@@ -35,6 +35,8 @@ export interface OperationConsentView extends OperationTeacher { response: 'pend
 export interface ExchangeRequestView {
   id: string; version: number; proposalHash: string; state: RequestState; kind: ExchangeInput['kind']
   requester: OperationTeacher; requesterIsViewer: boolean; createdAt: string; expiresAt: string; reason: string
+  /** 서버가 이 요청의 당사자에게도 최종 결정을 허용한 경우에만 제공한다. */
+  canSelfApprove?: true
   changes: OperationLessonChange[]; participants: OperationConsentView[]; actions: RequestAction[]
 }
 export interface PublicationView { id: string; version: number; title: string; from: string; until: string; publishedAt: string }

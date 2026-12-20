@@ -7,10 +7,10 @@ import { useSeasonalWork } from './SeasonalWorkProvider.jsx'
 
 export function SiteNavigationProvider({ children }) {
   const { profile } = useAuth(),
-    { access, managerAccess } = useMessagingPilot(),
+    { access, managerAccess, exchangeAccess } = useMessagingPilot(),
     { pathname } = useLocation()
   const seasonal = useSeasonalWork()
-  const modules = visibleModules(profile, access, managerAccess)
+  const modules = visibleModules(profile, access, managerAccess, exchangeAccess)
   const link = (item) => (
     <NavLink key={item.key} to={item.to} end={item.end} className="ws-menu-button ws-site-link">
       {item.label}
@@ -26,12 +26,12 @@ export function SiteNavigationProvider({ children }) {
       : undefined,
     utilities: modules
       .filter((item) =>
-        ['account', 'admin-users', 'workhub-setup', 'calendar', 'seasonal-settings', 'timetable-manager'].includes(
+        ['account', 'admin-users', 'workhub-setup', 'calendar', 'seasonal-settings', 'timetable-manager', 'timetable-exchange'].includes(
           item.key,
         ),
       )
       .map(link),
-    home: modules.some((item) => item.key === 'workhub') && current?.key !== 'timetable-manager'
+    home: modules.some((item) => item.key === 'workhub') && !['timetable-manager', 'timetable-exchange'].includes(current?.key)
       ? undefined
       : link(modules.find((item) => item.key === 'dashboard')),
   }

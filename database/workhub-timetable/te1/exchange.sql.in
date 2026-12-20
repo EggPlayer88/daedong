@@ -1,0 +1,146 @@
+-- 검증한 원문에서 한 곳씩만 치환한다. 기존 함수의 실행 권한과 소유자는 유지한다.
+CREATE TEMP TABLE te1_edits(signature text PRIMARY KEY, body text NOT NULL) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.te1_patch(sig text,needle text,patch text) RETURNS void
+LANGUAGE plpgsql SET search_path='' AS $f$
+DECLARE src text;
+BEGIN
+ SELECT body INTO src FROM pg_temp.te1_edits WHERE signature=sig;
+ IF NOT FOUND THEN SELECT replace(pg_get_functiondef(to_regprocedure(sig)),E'\r\n',E'\n') INTO src; END IF;
+ needle:=replace(needle,E'\r\n',E'\n'); patch:=replace(patch,E'\r\n',E'\n');
+ IF src IS NULL OR cardinality(string_to_array(src,needle))<>2
+ THEN RAISE EXCEPTION 'TE1: 교체 위치 불일치 %',sig; END IF;
+ INSERT INTO pg_temp.te1_edits VALUES(sig,replace(src,needle,patch))
+ ON CONFLICT(signature) DO UPDATE SET body=EXCLUDED.body;
+END $f$;
+
+SELECT pg_temp.te1_patch('public.workhub_timetable_operations_readiness(text)',
+ $$workhub_private.op1_actor_timetable$$,$$workhub_private.te1_actor$$);
+SELECT pg_temp.te1_patch('public.workhub_timetable_operations_get(text,text,text)',
+ $$workhub_private.op1_actor_timetable$$,$$workhub_private.te1_actor$$);
+SELECT pg_temp.te1_patch('public.workhub_timetable_operations_exchange_preview(text,jsonb)',
+ $$workhub_private.op1_actor_timetable$$,$$workhub_private.te1_actor$$);
+SELECT pg_temp.te1_patch('public.workhub_timetable_operations_recommend(text,jsonb,text)',
+ $$workhub_private.op1_actor_timetable$$,$$workhub_private.te1_actor$$);
+SELECT pg_temp.te1_patch('public.workhub_timetable_operations_execute(text,jsonb,text,boolean)',
+ $$ctx := workhub_private.op1_actor_timetable(p_member_id, true);$$,
+ $$IF p_command->>'kind' IN ('submit','action') THEN
+    ctx:=workhub_private.te1_actor(p_member_id,true);
+  ELSE
+    ctx:=workhub_private.op1_actor_timetable(p_member_id,true);
+  END IF;$$);
+SELECT pg_temp.te1_patch('public.workhub_timetable_operations_abandon(text,text,jsonb,text)',
+ $$ctx := workhub_private.op1_actor_timetable(p_member_id, true);$$,
+ $$IF p_kind='operations' AND p_command->>'kind' IN ('submit','action') THEN
+    ctx:=workhub_private.te1_actor(p_member_id,true);
+  ELSE
+    ctx:=workhub_private.op1_actor_timetable(p_member_id,true);
+  END IF;$$);
+
+SELECT pg_temp.te1_patch('workhub_private.t2_get(workhub_private.actor_context,text,text)',
+ $$v_mgr boolean;$$,
+ $$v_mgr boolean; v_request boolean := NOT workhub_private.te1_configured(p_ctx.school_id)
+          OR workhub_private.te1_ready(p_ctx) IS NULL;$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_get(workhub_private.actor_context,text,text)',
+ $$workhub_private.t2_vlesson(l, p_ctx, v_at) ORDER BY$$,
+ $$CASE WHEN v_request THEN workhub_private.t2_vlesson(l, p_ctx, v_at)
+      ELSE workhub_private.t2_vlesson(l, p_ctx, v_at)||'{"canRequest":false}'::jsonb END ORDER BY$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_get(workhub_private.actor_context,text,text)',
+ $$'canRequest', true,$$, $$'canRequest', v_request,$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_get(workhub_private.actor_context,text,text)',
+ $$v_mgr := workhub_private.tm1_manager(p_ctx);$$,
+ $$v_mgr := workhub_private.tm1_manager(p_ctx) AND (NOT workhub_private.te1_configured(p_ctx.school_id)
+    OR workhub_private.tm1_delegated(p_ctx) OR workhub_private.op1_reachable_timetable(p_ctx.school_id,p_ctx.membership_id));$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_readiness(workhub_private.actor_context)',
+ $$workhub_private.tm1_manager(p_ctx) AND EXISTS$$,
+ $$workhub_private.tm1_manager(p_ctx) AND (NOT workhub_private.te1_configured(p_ctx.school_id)
+    OR workhub_private.tm1_delegated(p_ctx) OR workhub_private.op1_reachable_timetable(p_ctx.school_id,p_ctx.membership_id)) AND EXISTS$$);
+
+-- 대강·보강의 공통 T3 자격은 그대로 두고 교환 전용 검사에서만 교체한다.
+SELECT pg_temp.te1_patch('workhub_private.t2_exchange_calc(workhub_private.actor_context,jsonb,timestamptz)',
+ $$workhub_private.t3_ready(p_ctx)$$,$$workhub_private.te1_ready(p_ctx)$$);
+SELECT pg_temp.te1_patch('workhub_private.t3_exchange_guard(workhub_private.actor_context,jsonb,boolean,text)',
+ $$IF NOT EXISTS(SELECT 1 FROM workhub.timetable_intervention_policies WHERE school_id=ctx.school_id) THEN RETURN;END IF;
+ IF workhub_private.t3_ready(ctx)$$,
+ $$IF NOT workhub_private.te1_configured(ctx.school_id) AND NOT EXISTS(
+    SELECT 1 FROM workhub.timetable_intervention_policies WHERE school_id=ctx.school_id) THEN RETURN; END IF;
+ IF workhub_private.te1_ready(ctx)$$);
+SELECT pg_temp.te1_patch('workhub_private.t3_exchange_guard(workhub_private.actor_context,jsonb,boolean,text)',
+ $$NOT workhub_private.t3_member(ctx.school_id,id)$$,
+ $$NOT CASE WHEN workhub_private.te1_configured(ctx.school_id) THEN workhub_private.te1_member(ctx.school_id,id)
+ ELSE workhub_private.t3_member(ctx.school_id,id) END$$);
+SELECT pg_temp.te1_patch('workhub_private.t3_exchange_guard(workhub_private.actor_context,jsonb,boolean,text)',
+ $$IF p_approve AND (ctx.account_id=p_requester$$,
+ $$IF workhub_private.te1_configured(ctx.school_id) THEN
+  IF p_approve AND NOT workhub_private.te1_approver(ctx.school_id,ctx.membership_id) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+ ELSE
+ IF p_approve AND (ctx.account_id=p_requester$$);
+SELECT pg_temp.te1_patch('workhub_private.t3_exchange_guard(workhub_private.actor_context,jsonb,boolean,text)',
+ $$IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_changes) c JOIN workhub.timetable_lessons$$,
+ $$END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_changes) c JOIN workhub.timetable_lessons$$);
+
+-- 대기 목록과 알림도 같은 두 소속을 사용한다. 본인 신청의 승인 요청 알림은 제외한다.
+SELECT pg_temp.te1_patch('workhub_private.t2_approver_ids(workhub.timetable_exchange_requests,date)',
+ $$AND (r.kind<>'chain'$$,
+ $$AND CASE WHEN workhub_private.te1_configured(r.school_id) THEN workhub_private.te1_approver(r.school_id,membership_id)
+     ELSE (r.kind<>'chain'$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_approver_ids(workhub.timetable_exchange_requests,date)',
+ $$m.account_id=t2_approvers.account_id)))$$,$$m.account_id=t2_approvers.account_id))) END$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_req_visible(workhub.timetable_exchange_requests,workhub_private.actor_context)',
+ $$OR workhub_private.tm1_manager(p_ctx)$$,
+ $$OR CASE WHEN workhub_private.te1_configured(p_ctx.school_id) THEN workhub_private.te1_approver(p_ctx.school_id,p_ctx.membership_id)
+        ELSE workhub_private.tm1_manager(p_ctx) END$$);
+
+SELECT pg_temp.te1_patch('workhub_private.t2_req_view(workhub.timetable_exchange_requests,workhub_private.actor_context,timestamptz)',
+ $$IF v_state = 'awaiting_approval' AND v_all AND NOT v_viewer$$,
+ $$IF workhub_private.te1_configured(p_ctx.school_id) THEN
+    IF workhub_private.te1_ready(p_ctx) IS NOT NULL THEN
+      v_actions:='[]';
+    ELSIF v_state='awaiting_approval' AND v_all AND workhub_private.te1_approver(p_ctx.school_id,p_ctx.membership_id) THEN
+      v_actions:=v_actions||'["approve","rejectApproval"]'::jsonb;
+    END IF;
+  ELSE
+  IF v_state = 'awaiting_approval' AND v_all AND NOT v_viewer$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_req_view(workhub.timetable_exchange_requests,workhub_private.actor_context,timestamptz)',
+ $$RETURN jsonb_build_object('id', r.id$$,
+ $$END IF;
+  RETURN jsonb_build_object('id', r.id$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_req_view(workhub.timetable_exchange_requests,workhub_private.actor_context,timestamptz)',
+ $$'actions', v_actions);$$,
+ $$'actions', v_actions)
+    || CASE WHEN v_actions?'approve' AND workhub_private.te1_configured(p_ctx.school_id)
+      AND (v_viewer OR EXISTS(SELECT FROM workhub.timetable_exchange_participants p
+            WHERE p.request_id=r.id AND p.membership_id=p_ctx.membership_id))
+     THEN '{"canSelfApprove":true}'::jsonb ELSE '{}'::jsonb END;$$);
+
+-- 3~4교시뿐 아니라 이동과 맞교환도 종료·전출된 다른 참여자 때문에 무기한 대기로 남지 않게 한다.
+SELECT pg_temp.te1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
+ $$IF rq.kind='chain' THEN
+    PERFORM 1 FROM workhub.participant_grants$$,
+ $$IF rq.kind='chain' OR workhub_private.te1_configured(rq.school_id) THEN
+    PERFORM 1 FROM workhub.participant_grants$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
+ $$workhub_private.t3_ready(p_ctx)$$,$$workhub_private.te1_ready(p_ctx)$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
+ $$IF rq.kind='chain' AND v_act IN ('withdraw','reject','rejectApproval') THEN
+    IF v_act='rejectApproval' AND$$,
+ $$IF (rq.kind='chain' OR workhub_private.te1_configured(rq.school_id)) AND v_act IN ('withdraw','reject','rejectApproval') THEN
+    IF v_act='rejectApproval' AND NOT workhub_private.te1_configured(rq.school_id) AND$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
+ $$OR NOT workhub_private.tm1_manager(p_ctx) OR rq.requester_account_id = p_ctx.account_id$$,
+ $$OR (CASE WHEN workhub_private.te1_configured(rq.school_id) THEN NOT workhub_private.te1_approver(rq.school_id,p_ctx.membership_id)
+       ELSE NOT workhub_private.tm1_manager(p_ctx) OR rq.requester_account_id = p_ctx.account_id$$);
+SELECT pg_temp.te1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
+ $$OR EXISTS (SELECT 1 FROM workhub.timetable_exchange_participants WHERE request_id = rq.id AND response <> 'accepted') THEN$$,
+ $$END)
+       OR EXISTS (SELECT 1 FROM workhub.timetable_exchange_participants WHERE request_id = rq.id AND response <> 'accepted') THEN$$);
+
+DO $apply$
+DECLARE src text;
+BEGIN
+ FOR src IN SELECT body FROM pg_temp.te1_edits ORDER BY signature LOOP EXECUTE src; END LOOP;
+END $apply$;
+DROP FUNCTION pg_temp.te1_patch(text,text,text);
+NOTIFY pgrst,'reload schema';
+COMMIT;
+SELECT 'TE1-01' AS no,'ok' AS status,'교환 정책 설치 완료 · 학교 자동 지정 없음' AS detail;

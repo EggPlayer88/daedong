@@ -32,6 +32,33 @@ await check('대강·휴강·보강은 이동 요청으로 위장할 수 없다'
 await check('동의자는 변경에 실제 참여하는 교사의 전체 합과 일치해야 한다',()=>{const r=request();assert.equal(m.parseOperationsView({...view(),requests:[r]},'m1',FROM,UNTIL,now()).requests.length,1);for(const participants of [r.participants.slice(0,1),[...r.participants,{...teach('m3'),response:'pending',respondedAt:null}],[r.participants[0],r.participants[0]]])assert.throws(()=>m.parseOperationsView({...view(),requests:[{...r,participants}]},'m1',FROM,UNTIL,now()))})
 await check('전원 동의 전 승인·자기 요청 승인·타인 철회를 차단한다',()=>{const cases=[request({actions:['approve']}),request({state:'awaiting_approval',pending:false,actions:['approve']}),request({requester:'m2',actions:['withdraw']}),request({state:'awaiting_approval',pending:true,actions:[]})];for(const r of cases)assert.throws(()=>m.parseOperationsView({...view(),requests:[r]},'m1',FROM,UNTIL,now()));const approved=request({state:'awaiting_approval',requester:'m2',pending:false,actions:['approve','rejectApproval']});assert.doesNotThrow(()=>m.parseOperationsView({...view(),requests:[approved]},'m1',FROM,UNTIL,now()))})
 await check('같은 계정의 다른 소속으로 요청한 경우도 자기 승인으로 취급한다',()=>{const r=request({state:'awaiting_approval',requester:'m2',pending:false,actions:['approve']});r.requesterIsViewer=true;assert.throws(()=>m.parseOperationsView({...view(),requests:[r]},'m1',FROM,UNTIL,now()))})
+await check('이동·교환의 당사자 최종 결정은 서버가 허용한 현재 요청에서만 승인·반려로 전송한다',async()=>{
+  for(const kind of ['move','swap']) for(const action of ['approve','rejectApproval']) {
+    const r={...request({state:'awaiting_approval',pending:false,actions:['withdraw','approve','rejectApproval']}),kind,canSelfApprove:true}
+    if(kind==='move') {r.changes=exchangePreview(moveInput()).changes;r.participants=r.participants.slice(0,1)}
+    const c=connection(async(name,args)=>envelope(name.endsWith('_get')?{...view(),requests:[r]}:await receipt(args.p_command,args.p_request_key,{
+      changedLessons:action==='approve'?r.changes.map(({after})=>({id:after.id,version:after.version})):[],
+    })))
+    const s=service(c),data=await s.get('m1',FROM,UNTIL)
+    assert.equal(data.requests[0].canSelfApprove,true)
+    const command=m.actionCommand(data.requests[0],action)
+    assert.throws(()=>m.parseOperationCommand({...command,canSelfApprove:true}),{code:'INVALID_INPUT'})
+    assert.equal((await s.execute('m1',command,'decision-key')).status,action==='approve'?'applied':'rejected')
+    assert.deepEqual(c.calls[1].args.p_command,{kind:'action',action,expectedVersion:r.version,proposalHash:r.proposalHash,requestId:r.id})
+  }
+})
+await check('당사자 예외 표시의 잘못된 값·교사 불일치·승인 권한 누락·미동의·종료·다른 요청 재사용을 거부한다',()=>{
+  const r={...request({state:'awaiting_approval',pending:false,actions:['approve','rejectApproval']}),canSelfApprove:true}
+  const parse=(row,patch={},member='m1')=>m.parseOperationsView({...view(),requests:[row],...patch},member,FROM,UNTIL,now())
+  for(const canSelfApprove of [false,'true',1,null,undefined])assert.throws(()=>parse({...r,canSelfApprove}),{code:'INVALID_RESPONSE'})
+  assert.throws(()=>parse({...r,requesterIsViewer:false},{},'m3'),{code:'INVALID_RESPONSE'})
+  assert.throws(()=>parse(r,{canPublish:false,drafts:[]}),{code:'INVALID_RESPONSE'})
+  assert.throws(()=>parse({...r,actions:['withdraw']}),{code:'INVALID_RESPONSE'})
+  assert.throws(()=>parse({...request({actions:['approve']}),canSelfApprove:true}),{code:'INVALID_RESPONSE'})
+  assert.throws(()=>parse({...r,state:'applied',actions:[]}),{code:'INVALID_RESPONSE'})
+  const other={...request({state:'awaiting_approval',pending:false,actions:['rejectApproval']}),id:'r2'}
+  assert.throws(()=>parse(r,{requests:[r,other]}),{code:'INVALID_RESPONSE'})
+})
 await check('만료·처리 완료 요청에는 새 동의·승인 버튼을 허용하지 않는다',()=>{for(const r of [request({state:'withdrawn',actions:['accept']}),{...request(),expiresAt:'2026-10-15T23:30:00.000Z'},request({state:'expired',actions:[]})])assert.throws(()=>m.parseOperationsView({...view(),requests:[r]},'m1',FROM,UNTIL,now()))})
 await check('공개 저장은 미리보기 후 exact command와 같은 key로 실행한다',async()=>{const c=normal(),s=service(c);await s.get('m1',FROM,UNTIL);const p=await s.previewPublish('m1',publishInput()),command=m.publishCommand(p);const r=await s.execute('m1',command,'publish-key');assert.equal(r.status,'published');assert.equal(c.calls[2].name,'workhub_timetable_operations_execute');assert.equal(c.calls[2].args.p_recover_only,false);assert.deepEqual(c.calls[2].args.p_command,command)})
 await check('공개 기간이 조회 기간보다 길어도 미리보기 자체의 전체 범위를 사용한다',async()=>{const input={...publishInput(),until:'2027-01-01'},c=connection(async(name,args)=>envelope(name.endsWith('_get')?view():{...publishPreview(),input})),s=service(c);await s.get('m1',FROM,UNTIL);assert.equal((await s.previewPublish('m1',input)).input.until,'2027-01-01')})

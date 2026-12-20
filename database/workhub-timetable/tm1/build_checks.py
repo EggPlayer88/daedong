@@ -210,6 +210,10 @@ def main():
             tc1=importlib.util.module_from_spec(spec)
             spec.loader.exec_module(tc1)
             tc1.verify(m,write)
+            spec=importlib.util.spec_from_file_location('te1_checks',HERE.parent/'te1/build_checks.py')
+            te1=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(te1)
+            te1.verify(m,write)
         finally:
             m.I.DB=original
 

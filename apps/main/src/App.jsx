@@ -18,6 +18,7 @@ const SubmissionsPage = deferredPage(() => import('./pages/SubmissionsPage.jsx')
 const DocAiPage = deferredPage(() => import('./pages/DocAiPage.jsx'), '문서 작성 AI')
 const AdminUsersPage = deferredPage(() => import('./pages/AdminUsersPage.jsx'), '사용자 관리')
 const TimetableManagerPage = deferredPage(() => import('./pages/TimetableManagerPage.jsx'), '시간표 관리실')
+const TimetableExchangePage = deferredPage(() => import('./pages/TimetableExchangePage.jsx'), '시간표 교환')
 
 // 모듈 key → 화면. 라우트 목록은 lib/modules.js 가 정한다 —
 // **볼 수 없는 모듈은 라우트를 아예 만들지 않는다.** 메뉴만 숨기면 주소를 아는
@@ -31,6 +32,7 @@ const SCREENS = {
   calendar: <CalendarPage />,
   workhub: <WorkhubPage />,
   'timetable-manager': <TimetableManagerPage />,
+  'timetable-exchange': <TimetableExchangePage />,
   'workhub-setup': <SchoolSetupPage />,
   'admin-users': <AdminUsersPage />,
 }
@@ -39,7 +41,7 @@ const SCREENS = {
 // (깜빡임 방지 겸, OAuth 복귀 직후 로그인 화면이 스쳐 보이는 것을 막는다)
 function Gate() {
   const { isLoggedIn, loading, profile, profileLoading, profileError } = useAuth()
-  const { access: pilotAccess, checking: pilotChecking, managerAccess, managerChecking } = useMessagingPilot()
+  const { access: pilotAccess, checking: pilotChecking, managerAccess, managerChecking, exchangeAccess, exchangeChecking } = useMessagingPilot()
   const { pathname } = useLocation()
 
   if (loading) return <div className="boot">불러오는 중…</div>
@@ -55,7 +57,8 @@ function Gate() {
   // 직접 들어온 시범 주소는 서버 판정 전 대시보드로 보내지 않는다. 기존 교사 화면은 기다리지 않는다.
   if ((pathname === '/' || pathname === '/workhub') && pilotChecking) return <p role="status">업무실 시험 권한 확인 중…</p>
   if (pathname.replace(/\/+$/, '') === '/workhub/timetable' && managerChecking) return <p role="status">시간표 관리 권한 확인 중…</p>
-  const mods = visibleModules(profile, pilotAccess, managerAccess)
+  if (pathname.replace(/\/+$/, '') === '/workhub/exchange' && exchangeChecking) return <p role="status">시간표 교환 권한 확인 중…</p>
+  const mods = visibleModules(profile, pilotAccess, managerAccess, exchangeAccess)
   if (pathname === '/' && mods.some(item => item.key === 'workhub')) return <Navigate to="/workhub" replace />
 
   return (

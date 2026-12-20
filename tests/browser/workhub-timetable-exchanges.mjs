@@ -314,6 +314,74 @@ await check('미리보기 확인 기한이 지나면 새 요청을 보내지 못
 await check('만료된 요청은 동의뿐 아니라 거절·철회도 새 명령을 보내지 않는다',async()=>{await request('incoming');await page.getByRole('button',{name:'동의하지 않음',exact:true}).click();await page.getByLabel('현재 수업과 변경 내용을 확인했습니다',{exact:true}).check();await page.evaluate(()=>{const future=Date.now()+600001;Date.now=()=>future});await page.getByText('요청의 판 또는 기한이 바뀌었습니다. 최신 요청을 다시 확인해 주세요.',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name: /^(승인하고 시간표에 반영|확인한 변경에 동의|확인한 요청 철회|확인한 요청 반려)$/}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'동의하지 않음',exact:true}).isDisabled(),true);assert.equal(await page.evaluate(()=>window.actualWrites),0)})
 await check('요청자 철회 버튼도 확인 기한이 지나면 비활성화한다',async()=>{await request('own');await page.evaluate(()=>{const future=Date.now()+600001;Date.now=()=>future});await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent==='요청 철회'&&button.disabled));assert.equal(await page.evaluate(()=>window.actualWrites),0)})
 await check('320px에서 전후 비교가 넘치지 않고 입력·요청을 영속 저장하지 않는다',async()=>{await compose();await preview();await page.setViewportSize({width:320,height:740});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});if(process.env.WORKHUB_QA_OUTPUT){mkdirSync(process.env.WORKHUB_QA_OUTPUT,{recursive:true});await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'timetable-exchanges-320.png'),fullPage:true});await page.setViewportSize({width:1280,height:900});await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'timetable-exchanges-1280.png'),fullPage:true})}})
+await check('교환 전용 화면은 관리 기능·학급 연결을 열지 않고 추천 후 직접 요청한다',async()=>{
+  await page.evaluate(()=>{
+    window.root.unmount()
+    window.calls=[];window.exchangeOnly=true;window.enableNext=true;window.initialDate=window.future
+    window.mount()
+  })
+  const button=name=>page.getByRole('button',{name,exact:true})
+  await page.getByLabel('변경할 내 수업',{exact:true}).waitFor()
+  await button('공유 시간표').click()
+  await page.locator('.ttboard-lesson').first().click()
+  await button('이 수업 변경 요청').waitFor()
+  assert.equal(await page.getByLabel('학급 찾기',{exact:true}).count(),0)
+  assert.doesNotMatch(await page.locator('body').innerText(),/실시 기록|대강 요청|엑셀|시간표 확정/)
+  await button('이 수업 변경 요청').click()
+  await page.getByText('시간표에서 선택한 수업으로 변경 요청을 시작합니다.',{exact:true}).waitFor()
+  assert.equal(await page.getByLabel('변경할 내 수업',{exact:true}).inputValue(),'one')
+  await page.getByLabel('변경 요청 사유',{exact:true}).fill('합성 학교 일정')
+  await button('가능한 교환안 추천받기').click()
+  await button('후보 1 선택').click()
+  await preview();await submit()
+  await page.getByText('관련 교사 동의 대기',{exact:true}).waitFor()
+  const calls=await page.evaluate(()=>window.calls.map(c=>c.name))
+  assert(calls.includes('workhub_timetable_operations_recommend'))
+  assert(calls.every(name=>/^workhub_timetable_operations_(readiness|get|recommend|exchange_preview|execute)$/.test(name)))
+})
+await check('교환 전용 화면에서는 보관된 다른 운영 업무 입력과 원번호를 복구·삭제하지 않는다',async()=>{
+  await page.evaluate(()=>{
+    window.root.unmount()
+    window.exchangeOnly=true;window.view.canPublish=true
+    for(const slot of ['timetable-publish','timetable-school-day','timetable-interventions-form']) {
+      window.drafts.bind(window.memberScope(),slot).save({description:'유지할 관리 입력'})
+    }
+    window.mount()
+  })
+  const button=name=>page.getByRole('button',{name,exact:true})
+  await compose()
+  assert.equal(await button('시간표 확정').count(),0)
+  await button('공유 시간표').click()
+  await button('보관한 입력 정리').click()
+  await button('입력 버리고 메뉴 잠금 해제').click()
+  assert.deepEqual(await page.evaluate(()=>window.drafts.dirtySlots(window.memberScope()).sort()),
+    ['timetable-interventions-form','timetable-publish','timetable-school-day'])
+  await page.evaluate(()=>{
+    window.pending.put(window.memberScope(),'timetableOperations',{key:'other-original-key',command:{kind:'publish'}})
+  })
+  await page.getByText(/다른 시간표 업무의 처리 결과가 아직 확인되지 않았습니다/).waitFor()
+  assert.equal(await button('원래 요청 결과만 다시 확인').count(),0)
+  assert.equal(await page.evaluate(()=>window.pending.count()),1)
+  assert.equal(await page.evaluate(()=>window.actualWrites),0)
+})
+for(const [button,expected] of [['승인하고 시간표에 반영','applied'],['승인하지 않음','rejected']]) {
+  await check('지정 담당자는 본인 요청도 전원 동의 후 별도로 확인한다 · '+button,async()=>{
+    await page.evaluate(()=>{
+      window.view.canPublish=true
+      window.addRequest('own')
+      Object.assign(window.view.requests[0],{canSelfApprove:true,actions:['withdraw','approve','rejectApproval']})
+      window.refresh()
+    })
+    await page.getByRole('button',{name:'내 승인 1건 보기',exact:true}).click()
+    await page.getByText(/지정 승인 담당자는 본인이 참여한 변경도/).waitFor()
+    assert.equal(await page.getByText(/본인이 요청한 변경은 다른 승인 담당자/).count(),0)
+    assert.equal(await page.evaluate(()=>window.actualWrites),0)
+    await action(button)
+    assert.equal(await page.evaluate(()=>window.view.requests[0].state),expected)
+    assert.equal(await page.evaluate(()=>window.actualWrites),1)
+    assert.equal(await page.evaluate(()=>window.calls.some(c=>'canSelfApprove' in (c.args.p_command??{}))),false)
+  })
+}
 await check('내 수업·상대 검색은 학급과 식별 번호를 찾고 검색 밖 선택도 보존한다',async()=>{
   await page.evaluate(()=>{const copy=structuredClone(window.view.lessons[0]);copy.id='one-more';copy.groupNames=['2학년 3반'];window.view.lessons.push(copy);window.refresh()})
   await page.getByLabel('변경할 내 수업',{exact:true}).locator('option[value="one-more"]').waitFor({state:'attached'});
