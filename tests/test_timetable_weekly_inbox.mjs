@@ -53,6 +53,28 @@ assert.equal(result[2].mode,'exchange')
 assert.equal(result[2].date,week.from)
 assert.equal(result[2].detail,'1-1 수학')
 console.log('  ✓ 주간 승인함 · 본인 신청, 참여자와 응답 가능 여부에 따른 구분')
+for(const size of [3,4]){
+  const participants=Array.from({length:size},(_,i)=>({...participant,id:i?'teacher-'+i:teacher.id}))
+  const changes=participants.map((p,i)=>{
+    const entry={...lesson('2026-12-'+(21+(i+1)%size)),id:'internal-'+i,teachers:[p],label:'비공개 과목명'}
+    return {before:entry,after:{...entry,version:2,time:lesson('2026-12-'+(21+(i+2)%size)).time}}
+  })
+  const chain={...move,id:'internal-chain',kind:'chain',changes,participants}
+  const approval=rows([chain])
+  assert.deepEqual(approval.map(r=>[r.label,r.action,r.detail,r.date,r.mode]),[
+    ['연쇄 교환','approval','1-1 · 수업 '+size+'개 · 동의 '+size+'/'+size+'명',week.from,'exchange'],
+  ])
+  const viewer=[...participants.slice(0,-1),mine[0]]
+  assert.equal(rows([{...chain,participants:viewer}])[0].action,'waiting')
+  const consent=rows([{...chain,state:'awaiting_consent',actions:['accept','reject'],
+    participants:[...participants.slice(0,-1),pending.participants[0]]}])
+  assert.equal(consent[0].action,'consent')
+  assert.equal(consent[0].detail,'1-1 · 수업 '+size+'개 · 동의 '+(size-1)+'/'+size+'명')
+  const html=list({rows:consent,partial:false,thisWeek:true})
+  assert.match(html,/내 동의 12\/21 연쇄 교환/)
+  assert.doesNotMatch(html,/internal-|시험 참여자|비공개 과목명|출장 사유|과학실/)
+}
+console.log('  ✓ 주간 승인함 · 연쇄 교환 하나로 연결, 참여자 승인 차단, 수업 수와 동의 진행만 표시')
 assert.deepEqual(rows(['expired','applied','rejected','withdrawn','stale'].map(state=>({...move,state}))),[])
 assert.deepEqual(rows([{...move,expiresAt:at(0)},{...move,expiresAt:at(-1)}]),[])
 assert.deepEqual(rows([{...move,changes:[{before:lesson('2026-12-20'),after:lesson(week.until)}]}]),[])

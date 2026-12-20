@@ -11,10 +11,11 @@ export type Span = { from: string; to: string }
 type RecordKey = { id: string; version: number; startsAt: string; endsAt: string; zone: string }
 type State = '일치' | '교과 차이' | '학급표 없음' | '운영 미확인' | '교과 미확인' | '중복 배치' | '취소' | '고사 인정' | '고사 과목 미확인' | '집계 제외'
 type Result = '예정' | '미조회' | '미기록' | '실시' | '미실시' | '재확인'
+const exchangeNames = { move:'이동', swap:'교환', chain:'연쇄 교환' } as const
 export type RecordCheck = { outcome: ExecutionOutcome; corrected: boolean }
 export type LedgerSlot = {
   date: string; group: string; period: number; original: string; planned: string; actual: string
-  state: State; result?: Result; corrected?: boolean; exchange?: '교환' | '이동'; record?: RecordKey
+  state: State; result?: Result; corrected?: boolean; exchange?: typeof exchangeNames[keyof typeof exchangeNames]; record?: RecordKey
 }
 type Gap = { date: string; reason: string; count: number }
 export type Ledger = { slots: LedgerSlot[]; gaps: Gap[] }
@@ -104,7 +105,7 @@ export function createLedger(register: Register, original: Register, roster: Sna
       seen.add(lesson.id)
       const applied = exchanges.get(lesson.id + '/' + lesson.version)
       const exchange = applied && applied.time.startsAt === lesson.time.startsAt && applied.time.endsAt === lesson.time.endsAt
-        ? applied.kind === 'swap' ? '교환' : '이동' : undefined
+        ? exchangeNames[applied.kind] : undefined
       if (!groups.has(date)) groups.set(date, groupsByDate(roster, date))
       const day = new Date(date + 'T00:00:00Z').getUTCDay() || 7
       for (const resource of ref.groups) {

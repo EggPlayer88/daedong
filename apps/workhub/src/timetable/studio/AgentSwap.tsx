@@ -5,7 +5,7 @@ import type { Register } from './register'
 import type { HoursReport, HoursRow } from './analysis'
 import { useWeekChecks } from './useWeekChecks'
 import { rankSwaps, swapPairing, type AgentSwapRequest } from './agent-swap'
-import { chainHandoff, rankChains, recheckChain, sameChain, type ChainChoice } from './chain-swap'
+import { chainHandoff, chainRequest, rankChains, recheckChain, sameChain, type ChainChoice } from './chain-swap'
 import { ChainReview } from './chain-review'
 import type { DeskIntent } from './desk'
 import styles from './agent-swap.css?inline'
@@ -66,7 +66,8 @@ function ChainComparison({choices,report,register,onDesk,context,pair,request,ch
 }){
   const {first}=pair
   const [selection,select]=useState<{wanted:ChainChoice;checked:boolean}>()
-  const editing=useRef<{requested:typeof selection;pair:typeof pair;context:EditContext}>(undefined)
+  type Destination='editor'|'request'
+  const opening=useRef<{target:Destination;requested:typeof selection;pair:typeof pair;context:EditContext}>(undefined)
   const {source,swap,busy,retry,refresh}=checks
   const choice=useMemo(()=>{
     if(!choices||!source||!swap)return
@@ -75,19 +76,22 @@ function ChainComparison({choices,report,register,onDesk,context,pair,request,ch
     return choices.find(c=>sameChain(wanted,c))??recheckChain(wanted,pair,source,swap)
   },[selection,choices,pair,source,swap])
   const handoff=choice?.status==='confirmed'&&context.current?chainHandoff(choice,register,report):undefined
-  // 검토안이 바뀌거나 조회가 실패하면 자동 이동도 취소한다. 재시도 후에는 편집기를 직접 열어야 한다.
+  const draft=choice&&handoff&&context.onOpenExchange?chainRequest(choice,context.member.id):undefined
+  // 검토안이 바뀌거나 조회가 실패하면 이동도 취소한다. 재시도 후에는 요청서나 편집기를 직접 열어야 한다.
   useEffect(()=>{
-    if(busy||!editing.current)return
-    const pending=editing.current
-    editing.current=undefined
-    if(pending.requested===selection&&pending.pair===pair&&pending.context.member===context.member&&
-      pending.context.connection===context.connection&&pending.context.staff===context.staff&&handoff)onDesk(handoff)
-  },[busy,selection,handoff,onDesk,pair,context])
-  function confirm(open:boolean){
+    if(busy||!opening.current)return
+    const pending=opening.current
+    opening.current=undefined
+    if(pending.requested!==selection||pending.pair!==pair||pending.context.member!==context.member||
+      pending.context.connection!==context.connection||pending.context.staff!==context.staff||!handoff)return
+    if(pending.target==='editor')onDesk(handoff)
+    else if(draft)context.onOpenExchange?.(draft.date,draft.input)
+  },[busy,selection,handoff,draft,onDesk,pair,context])
+  function confirm(target?:Destination){
     if(!refresh)return
     if(!choice){refresh();return}
     const next={wanted:choice,checked:true}
-    editing.current=open?{requested:next,pair,context}:undefined
+    opening.current=target?{target,requested:next,pair,context}:undefined
     select(next)
     refresh()
   }
@@ -112,11 +116,15 @@ function ChainComparison({choices,report,register,onDesk,context,pair,request,ch
       {selection?.checked&&<small className="hr-met" role="status">선택한 안의 교사·교실과 수업 조건이 같아요.</small>}
       <ChainReview choice={choice}/>
       <small>{choice.status==='reference'?'기본표 참고안 · 운영 수업 확인 필요':
-        handoff?'학급표 초안만 작성해요. 운영표 일괄 승인은 지원하지 않아요.':'학급표 원본과 배정을 다시 확인해 주세요.'}</small>
+        !handoff?'학급표 원본과 배정을 다시 확인해 주세요.':
+        draft?'참여 교사 전원 동의 후, 교환에 참여하지 않은 관리자가 승인하면 운영표에 한 번에 반영돼요.':
+        '참여 교사가 직접 신청해야 해요. 교사용 협의문을 전달해 주세요.'}</small>
+      {handoff&&<small>주간 편집기에서는 학급표 초안만 작성해요.</small>}
     </>}
     <div className="hr-controls">
-      {handoff&&<button type="button" className="hr-primary" onClick={()=>confirm(true)}>주간 편집기에서 검토</button>}
-      {refresh&&<button type="button" onClick={()=>confirm(false)}>교사·교실 다시 확인</button>}
+      {draft&&<button type="button" className="hr-primary" onClick={()=>confirm('request')}>연쇄 교환 요청서 열기</button>}
+      {handoff&&<button type="button" className={draft?undefined:'hr-primary'} onClick={()=>confirm('editor')}>주간 편집기에서 검토</button>}
+      {refresh&&<button type="button" onClick={()=>confirm()}>교사·교실 다시 확인</button>}
       {context.onOpenExchange&&<button type="button" onClick={()=>context.onOpenExchange?.(first[0])}>교환·승인 현황</button>}
     </div>
   </>

@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict'
+import { loadBrowserModule } from './helpers/load-browser-module.mjs'
+
+const m = await loadBrowserModule(`
+  export * from '../apps/workhub/src/timetable/operations-server'
+  export * from '../apps/workhub/src/timetable/operations-chain'
+  export * from '../apps/workhub/src/timetable/published-export'
+`)
+const from = '2024-04-01', until = '2024-04-08', zone = 'Asia/Seoul'
+const asOf = '2024-03-29T00:00:00.000Z', now = () => Date.parse(asOf)
+const hash = 'e'.repeat(64), key = 'chain-approval-key'
+const error = code => e => e?.code === code
+const invalid = error('INVALID_RESPONSE')
+let count = 0
+async function check(title, run) { await run(); count++; console.log('  ✓ ' + title) }
+
+function fixture(n = 3) {
+  // 첫 시각은 UTC 일요일, 학교에서는 월요일이다. 요청 순서와 시간순·ID순을 구별한다.
+  const times = [0, 2, 1, 3].slice(0, n).map(offset => {
+    const start = Date.parse('2024-03-31T23:45:00Z') + offset * 3600000
+    return { startsAt: new Date(start).toISOString(), endsAt: new Date(start + 45 * 60000).toISOString() }
+  })
+  const participants = times.map((_, i) => ({ id: 'member-' + i, name: '시험 교사 ' + i }))
+  const lessons = times.map((time, i) => ({
+    id: 'lesson-' + (n - i), version: i + 1, label: '시험 수업 ' + i, time, state: 'scheduled',
+    teachers: [participants[i]], groupNames: ['시험 학급'], roomNames: ['교실 ' + i],
+    canRequest: i === 0, allowedTargets: [times[(i + 1) % n]],
+  }))
+  const refs = lessons.map(l => ({ lessonId: l.id, expectedVersion: l.version }))
+  const input = { kind: 'chain', ...refs[0], others: refs.slice(1), reason: '' }
+  const view = { from, until, asOf, timeZone: zone, canPublish: true, canRequest: true, lessons, requests: [], publications: [], drafts: [] }
+  const changes = lessons.map(before => ({ before, after: { ...before, time: before.allowedTargets[0], version: before.version + 1 } }))
+  const preview = {
+    previewId: 'preview', previewHash: hash, createdAt: asOf, expiresAt: '2024-03-29T00:05:00.000Z',
+    input, complete: true, participants, changes, blockers: [],
+  }
+  const createdAt = '2024-03-28T00:00:00.000Z'
+  const request = {
+    id: 'request', proposalHash: hash, kind: 'chain', version: n, state: 'awaiting_approval',
+    createdAt, expiresAt: times[0].startsAt, reason: input.reason, requester: participants[0], requesterIsViewer: false,
+    changes: changes.map(({ before, after }) => ({ before: { ...before, canRequest: false }, after: { ...after, canRequest: false } })),
+    participants: participants.map((p, i) => ({ ...p, response: 'accepted', respondedAt: i ? asOf : createdAt })),
+    actions: ['approve', 'rejectApproval'],
+  }
+  const approvalView = { ...view, lessons: request.changes.map(c => c.before), requests: [request] }
+  const changedLessons = changes.map(({ after }) => ({ id: after.id, version: after.version }))
+  return { view: structuredClone(view), preview: structuredClone(preview), input, request, approvalView, changedLessons }
+}
+
+function service(id, respond) {
+  const member = { id, userId: id + '-account', schoolId: 'school', role: 'teacher', active: true,
+    departmentIds: [], gradeIds: [], subjectIds: [], validFrom: '2024-01-01', validThrough: '2024-12-31' }
+  const calls = []
+  const server = m.createTimetableOperationsServer({
+    info: () => ({ memberships: [member], schools: [{ id: member.schoolId }], basisDate: asOf.slice(0, 10) }),
+    getIdentity: async () => ({ userId: member.userId, approved: true, profile: { role: 'teacher', is_active: true, extra_permissions: [], department_id: null } }),
+    rpcVerified: async (name, args) => {
+      calls.push({ name, args })
+      const data = await respond(name, args)
+      return { contract: 'timetable-operations.v1', memberId: id, schoolId: member.schoolId, data }
+    },
+  }, { now })
+  return { server, calls }
+}
+async function receipt(args, status, changedLessons = []) {
+  const command = args.p_command
+  return { requestKey: args.p_request_key, commandHash: await m.operationCommandHash(command), kind: command.kind,
+    entityId: 'request', version: command.kind === 'submit' ? 1 : command.expectedVersion + 1, recordedAt: asOf, status, changedLessons }
+}
+const parse = (view, viewer = 'manager') => m.parseOperationsView(view, viewer, from, until, now())
+const parsePreview = f => m.parseExchangePreview(f.preview, f.input, f.view, now())
+
+for (const n of [3, 4]) {
+  await check(n + '교시 순환은 다음 자리만 허용되어도 성립하고 첫 수업 담당자가 한 번에 요청한다', async () => {
+    const f = fixture(n), original = structuredClone(f)
+    const { server, calls } = service('member-0', (name, args) => name.endsWith('_get') ? f.view :
+      name.endsWith('_preview') ? f.preview : receipt(args, 'awaiting_consent'))
+    await server.get('member-0', from, until)
+    const preview = await server.previewExchange('member-0', f.input)
+    const command = m.exchangeCommand(preview)
+    assert.deepEqual(m.parseOperationCommand(command).preview.input, f.input)
+    assert.equal((await server.execute('member-0', command, key)).status, 'awaiting_consent')
+    assert.equal(calls.length, 3)
+    assert.deepEqual(calls[1].args.p_input, f.input)
+    assert.deepEqual(calls[2].args.p_command, command)
+    assert.deepEqual(f, original)
+  })
+  await check(n + '인 중 마지막 응답까지 동의 대기 후 별도 관리자 한 명이 전체 수업을 승인한다', async () => {
+    for (let i = 1; i < n; i++) {
+      const { approvalView, request } = fixture(n)
+      request.state = 'awaiting_consent'; request.version = i; request.actions = ['accept', 'reject']
+      for (const p of request.participants.slice(i)) { p.response = 'pending'; p.respondedAt = null }
+      const status = i + 1 === n ? 'awaiting_approval' : 'awaiting_consent', member = 'member-' + i
+      const { server } = service(member, (name, args) => name.endsWith('_get') ? approvalView : receipt(args, status))
+      const data = await server.get(member, from, until)
+      const result = await server.execute(member, m.actionCommand(data.requests[0], 'accept'), key)
+      assert.equal(result.status, status)
+      assert.deepEqual(result.changedLessons, [])
+    }
+    const { approvalView, changedLessons } = fixture(n)
+    const { server, calls } = service('manager', (name, args) => name.endsWith('_get') ? approvalView : receipt(args, 'applied', changedLessons))
+    const data = await server.get('manager', from, until)
+    const result = await server.execute('manager', m.actionCommand(data.requests[0], 'approve'), key)
+    assert.deepEqual(result.changedLessons, changedLessons)
+    assert.equal(calls.filter(c => c.name.endsWith('_execute')).length, 1)
+  })
+}
+
+await check('3~4개 밖의 수업 수, 중복 ID, 잘못된 판, 별도 시간이나 승인자 삽입은 거절한다', () => {
+  const { input } = fixture()
+  for (const others of [null, [], input.others.slice(1), [...fixture(4).input.others, { lessonId: 'extra', expectedVersion: 1 }],
+    [input.others[0], input.others[0]], [input.others[0], { lessonId: input.lessonId, expectedVersion: 1 }],
+    [input.others[0], { ...input.others[1], expectedVersion: 0 }], [input.others[0], { ...input.others[1], target: {} }]]) {
+    assert.throws(() => m.parseExchangeInput({ ...input, others }), error('INVALID_INPUT'))
+  }
+  assert.throws(() => m.parseExchangeInput({ ...input, approverId: 'fake' }), error('INVALID_INPUT'))
+})
+await check('부분 선택은 닫는 방향만 유예하며 중복 교사·합반·교시 겹침·길이·학교 주가 다르면 막는다', () => {
+  const { lessons } = fixture().view
+  assert.equal(m.isChainSequence(lessons.slice(0, 2), zone, false), true)
+  assert.equal(m.isChainSequence(lessons.slice(0, 2), zone), false)
+  assert.equal(m.isChainSequence(lessons, zone), true)
+  assert.equal(m.isChainSequence(lessons, 'UTC'), false)
+  for (const edit of [
+    rows => { rows[2].teachers = rows[0].teachers },
+    rows => { rows[1].teachers.push(rows[0].teachers[0]) },
+    rows => { rows[0].groupNames.push('다른 반') },
+    rows => { rows[1].groupNames[0] = '다른 반' },
+    rows => { rows[2].state = 'cancelled' },
+    rows => { rows[2].allowedTargets = [] },
+    rows => { rows[1].time.endsAt = '2024-04-01T02:31:00.000Z' },
+    rows => { rows[1].time = { startsAt: '2024-04-01T00:00:00.000Z', endsAt: '2024-04-01T00:45:00.000Z' }; rows[0].allowedTargets = [rows[1].time] },
+  ]) {
+    const rows = structuredClone(lessons); edit(rows)
+    assert.equal(m.isChainSequence(rows, zone), false)
+  }
+})
+await check('본인 수업 여부·변경 판·허용 교시를 확인하기 전에는 미리보기조차 요청하지 않는다', async () => {
+  for (const edit of [f => { f.view.lessons[0].teachers[0].id = 'not-me' }, f => { f.input.others[1].expectedVersion++ },
+    f => { f.view.lessons[2].allowedTargets = [] }, f => { f.view.lessons[2].state = 'performed' }]) {
+    const f = fixture(); edit(f)
+    const { server, calls } = service('member-0', () => f.view)
+    await server.get('member-0', from, until)
+    await assert.rejects(() => server.previewExchange('member-0', f.input), e => ['FORBIDDEN', 'CONFLICT', 'INVALID_INPUT'].includes(e.code))
+    assert.equal(calls.length, 1)
+  }
+})
+await check('순서 바꾸기, 두 맞교환으로 분할, 참여자 누락, 담당·판 바꿔치기, 일부 변경을 거절한다', () => {
+  for (const edit of [
+    f => { f.preview.changes.push(f.preview.changes.shift()) },
+    f => { f.preview.participants.pop() },
+    f => { f.preview.changes[2].after.version++ },
+    f => { f.preview.changes[3].after.teachers = f.preview.changes[0].after.teachers },
+    f => { f.preview.changes.pop() },
+    f => { f.input.others.reverse(); f.preview.input = f.input },
+    f => {
+      f.preview.changes.forEach((change, i, changes) => {
+        change.after.time = changes[i ^ 1].before.time
+        change.before.allowedTargets = change.after.allowedTargets = f.view.lessons[i].allowedTargets = changes.map(c => c.before.time)
+      })
+    },
+  ]) {
+    const f = fixture(4); edit(f)
+    assert.throws(() => parsePreview(f), invalid)
+  }
+})
+await check('차단 사유가 한 수업에만 있어도 전체 요청을 보내지 않는다', async () => {
+  const f = fixture()
+  f.preview.blockers.push({ code: 'PENDING_REQUEST', message: '다른 요청 대기 중', lessonIds: [f.input.others[1].lessonId] })
+  const { server, calls } = service('member-0', name => name.endsWith('_get') ? f.view : f.preview)
+  await server.get('member-0', from, until)
+  const preview = await server.previewExchange('member-0', f.input)
+  await assert.rejects(() => server.execute('member-0', m.exchangeCommand(preview), key), error('INVALID_INPUT'))
+  assert.equal(calls.length, 2)
+})
+await check('요청자·참여자·권한 없는 관리자와 미동의·거절 상태의 승인을 막는다', () => {
+  for (const member of ['member-0', 'member-1', 'member-2']) assert.throws(() => parse(fixture().approvalView, member), invalid)
+  for (const edit of [
+    f => { f.approvalView.canPublish = false }, f => { f.request.requester = f.view.lessons[1].teachers[0] },
+    f => { f.request.requesterIsViewer = true }, f => { f.request.participants[1].response = 'rejected' },
+    f => { f.request.participants[2].response = 'pending'; f.request.participants[2].respondedAt = null },
+    f => { f.request.participants[0].respondedAt = asOf }, f => { f.request.expiresAt = f.view.lessons[1].time.startsAt },
+    f => { f.request.version++ }, f => { f.request.state = 'applied'; f.request.version++ },
+  ]) {
+    const f = fixture(); edit(f)
+    assert.throws(() => parse(f.approvalView), invalid)
+  }
+})
+await check('거절·반려·철회·만료·수업 판 변경은 승인 없이 종료 이력으로 보존한다', () => {
+  for (const state of ['rejected', 'withdrawn', 'expired', 'stale']) {
+    const { approvalView, request } = fixture()
+    request.actions = []; request.state = state
+    if (state === 'expired') approvalView.asOf = request.expiresAt
+    if (state === 'withdrawn' || state === 'rejected') request.version++
+    assert.equal(m.parseOperationsView(approvalView, 'manager', from, until, Date.parse(approvalView.asOf)).requests[0].state, state)
+    if (state === 'rejected') {
+      request.version--; request.participants[1].response = 'rejected'
+      assert.equal(parse(approvalView).requests[0].state, 'rejected')
+    }
+  }
+})
+await check('원키 복구로 전원 동의를 건너뛴 제출을 성공 처리하지 않는다', async () => {
+  const { preview } = fixture(), command = m.exchangeCommand(preview)
+  const { server, calls } = service('member-0', (_, args) => receipt(args, 'awaiting_approval'))
+  await assert.rejects(() => server.recover('member-0', command, key), invalid)
+  assert.equal(calls[0].args.p_recover_only, true)
+  const altered = structuredClone(command); altered.preview.input.others.reverse()
+  await assert.rejects(() => server.recover('member-0', altered, key), error('IDEMPOTENCY_CONFLICT'))
+  assert.equal(calls.length, 1)
+})
+await check('승인 응답 유실 시 부분 반영·다른 수업·다른 판의 접수증을 거부하고 원키로만 복구한다', async () => {
+  const { approvalView, request, changedLessons } = fixture(4)
+  const command = m.actionCommand(request, 'approve')
+  let received = changedLessons.slice(0, 2)
+  const { server, calls } = service('manager', (name, args) => name.endsWith('_get') ? approvalView : receipt(args, 'applied', received))
+  await server.get('manager', from, until)
+  await assert.rejects(() => server.execute('manager', command, key), error('RESULT_UNKNOWN'))
+  for (const patch of [{ id: 'unknown' }, { version: 55 }]) {
+    received = structuredClone(changedLessons); Object.assign(received[0], patch)
+    await assert.rejects(() => server.recover('manager', command, key), invalid)
+  }
+  received = changedLessons
+  assert.deepEqual((await server.recover('manager', command, key)).changedLessons, changedLessons)
+  assert.deepEqual(calls.slice(1).map(c => c.args.p_recover_only), [false, true, true, true])
+})
+await check('재진입 후 동일 지문이면 조회된 승인 이력으로 부분 접수증을 거절하고 엑셀에는 현재 판만 표시한다', async () => {
+  const { approvalView, request, changedLessons } = fixture(4)
+  const command = m.actionCommand(request, 'approve')
+  request.state = 'applied'; request.actions = []; request.version++
+  approvalView.lessons = request.changes.map(c => structuredClone(c.after))
+  const { server } = service('manager', (name, args) => name.endsWith('_get') ? approvalView : receipt(args, 'applied', changedLessons.slice(0, 2)))
+  await server.get('manager', from, until)
+  await assert.rejects(() => server.recover('manager', command, key), invalid)
+  const selection = { mode: 'week', date: from, teacherId: '', groupId: '' }
+  const build = () => m.buildPublishedExport(approvalView, undefined, selection, 'manager')
+  assert.equal(m.publishedExportSheets(build())[0].rows.filter(row => row.includes('연쇄 교환 반영')).length, 4)
+  approvalView.lessons[0].version++
+  assert.equal(build().rows.filter(row => row.change === '연쇄 교환 반영').length, 3)
+})
+console.log('연쇄 교환 서비스 검사 ' + count + '건 통과')

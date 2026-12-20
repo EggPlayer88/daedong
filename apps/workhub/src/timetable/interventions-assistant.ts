@@ -6,7 +6,8 @@ import type { InterventionInput, InterventionsView } from './interventions-contr
 import { interventionHash, interventionInput } from './interventions-domain'
 import { timetableLocalDate } from './operations-calendar'
 
-export type OperationsAiProposal = InterventionInput | ExchangeInput
+// 이 상담의 기존 응답 형식에는 상대 수업이 하나뿐이다. 연쇄안은 관리실에서 전체 순서를 검증해 넘긴다.
+export type OperationsAiProposal = InterventionInput | Exclude<ExchangeInput, { kind: 'chain' }>
 export const OPERATIONS_AI_INPUT_CHARS = 900
 export interface OperationsAiClarification { questions: string[]; fingerprint: string; lessonId: string; referenceDate: string | null }
 export interface OperationsAiDraft { prompt: string; reply: string; clarification: OperationsAiClarification | null }
@@ -134,10 +135,13 @@ export function parseOperationsAiAnswer(result: AskResult, request: OperationsAi
           const otherId = decode(p.otherLesson, 'l', request.lessons), other = request.exchanges.lessons.find(row => row.id === otherId)
           const sourceOther = request.source.lessons.find(row => row.id === otherId)
           if (!other || !sourceOther || other.version !== sourceOther.version || canonical(other.time) !== canonical(sourceOther.time) || other.state !== 'scheduled' || sourceOther.state !== 'scheduled' || !own.allowedTargets.some(row => canonical(row) === canonical(other.time)) || !other.allowedTargets.some(row => canonical(row) === canonical(own.time))) throw new Error()
-          proposal = parseExchangeInput({ ...base, otherLessonId: other.id, otherExpectedVersion: other.version })
+          const swap = parseExchangeInput({ ...base, otherLessonId: other.id, otherExpectedVersion: other.version })
+          if (swap.kind !== 'swap') throw new Error()
+          proposal = swap
         } else {
-          proposal = parseExchangeInput({ ...base, target: p.target })
-          if (proposal.kind !== 'move' || !own.allowedTargets.some(row => canonical(row) === canonical(proposal.kind === 'move' && proposal.target))) throw new Error()
+          const move = parseExchangeInput({ ...base, target: p.target })
+          if (move.kind !== 'move' || !own.allowedTargets.some(row => canonical(row) === canonical(move.target))) throw new Error()
+          proposal = move
         }
       } else {
         proposal = interventionInput({ ...base, ...(p.kind === 'substitute' ? { substituteTeacherId: decode(p.teacher, 't', request.teachers) } : p.kind === 'makeup' ? { target: p.target } : {}) })

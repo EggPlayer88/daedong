@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
 
-const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,chainHandoff,chainSummary,sameChain,recheckChain,agentWeek,editedWeek,render}=
+const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,chainHandoff,chainRequest,chainSummary,sameChain,recheckChain,agentWeek,editedWeek,render}=
   await loadBrowserModule(`
     import {renderToStaticMarkup} from 'react-dom/server'
     import {ChainReview} from '../apps/workhub/src/timetable/studio/chain-review'
@@ -34,7 +34,7 @@ function sample(dates=[date,date,date]){
   const times=slots.map((s,i)=>({startsAt:new Date(Date.parse(dates[i])+(s.start-540)*60000).toISOString(),
     endsAt:new Date(Date.parse(dates[i])+(s.end-540)*60000).toISOString()}))
   const lessons=courses.map((c,i)=>({id:'lesson'+i,version:i+1,label:c.name,teachers:[people[i]],roomNames:[rooms[i].name],
-    time:times[i],state:'scheduled',canRequest:i===0,allowedTargets:[times[(i+1)%slots.length]]}))
+    time:times[i],groupNames:[group],state:'scheduled',canRequest:i===0,allowedTargets:[times[(i+1)%slots.length]]}))
   const data=new Map([...new Set(dates)].map(d=>{
     const daily=lessons.filter((_,i)=>dates[i]===d)
     return [d,{roster:{date:d,available:true,plans:[plan],timeZone:'Asia/Seoul'},
@@ -79,6 +79,27 @@ test('네 교시가 필요하면 네 방향을 확인하고 지정한 도착 교
   f.data.get(later).asOf=today+'T15:00:00.000Z'
   assert.deepEqual(f.rank(),[])
 })
+test('신청자 수업과 날짜를 앞으로 돌려도 이동 순서와 수업 판을 보존하고 대리 신청은 막는다',()=>{
+  for(const days of [[date,date,later],[date,date,later,later]])for(const own of days.keys()){
+    const f=sample(days)
+    f.lessons.forEach((l,i)=>l.canRequest=i===own)
+    const [choice]=f.rank()
+    const [first,...others]=[...f.lessons.slice(own),...f.lessons.slice(0,own)].map(l=>({lessonId:l.id,expectedVersion:l.version}))
+    const id=f.people[own].id
+    assert.deepEqual(chainRequest(choice,id),{date:days[own],input:{
+      kind:'chain',...first,others,reason:'1-1 수업 '+days.length+'개 연쇄 교환',
+    }})
+    assert.equal(chainRequest(choice,'manager'),undefined)
+    assert.equal(chainRequest(structuredClone(choice),id),undefined)
+    assert.doesNotMatch(JSON.stringify(choice),/lesson\d|m\d|r\d|expectedVersion/)
+    assert.doesNotMatch(JSON.stringify(chainHandoff(choice,f.register,f.report)),/lesson\d|m\d|r\d|expectedVersion/)
+    f.lessons[own].canRequest=false
+    const [viewOnly]=f.rank()
+    assert.equal(chainRequest(viewOnly,id),undefined)
+    assert.ok(chainSummary(viewOnly))
+    assert.equal(recheckChain(choice,f.pair(),f.data,f.check()),undefined)
+  }
+})
 test('교사·교실·허용 교시·승인 대기·고정·기초판·수업 길이·판이 하나라도 어긋나면 순환이 끊긴다',()=>{
   for(const change of [
     f=>f.basis.unavailable.push({resourceId:'m1',day:3,startMinute:650,endMinute:695}),
@@ -117,6 +138,7 @@ test('기본표 참고안은 운영표와 섞지 않고 주간 편집으로도 �
   assert.equal(best.status,'reference')
   assert.equal(best.load.reference,true)
   assert.equal(chainHandoff(best,f.register,f.report),undefined)
+  assert.equal(chainRequest(best,'m0'),undefined)
   assert.equal(chainSummary(best),undefined)
   assert.doesNotMatch(render(best),/협의문/)
   f.basis.fixed=[{lessonId:'b1',slotId:'s1'}]

@@ -19,22 +19,167 @@ async function request(kind){await page.evaluate(kind=>window.addRequest(kind),k
 async function action(label){await page.getByRole('button',{name:label,exact:true}).click();const panel=page.getByRole('region',{name:'변경 요청 응답 확인',exact:true});await panel.getByLabel('현재 수업과 변경 내용을 확인했습니다',{exact:true}).check();await panel.getByRole('button',{name: /^(승인하고 시간표에 반영|확인한 변경에 동의|확인한 요청 철회|확인한 요청 반려)$/}).click();await page.waitForFunction(()=>window.pending.count()===0&&window.actualWrites>0)}
 // 관리실 편집기에서 넘어온 두 수업을 최신 운영표와 대조한다. 작성 화면은 자동으로 열려야 한다.
 const editorDraft={kind:'swap',lessonId:'one',expectedVersion:3,otherLessonId:'two',otherExpectedVersion:5,reason:'학급표에서 검토한 국어·과학 교환'}
-async function openEditorDraft(staleId){
+async function openEditorDraft(staleId, draft=editorDraft){
   await page.goto('http://127.0.0.1:5187/exchanges')
   await page.evaluate(()=>{window.deferTimetableFixture=true})
   await page.addScriptTag({content:bundle.outputFiles[0].text})
   await page.evaluate(({draft,staleId})=>{
     window.initialDate=window.future
     window.initialExchangeDraft=draft
+    if(draft.kind==='chain')window.setupChain(draft.others.length+1)
     const [one,two]=window.view.lessons
     one.version=3;two.version=5
     if(staleId)window.view.lessons.find(l=>l.id===staleId).version++
     window.mount()
-  },{draft:editorDraft,staleId})
+  },{draft,staleId})
   await page.getByLabel('변경할 내 수업',{exact:true}).waitFor()
 }
 const exchangeCalls=()=>page.evaluate(()=>window.calls.filter(c=>c.name.endsWith('_exchange_preview')||c.name.endsWith('_execute')))
+const field=name=>page.getByLabel(name,{exact:true})
+const button=name=>page.getByRole('button',{name,exact:true})
+const chainDraft=count=>({kind:'chain',lessonId:'one',expectedVersion:3,others:[{lessonId:'two',expectedVersion:5},{lessonId:'three',expectedVersion:7},{lessonId:'four',expectedVersion:9}].slice(0,count-1),reason:'학급 연수 시간 조정'})
+const orderFields=['둘째 수업','셋째 수업','넷째 수업']
+async function composeChain(count){
+  await page.evaluate(count=>{window.holdNextRead=true;window.setupChain(count)},count)
+  await page.waitForFunction(()=>typeof window.releaseRead==='function')
+  await page.evaluate(()=>window.releaseRead())
+  await field('요청할 변경 종류').selectOption('chain')
+  await field('변경할 내 수업').selectOption('one')
+  await field('연쇄 교환 수업 수').selectOption(String(count))
+  await field('변경 요청 사유').fill(chainDraft(count).reason)
+  for(const [i,row] of chainDraft(count).others.entries()){
+    assert.equal(await button('변경 전후 미리보기').isDisabled(),true)
+    const select=field(orderFields[i])
+    assert.deepEqual(await select.locator('option').evaluateAll(options=>options.map(o=>o.value)),['',row.lessonId])
+    await select.selectOption(row.lessonId)
+  }
+  assert.deepEqual(await exchangeCalls(),[])
+}
+async function asViewer(id){
+  await page.evaluate(id=>window.viewAs(id),id)
+  await page.getByRole('heading',{name:'내 교사 · 연쇄 교환',exact:true}).waitFor()
+}
+async function untouched(){
+  assert.equal(await page.evaluate(()=>JSON.stringify(window.view.lessons)===JSON.stringify(window.originalLessons)),true)
+}
 try{
+for(const count of [3,4]){
+  const draft=chainDraft(count)
+  await openEditorDraft(undefined,draft)
+  await page.getByRole('list',{name:'연쇄 교환 이동 순서'}).waitFor()
+  assert.equal(await field('연쇄 교환 수업 수').inputValue(),String(count))
+  for(const [i,row] of draft.others.entries())assert.equal(await field(orderFields[i]).inputValue(),row.lessonId)
+  assert.deepEqual(await exchangeCalls(),[])
+  await preview()
+  assert.deepEqual((await exchangeCalls()).map(c=>c.args.p_input),[draft])
+  assert.equal(await button('내 동의와 변경 요청 보내기').isDisabled(),true)
+  await openEditorDraft(draft.others.at(-1).lessonId,draft)
+  await page.getByRole('alert').filter({hasText:'수업 판이나 허용 시간'}).waitFor()
+  assert.equal(await field('변경할 내 수업').inputValue(),'')
+  assert.equal(await field('변경 요청 사유').inputValue(),'')
+  assert.deepEqual(await exchangeCalls(),[])
+  passed.push('편집기의 '+count+'개 수업 순서와 판을 모두 대조하고 마지막 판이 달라지면 초안을 거절한다')
+  console.log('  ✓ '+passed.at(-1))
+  await check(count+'개 수업 연쇄 교환은 교사 전원 동의 후 별도 담당자의 한 번의 승인으로만 반영한다',async()=>{
+    await composeChain(count)
+    const sequence=page.getByRole('list',{name:'연쇄 교환 이동 순서'}).getByRole('listitem')
+    assert.equal(await sequence.count(),count)
+    assert.match(await sequence.first().innerText(),/국어 수업.*내 교사[\s\S]*09:00 → .*10:00/)
+    assert.match(await sequence.last().innerText(),/→ .*09:00/)
+    await preview()
+    const region=page.getByRole('region',{name:'수업 변경 미리보기'})
+    assert.equal(await region.locator('.ttops-changes > li').count(),count)
+    assert.equal(await button('내 동의와 변경 요청 보내기').isDisabled(),true)
+    assert.deepEqual((await exchangeCalls()).map(c=>c.args.p_input),[draft])
+    await page.setViewportSize({width:320,height:740})
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+    await page.setViewportSize({width:1280,height:900})
+    await submit()
+    await page.getByText('동의 1/'+count+'명 · 응답 대기 '+(count-1)+'명',{exact:true}).waitFor()
+    assert.equal(await button('승인하고 시간표에 반영').count(),0)
+    await untouched()
+    await asViewer('manager')
+    assert.equal(await button('승인하고 시간표에 반영').count(),0)
+    assert.equal(await button('변경안에 동의').count(),0)
+    for(const [i,id] of ['other','teacher3','teacher4'].slice(0,count-1).entries()){
+      await asViewer(id)
+      await action('변경안에 동의')
+      const pending=count-i-2
+      await page.getByText('동의 '+(i+2)+'/'+count+'명'+(pending?' · 응답 대기 '+pending+'명':''),{exact:true}).waitFor()
+      await page.getByText(pending?'관련 교사 동의 대기':'담당자 승인 대기',{exact:true}).waitFor()
+      assert.equal(await button('승인하고 시간표에 반영').count(),0)
+      await untouched()
+    }
+    await asViewer('m')
+    assert.equal(await button('승인하고 시간표에 반영').count(),0)
+    await asViewer('manager')
+    const approve='승인하고 시간표에 반영'
+    await button(approve).click()
+    const confirmation=page.getByRole('region',{name:'변경 요청 응답 확인'})
+    assert.equal(await confirmation.getByRole('button',{name:approve}).isDisabled(),true)
+    await untouched()
+    await field('현재 수업과 변경 내용을 확인했습니다').check()
+    await confirmation.getByRole('button',{name:approve}).click()
+    await page.getByText('시간표 반영 완료',{exact:true}).waitFor()
+    const result=await page.evaluate(()=>({after:window.view.lessons,before:window.originalLessons,request:window.view.requests[0],receipts:Object.values(window.receipts)}))
+    assert.equal(result.request.version,count+1)
+    assert.deepEqual(result.receipts.map(r=>r.changedLessons.length),[...Array(count).fill(0),count])
+    for(const [i,lesson] of result.after.entries()){
+      assert.deepEqual(lesson.time,result.before[(i+1)%count].time)
+      assert.equal(lesson.version,result.before[i].version+1)
+      assert.deepEqual(lesson.teachers,result.before[i].teachers)
+    }
+    const writes=(await exchangeCalls()).filter(c=>c.name.endsWith('_execute')).map(c=>c.args.p_command)
+    assert.deepEqual(writes.map(c=>c.action??c.kind),['submit',...Array(count-1).fill('accept'),'approve'])
+    assert.deepEqual(writes[0].preview.input,draft)
+    assert.deepEqual(writes.slice(1).map(c=>c.expectedVersion),Array.from({length:count},(_,i)=>i+1))
+    assert.ok(writes.slice(1).every(c=>c.requestId===result.request.id&&c.proposalHash===result.request.proposalHash))
+  })
+}
+await check('연쇄 교환의 수업 수를 고치면 기존 미리보기와 동의를 지우고 첫 자리로 못 가는 마지막 수업을 제외한다',async()=>{
+  await composeChain(4);await preview()
+  await field('변경되는 수업·시간·관련 교사를 확인했으며 나는 이 변경안에 동의합니다').check()
+  await field('연쇄 교환 수업 수').selectOption('3')
+  assert.equal(await page.getByRole('region',{name:'수업 변경 미리보기'}).count(),0)
+  assert.equal(await button('변경 전후 미리보기').isDisabled(),true)
+  await page.getByText(/셋째 수업으로 옮길 수 있는 후보가 없습니다/).waitFor()
+  await field('연쇄 교환 수업 수').selectOption('4')
+  await field('넷째 수업').selectOption('four')
+  await preview()
+  assert.equal(await button('내 동의와 변경 요청 보내기').isDisabled(),true)
+  assert.equal(await page.evaluate(()=>window.actualWrites),0)
+})
+await check('교사 중복·공동 수업·다른 학급·다른 주·길이가 다른 후보를 제외하고 재조회 시 선택과 사유를 보관한다',async()=>{
+  // 조회 창의 첫 주를 수업 주로 맞춰 요일에 관계없이 다음 주 후보도 서버 계약 범위에 둔다.
+  await openEditorDraft(undefined,chainDraft(3))
+  await page.getByRole('list',{name:'연쇄 교환 이동 순서'}).waitFor()
+  await page.evaluate(()=>{
+    const [one,two,three]=window.view.lessons
+    const nextWeek=Object.fromEntries(Object.entries(two.time).map(([k,v])=>[k,new Date(Date.parse(v)+7*86400000).toISOString()]))
+    const short={...two.time,endsAt:two.time.endsAt.replace(':45:00.',':30:00.')}
+    one.allowedTargets.push(nextWeek,short)
+    const cases=[{teachers:one.teachers},{teachers:[...two.teachers,...three.teachers]},{groupNames:['2반']},{time:nextWeek},{time:short}]
+    cases.forEach((patch,i)=>window.view.lessons.push({...structuredClone(two),...patch,id:'candidate-'+i}))
+    three.allowedTargets=[]
+    window.refresh()
+  })
+  await page.getByText(/셋째 수업으로 옮길 수 있는 후보가 없습니다/).waitFor()
+  assert.deepEqual(await field('둘째 수업').locator('option').evaluateAll(rows=>rows.map(r=>r.value)),['','two'])
+  assert.equal(await field('셋째 수업').locator('option:checked').innerText(),'이전 선택 · 재확인 필요')
+  assert.equal(await field('변경 요청 사유').inputValue(),chainDraft(3).reason)
+  assert.equal(await button('변경 전후 미리보기').isDisabled(),true)
+  assert.deepEqual(await exchangeCalls(),[])
+})
+for(const decline of [true,false])await check('연쇄 교환 '+(decline?'참여 교사가 거절':'신청자가 철회')+'하면 모든 수업을 원래대로 보존한다',async()=>{
+  await composeChain(3);await preview();await submit()
+  await page.getByText('관련 교사 동의 대기',{exact:true}).waitFor()
+  if(decline)await asViewer('other')
+  await action(decline?'동의하지 않음':'요청 철회')
+  await page.getByText(decline?'거절됨':'요청 철회',{exact:true}).waitFor()
+  await untouched()
+  assert.equal(await button('승인하고 시간표에 반영').count(),0)
+  assert.equal(await page.evaluate(()=>window.actualWrites),2)
+})
 await openEditorDraft()
 await page.waitForFunction(()=>document.querySelector('[aria-label="교환할 상대 수업"]')?.value==='two')
 assert.equal(await page.getByLabel('요청할 변경 종류',{exact:true}).inputValue(),'swap')

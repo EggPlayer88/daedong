@@ -4,6 +4,7 @@ import type { SupabaseConnection } from '../connection/supabase-connection'
 import { canonical, exact, identifier, isoDate, text, version, ServiceError } from '../services/service-values'
 import { createScopedRpc } from '../services/scoped-rpc'
 import { TIMETABLE_OPERATIONS_API } from './operations-contracts'
+import { CHAIN_MAX, CHAIN_MIN, isChainSequence } from './operations-chain'
 import type { OperationTime, OperationTeacher, OperationLesson, OperationLessonChange, OperationBlocker, PublishInput, ExchangeInput, PublishPreview, ExchangePreview, ExchangeRequestView, RequestAction, RequestState, OperationsView, OperationsReadiness, OperationCommand, OperationReceipt, TimetableOperationsServer } from './operations-contracts'
 import limits from './operations-api-limits.json'
 
@@ -98,20 +99,35 @@ function exchangeInputRaw(v: unknown): ExchangeInput {
     exact(v, ['kind', 'lessonId', 'expectedVersion', 'target', 'reason'])
     return { kind: 'move', lessonId: identifier(v.lessonId), expectedVersion: version(v.expectedVersion), target: time(v.target), reason: text(v.reason, limits.reason) }
   }
+  if ((v as { kind: unknown }).kind === 'chain') {
+    exact(v, ['kind', 'lessonId', 'expectedVersion', 'others', 'reason'])
+    const lessonId = identifier(v.lessonId)
+    const others = Array.from(rows(v.others, CHAIN_MAX - 1), ref => {
+      exact(ref, ['lessonId', 'expectedVersion'])
+      return { lessonId: identifier(ref.lessonId), expectedVersion: version(ref.expectedVersion) }
+    })
+    if (others.length < CHAIN_MIN - 1) fail()
+    unique([lessonId, ...others.map(ref => ref.lessonId)])
+    return { kind: 'chain', lessonId, expectedVersion: version(v.expectedVersion), others, reason: text(v.reason, limits.reason) }
+  }
   exact(v, ['kind', 'lessonId', 'expectedVersion', 'otherLessonId', 'otherExpectedVersion', 'reason'])
   if (v.kind !== 'swap' || v.lessonId === v.otherLessonId) fail()
   return { kind: 'swap', lessonId: identifier(v.lessonId), expectedVersion: version(v.expectedVersion), otherLessonId: identifier(v.otherLessonId), otherExpectedVersion: version(v.otherExpectedVersion), reason: text(v.reason, limits.reason) }
 }
 export const parseExchangeInput = (v: unknown): ExchangeInput => input(() => exchangeInputRaw(v))
 function readonlyLesson(l: OperationLesson) { const { time: _time, version: _version, ...rest } = l; return rest }
-function checkExchangeChanges(changed: OperationLessonChange[], kind: 'move' | 'swap') {
-  if (changed.length !== (kind === 'move' ? 1 : 2)) fail()
+function checkExchangeChanges(changed: OperationLessonChange[], kind: ExchangeInput['kind'], zone: string) {
+  if (kind === 'chain' ? changed.length < CHAIN_MIN || changed.length > CHAIN_MAX : changed.length !== (kind === 'move' ? 1 : 2)) fail()
   for (const c of changed) {
     if (!c.before || c.after.state !== 'scheduled' || !equal(readonlyLesson(c.before), readonlyLesson(c.after)) || equal(c.before.time, c.after.time)) fail()
     if (Date.parse(c.before!.time.endsAt) - Date.parse(c.before!.time.startsAt) !== Date.parse(c.after.time.endsAt) - Date.parse(c.after.time.startsAt)) fail()
     if (!c.before!.allowedTargets.some(t => equal(t, c.after.time))) fail()
   }
   if (kind === 'swap' && !equal(changed.map(c => canonical(c.before!.time)).sort(), changed.map(c => canonical(c.after.time)).sort())) fail()
+  if (kind === 'chain') {
+    const lessons = changed.map(c => c.before!)
+    if (!isChainSequence(lessons, zone) || changed.some((c, i) => !equal(c.after.time, lessons[(i + 1) % lessons.length].time))) fail()
+  }
 }
 function previewBase<T>(v: Record<string, unknown>, command: T, parseInput: (v: unknown) => T, now: number) {
   const actualInput = parseInput(v.input); if (!equal(actualInput, command) || v.complete !== true) fail()
@@ -147,7 +163,18 @@ export function parsePublishPreview(v: unknown, command: PublishInput, zone: str
 export function parseExchangePreview(v: unknown, command: ExchangeInput, source: OperationsView, now = Date.now()): ExchangePreview {
   return response(() => {
     exact(v, ['previewId', 'previewHash', 'createdAt', 'expiresAt', 'input', 'complete', 'changes', 'participants', 'blockers'])
-    const p = previewBase(v, command, exchangeInputRaw, now); checkExchangeChanges(p.changes, command.kind)
+    const p = previewBase(v, command, exchangeInputRaw, now); checkExchangeChanges(p.changes, command.kind, source.timeZone)
+    if (command.kind === 'chain') {
+      const refs = [command, ...command.others]
+      if (!source.canRequest || p.changes.length !== refs.length) fail()
+      for (const [index, ref] of refs.entries()) {
+        const before = p.changes[index].before!
+        const original = source.lessons.find(l => l.id === ref.lessonId)
+        if (!original || before.version !== ref.expectedVersion || before.canRequest !== (index === 0) ||
+            !equal(before, original) || Date.parse(before.time.startsAt) <= now) fail()
+      }
+      return p
+    }
     const expected = command.kind === 'move' ? [{ id: command.lessonId, version: command.expectedVersion, target: command.target }] : [
       { id: command.lessonId, version: command.expectedVersion, target: source.lessons.find(l => l.id === command.otherLessonId)?.time },
       { id: command.otherLessonId, version: command.otherExpectedVersion, target: source.lessons.find(l => l.id === command.lessonId)?.time },
@@ -159,10 +186,10 @@ export function parseExchangePreview(v: unknown, command: ExchangeInput, source:
     return p
   })
 }
-function requestView(v: unknown, memberId: string, asOf: string): ExchangeRequestView {
+function requestView(v: unknown, memberId: string, asOf: string, zone: string, canPublish: boolean): ExchangeRequestView {
   exact(v, ['id', 'version', 'proposalHash', 'state', 'kind', 'requester', 'requesterIsViewer', 'createdAt', 'expiresAt', 'reason', 'changes', 'participants', 'actions'])
-  const changed = changes(v.changes), kind = oneOf(v.kind, ['move', 'swap']), state = oneOf(v.state, states), createdAt = timestamp(v.createdAt), expiresAt = timestamp(v.expiresAt)
-  checkExchangeChanges(changed, kind)
+  const changed = changes(v.changes), kind = oneOf(v.kind, ['move', 'swap', 'chain']), state = oneOf(v.state, states), createdAt = timestamp(v.createdAt), expiresAt = timestamp(v.expiresAt)
+  checkExchangeChanges(changed, kind, zone)
   if (createdAt > asOf || createdAt >= expiresAt || activeStates.includes(state) && expiresAt <= asOf || state === 'expired' && expiresAt > asOf) fail()
   const requester = teacher(v.requester), requesterIsViewer = bool(v.requesterIsViewer)
   if (requester.id === memberId && !requesterIsViewer || !changed.some(c => c.before!.teachers.some(t => t.id === requester.id))) fail()
@@ -176,6 +203,17 @@ function requestView(v: unknown, memberId: string, asOf: string): ExchangeReques
   const allAccepted = participants.length > 0 && participants.every(p => p.response === 'accepted')
   if (['awaiting_approval', 'applied'].includes(state) && !allAccepted || state === 'awaiting_consent' && (allAccepted || participants.some(p => p.response === 'rejected'))) fail()
   const allowed = unique(rows(v.actions, actions.length).map(a => oneOf(a, actions)))
+  if (kind === 'chain') {
+    // 제출 시 첫 담당자의 동의가 함께 기록되고 이후 한 명의 응답마다 요청 판이 증가한다.
+    const own = participants.find(p => p.id === requester.id)
+    const rejected = participants.filter(p => p.response === 'rejected').length
+    const responses = participants.filter(p => p.response !== 'pending').length
+    const decision = state === 'withdrawn' || state === 'applied' || state === 'rejected' && allAccepted
+    if (!equal(requester, changed[0].before!.teachers[0]) || own?.response !== 'accepted' || own.respondedAt !== createdAt ||
+        changed.some(c => c.before!.canRequest) || expiresAt !== changed.map(c => c.before!.time.startsAt).sort()[0] ||
+        rejected !== (state === 'rejected' && !allAccepted ? 1 : 0) || v.version !== responses + Number(decision)) fail()
+    if (allowed.some(a => a === 'approve' || a === 'rejectApproval') && (!canPublish || participants.some(p => p.id === memberId))) fail()
+  }
   for (const action of allowed) {
     if (!activeStates.includes(state)) fail()
     if (['accept', 'reject'].includes(action) && (state !== 'awaiting_consent' || !participants.some(p => p.id === memberId && p.response === 'pending'))) fail()
@@ -195,7 +233,7 @@ export function parseOperationsView(v: unknown, memberId: string, from: string, 
     unique(drafts.map(d => d.id)); if (!canPublish && drafts.length) fail()
     const lessons = rows(v.lessons, limits.lessons).map(lesson); unique(lessons.map(l => l.id))
     for (const l of lessons) if (localDate(l.time.startsAt, timeZone) < from || localDate(new Date(Date.parse(l.time.endsAt) - 1).toISOString(), timeZone) >= until || !canRequest && l.canRequest) fail()
-    const requests = rows(v.requests, limits.requests).map(value => requestView(value, memberId, asOf)); unique(requests.map(r => r.id))
+    const requests = rows(v.requests, limits.requests).map(value => requestView(value, memberId, asOf, timeZone, canPublish)); unique(requests.map(r => r.id))
     const publications = rows(v.publications, limits.publications).map(value => {
       exact(value, ['id', 'version', 'title', 'from', 'until', 'publishedAt'])
       const period = range(value.from, value.until, limits.publishDays)
@@ -246,10 +284,14 @@ export function parseOperationReceipt(v: unknown, command: OperationCommand, key
     const allowed: (RequestState | 'published')[] = command.kind === 'publish' ? ['published'] : command.kind === 'submit' ? ['awaiting_consent', 'awaiting_approval'] :
       command.action === 'accept' ? ['awaiting_consent', 'awaiting_approval'] : command.action === 'withdraw' ? ['withdrawn'] : command.action === 'approve' ? ['applied'] : ['rejected']
     const status = oneOf(v.status, allowed); if (expectedStatus && status !== expectedStatus) fail()
+    if (command.kind === 'submit' && command.preview.input.kind === 'chain' && status !== 'awaiting_consent') fail()
     const changedLessons = rows(v.changedLessons, limits.changes).map(value => { exact(value, ['id', 'version']); return { id: identifier(value.id), version: version(value.version) } })
     unique(changedLessons.map(l => l.id))
     const changesRequired = command.kind === 'publish' || command.kind === 'action' && command.action === 'approve'
     if (changesRequired ? !changedLessons.length : changedLessons.length !== 0) fail()
+    if (command.kind === 'action' && command.action === 'approve' &&
+        (changedLessons.length > CHAIN_MAX || changedLessons.length >= CHAIN_MIN && changedLessons.length !== command.expectedVersion ||
+          changedLessons.some(row => row.version < 2))) fail()
     if (expectedChanges && !equal([...changedLessons].sort((a, b) => a.id.localeCompare(b.id)), [...expectedChanges].sort((a, b) => a.id.localeCompare(b.id)))) fail()
     return { requestKey: key, commandHash, kind: command.kind, entityId, version: receivedVersion, status, recordedAt, changedLessons }
   })
@@ -285,6 +327,15 @@ export function createTimetableOperationsServer(connection: SupabaseConnection, 
     return row.data
   }
   const keyFor = (memberId: string, key: string) => scope(memberId) + ':' + key
+  // 재진입 시 승인 원문에는 요청 ID와 지문만 있다. 조회한 같은 변경안이 있으면
+  // 현재 수업 판이 더 바뀌었더라도 승인 당시의 전체 수업 ID·판으로 접수증을 확인한다.
+  const approvalChanges = (memberId: string, command: OperationCommand) => {
+    if (command.kind !== 'action' || command.action !== 'approve') return undefined
+    const cached = views.get(memberId)
+    if (cached?.scope !== scope(memberId)) return undefined
+    const request = cached.data.requests.find(row => row.id === command.requestId && row.proposalHash === command.proposalHash)
+    return request?.changes.map(({ after }) => ({ id: after.id, version: after.version }))
+  }
   const requestKey = (key: unknown) => input(() => { text(key, 200, true); if ((key as string).length < 8) fail(); return key as string })
   const canPublish = (memberId: string, command: PublishInput) => {
     const view = current(memberId)
@@ -298,6 +349,14 @@ export function createTimetableOperationsServer(connection: SupabaseConnection, 
     if (source.version !== command.expectedVersion || source.state !== 'scheduled' || Date.parse(source.time.startsAt) <= now()) throw new ServiceError('CONFLICT')
     if (command.kind === 'move') {
       if (!source.allowedTargets.some(t => equal(t, command.target)) || equal(source.time, command.target) || Date.parse(command.target.startsAt) <= now()) throw new ServiceError('INVALID_INPUT')
+    } else if (command.kind === 'chain') {
+      if (source.teachers[0].id !== memberId) throw new ServiceError('FORBIDDEN')
+      const others = command.others.map(ref => {
+        const other = view.lessons.find(l => l.id === ref.lessonId)
+        if (!other || other.version !== ref.expectedVersion || other.state !== 'scheduled' || Date.parse(other.time.startsAt) <= now()) throw new ServiceError('CONFLICT')
+        return other
+      })
+      if (!isChainSequence([source, ...others], view.timeZone)) throw new ServiceError('INVALID_INPUT')
     } else {
       const other = view.lessons.find(l => l.id === command.otherLessonId)
       if (!other || other.version !== command.otherExpectedVersion || other.state !== 'scheduled' || Date.parse(other.time.startsAt) <= now()) throw new ServiceError('CONFLICT')
@@ -384,9 +443,10 @@ export function createTimetableOperationsServer(connection: SupabaseConnection, 
       const commandHash = await operationCommandHash(command)
       if (originalScope !== scope(memberId)) throw new ServiceError('CANCELLED')
       const cacheKey = keyFor(memberId, key)
-      originals.set(cacheKey, original ?? { command: structuredClone(command) }); missingReceipts.delete(cacheKey)
+      const changes = original?.changes ?? approvalChanges(memberId, command)
+      originals.set(cacheKey, { ...original, command: structuredClone(command), changes }); missingReceipts.delete(cacheKey)
       // 접수증 부재는 늦게 도착할 최초 요청을 취소하지 않는다. 원키를 계속 보관한다.
-      const result = await rpc.call(memberId, 'workhub_timetable_operations_execute', { p_command: command, p_request_key: key, p_recover_only: true }, raw => stableReceipt(cacheKey, parseOperationReceipt(raw, command, key, commandHash, now(), original?.changes, original?.status))).catch(error => {
+      const result = await rpc.call(memberId, 'workhub_timetable_operations_execute', { p_command: command, p_request_key: key, p_recover_only: true }, raw => stableReceipt(cacheKey, parseOperationReceipt(raw, command, key, commandHash, now(), changes, original?.status))).catch(error => {
         if (error instanceof ServiceError && error.code === 'NOT_FOUND') missingReceipts.add(cacheKey)
         throw error
       })
@@ -401,16 +461,18 @@ export function createTimetableOperationsServer(connection: SupabaseConnection, 
       if (scope(memberId) !== originalScope) throw new ServiceError('CANCELLED')
       missingReceipts.delete(cacheKey)
       // 이전 접수증을 우선 반환하고, 미접수인 경우만 현재 권한·판·만료를 서버에서 검사한다.
-      const result = await rpc.call(memberId, 'workhub_timetable_operations_execute', { p_command: command, p_request_key: key, p_recover_only: false }, raw => stableReceipt(cacheKey, parseOperationReceipt(raw, command, key, commandHash, now(), original.changes, original.status)), true)
+      const changes = original.changes ?? approvalChanges(memberId, command)
+      const result = await rpc.call(memberId, 'workhub_timetable_operations_execute', { p_command: command, p_request_key: key, p_recover_only: false }, raw => stableReceipt(cacheKey, parseOperationReceipt(raw, command, key, commandHash, now(), changes, original.status)), true)
       invalidate(memberId); return result
     },
     async abandon(memberId, value, requestedKey) {
       const command = parseOperationCommand(value), key = requestKey(requestedKey), originalScope = scope(memberId), cacheKey = keyFor(memberId, key), original = originals.get(cacheKey)
       if (original && !equal(original.command, command)) throw new ServiceError('IDEMPOTENCY_CONFLICT')
-      originals.set(cacheKey, original ?? { command: structuredClone(command) })
+      const changes = original?.changes ?? approvalChanges(memberId, command)
+      originals.set(cacheKey, { ...original, command: structuredClone(command), changes })
       const commandHash = await operationCommandHash(command)
       if (scope(memberId) !== originalScope) throw new ServiceError('CANCELLED')
-      const result = await closing.abandon(memberId, command, key, raw => parseOperationReceipt(raw, command, key, commandHash, now(), original?.changes, original?.status))
+      const result = await closing.abandon(memberId, command, key, raw => parseOperationReceipt(raw, command, key, commandHash, now(), changes, original?.status))
       if (result.outcome === 'applied') stableReceipt(cacheKey, result.receipt)
       missingReceipts.delete(cacheKey); invalidate(memberId)
       return result

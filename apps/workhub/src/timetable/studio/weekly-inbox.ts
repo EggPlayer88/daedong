@@ -1,5 +1,6 @@
 import type { SupabaseConnection } from '../../connection/supabase-connection'
 import { ServiceError } from '../../services/service-values'
+import { exchangeConsentSummary } from '../exchange-inbox'
 import { createTimetableInterventionsServer } from '../interventions-server'
 import { interventionLabels } from '../interventions-domain'
 import type { InterventionRequest, InterventionsView } from '../interventions-contracts'
@@ -15,7 +16,7 @@ export type InboxItem = {
   action: InboxAction; label: string; detail: string
 }
 type Request = ExchangeRequestView | InterventionRequest
-const labels = { move:'이동', swap:'교환', ...interventionLabels }
+const labels = { move:'이동', swap:'교환', chain:'연쇄 교환', ...interventionLabels }
 const order = { approval:0, consent:1, waiting:2 }
 
 export function inboxWeek(date:string) {
@@ -29,7 +30,7 @@ function classify(row:Request, memberId:string, mode:InboxItem['mode']):InboxAct
   if (row.state==='awaiting_consent' && viewer?.response==='pending' &&
       row.actions.some(a=>a==='accept'||a==='reject')) return 'consent'
   if (row.state==='awaiting_approval' && !row.requesterIsViewer && row.requester.id!==memberId &&
-      (mode==='exchange'||!viewer) && row.participants.length && row.participants.every(p=>p.response==='accepted') &&
+      (mode==='exchange'&&row.kind!=='chain'||!viewer) && row.participants.length && row.participants.every(p=>p.response==='accepted') &&
       row.actions.some(a=>a==='approve'||a==='rejectApproval')) return 'approval'
   return 'waiting'
 }
@@ -48,6 +49,10 @@ function detail(row:Request) {
   }
   const first = changes[0].before ?? changes[0].after
   const classes = first.groupNames.map(group).filter(Boolean)
+  if (row.kind==='chain') {
+    const {accepted,total} = exchangeConsentSummary(row)
+    return [classes[0],'수업 '+changes.length+'개','동의 '+accepted+'/'+total+'명'].filter(Boolean).join(' · ')
+  }
   const subjects = changes.slice(0,2).map(c=>rawSubject.get((c.before??c.after).label.trim()))
   const subject = row.kind==='swap' && subjects.every(Boolean) ? subjects.join(' ↔ ') : subjects[0]
   return [classes.slice(0,2).join('·'),subject,row.kind==='reopen'&&changes.length+'교시'].filter(Boolean).join(' ')
