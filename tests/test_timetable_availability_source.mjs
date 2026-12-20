@@ -224,6 +224,10 @@ await check('확정판·기초판·운영표와 공간 참조가 일치할 때�
         published.lessons[0].slotId='other'
         published.lessons.push({id:'original',courseId:'practice-course-c',slotId:'s'})
       }
+      if (key==='teacher_roster_get') {
+        data.members.push({id:'practice-teacher-b',name:'나교사',from:term.from,until:null})
+        data.links.push({teacherId:'b',memberId:'practice-teacher-b',from:date,until:next})
+      }
       if (key==='timetable_get') {
         data.basis.lessons.find(l=>l.courseId==='practice-course-c').label='1-1 국어 1회'
         if(expected==='unknown')withDrafts(data)

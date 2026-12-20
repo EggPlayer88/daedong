@@ -177,6 +177,18 @@ function resolve(pick: MakeupPick, day: AvailabilityDay, dated: ReturnType<typeo
     for(const r of held)pendingRooms.push({id:r.id,rooms:r.rooms,start:minute(r.start),end:minute(r.end)})
   }
   let teacherUncertain = false, draftConflict = false
+  // TA1 교과 보강은 원 담당 한 명의 수업만 바꿀 수 있다. 교환은 각 이동 방향에서 별도로 대조한다.
+  if (source && !reference) {
+    const originalMember = members.get(original.course.teacherId)
+    if (source.lesson.teachers.length > 1) return unverified('공동수업은 교과 보강으로 바꿀 수 없습니다.', 'conflict')
+    if (!originalMember || !source.lesson.teachers.length ||
+        !plan.teachers.some(t => t.id === original.course.teacherId && t.kind === 'person')) {
+      teacherUncertain = true
+      missing ||= '기존 수업의 담당 교사와 운영표 연결을 확인해 주세요.'
+    } else if (source.lesson.teachers[0].id !== originalMember) {
+      return unverified('운영표의 담당 교사가 기존 수업과 달라 교과 보강으로 바꿀 수 없습니다.', 'conflict')
+    }
+  }
   if (aligned) {
     const period = one(current.slots.filter(s => s.day === weekday && s.startMinute === slot.start &&
       s.endMinute === slot.end && s.periods === 1))

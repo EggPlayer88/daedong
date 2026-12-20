@@ -125,13 +125,46 @@ check('교실의 동시 사용 한도는 겹친 수업 수의 최댓값으로 �
   basis.resources[0].capacity = null
   assert.equal(result(day).roomStatus, 'unknown')
 })
-check('대체하는 기존 수업의 교사·교실은 두 번 세지 않고 합반은 보류한다', day => {
+check('대체하는 기존 수업의 교사·교실은 두 번 세지 않고 합반은 보류한다', (day, plan, basis) => {
+  plan.courses[0].teacherId = 'b'
+  basis.lessons[0].resourceIds = ['mb','official1','room']
   day.lessons[0].teachers = [named('mb')]
   day.references[0].rooms = [named('room')]
   assert.equal(result(day).status, 'available')
   assert.match(result(day).teacher, /기존 교사/)
+  assert.ok(replacementInput(day,pick))
   day.references[0].groups.push(named('third'))
   assert.equal(result(day).status, 'unknown')
+})
+check('공동수업·대강·원 담당 미확인은 보강 추천과 승인에서 제외하고 수업 판만 달라지면 허용한다', day => {
+  const report = computeHours([[date,2,'1-1',1,'과학','과학','수업·활동']], [
+    { className:'1-1', subject:'과학', hours:0 }, { className:'1-1', subject:'도덕', hours:1 },
+  ], '2026-12-15', date)
+  day.lessons[0].version = day.references[0].version = 2
+  assert.deepEqual(optimizeMakeup(report, [], lookup(day)).added, [pick])
+  assert.equal(replacementInput(day,pick).expectedVersion, 2)
+  for (const [status, mutate] of [
+    ['conflict', d => d.lessons[0].teachers.push(named('mx'))],
+    ['conflict', d => d.lessons[0].teachers = [named('mx')]],
+    ['conflict', d => d.lessons[0].teachers = [named('mb')]],
+    ['unknown', d => d.lessons[0].teachers = []],
+    ['unknown', d => d.members.delete('a')],
+    ['unknown', d => d.roster.plans[0].teachers[0].kind = 'vacancy'],
+  ]) {
+    const changed = structuredClone(day)
+    mutate(changed)
+    const evaluate = lookup(changed)
+    assert.equal(evaluate(pick, []).status, status, String(mutate))
+    const result = optimizeMakeup(report, [], evaluate)
+    assert.deepEqual(result.added, [])
+    assert.equal(result.remaining, 1)
+    assert.equal(replacementInput(changed,pick), undefined)
+    if (status === 'conflict') assert.equal(simulateMakeup(report, [pick], evaluate).selected.size, 0)
+  }
+  day.members.delete('a')
+  addLesson(day, 'extra', 'different', 'mb', ['room'])
+  assert.equal(result(day).teacherStatus, 'conflict')
+  assert.equal(result(day).roomStatus, 'conflict')
 })
 check('담당 교사·교실·학급 불가 시간과 교과 허용 교시를 확인한다', (day, _, basis) => {
   for (const resourceId of ['mb','room','official1']) {

@@ -135,7 +135,7 @@ export function AgentSwap(props:Props){
   const {current,report,hoursStatus,onOpenExchange}=context
   const {chain=false,onMode:setChain}=props
   const pair=useMemo(()=>current&&report&&hoursStatus!=='pending'?swapPairing(register,report,chain?
-    {date:request.date,period:request.period,group:request.group}:request):undefined,
+    {date:request.date,period:request.period,group:request.group}:request,chain?'chain':'pair'):undefined,
     [current,report,hoursStatus,register,request,chain])
   const checks=useWeekChecks(context,pair&&'dates' in pair?pair.dates:[])
   const choices=useMemo(()=>!chain&&pair&&'first' in pair&&checks.ready&&checks.swap&&checks.source?
