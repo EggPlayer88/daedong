@@ -128,7 +128,7 @@ export function publicationDelta(changes:PublicationChange[]|undefined,span:Span
   return {rows,added,cleared,changed:rows.length-added-cleared}
 }
 
-const reasons = ['승인 보강','운영표','취소','중복 배치','교과 미확인','중복 승인'] as const
+const reasons = ['승인 보강','운영표','취소','이동 전','중복 배치','교과 미확인','중복 승인'] as const
 export type PublicationConflict = [...Position, current:string, actual:string, reason:typeof reasons[number]]
 export function readPublicationCheck(raw:unknown,member:Scope,year:number,version:number,span:Span) {
   const r=scoped(raw,member,year)
@@ -139,6 +139,7 @@ export function readPublicationCheck(raw:unknown,member:Scope,year:number,versio
   const conflicts:PublicationConflict[]=r.conflicts.map((row:unknown)=>{
     if(!Array.isArray(row)||row.length!==6||!validDate(row[0],span)||!label(row[1])||!/^[1-9]\d?-[1-9]\d?$/.test(row[1])||
       !natural(row[2])||!row[2]||row[2]>20||!label(row[3])||!label(row[4])||!reasons.includes(row[5]))return fail()
+    if(row[5]==='이동 전'&&(!row[3]||row[4]!==''))return fail()
     const key=keyAt([row[0],row[1],row[2]])
     if(seen.has(key))return fail()
     seen.add(key)

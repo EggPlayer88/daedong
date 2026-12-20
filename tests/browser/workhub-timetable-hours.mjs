@@ -80,7 +80,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
           const blocked=window.allBusy||date==='2026-12-18'
           days.set(date,{complete:true,roster:{available:true,timeZone:'Asia/Seoul',plans:[plan],date},
             pendingCourses:window.pendingChange?[window.pendingChange]:[],
-            members:new Map([['teacher','linked']]),basis:{termId:'term',unsupportedFeatures:[],fixed:[],
+            members:new Map([['teacher','linked'],['other','another']]),basis:{termId:'term',unsupportedFeatures:[],fixed:[],
               slots:[{id:'slot',day,periods:1,startMinute:540,endMinute:585}],
               resources:[{id:'room',kind:'room',capacity:1,label:'교실'},{id:'class',kind:'class'},{id:'linked',kind:'teacher',label:'시험 교사 B'}],
               unavailable:blocked?[{resourceId:'room',day,startMinute:530,endMinute:550}]:[],

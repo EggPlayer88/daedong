@@ -34,6 +34,9 @@ assert.equal(readCheck({}).gaps,true)
 assert.equal(readCheck({unlinked:0}).gaps,false)
 const mismatch=[from,'2-3',4,'수학','역사','승인 보강']
 assert.equal(readCheck({reviewToken:null,conflicts:[mismatch]}).token,null)
+const moved=[from,'2-3',4,'수학','','이동 전']
+assert.deepEqual(readCheck({reviewToken:null,conflicts:[moved]}).conflicts,[moved])
+assert.throws(()=>readCheck({reviewToken:null,conflicts:[[...mismatch.slice(0,5),'이동 전']]}))
 for(const patch of [{schoolId:'x'},{memberId:'x'},{version:3},{year:2027},{from:to},{matched:-2},{unmatched:null},
   {reviewToken:null},{conflicts:[mismatch]},{conflicts:null},{reviewToken:'unknown'},
   ...[{},[mismatch,mismatch],[[term.from,...mismatch.slice(1)]],[[...mismatch.slice(0,5),'무시']]].map(conflicts=>({reviewToken:null,conflicts}))])

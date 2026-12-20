@@ -30,6 +30,7 @@ const sorted=(a:string,b:string)=>a.localeCompare(b,'ko',{numeric:true})
 const weekday=(d:string)=>'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
 const when=(d:string)=>d.slice(5).replace('-','/')+' '+weekday(d)
 const dateLabel=(span:Span)=>span.from===span.to?span.from:span.from+' ~ '+span.to
+const vacated=(reason:PublicationConflict[5])=>reason==='취소'||reason==='이동 전'
 const statusText={
   none:'',updated:'최신 자료',recent:'30분 내 조회',
   kept:'누락된 교시는 기존 표 유지',empty:'나이스 수업 없음 · 기존 표 유지',
@@ -204,7 +205,7 @@ export function ControlDesk(props:Props) {
   }
   function correct([day,group,period,,actual,reason]:PublicationConflict){
     if(loading.current||!desk||!allowed||obsolete)return
-    const subject=reason==='취소'?'':desk.subjects.find(s=>s===actual)
+    const subject=vacated(reason)?'':desk.subjects.find(s=>s===actual)
     show(undefined);check(false);warn('');open('edit')
     fill({tab:'edit',date:day,group,period,subject,action:'change',otherDate:day})
     mark(true)
@@ -639,8 +640,8 @@ function ScheduleCheck({result,correct}:{result:PublicationCheck;correct:(row:Pu
           return <tr key={keyAt(row)}>
             <th scope="row">{when(day)} · {group}반 {period}교시</th>
             <td data-caption="학급표">{before||'빈칸'}</td>
-            <td data-caption="승인·운영"><strong>{after||reason}</strong>{after&&<small> · {reason}</small>}</td>
-            <td>{after||reason==='취소'?<button type="button" onClick={()=>correct(row)}
+            <td data-caption="승인·운영"><strong>{reason==='이동 전'?'빈칸 · 이동 전 자리':after||reason}</strong>{after&&<small> · {reason}</small>}</td>
+            <td>{after||vacated(reason)?<button type="button" onClick={()=>correct(row)}
               aria-label={when(day)+' '+group+'반 '+period+'교시 학급표 수정'}>학급표 수정</button>:'운영표 확인 필요'}</td>
           </tr>
         })}</tbody>
