@@ -4,6 +4,10 @@
 .timetable-exchanges label { display:grid; gap:7px; margin-bottom:12px; min-width:0; font-weight:600; }
 .timetable-exchanges input,.timetable-exchanges select,.timetable-exchanges textarea { box-sizing:border-box; min-width:0; width:100%; max-width:100%; font:inherit; border:1px solid var(--border,#e2e6ed); border-radius:8px; padding:10px; background:var(--surface,#fff); color:var(--text,#242a33); }
 .timetable-exchanges select { text-overflow:ellipsis; }
+.timetable-exchange-chain { min-width:0; overflow-wrap:anywhere; }
+.timetable-exchange-chain ol { padding:.5rem 1rem .5rem 2rem; background:var(--surface,#fff); border-radius:8px; }
+.timetable-exchange-chain li { padding:.4rem 0; }
+.timetable-exchange-chain li span { display:block; margin-top:.2rem; font-variant-numeric:tabular-nums; }
 .timetable-exchanges textarea { resize:vertical; }
 .timetable-exchanges .timetable-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); }
 .timetable-exchanges .timetable-exchange-check { display:flex; gap:9px; align-items:flex-start; line-height:1.5; }

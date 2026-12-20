@@ -4,8 +4,10 @@ import type { Membership } from '../contracts'
 import { useEditDraft } from '../app/edit-drafts'
 import { recoveryScope } from '../app/pending-requests'
 import { canonical, ServiceError } from '../services/service-values'
-import type { ExchangeInput, ExchangePreview, ExchangeRequestView, OperationCommand, OperationReceipt, OperationTime, OperationsView, RequestAction, RequestState, TimetableOperationsServer } from './operations-contracts'
-import { OperationChangeList, OperationLessonLabel, operationDate } from './OperationChangeList'
+import type { ExchangeInput, ExchangePreview, ExchangeRequestView, OperationCommand, OperationLesson, OperationReceipt, OperationTime, OperationsView, RequestAction, RequestState, TimetableOperationsServer } from './operations-contracts'
+import { OperationChangeList, OperationLessonLabel, operationClock, operationDate } from './OperationChangeList'
+import { CHAIN_MIN, CHAIN_MAX, isChainSequence } from './operations-chain'
+import { ExchangeChainFields } from './ExchangeChainFields'
 import styles from './timetable-exchanges.css?inline'
 import inboxStyles from './timetable-exchange-inbox.css?inline'
 import apiLimits from './operations-api-limits.json'
@@ -26,10 +28,18 @@ export interface TimetableExchangePanelProps {
   sourceSelection?: { lessonId: string; token: number }; extensions?: OperationsExtensions; onSelectionConsumed?: () => void
   proposalSelection?: { input: ExchangeInput; token: number }; onProposalSelectionConsumed?: () => void
 }
-interface ExchangeDraft { kind: 'move' | 'swap'; lessonId: string; targetKey: string; otherLessonId: string; reason: string }
+interface ExchangeDraft { kind: ExchangeInput['kind']; lessonId: string; targetKey: string; otherLessonId: string; chainIds: string[]; reason: string }
 interface SelectedAction { requestId: string; expectedVersion: number; proposalHash: string; action: RequestAction }
-const emptyDraft = (): ExchangeDraft => ({ kind: 'swap', lessonId: '', targetKey: '', otherLessonId: '', reason: '' })
+const emptyChain = (): string[] => Array(CHAIN_MIN - 1).fill('')
+const validChainIds = (ids: unknown): ids is string[] => Array.isArray(ids) && ids.length >= CHAIN_MIN - 1 && ids.length <= CHAIN_MAX - 1 && ids.every(id => typeof id === 'string')
+const emptyDraft = (): ExchangeDraft => ({ kind: 'swap', lessonId: '', targetKey: '', otherLessonId: '', chainIds: emptyChain(), reason: '' })
 const timeKey = (time: OperationTime) => time.startsAt + '|' + time.endsAt
+function draftFromInput(input: ExchangeInput): ExchangeDraft {
+  const base = { ...emptyDraft(), kind: input.kind, lessonId: input.lessonId, reason: input.reason }
+  if (input.kind === 'move') return { ...base, targetKey: timeKey(input.target) }
+  if (input.kind === 'swap') return { ...base, otherLessonId: input.otherLessonId }
+  return { ...base, chainIds: Array.isArray(input.others) ? input.others.map(row => row?.lessonId ?? '') : [] }
+}
 const statusText: Record<RequestState, string> = { awaiting_consent: '관련 교사 동의 대기', awaiting_approval: '담당자 승인 대기', applied: '시간표 반영 완료', rejected: '거절됨', withdrawn: '요청 철회', expired: '기한 지남', stale: '최신 수업으로 재검토 필요' }
 const actionText: Record<RequestAction, string> = { accept: '변경안에 동의', reject: '동의하지 않음', withdraw: '요청 철회', approve: '승인하고 시간표에 반영', rejectApproval: '승인하지 않음' }
 const dirtyDraft = (draft: ExchangeDraft) => Boolean(draft.lessonId || draft.targetKey || draft.otherLessonId || draft.reason.trim())
@@ -47,12 +57,23 @@ function previousTimeLabel(key: string, timeZone: string) {
 const futureLesson = (lesson: OperationsView['lessons'][number], now = Date.now()) => lesson.state === 'scheduled' && Date.parse(lesson.time.startsAt) > now
 const moveTargets = (lesson: OperationsView['lessons'][number], now = Date.now()) => lesson.allowedTargets.filter(target => timeKey(target) !== timeKey(lesson.time) && Date.parse(target.startsAt) > now && Date.parse(target.endsAt) - Date.parse(target.startsAt) === Date.parse(lesson.time.endsAt) - Date.parse(lesson.time.startsAt))
 const swapCandidates = (source: OperationsView['lessons'][number] | undefined, view: OperationsView, now = Date.now()) => source ? view.lessons.filter(other => other.id !== source.id && futureLesson(other, now) && moveTargets(source, now).some(target => timeKey(target) === timeKey(other.time)) && moveTargets(other, now).some(target => timeKey(target) === timeKey(source.time))) : []
-function inputFor(draft: ExchangeDraft, view: OperationsView): ExchangeInput | null {
+function inputFor(draft: ExchangeDraft, view: OperationsView, memberId: string): ExchangeInput | null {
   const lesson = view.lessons.find(item => item.id === draft.lessonId && item.canRequest && futureLesson(item))
   if (!view.canRequest || !lesson || !draft.reason.trim()) return null
   if (draft.kind === 'move') {
     const target = moveTargets(lesson).find(item => timeKey(item) === draft.targetKey)
     return target ? { kind: 'move', lessonId: lesson.id, expectedVersion: lesson.version, target: structuredClone(target), reason: draft.reason.trim() } : null
+  }
+  if (draft.kind === 'chain') {
+    if (lesson.teachers[0]?.id !== memberId || !validChainIds(draft.chainIds)) return null
+    const others: OperationLesson[] = []
+    for (const lessonId of draft.chainIds) {
+      const other = view.lessons.find(item => item.id === lessonId && futureLesson(item))
+      if (!other) return null
+      others.push(other)
+    }
+    if (!isChainSequence([lesson, ...others], view.timeZone)) return null
+    return { kind: 'chain', lessonId: lesson.id, expectedVersion: lesson.version, others: others.map(item => ({ lessonId: item.id, expectedVersion: item.version })), reason: draft.reason.trim() }
   }
   const other = swapCandidates(lesson, view).find(item => item.id === draft.otherLessonId)
   return other ? { kind: 'swap', lessonId: lesson.id, expectedVersion: lesson.version, otherLessonId: other.id, otherExpectedVersion: other.version, reason: draft.reason.trim() } : null
@@ -78,8 +99,14 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     node?.focus(); node?.scrollIntoView({ block: 'start' })
   }
   const id = useId(), memory = useEditDraft<ExchangeDraft>(member, 'timetable-exchanges')
-  const [draft, setDraft] = useState<ExchangeDraft>(() => memory.initial ?? emptyDraft())
+  const [draft, setDraft] = useState<ExchangeDraft>(() => {
+    const saved = memory.initial
+    if (!saved) return emptyDraft()
+    const ids = saved.chainIds
+    return { ...saved, chainIds: validChainIds(ids) ? ids : emptyChain() }
+  })
   const [preview, setPreview] = useState<ExchangePreview>(), [confirmed, setConfirmed] = useState(false)
+  const [previewError, setPreviewError] = useState('')
   const [selected, setSelected] = useState<SelectedAction>(), [actionConfirmed, setActionConfirmed] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [clock, setClock] = useState(Date.now)
   const [suggestions, setSuggestions] = useState<ExchangeRecommendations>(), [replaceSource, setReplaceSource] = useState<string>()
@@ -93,8 +120,10 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const life = useRef(0), operation = useRef(false), sequence = useRef(0), feedback = useRef<HTMLDivElement>(null), previewSource = useRef('')
   const sourceKey = view && !loading ? canonical([view.from, view.until, view.canRequest, view.lessons, view.requests]) : ''
   const current = useRef({ sourceKey, draft, view }); current.current = { sourceKey, draft, view }
-  const visible = Boolean(view && !loading), input = view && visible ? inputFor(draft, view) : null
-  const unavailable = locked || busy || !visible
+  const visible = Boolean(view && !loading), input = view && visible ? inputFor(draft, view, member.id) : null
+  // 미리보기 실패 시 운영 서버가 조회본을 폐기한다. 입력은 남기고 새 조회 전에는 그 판으로 요청하지 않는다.
+  const editingDisabled = locked || busy || !visible
+  const unavailable = editingDisabled || Boolean(previewError)
   const shownPreview = preview && previewSource.current === sourceKey && view?.canRequest ? preview : undefined
   const previewCurrent = Boolean(shownPreview && input && canonical(shownPreview.input) === canonical(input) && Date.parse(shownPreview.expiresAt) > clock)
   const canSubmit = previewCurrent && preview?.blockers.length === 0 && confirmed && !unavailable
@@ -106,8 +135,8 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
 
   useEffect(() => { life.current++; return () => { life.current++; sequence.current++; operation.current = false } }, [server])
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false) }, [dirty, onDirtyChange])
-  useEffect(() => { setPreview(undefined); setConfirmed(false); setSelected(undefined); setActionConfirmed(false); sequence.current++ }, [sourceKey, revision])
-  useEffect(() => { setSuggestions(undefined) }, [sourceKey, revision, draft.lessonId, draft.reason])
+  useEffect(() => { setPreview(undefined); setPreviewError(''); setConfirmed(false); setSelected(undefined); setActionConfirmed(false); sequence.current++ }, [sourceKey, revision])
+  useEffect(() => { setSuggestions(undefined) }, [sourceKey, revision, draft.kind, draft.lessonId, draft.reason])
   useEffect(() => {
     if (!sourceSelection || sourceSelection.token === appliedSelection.current || unavailable || !view) return
     appliedSelection.current = sourceSelection.token
@@ -141,9 +170,9 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     const timer = setInterval(() => setClock(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [preview, selected, hasTimedRequests, suggestions])
-  useEffect(() => { if (error || notice) feedback.current?.focus() }, [error, notice])
+  useEffect(() => { if (error || previewError || notice) feedback.current?.focus() }, [error, previewError, notice])
   function update(patch: Partial<ExchangeDraft>) {
-    if (unavailable) return
+    if (editingDisabled) return
     const next = { ...draft, ...patch }; setDraft(next); memory.save(next, dirtyDraft(next))
     setPreview(undefined); setConfirmed(false); setError(''); setNotice(''); sequence.current++
   }
@@ -167,14 +196,14 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   }
   function selectRecommendation(input: ExchangeInput) {
     if (unavailable) return
-    update(input.kind === 'swap' ? { kind: 'swap', lessonId: input.lessonId, otherLessonId: input.otherLessonId, targetKey: '', reason: input.reason } : { kind: 'move', lessonId: input.lessonId, targetKey: timeKey(input.target), otherLessonId: '', reason: input.reason })
+    update(draftFromInput(input))
     setSuggestions(undefined); setNotice('추천안을 선택했습니다. 변경 전후를 다시 확인한 뒤 직접 요청을 보내 주세요.')
   }
   function adoptExternalProposal(proposal: ExchangeInput) {
     if (unavailable || !view) return
-    const next: ExchangeDraft = proposal.kind === 'swap' ? { kind: 'swap', lessonId: proposal.lessonId, otherLessonId: proposal.otherLessonId, targetKey: '', reason: proposal.reason } : { kind: 'move', lessonId: proposal.lessonId, otherLessonId: '', targetKey: timeKey(proposal.target), reason: proposal.reason }
-    // AI의 오래된 판이나 현재 공식 허용 시간 밖 제안은 직접 입력처럼 보이게 채우지 않는다.
-    if (canonical(inputFor(next, view)) !== canonical(proposal)) { setError('제안 이후 수업 판이나 허용 시간이 바뀌었습니다. 최신 수업을 다시 선택해 주세요. 기존 입력은 유지합니다.'); return }
+    const next = draftFromInput(proposal)
+    // 편집기와 상담 제안 모두 전체 수업의 순서·판·허용 시간을 최신 조회와 대조한다.
+    if (canonical(inputFor(next, view, member.id)) !== canonical(proposal)) { setError('제안 이후 수업 판이나 허용 시간이 바뀌었습니다. 최신 수업을 다시 선택해 주세요. 기존 입력은 유지합니다.'); return }
     update(next); setReplaceProposal(undefined); setSelected(undefined); setActionConfirmed(false)
     setNotice('확인한 제안을 입력에 채웠습니다. 서버에서 변경 전후를 다시 확인한 뒤 직접 보내 주세요.')
   }
@@ -188,10 +217,15 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     operation.current = true; setBusy(true); setPreview(undefined); setConfirmed(false); setError(''); setNotice('')
     try {
       const next = await server.previewExchange(member.id, structuredClone(input))
-      if (epoch !== life.current || token !== sequence.current || current.current.sourceKey !== expectedSource || !current.current.view || canonical(inputFor(current.current.draft, current.current.view)) !== expectedInput) return
+      if (epoch !== life.current || token !== sequence.current || current.current.sourceKey !== expectedSource || !current.current.view || canonical(inputFor(current.current.draft, current.current.view, member.id)) !== expectedInput) return
       setClock(Date.now()); previewSource.current = expectedSource; setPreview(next)
       if (next.blockers.length) setNotice('아직 요청할 수 없는 항목이 있습니다. 아래 사유를 확인해 주세요.')
-    } catch (failure) { if (epoch === life.current && token === sequence.current) setError(failureText(failure)) }
+    } catch (failure) {
+      if (epoch !== life.current || token !== sequence.current || current.current.sourceKey !== expectedSource) return
+      setPreviewError(input.kind === 'chain' && failure instanceof ServiceError && failure.code === 'NOT_READY'
+        ? '현재 연쇄 교환을 사용할 수 없습니다. 시간표를 다시 조회하면 다른 수업과의 교환이나 이동을 검토할 수 있습니다.'
+        : failureText(failure))
+    }
     finally { if (epoch === life.current) { operation.current = false; setBusy(false) } }
   }
   async function submit() {
@@ -228,12 +262,17 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const requestSource = myLessons.find(lesson => lesson.id === draft.lessonId)
   const targets = requestSource ? moveTargets(requestSource) : []
   const selectedTarget = targets.find(target => timeKey(target) === draft.targetKey)
-  const candidates = view ? swapCandidates(source, view) : []
+  const candidates = view && draft.kind === 'swap' ? swapCandidates(source, view) : []
   const sourceOptions = selectOperationLessons(myLessons, sourceQuery, draft.lessonId, view?.timeZone ?? 'UTC')
   const candidateOptions = selectOperationLessons(candidates, candidateQuery, draft.otherLessonId, view?.timeZone ?? 'UTC')
   const peopleLabels = operationTeacherLabels(view?.lessons.flatMap(lesson => lesson.teachers) ?? [])
   const lessonNames = timetableLabels(view?.lessons ?? [])
-  const lessonOption = (lesson: OperationsView['lessons'][number]) => [lessonNames.get(lesson.id) ?? lesson.label, lesson.groupNames.join('·'), lesson.teachers.map(person => peopleLabels.get(person.id)).join('·'), operationDate(lesson.time.startsAt, view!.timeZone)].filter(Boolean).join(' · ')
+  const lessonOption = (lesson: OperationLesson) => {
+    const date = operationDate(lesson.time.startsAt, view!.timeZone)
+    const people = lesson.teachers.map(person => peopleLabels.get(person.id)).join('·')
+    if (draft.kind === 'chain') return [date + ' ' + operationClock(lesson.time.startsAt, view!.timeZone), lesson.label, people, lesson.groupNames.join('·')].join(' · ')
+    return [lessonNames.get(lesson.id) ?? lesson.label, lesson.groupNames.join('·'), people, date].filter(Boolean).join(' · ')
+  }
   const selectedCandidate = candidates.find(lesson => lesson.id === draft.otherLessonId)
   const requests = view?.requests ?? [], shownRequests = selectExchangeRequests(requests, requestFilter, requestQuery, clock)
   const attentionCounts = requests.reduce((counts, request) => { const attention = exchangeAttention(request, clock); return { consent: counts.consent + Number(attention.consent), approval: counts.approval + Number(attention.approval), requested: counts.requested + Number(request.requesterIsViewer) } }, { consent: 0, approval: 0, requested: 0 })
@@ -246,7 +285,14 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const requestDate = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: view?.timeZone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
   return <section className="timetable-exchanges timetable-workflow-ui" aria-labelledby={id + '-title'}><style>{styles}{inboxStyles}{reviewStyles}{workflowStyles}</style>
     <header className="timetable-exchange-heading"><h2 id={id + '-title'}>수업 변경 요청</h2></header>
-    <div ref={feedback} tabIndex={-1}>{error && <p role="alert" className="timetable-error">{error}</p>}{notice && <p role="status" className="timetable-notice">{notice}</p>}</div>
+    <div ref={feedback} tabIndex={-1}>
+      {previewError && visible && <>
+        <p role="alert" className="timetable-error">{previewError}</p>
+        <button type="button" className="secondary" disabled={locked || busy} onClick={onReload}>입력 유지하고 시간표 다시 조회</button>
+      </>}
+      {error && <p role="alert" className="timetable-error">{error}</p>}
+      {notice && <p role="status" className="timetable-notice">{notice}</p>}
+    </div>
     {replaceSource && visible && <section className="ttops-pending" aria-label="기존 변경 요청 입력 보존"><p>작성 중인 요청이 있습니다. 시간표에서 선택한 수업으로 바꾸면 보내지 않은 입력을 비웁니다.</p><button type="button" disabled={unavailable} onClick={replaceSelectedSource}>기존 입력을 비우고 선택한 수업으로 시작</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceSource(undefined)}>기존 입력 계속 작성</button></section>}
     {replaceProposal && visible && <section className="ttops-pending" aria-label="교환 제안과 기존 입력 확인"><p>작성 중인 입력을 보관했습니다. 확인한 제안으로 바꾸려면 아래 버튼을 눌러 주세요.</p><p>{replaceProposal.reason}</p><button type="button" disabled={unavailable} onClick={() => adoptExternalProposal(replaceProposal)}>기존 입력 대신 확인한 제안 채우기</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceProposal(undefined)}>기존 입력 계속 작성</button></section>}
     {!visible ? <p role="status">{loading ? '현재 수업과 요청 권한을 확인하고 있습니다.' : '현재 권한과 수업을 확인할 때까지 보관한 변경 요청 입력을 숨깁니다.'}</p> : view && <>
@@ -272,7 +318,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
         {pinnedRequest && <p className="timetable-notice">확인 중인 요청은 검색·필터와 관계없이 함께 표시합니다. 응답 확인을 닫으면 원래 목록으로 돌아갑니다.</p>}
         {!shownRequests.length && <p className="timetable-exchange-empty">{!requests.length ? '이 기간에 변경 요청이 없습니다.' : requestQuery.trim() ? '검색 조건에 맞는 요청이 없습니다.' : requestFilter === 'consent' || requestFilter === 'approval' || requestFilter === 'mine' ? '지금 내가 응답할 요청이 없습니다.' : '선택한 상태의 요청이 없습니다.'}</p>}
         {displayedRequests.length > 0 && <div className="timetable-exchange-requests">{displayedRequests.map(request => <article key={request.id} ref={element => { if (element) requestCards.current.set(request.id, element); else requestCards.current.delete(request.id) }} tabIndex={-1} data-request-id={request.id} className={'timetable-exchange-request' + (pinnedRequest?.id === request.id || opened?.id === request.id ? ' timetable-exchange-pinned' : '')} aria-labelledby={id + '-request-' + request.id}>
-          <div className="timetable-toolbar"><h4 id={id + '-request-' + request.id}>{request.requester.name} · {request.kind === 'swap' ? '수업 교환' : '수업 이동'}</h4><strong className="timetable-badge">{activeExchange(request) && Date.parse(request.expiresAt) <= clock ? '응답 기한 지남 · 상태 확인 필요' : statusText[request.state]}</strong></div><p className="timetable-exchange-reason">{request.reason}</p>
+          <div className="timetable-toolbar"><h4 id={id + '-request-' + request.id}>{request.requester.name} · {{ swap: '수업 교환', move: '수업 이동', chain: '연쇄 교환' }[request.kind]}</h4><strong className="timetable-badge">{activeExchange(request) && Date.parse(request.expiresAt) <= clock ? '응답 기한 지남 · 상태 확인 필요' : statusText[request.state]}</strong></div><p className="timetable-exchange-reason">{request.reason}</p>
           <p className="timetable-muted">{request.changes.map(change => { const lesson = change.before ?? change.after; return `${lesson.label} · ${lesson.groupNames.join('·')}` }).join(' / ')}</p>
           <p className="timetable-exchange-request-meta"><span>요청 {requestDate(request.createdAt)}</span><span>응답 기한 {requestDate(request.expiresAt)}</span></p><p className="timetable-exchange-next">{exchangeNextStep(request, clock)}</p>
           <ol className="timetable-exchange-progress" aria-label="요청 처리 단계">{exchangeProgress(request, clock).map(step => <li key={step.label} data-state={step.state} aria-current={step.state === 'current' ? 'step' : undefined}><span>{step.label}</span><strong>{{ complete: '완료', current: '진행 중', waiting: '대기', stopped: '진행 안 함' }[step.state]}</strong></li>)}</ol>
@@ -294,24 +340,26 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
         {view.canRequest && !myLessons.length && <p>이 조회 기간에 변경을 요청할 수 있는 내 수업이 없습니다. 조회 기간이나 승인된 수업 배정을 확인해 주세요.</p>}
         {/* 기간·수업 상태가 달라져도 보내지 않은 입력과 정리 버튼은 보존한다. 전송 가능 여부는 최신 입력 검사로 판단한다. */}
         {!view.canRequest ? <p>새 변경 요청 권한이 없습니다.</p> : myLessons.length > 0 || dirtyDraft(draft) ? <>
-          <fieldset disabled={unavailable}><legend>바꿀 수업과 목적지 선택</legend>
+          <fieldset disabled={editingDisabled}><legend>바꿀 수업과 목적지 선택</legend>
             <div className="ttops-review-search"><label>내 수업 찾기<input type="search" aria-label="내 수업 찾기" value={sourceQuery} placeholder="수업·학급·날짜" onChange={event => setSourceQuery(event.target.value)} /></label>{draft.kind === 'swap' && <label>교환 상대 찾기<input type="search" aria-label="교환 상대 찾기" value={candidateQuery} placeholder="교사·학급·수업·날짜" disabled={!source} onChange={event => setCandidateQuery(event.target.value)} /></label>}</div>
             <div className="timetable-grid">
-              <label>요청할 변경 종류<select aria-label="요청할 변경 종류" value={draft.kind} onChange={event => update({ kind: event.target.value as 'move' | 'swap', targetKey: '', otherLessonId: '' })}><option value="swap">다른 수업과 교환</option><option value="move">빈 시간으로 이동</option></select></label>
-              <label>변경할 내 수업<select aria-label="변경할 내 수업" value={draft.lessonId} onChange={event => update({ lessonId: event.target.value, targetKey: '', otherLessonId: '' })}><option value="">내 수업을 선택해 주세요</option>{draft.lessonId && !myLessons.some(lesson => lesson.id === draft.lessonId) && <option value={draft.lessonId}>이전 선택 · 현재 수업 재확인 필요{timetableCode(draft.lessonId)}</option>}{sourceOptions.rows.map(lesson => <option key={lesson.id} value={lesson.id}>{lessonOption(lesson)}</option>)}</select></label>
-              {draft.kind === 'swap' ? <label>교환할 상대 수업<select aria-label="교환할 상대 수업" value={draft.otherLessonId} onChange={event => update({ otherLessonId: event.target.value })}><option value="">상대 수업을 선택해 주세요</option>{draft.otherLessonId && !selectedCandidate && <option value={draft.otherLessonId}>이전 상대 · 현재 교환 가능 여부 재확인{timetableCode(draft.otherLessonId)}</option>}{candidateOptions.rows.map(lesson => <option key={lesson.id} value={lesson.id}>{lessonOption(lesson)}</option>)}</select></label> : <label>이동할 공식 시간<select aria-label="이동할 공식 시간" value={draft.targetKey} onChange={event => update({ targetKey: event.target.value })}><option value="">허용된 시간을 선택해 주세요</option>{draft.targetKey && !selectedTarget && <option value={draft.targetKey}>이전 시간 · {previousTimeLabel(draft.targetKey, view.timeZone)} · 현재 허용 여부 재확인</option>}{targets.map(target => <option key={timeKey(target)} value={timeKey(target)}>{formatTime(target, view.timeZone)}</option>)}</select></label>}
+              <label>요청할 변경 종류<select aria-label="요청할 변경 종류" value={draft.kind} onChange={event => update({ kind: event.target.value as ExchangeDraft['kind'], targetKey: '', otherLessonId: '', chainIds: emptyChain() })}><option value="swap">다른 수업과 교환</option><option value="chain">연쇄 교환 ({CHAIN_MIN}~{CHAIN_MAX}개 수업)</option><option value="move">빈 시간으로 이동</option></select></label>
+              <label>변경할 내 수업<select aria-label="변경할 내 수업" value={draft.lessonId} onChange={event => update({ lessonId: event.target.value, targetKey: '', otherLessonId: '', chainIds: draft.chainIds.map(() => '') })}><option value="">내 수업을 선택해 주세요</option>{draft.lessonId && !myLessons.some(lesson => lesson.id === draft.lessonId) && <option value={draft.lessonId}>이전 선택 · 현재 수업 재확인 필요{draft.kind !== 'chain' && timetableCode(draft.lessonId)}</option>}{sourceOptions.rows.map(lesson => <option key={lesson.id} value={lesson.id}>{lessonOption(lesson)}</option>)}</select></label>
+              {draft.kind === 'swap' && <label>교환할 상대 수업<select aria-label="교환할 상대 수업" value={draft.otherLessonId} onChange={event => update({ otherLessonId: event.target.value })}><option value="">상대 수업을 선택해 주세요</option>{draft.otherLessonId && !selectedCandidate && <option value={draft.otherLessonId}>이전 상대 · 현재 교환 가능 여부 재확인{timetableCode(draft.otherLessonId)}</option>}{candidateOptions.rows.map(lesson => <option key={lesson.id} value={lesson.id}>{lessonOption(lesson)}</option>)}</select></label>}
+              {draft.kind === 'move' && <label>이동할 공식 시간<select aria-label="이동할 공식 시간" value={draft.targetKey} onChange={event => update({ targetKey: event.target.value })}><option value="">허용된 시간을 선택해 주세요</option>{draft.targetKey && !selectedTarget && <option value={draft.targetKey}>이전 시간 · {previousTimeLabel(draft.targetKey, view.timeZone)} · 현재 허용 여부 재확인</option>}{targets.map(target => <option key={timeKey(target)} value={timeKey(target)}>{formatTime(target, view.timeZone)}</option>)}</select></label>}
             </div>
             {(sourceQuery || candidateQuery && draft.kind === 'swap') && <p className="ttops-review-result" role="status">내 수업 검색 {sourceOptions.matches}건{draft.kind === 'swap' ? ` · 교환 후보 검색 ${candidateOptions.matches}건` : ''}{sourceOptions.pinned || draft.kind === 'swap' && candidateOptions.pinned ? ' · 검색 밖의 선택한 수업도 유지합니다.' : ''} 검색만으로 요청할 수업은 바뀌지 않습니다.</p>}
             {draft.kind === 'swap' && draft.otherLessonId && !selectedCandidate && <p role="status">선택했던 상대 수업의 현재 시간·판·허용 조건을 다시 확인해야 합니다. 사유와 기존 선택은 보관했습니다.</p>}
             {draft.kind === 'move' && draft.targetKey && !selectedTarget && <p role="status">선택했던 이동 시각을 현재 허용 목록에서 확인할 수 없습니다. 사유와 시각은 보관했으니 조회 기간을 되돌리거나 허용된 시간을 다시 선택해 주세요.</p>}
-            {source && <div className="timetable-muted">현재 수업: <OperationLessonLabel lesson={source} timeZone={view.timeZone} /></div>}
+            {source && <div className="timetable-muted">현재 수업: <OperationLessonLabel lesson={source} timeZone={view.timeZone} showTime={draft.kind === 'chain'} /></div>}
+            {draft.kind === 'chain' && <ExchangeChainFields view={view} source={requestSource} memberId={member.id} ids={draft.chainIds} onChange={chainIds => update({ chainIds })} lessonOption={lessonOption} peopleLabels={peopleLabels} />}
             {draft.kind === 'move' && source && !moveTargets(source).length && <p>이 수업에 등록된 다른 허용 시간이 없습니다. 담당자에게 공식 일과를 확인해 주세요.</p>}
             {draft.kind === 'swap' && source && !candidates.length && <p>현재 기간에 시간이 맞는 교환 후보가 없습니다. 조회 기간이나 담당자가 정한 허용 시간을 확인해 주세요.</p>}
             <label>변경 요청 사유<textarea aria-label="변경 요청 사유" rows={3} maxLength={apiLimits.reason} value={draft.reason} onChange={event => update({ reason: event.target.value })} placeholder="관련 교사가 알아야 할 업무상 이유만 적어 주세요." /></label>
-            <div className="timetable-actions"><button type="button" className="secondary" disabled={!extensions || !requestSource || !draft.reason.trim() || unavailable} onClick={() => void recommend()}>가능한 교환안 추천받기</button></div>
-            <ComposerOptions className="tt-workflow-help" summary="추천과 요청 사유 안내"><p className="timetable-muted">추천은 현재 수업과 조건을 서버에서 검사한 후보입니다. 추천만으로 요청을 보내거나 시간표를 바꾸지 않습니다.{!extensions && ' 추천 서버 연결은 준비 중입니다.'}</p>
+            {draft.kind !== 'chain' && <div className="timetable-actions"><button type="button" className="secondary" disabled={!extensions || !requestSource || !draft.reason.trim() || unavailable} onClick={() => void recommend()}>가능한 교환안 추천받기</button></div>}
+            <ComposerOptions className="tt-workflow-help" summary={draft.kind === 'chain' ? '요청 사유 안내' : '추천과 요청 사유 안내'}>{draft.kind !== 'chain' && <p className="timetable-muted">추천은 현재 수업과 조건을 서버에서 검사한 후보입니다. 추천만으로 요청을 보내거나 시간표를 바꾸지 않습니다.{!extensions && ' 추천 서버 연결은 준비 중입니다.'}</p>}
             <p className="timetable-muted">개인 상담이나 자세한 부재 사유는 넣지 마세요.</p></ComposerOptions>
-            <div className="timetable-actions"><button type="button" disabled={!input || unavailable} onClick={() => void inspect()}>{busy ? '확인 중…' : '변경 전후 미리보기'}</button><button type="button" className="secondary" disabled={unavailable || !dirtyDraft(draft)} onClick={clearDraft}>보내지 않은 요청 입력 비우기</button></div>
+            <div className="timetable-actions"><button type="button" disabled={!input || unavailable} onClick={() => void inspect()}>{busy ? '확인 중…' : '변경 전후 미리보기'}</button><button type="button" className="secondary" disabled={editingDisabled || !dirtyDraft(draft)} onClick={clearDraft}>보내지 않은 요청 입력 비우기</button></div>
           </fieldset>
           {source && !requestSource && <p role="status">선택했던 수업은 현재 변경 요청을 할 수 없는 상태입니다. 입력은 보관했으니 수업 상태와 배정을 확인하거나 보내지 않은 입력을 비워 주세요.</p>}
           {draft.lessonId && !source && <p role="status" className="timetable-error">선택했던 수업이 최신 조회에 없습니다. 내 입력은 유지했으니 수업을 다시 선택해 주세요.</p>}
@@ -323,7 +371,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
           {!previewCurrent && <p role="status" className="timetable-error">확인 기한이나 입력이 달라졌습니다. 변경 전후를 다시 확인해 주세요.</p>}
           <label className="timetable-exchange-check"><input type="checkbox" checked={confirmed} disabled={unavailable || !previewCurrent || shownPreview.blockers.length > 0} onChange={event => setConfirmed(event.target.checked)} />변경되는 수업·시간·관련 교사를 확인했으며 나는 이 변경안에 동의합니다</label>
           <button type="button" disabled={!canSubmit} onClick={() => void submit()}>내 동의와 변경 요청 보내기</button>
-          <p className="timetable-muted">제출하면 내 동의만 기록됩니다. 관련 교사 동의와 담당자 최종 승인 후 시간표가 바뀝니다.</p>
+          <p className="timetable-muted">{shownPreview.input.kind === 'chain' ? '제출하면 내 동의가 기록됩니다. 전원 동의 후 담당자가 승인하면 모든 수업이 한 번에 바뀝니다.' : '제출하면 내 동의만 기록됩니다. 관련 교사 동의와 담당자 최종 승인 후 시간표가 바뀝니다.'}</p>
         </section>}
       </section>
     </>}

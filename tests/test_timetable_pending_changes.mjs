@@ -38,6 +38,19 @@ test('같은 학년도·반의 같은 초과분 또는 부족분은 다른 날�
   for(const change of [{date:'2027-03-01'},{className:'1-2'},{from:'체육',to:'수학'}])
     assert.equal(pendingCourse({...pick,...change},[pick]),false)
 })
+test('동의·승인 대기 중인 연쇄 교환은 모든 수업과 도착할 교사·교실 시간을 함께 보호한다',()=>{
+  for(const size of [3,4])for(const state of ['awaiting_consent','awaiting_approval']){
+    const slots=Array.from({length:size},(_,i)=>({...after,id:'lesson'+i,teachers:[{id:'t'+i,name:'비공개'}],
+      time:{startsAt:date+'T0'+i+':00:00.000Z',endsAt:date+'T0'+i+':45:00.000Z'}}))
+    const changes=slots.map((before,i)=>({before,after:{...before,time:slots[(i+1)%size].time}}))
+    const refs={lessons:slots.map((l,i)=>({lessonId:l.id,rooms:[{id:'r'+i}]}))}
+    const pending=pendingChanges({...view,requests:[{kind:'chain',state,changes}]},view,refs)
+    assert.deepEqual([...pending.ids],slots.map(l=>l.id))
+    assert.deepEqual(pending.reservations,changes.map(({after:l},i)=>({
+      id:l.id,start:l.time.startsAt,end:l.time.endsAt,teachers:['t'+i],rooms:['r'+i],
+    })))
+  }
+})
 test('처리된 교시만 검토안에서 빼고 다른 선택의 순서와 참조를 보존한다',()=>{
   const approved={...pick,date:other},keep={...pick,period:2},otherTarget={...pick,to:'국어'}
   const plan=[approved,keep,pick,otherTarget]

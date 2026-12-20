@@ -1,4 +1,6 @@
 import { timetableWeekStart } from '../operations-calendar'
+import { CHAIN_MAX, CHAIN_MIN, isChainSequence } from '../operations-chain'
+import type { ExchangeInput } from '../operations-contracts'
 import { prepareAgentEdit } from './agent-edit'
 import { dailyLoad, weeklyCounts, type swapPairing } from './agent-swap'
 import type { HoursReport, HoursRow } from './analysis'
@@ -21,9 +23,15 @@ const key = (row:HoursRow)=>[row[0],row[2],row[3]].join('/')
 
 // 재조회 때마다 바뀌는 조회 시각과 추천 순위는 빼고 실제 수업 판·담당·교실·부담을 대조한다.
 // 소속 번호·운영 수업 ID·일과 시각은 화면, 복사문, 편집안 어디에도 내보내지 않는다.
-const identity = new WeakMap<ChainChoice,string>()
+type RequestDraft = {memberId:string; date:string; input:Extract<ExchangeInput,{kind:'chain'}>}
+const identity = new WeakMap<ChainChoice,{key:string; draft?:RequestDraft}>()
 export function sameChain(previous:ChainChoice,current:ChainChoice) {
-  return identity.has(previous)&&identity.get(previous)===identity.get(current)
+  return identity.has(previous)&&identity.get(previous)?.key===identity.get(current)?.key
+}
+
+export function chainRequest(choice:ChainChoice,memberId:string) {
+  const draft=identity.get(choice)?.draft
+  if(draft&&draft.memberId===memberId)return {date:draft.date,input:draft.input}
 }
 
 // 협의문에는 교사·교실·업무 사유나 원본 자유 입력 없이 학교의 집계 교과만 넣는다.
@@ -55,12 +63,23 @@ function position(row:HoursRow,source:AvailabilitySource){
 type Position = NonNullable<ReturnType<typeof position>>
 type Edge = {from:Position; to:Position; side:SwapSide; id:string}
 
+// 첫 수업만 신청자 본인 것으로 맞춘다. 이동 방향을 유지하도록 순서를 그대로 회전한다.
+function requestDraft(path:Edge[]):RequestDraft|undefined {
+  const lessons=path.map(({from,side})=>from.day.lessons.find(l=>l.id===side.lessonId&&l.version===side.version)!)
+  const own=lessons.findIndex(l=>l.canRequest)
+  if(own<0||lessons.some((l,i)=>i!==own&&l.canRequest)||!isChainSequence(lessons,path[0].from.day.roster.timeZone))return
+  const [first,...others]=[...lessons.slice(own),...lessons.slice(0,own)]
+    .map(l=>({lessonId:l.id,expectedVersion:l.version}))
+  const [date,,group]=path[own].from.row
+  return {memberId:path[own].id,date,input:{kind:'chain',...first,others,reason:group+' 수업 '+path.length+'개 연쇄 교환'}}
+}
+
 // 맞교환이 불가능해도 한 방향은 가능할 수 있다. A→B→C→A의 각 이동은 기존 교환 판정의
 // 해당 방향만 사용하고, 두 방향을 모두 통과한 뒤 검사하던 판·길이·중복 조건은 전체에 적용한다.
 export function rankChains(pair:Pair,source:AvailabilitySource,swap:(a:HoursRow,b:HoursRow)=>SwapCheck,
                            target?:Target):ChainChoice[] {
   try {
-    if(pair.exact||pair.others.length<2)return []
+    if(pair.exact||pair.others.length<CHAIN_MIN-1)return []
     const start=position(pair.first,source)
     if(!start)return []
     const {day,plan,row}=start
@@ -77,7 +96,7 @@ export function rankChains(pair:Pair,source:AvailabilitySource,swap:(a:HoursRow,
         p.day.basis?.revision!==day.basis?.revision||p.day.basis?.sourceFingerprint!==day.basis?.sourceFingerprint)continue
       candidates.push(p)
     }
-    if(candidates.length<2)return []
+    if(candidates.length<CHAIN_MIN-1)return []
 
     // 한 주의 같은 두 교시를 한 번만 대조한다. 동명이인은 소속 또는 주간표의 교사 ID로 구분한다.
     const cache=new Map<Position,Map<Position,Edge|undefined>>()
@@ -155,11 +174,11 @@ export function rankChains(pair:Pair,source:AvailabilitySource,swap:(a:HoursRow,
       if(best.length>5)best.pop()
     }
     const search=(from:Position,path:Edge[]):void=>{
-      if(path.length>=2){
+      if(path.length>=CHAIN_MIN-1){
         const back=edge(from,start)
         if(back&&!path.some(e=>e.id===back.id))rank([...path,back])
       }
-      if(path.length===3)return
+      if(path.length===CHAIN_MAX-1)return
       for(const to of candidates){
         if(!path.length&&target&&(target.date!==to.row[0]||target.period!==undefined&&target.period!==to.row[3]))continue
         if(to===from||path.some(e=>e.from===to||e.from.row[0]===to.row[0]&&e.from.start<to.end&&to.start<e.from.end)||
@@ -183,7 +202,8 @@ export function rankChains(pair:Pair,source:AvailabilitySource,swap:(a:HoursRow,
         return [from.plan,from.start,from.end,basis?.id,basis?.revision,basis?.sourceFingerprint,
           id,side.lessonId,side.version,times.get(from),ref?.rooms.map(r=>r.id).sort(),ref?.groups.map(g=>g.id).sort()]
       })
-      identity.set(choice,JSON.stringify([choice,slots]))
+      const draft=reference?undefined:requestDraft(path)
+      identity.set(choice,{key:JSON.stringify([choice,slots,draft?.memberId]),draft})
       return choice
     })
   }catch{return []}
@@ -200,11 +220,11 @@ export function recheckChain(previous:ChainChoice,pair:Pair,source:AvailabilityS
     {date:target[0],period:target[3]}).find(choice=>sameChain(previous,choice))
 }
 
-// 교환 요청을 여러 건으로 나누지 않는다. 교사·교실·수업 ID를 제거한 학급표 편집안만 전달한다.
+// 주간 편집기에는 운영표 요청과 별도로 교사·교실·수업 ID를 제거한 학급표 편집안만 전달한다.
 export function chainHandoff(choice:ChainChoice,register:Register,report:HoursReport):DeskIntent|undefined {
   if(!register.internal?.canConfirm||choice.status!=='confirmed'||choice.load.reference)return
   const {moves}=choice
-  if(moves.length!==3&&moves.length!==4)return
+  if(moves.length<CHAIN_MIN||moves.length>CHAIN_MAX)return
   const latest=new Map(register.rows.map(row=>[key(row),row]))
   const intents:DeskIntent[]=[]
   for(const [i,{from}] of moves.entries()){

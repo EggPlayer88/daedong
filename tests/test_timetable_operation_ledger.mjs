@@ -119,6 +119,27 @@ await check('실제 운영 수업의 판·교시와 일치하는 승인만 이�
   }
 })
 
+await check('연쇄 교환으로 들어온 교시는 운영표 대조에서 하나의 연쇄 교환으로 구분한다',async()=>{
+  const times=[{startsAt:'2026-09-09T22:35:00.000Z',endsAt:'2026-09-09T23:20:00.000Z'},lesson.time,
+    {startsAt:'2026-09-10T00:35:00.000Z',endsAt:'2026-09-10T01:20:00.000Z'}]
+  const cycle=times.map((time,i)=>({...lesson,id:i?'lesson-'+i:lesson.id,time,allowedTargets:[times[(i+1)%times.length]],
+    teachers:i?[{id:'other-'+i,name:'다른 교사 '+i}]:lesson.teachers}))
+  const createdAt='2026-09-01T00:00:00.000Z'
+  const changes=cycle.map(before=>({before,after:{...before,version:2,time:before.allowedTargets[0]}}))
+  const source=fixture((key,{data})=>{
+    if(key==='timetable_operations_get'){
+      data.lessons=[changes[0].after]
+      data.requests=[{id:'request',version:4,proposalHash:'b'.repeat(64),kind:'chain',state:'applied',reason:'개인 사유',
+        requester:lesson.teachers[0],requesterIsViewer:false,createdAt,expiresAt:times[0].startsAt,changes,actions:[],
+        participants:cycle.map(l=>({...l.teachers[0],response:'accepted',respondedAt:createdAt}))}]
+    }
+    if(key==='timetable_operations_references')data.lessons[0].version=2
+  })
+  const ledger=await source.load()
+  assert.equal(ledger.slots[0].exchange,'연쇄 교환')
+  assert.doesNotMatch(JSON.stringify(ledger),/개인 사유|다른 교사/)
+})
+
 await check('교과가 다른 실시 원장은 운영 교과에만 집계하고 메모·기록자·이력을 남기지 않는다',async()=>{
   for(const outcome of ['completed','not_performed','needs_review',null]){
     const source=fixture((key,{data})=>{

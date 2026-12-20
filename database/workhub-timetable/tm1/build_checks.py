@@ -205,6 +205,11 @@ def main():
                 m.q(next(folder.glob(prefix+'*.sql')).read_text('utf-8'))
             m.run_checks('INT-22',next(m.HERE.glob('INT-22*.sql')).read_text('utf-8'))
             verify(m,write)
+            # 이 사본에서만 후속 연쇄 교환 설치·회귀·INT-24까지 이어간다.
+            spec=importlib.util.spec_from_file_location('tc1_checks',HERE.parent/'tc1/build_checks.py')
+            tc1=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tc1)
+            tc1.verify(m,write)
         finally:
             m.I.DB=original
 

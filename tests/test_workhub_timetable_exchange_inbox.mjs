@@ -1,10 +1,44 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
-const m = await loadBrowserModule(`export * from '../apps/workhub/src/timetable/exchange-inbox'`)
+const m = await loadBrowserModule(`
+  export * from '../apps/workhub/src/timetable/exchange-inbox'
+  import { renderToStaticMarkup } from 'react-dom/server'
+  import { createEditDrafts, EditDraftsProvider } from '../apps/workhub/src/app/edit-drafts'
+  import { recoveryScope } from '../apps/workhub/src/app/pending-requests'
+  import { TimetableExchangePanel } from '../apps/workhub/src/timetable/TimetableExchangePanel'
+  export function renderChainDraft(chainIds) {
+    const member = { id: 'one', schoolId: 'school', userId: 'user' }, drafts = createEditDrafts()
+    drafts.bind(recoveryScope(member), 'timetable-exchanges').save({
+      kind: 'chain', lessonId: 'one', targetKey: '', otherLessonId: '', reason: '보관한 연쇄 사유', chainIds,
+    })
+    const slots = ['09','10','11','12'].map(hour => ({
+      startsAt: '2099-01-05T'+hour+':00:00.000Z', endsAt: '2099-01-05T'+hour+':45:00.000Z',
+    }))
+    const lessons = ['one','two','three','four'].map((id,i) => ({
+      id, version: 1, label: '과학', teachers: [{id,name:'교사'+i}], time: slots[i], allowedTargets: slots,
+      groupNames: ['1반'], roomNames: [], state: 'scheduled', canRequest: !i,
+    }))
+    const view = { lessons, requests: [], canRequest: true, from: '2099-01-05', until: '2099-01-06', timeZone: 'UTC' }
+    return renderToStaticMarkup(<EditDraftsProvider store={drafts}>
+      <TimetableExchangePanel member={member} view={view} />
+    </EditDraftsProvider>)
+  }
+`)
 const now = Date.parse('2026-10-18T00:00:00.000Z')
 const request = (patch = {}) => ({ id: 'incoming', requester: { id: 'other', name: '김교사' }, requesterIsViewer: false, createdAt: '2026-10-17T00:00:00.000Z', expiresAt: '2026-10-19T00:00:00.000Z', state: 'awaiting_consent', reason: '교내 연수', participants: [{ id: 'me', name: '이교사', response: 'pending' }], actions: ['accept', 'reject'], changes: [{ before: { label: '국어', groupNames: ['1학년 1반'], teachers: [{ id: 'other', name: '김교사' }] } }], ...patch })
 let count = 0
 function check(name, run) { run(); count++; console.log('  ✓ ' + name) }
+check('보관한 연쇄 순서를 그대로 보여 주고 잘못된 상대 목록은 자동 선택하지 않는다', () => {
+  const valid = m.renderChainDraft(['three','two','four'])
+  assert.match(valid, /연쇄 교환 이동 순서[\s\S]*교사0[\s\S]*교사2[\s\S]*교사1[\s\S]*교사3/)
+  assert.doesNotMatch(valid, /과학 \[one\]|과학 \[two\]|내 동의와 변경 요청 보내기/)
+  for (const ids of [null, 'two,three', [null, 'three'], ['two'], ['two','two'], ['two','three','four','five']]) {
+    const html = m.renderChainDraft(ids)
+    assert.match(html, /보관한 연쇄 사유/)
+    assert.match(html, /<button [^>]*disabled[^>]*>변경 전후 미리보기/)
+    assert.doesNotMatch(html, /연쇄 교환 이동 순서|내 동의와 변경 요청 보내기/)
+  }
+})
 check('교사의 동의와 담당자 승인을 서버 actions대로 나눈다', () => {
   const rows = [request(), request({ id: 'manager', state: 'awaiting_approval', actions: ['approve', 'rejectApproval'] }), request({ id: 'own', requesterIsViewer: true, actions: ['withdraw'] })]
   assert.deepEqual(m.selectExchangeRequests(rows, 'consent', '', now).map(r => r.id), ['incoming'])

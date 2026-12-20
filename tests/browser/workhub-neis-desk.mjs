@@ -148,8 +148,17 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
           participants:[{...requester,response:'accepted',respondedAt:createdAt}],
           ...(t3?{input:{kind,lessonId:before.id,expectedVersion:1,reason}}:{})}
         const found=from<='2026-12-22'&&until>'2026-12-22'&&!(window.omitRequest&&t3)
-        return wrap({from,until,asOf:'2026-12-17T03:00:00.000Z',timeZone:'Asia/Seoul',requests:found?[item]:[],
-          lessons:found?[before]:[],...(t3?{teachers:[requester],closures:[]}:{canPublish:false,canRequest:false,drafts:[],publications:[]})})
+        const requests=found?[item]:[],lessons=found?[before]:[]
+        if(found&&!t3&&window.includeChain){
+          const cycle=['국어','음악','사회','체육'].map((label,i)=>({...before,label,id:'class-'+i,
+            time:time(i+4),allowedTargets:[time(4+(i+1)%4)],teachers:[i?{id:'teacher-'+i,name:'합성 교사 '+i}:requester]}))
+          requests.push({...item,id:'chain-test',kind:'chain',version:cycle.length,expiresAt:cycle[0].time.startsAt,
+            participants:cycle.map(l=>({...l.teachers[0],response:'accepted',respondedAt:createdAt})),
+            changes:cycle.map(l=>({before:l,after:{...l,version:2,time:l.allowedTargets[0]}}))})
+          lessons.push(...cycle)
+        }
+        return wrap({from,until,asOf:'2026-12-17T03:00:00.000Z',timeZone:'Asia/Seoul',requests,lessons,
+          ...(t3?{teachers:[requester],closures:[]}:{canPublish:!!window.includeChain,canRequest:false,drafts:[],publications:[]})})
       }
       if(name==='workhub_teacher_roster_get'){
         window.rosterReads++
@@ -555,11 +564,23 @@ try{
   assert.equal(await page.locator('[data-request-id="cancel-test"]').count(),0)
   await by('승인함으로 돌아가기').click()
   await inbox.getByRole('button',{name:'내 승인 1',exact:true}).waitFor()
+  await page.evaluate(()=>window.includeChain=true)
+  await inbox.getByRole('button',{name:'다시 조회'}).click()
+  const chain=inbox.getByRole('button',{name:/내 승인 12\/22 연쇄 교환 1-1 · 수업 4개 · 동의 4\/4명 요청 열기/})
+  await chain.waitFor()
+  assert.doesNotMatch(await inbox.innerText(),/합성 근거|합성 교사|chain-test/)
+  assert.ok(await inbox.evaluate(node=>node.scrollWidth<=node.clientWidth+1))
+  await chain.click()
+  const card=page.locator('[data-request-id="chain-test"]')
+  await card.getByRole('heading',{name:/합성 교사 · 연쇄 교환/}).waitFor()
+  await page.waitForFunction(()=>document.activeElement?.dataset.requestId==='chain-test')
+  await by('승인함으로 돌아가기').click()
+  await chain.waitFor()
   await inbox.getByRole('button',{name:'이번 주'}).click()
   await inbox.getByText('이번 주 대기 중인 요청이 없습니다.').waitFor()
   await by('승인함 닫기').click()
   assert.equal(await inbox.count(),0)
   assert.deepEqual(await calls(),[])
   assert.deepEqual(faults,[])
-  console.log('  ✓ 주간 승인함은 열 때만 조회 · 교환과 휴강의 원 요청 이동 · 선택한 주 복귀 · 320px · 자동 쓰기 없음')
+  console.log('  ✓ 주간 승인함은 열 때만 조회 · 연쇄 교환·이동·휴강의 원 요청 이동 · 선택한 주 복귀 · 320px · 자동 쓰기 없음')
 }finally{await browser.close()}

@@ -11,10 +11,14 @@ export interface OperationLesson {
 export interface OperationLessonChange { before: OperationLesson | null; after: OperationLesson }
 export interface OperationBlocker { code: string; message: string; lessonIds: string[] }
 export interface PublishInput { draftId: string; draftVersion: number; from: string; until: string }
+export interface ExchangeLessonRef { lessonId: string; expectedVersion: number }
 export type ExchangeInput = {
   kind: 'move'; lessonId: string; expectedVersion: number; target: OperationTime; reason: string
 } | {
   kind: 'swap'; lessonId: string; expectedVersion: number; otherLessonId: string; otherExpectedVersion: number; reason: string
+} | {
+  /** 첫 수업은 요청자 담당이다. 순서대로 다음 자리로 이동하고 마지막만 처음으로 돌아간다. */
+  kind: 'chain'; lessonId: string; expectedVersion: number; others: ExchangeLessonRef[]; reason: string
 }
 export interface OperationPreviewBase<T> {
   previewId: string; previewHash: string; createdAt: string; expiresAt: string; input: T
@@ -29,7 +33,7 @@ export type RequestState = 'awaiting_consent' | 'awaiting_approval' | 'applied' 
 export type RequestAction = 'accept' | 'reject' | 'withdraw' | 'approve' | 'rejectApproval'
 export interface OperationConsentView extends OperationTeacher { response: 'pending' | 'accepted' | 'rejected'; respondedAt: string | null }
 export interface ExchangeRequestView {
-  id: string; version: number; proposalHash: string; state: RequestState; kind: 'move' | 'swap'
+  id: string; version: number; proposalHash: string; state: RequestState; kind: ExchangeInput['kind']
   requester: OperationTeacher; requesterIsViewer: boolean; createdAt: string; expiresAt: string; reason: string
   changes: OperationLessonChange[]; participants: OperationConsentView[]; actions: RequestAction[]
 }

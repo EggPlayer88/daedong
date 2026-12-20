@@ -1,4 +1,4 @@
-import type { OperationLesson, OperationsView, OperationTeacher } from './operations-contracts'
+import type { ExchangeRequestView, OperationLesson, OperationLessonChange, OperationsView, OperationTeacher } from './operations-contracts'
 import type { OperationReferenceView } from './operations-next-contracts'
 import { parseOperationsView } from './operations-server'
 import { parseOperationReferences } from './operations-next-server'
@@ -26,6 +26,7 @@ export interface PublishedExportReport {
 export class PublishedExportError extends Error {}
 const invalid = (message = '시간표의 조회 범위와 연결 정보를 다시 확인해 주세요.'): never => { throw new PublishedExportError(message) }
 const stateLabels = { scheduled: '예정', performed: '진행 완료', cancelled: '취소' }
+const exchangeLabels = { move: '임시 이동 반영', swap: '임시 교환 반영', chain: '연쇄 교환 반영' }
 export const PUBLISHED_EXPORT_NOTICE = '화면에서 조회한 수업만 담은 사본입니다. 학기 전체 시간표가 아니며, 이후 변경 사항은 다시 조회해 출력해 주세요.'
 export const publishedExportSourceKey = (view: OperationsView, references: OperationReferenceView | undefined, selection: PublishedExportSelection, memberId: string, interventions?: InterventionsView) => canonical([view, references ?? null, selection, memberId, interventions ?? null])
 const displayNames = (values: OperationTeacher[], all: Map<string, string>) => {
@@ -59,7 +60,7 @@ export function buildPublishedExport(view: OperationsView, references: Operation
     const referencesById = new Map(refs?.lessons.map(row => [row.lessonId, row]) ?? [])
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone: source.timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
     const timeText = (time: OperationLesson['time']) => `${timetableLocalDate(time.startsAt, source.timeZone)} ${clock.format(new Date(time.startsAt))} ~ ${timetableLocalDate(time.endsAt, source.timeZone)} ${clock.format(new Date(time.endsAt))}`
-    const applied = new Map<string, { kind: 'move' | 'swap'; before: OperationLesson | null; after: OperationLesson }[]>()
+    const applied = new Map<string, (OperationLessonChange & { kind: ExchangeRequestView['kind'] })[]>()
     const interventionEvidence = verifiedInterventionChanges(source, interventions, memberId)
     const evidenceByLesson = new Map<string, typeof interventionEvidence.changes>()
     for (const change of interventionEvidence.changes) {
@@ -82,7 +83,7 @@ export function buildPublishedExport(view: OperationsView, references: Operation
       return { id: lesson.id, version: lesson.version, date: timetableLocalDate(lesson.time.startsAt, source.timeZone), endDate: timetableLocalDate(lesson.time.endsAt, source.timeZone), start: clock.format(new Date(lesson.time.startsAt)), end: clock.format(new Date(lesson.time.endsAt)), label: lesson.label,
         teachers: structuredClone(lesson.teachers), groups: ref ? structuredClone(ref.groups) : null, rooms: ref ? structuredClone(ref.rooms) : null,
         teacherLabels: displayNames(lesson.teachers, teachers), groupLabels: ref ? displayNames(ref.groups, groups) : [...lesson.groupNames], roomLabels: ref ? displayNames(ref.rooms, rooms) : [...lesson.roomNames],
-        state: stateLabels[lesson.state], change: extraLabels.length ? extraLabels.join(' · ') : related.length ? kinds.size === 1 ? kinds.has('swap') ? '임시 교환 반영' : '임시 이동 반영' : '임시 변경 반영' : lesson.version > 1 ? '판 갱신 · 재확정·변경 여부 미확인' : '현재 반영본', originalTime: previous.length === 1 ? previous[0] : previous.length > 1 ? '이전 시각은 변경 이력에서 확인' : '',
+        state: stateLabels[lesson.state], change: extraLabels.length ? extraLabels.join(' · ') : related.length ? kinds.size === 1 ? exchangeLabels[related[0].kind] : '임시 변경 반영' : lesson.version > 1 ? '판 갱신 · 재확정·변경 여부 미확인' : '현재 반영본', originalTime: previous.length === 1 ? previous[0] : previous.length > 1 ? '이전 시각은 변경 이력에서 확인' : '',
         originalLessonId: originals.length === 1 ? originals[0] : '', previousTeachers: formerTeachers.length === 1 ? formerTeachers[0] : '' }
     })
     const dates = Array.from({ length: (Date.parse(until) - Date.parse(from)) / 86400000 }, (_, i) => timetableDateOffset(from, i))
