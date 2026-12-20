@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { loadReplacements, mergeReplacements, parseReplacements, computeHours, optimizeMakeup } = await loadBrowserModule(`
+const { loadReplacements, mergeReplacements, parseReplacements, effectiveRegister, computeHours, optimizeMakeup, renderMonth } = await loadBrowserModule(`
+  import { renderToStaticMarkup } from 'react-dom/server'
+  import { MonthSlots } from '../apps/workhub/src/timetable/studio/HourGrid'
+  export const renderMonth = (rows,beforeApproval) => renderToStaticMarkup(
+    <MonthSlots month="2026-12" rows={rows} beforeApproval={beforeApproval} onWeek={()=>{}} onCompare={()=>{}}/>)
   export * from '../apps/workhub/src/timetable/studio/replacements'
   export * from '../apps/workhub/src/timetable/studio/analysis'
   export * from '../apps/workhub/src/timetable/studio/optimizer'
@@ -37,6 +41,26 @@ await check('학년·반·날짜·교시·원과목이 일치한 교과만 한 �
   assert.equal(reloaded.conflicts,0)
   assert.strictEqual(reloaded.rows,updated.rows)
   assert.deepEqual(merge([approved]),updated)
+})
+
+await check('월별 상세는 승인 교과와 변경 전 원문을 구분하고 별칭·고사에는 승인 표시를 붙이지 않는다',()=>{
+  const base={year,rows:[...archive.rows,
+    [date,2,'1-1',3,'수학','수학','고사'],
+    ['2027-01-04',2,'1-1',1,'수학','수학','수업·활동'],
+  ]}
+  const updated=mergeReplacements(base,raw)
+  const current=effectiveRegister(base,updated.rows)
+  const report=computeHours(updated.rows,[],'2026-12-15',date,year)
+  const detail=(group,subject)=>renderMonth(report.rows.filter(r=>r[2]===group&&r[5]===subject),current.beforeApproval)
+  const math=detail('1-1','수학')
+  assert.match(math,/12\/16 · 1교시 · 수학 \(승인 · 변경 전 과학A\)/)
+  assert.match(math,/12\/16 · 3교시 · 수학 \(고사\)/)
+  assert.equal((math.match(/승인/g)??[]).length,1)
+  assert.doesNotMatch(math,/01\/04/)
+  assert.match(detail('1-1','과학'),/2교시 · 과학B/)
+  assert.doesNotMatch(detail('1-1','과학'),/승인|1교시/)
+  assert.match(detail('1-2','과학'),/1교시 · 과학A/)
+  assert.doesNotMatch(detail('1-2','과학'),/승인/)
 })
 
 await check('승인으로 부족이 해소된 동일 교과를 다시 보강하지 않고 전체 편성 수는 보존한다',()=>{

@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef, useEffect } from 'react'
 import { makeSuggestions, type HoursItem, type HoursReport } from './analysis'
-import { keyOf, download } from './register'
+import { keyOf, download, type Register } from './register'
+import { slotKey } from './comparison'
 import { defaults, gradeGaps, indexHours, labels, metrics, sliceHours, sumCells, type Metric, type Filters } from './grid'
 
 import { formula, HoursOverview } from './HoursOverview'
@@ -9,6 +10,7 @@ import type { Curriculum } from './curriculum'
 type Props = {
   onAskAI?:(item:HoursItem)=>void
   curriculum?:Curriculum
+  beforeApproval?:Register['beforeApproval']
   report:HoursReport; classes:string[]; filters:Filters; onFilter:(f:Filters)=>void
   onEdit:(i:HoursItem)=>void; onMakeup:(i:HoursItem)=>void; onGroup:(c:string)=>void
   onOpenExchange:(day?:string)=>void; onCompare:(day:string,c:string,p?:number)=>void
@@ -126,7 +128,24 @@ export function HourGrid(props:Props) {
   </section>
 }
 
-function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange,onCompare,onWeek,onAskAI}:Props&{item:HoursItem;close:()=>void}) {
+export function MonthSlots({month,rows,beforeApproval,onWeek,onCompare}:Pick<Props,'beforeApproval'|'onWeek'|'onCompare'>&{
+  month:string; rows:HoursReport['rows']
+}) {
+  return <div className="hr-slots"><b>{Number(month.slice(-2))}월 수업</b>
+    {rows.filter(r=>r[0].startsWith(month)).map(([d,,group,p,source,subject,kind])=>{
+      const key=slotKey(d,group,p)
+      // 원문과 집계명이 다른 별칭도 있으므로 실제 승인으로 바뀐 교시만 구분한다.
+      const prior=beforeApproval?.get(key)
+      return <div className="hr-line" key={key}>
+        <span>{d.slice(5).replace('-','/')} · {p}교시 · {prior?subject+' (승인 · 변경 전 '+prior[4]+')':source}{kind==='고사'&&' (고사)'}</span>
+        <div className="hr-controls"><button type="button" onClick={()=>onWeek(d,group,subject)}>주간표</button>
+          <button type="button" onClick={()=>onCompare(d,group,p)}>나이스 대조</button></div>
+      </div>
+    })}
+  </div>
+}
+
+function ItemReview({report,item,curriculum,beforeApproval,close,onEdit,onMakeup,onOpenExchange,onCompare,onWeek,onAskAI}:Props&{item:HoursItem;close:()=>void}) {
   const [month,pick]=useState('')
   const panel=useRef<HTMLElement>(null)
   useEffect(()=>{panel.current?.focus({preventScroll:true});panel.current?.scrollIntoView({block:'nearest'})},[])
@@ -147,11 +166,7 @@ function ItemReview({report,item,curriculum,close,onEdit,onMakeup,onOpenExchange
     {!!rows.length&&<div className="hr-months" aria-label="월별 편성 시수">{Array.from(months,([m,v])=><button type="button" key={m}
       aria-label={m+' 수업 '+v+'시간'} aria-expanded={month===m} onClick={()=>pick(month===m?'':m)}>
       <b>{v}</b><span style={{height:Math.max(3,Math.round(44*v/max))+'px'}}/><small>{Number(m.slice(-2))}월</small></button>)}</div>}
-    {month&&<div className="hr-slots"><b>{Number(month.slice(-2))}월 수업</b>
-      {rows.filter(r=>r[0].startsWith(month)).map(([d,,,p,source,,kind])=>
-        <div className="hr-line" key={d+p}><span>{d.slice(5).replace('-','/')} · {p}교시 · {source}{kind==='고사'&&' (고사)'}</span>
-          <div className="hr-controls"><button type="button" onClick={()=>onWeek(d,group,subject)}>주간표</button>
-            <button type="button" onClick={()=>onCompare(d,group,p)}>나이스 대조</button></div></div>)}</div>}
+    {month&&<MonthSlots month={month} rows={rows} beforeApproval={beforeApproval} onWeek={onWeek} onCompare={onCompare}/>}
     {makeSuggestions(report,item).map(s=><div key={s.text} className="hr-line"><span>{s.text}</span>
       {s.date&&<div className="hr-controls"><button type="button" onClick={()=>onCompare(s.date!,group)}>해당 날짜 대조</button>
         <button type="button" onClick={()=>onOpenExchange(s.date)}>교환·변경 검토 →</button></div>}</div>)}
