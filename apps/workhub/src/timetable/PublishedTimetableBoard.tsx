@@ -18,6 +18,7 @@ function distinctLabels(rows: [string, string][]) {
   return timetableLabels(rows.map(([id, name]) => ({ id, name })))
 }
 interface Props {
+  exchangeOnly?: boolean
   basicDay?: ReactNode
   view: OperationsView; memberId: string; date: string; initialDate?: string; locked: boolean; selectionLocked?: boolean; references?: OperationReferenceView
   onSelectLesson?: (lessonId: string) => void; onRequest: (lesson: OperationLesson) => void; onOpenLesson?: (lessonId: string, date: string) => void
@@ -28,7 +29,7 @@ interface Props {
   onIntervention?: (lesson: OperationLesson, kind: InterventionOpenIntent['kind']) => void
   onOpenRecords?: (lessonId: string) => void
 }
-export function PublishedTimetableBoard({ basicDay, view, memberId, date, initialDate, locked, selectionLocked = false, references, onRequest, onSelectLesson, onOpenLesson, onRangeChange, initialLessonId, initialFilter, onFilterChange, initialMode, onModeChange, interventions, interventionLocked = false, onIntervention, onOpenRecords }: Props) {
+export function PublishedTimetableBoard({ exchangeOnly = false, basicDay, view, memberId, date, initialDate, locked, selectionLocked = false, references, onRequest, onSelectLesson, onOpenLesson, onRangeChange, initialLessonId, initialFilter, onFilterChange, initialMode, onModeChange, interventions, interventionLocked = false, onIntervention, onOpenRecords }: Props) {
   const id = useId(), [teacher, setTeacher] = useState(initialFilter?.teacher ?? memberId), [group, setGroup] = useState(initialFilter?.group ?? ''), [selectedDate, setSelectedDate] = useState(initialDate ?? date)
   const [mode, setMode] = useState<'week' | 'day'>(() => initialMode ?? (typeof window !== 'undefined' && window.matchMedia('(max-width: 650px)').matches ? 'day' : 'week')), [selectedId, setSelectedId] = useState(initialLessonId ?? ''), [limit, setLimit] = useState(30)
   const [teacherQuery, setTeacherQuery] = useState(''), [groupQuery, setGroupQuery] = useState('')
@@ -106,15 +107,15 @@ export function PublishedTimetableBoard({ basicDay, view, memberId, date, initia
       <div className="ttboard-navigation"><button type="button" className="secondary" disabled={locked} onClick={() => changeDate(timetableDateOffset(selectedDate, mode === 'week' ? -7 : -1))}>이전 {mode === 'week' ? '주' : '날'}</button><strong>{mode === 'week' ? weekStart + ' ~ ' + weekDays[6] : selectedDate}</strong><button type="button" className="secondary" disabled={locked} onClick={() => changeDate(timetableDateOffset(selectedDate, mode === 'week' ? 7 : 1))}>다음 {mode === 'week' ? '주' : '날'}</button><button type="button" className="secondary" disabled={locked} onClick={() => changeDate(date)}>오늘</button></div>
       <div className="ttboard-mode" aria-label="시간표 보기 방식"><button type="button" className="secondary" aria-pressed={mode === 'week'} onClick={() => chooseMode('week')}>주간표</button><button type="button" className="secondary" aria-pressed={mode === 'day'} onClick={() => chooseMode('day')}>하루 목록</button></div></div>
     <div className="ttboard-shortcuts">{(teacher !== memberId || group || teacherQuery || groupQuery) && <button type="button" className="secondary" disabled={selectionLocked} onClick={returnToMine}>내 시간표로 돌아가기</button>}</div>
-    <div className="ttboard-toolbar"><details className="ttboard-filters"><summary>교사·학급·날짜 선택</summary><div className="ttboard-targets">
+    <div className="ttboard-toolbar"><details className="ttboard-filters"><summary>{exchangeOnly ? '교사·날짜 선택' : '교사·학급·날짜 선택'}</summary><div className="ttboard-targets">
       <div className="ttboard-target-search"><label>교사 찾기<input type="search" aria-label="교사 찾기" value={teacherQuery} placeholder="이름으로 찾기" onChange={event => setTeacherQuery(event.target.value)} aria-describedby={id + '-teacher-search'} /></label>
         <label>교사로 보기<select aria-label="교사로 보기" value={teacher} disabled={selectionLocked} onChange={event => chooseTarget(event.target.value, '')}><option value={memberId}>내 시간표</option><option value="">허용된 전체 교사</option>{unresolvedTeacher && <option value={teacher}>선택한 교사 · 현재 조회에서 확인되지 않음</option>}{teacherOptions.rows.map(([key, name]) => <option key={key} value={key}>{teacherLabels.get(key) ?? name}</option>)}</select></label>
         <p id={id + '-teacher-search'} className="ttboard-search-result" role="status">{teacherQuery.trim() ? `다른 교사 검색 결과 ${teacherOptions.matches}명 · 선택은 유지됩니다.` : '현재 조회된 수업의 교사만 표시합니다.'}</p></div>
-      <div className="ttboard-target-search"><label>학급 찾기<input type="search" aria-label="학급 찾기" value={groupQuery} placeholder="학년·반으로 찾기" disabled={locked || !validReferences} onChange={event => setGroupQuery(event.target.value)} aria-describedby={id + '-group-search'} /></label>
+      {!exchangeOnly && <div className="ttboard-target-search"><label>학급 찾기<input type="search" aria-label="학급 찾기" value={groupQuery} placeholder="학년·반으로 찾기" disabled={locked || !validReferences} onChange={event => setGroupQuery(event.target.value)} aria-describedby={id + '-group-search'} /></label>
         <label>학급으로 보기<select aria-label="학급으로 보기" value={group} disabled={selectionLocked || !validReferences} onChange={event => chooseTarget('', event.target.value)}><option value="">학급 선택</option>{unresolvedGroup && <option value={group}>선택한 학급 · 연결 재확인</option>}{groupOptions.rows.map(([key, name]) => <option key={key} value={key}>{groupLabels.get(key) ?? name}</option>)}</select></label>
-        <p id={id + '-group-search'} className="ttboard-search-result" role="status">{groupQuery.trim() ? `학급 검색 결과 ${groupOptions.matches}개 · 선택은 유지됩니다.` : ''}</p></div>
+        <p id={id + '-group-search'} className="ttboard-search-result" role="status">{groupQuery.trim() ? `학급 검색 결과 ${groupOptions.matches}개 · 선택은 유지됩니다.` : ''}</p></div>}
       </div><div className="ttops-form-row ttboard-filter-date"><label>조회 시작일<input aria-label="조회 시작일" type="date" value={selectedDate} disabled={locked} onChange={event => changeDate(event.target.value)} /></label></div>
-    {!validReferences && <p className="ttops-muted">학급별 조회는 학급 식별 정보 연결 후 사용할 수 있습니다. 같은 이름의 학급을 임의로 합치지 않습니다.</p>}
+    {!exchangeOnly && !validReferences && <p className="ttops-muted">학급별 조회는 학급 식별 정보 연결 후 사용할 수 있습니다. 같은 이름의 학급을 임의로 합치지 않습니다.</p>}
     <p className="ttboard-range">불러온 기간 {view.from} ~ {timetableDateOffset(view.until, -1)} · {view.timeZone}</p></details>
     {!referenceDay && mode === 'week' && <button type="button" className="secondary ttboard-density-toggle" aria-pressed={detailed} onClick={() => setDetailed(value => !value)}>수업 정보 자세히</button>}</div>
     {unresolvedGroup && <p role="status">선택한 학급의 연결을 다시 확인해야 합니다. 수업이 없는 것으로 판단하지 않습니다.</p>}
@@ -128,7 +129,7 @@ export function PublishedTimetableBoard({ basicDay, view, memberId, date, initia
     {selectedId && !selected && <p className="ttboard-selection-note" role="status">연결한 수업을 현재 조회에서 찾지 못했습니다. 날짜와 조회 기간을 확인해 주세요. 수업이 취소되거나 삭제됐다고 판단하지 않습니다.</p>}
     </div>{selected && <aside className="ttboard-inspector" aria-label="수업 상세와 작업">
     <section ref={detailRef} id={id + '-detail'} tabIndex={-1} className="ttboard-detail" aria-labelledby={id + '-detail-title'} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSelection() } }}><div className="ttboard-heading"><h4 id={id + '-detail-title'}>선택한 수업</h4><button type="button" className="secondary" disabled={selectionLocked} onClick={closeSelection}>수업 상세 닫기</button></div>{selectedOutsideFilter && <p className="ttboard-selection-note">연결해 연 수업입니다. 현재 교사·학급 필터와 관계없이 이 수업의 상세를 표시합니다.</p>}<OperationLessonLabel lesson={selected} timeZone={view.timeZone} /><div className="ttboard-actions"><button type="button" disabled={locked || !view.canRequest || !selected.canRequest || selected.state !== 'scheduled' || Date.parse(selected.time.startsAt) <= Date.now()} onClick={() => onRequest(selected)}>이 수업 변경 요청</button>{onOpenLesson && <button type="button" className="secondary" disabled={locked} onClick={() => onOpenLesson(selected.id, timetableLocalDate(selected.time.startsAt, view.timeZone))}>수업 연결 열기</button>}</div></section>
-    <section className="ttboard-detail" aria-label="선택 수업의 추가 처리">
+    {!exchangeOnly && <section className="ttboard-detail" aria-label="선택 수업의 추가 처리">
       <div className="ttboard-actions">
         {onIntervention && selected.state === 'scheduled' && Date.parse(selected.time.startsAt) > Date.now() && <><button type="button" className="secondary" disabled={locked || interventionLocked || !interventionCurrent} onClick={() => onIntervention(selected, 'substitute')}>대강 요청 작성</button><button type="button" className="secondary" disabled={locked || interventionLocked || !interventionCurrent} onClick={() => onIntervention(selected, 'cancel')}>휴강 요청 작성</button></>}
         {onIntervention && selected.state === 'cancelled' && <button type="button" className="secondary" disabled={locked || interventionLocked || !interventionCurrent} onClick={() => onIntervention(selected, 'makeup')}>이 취소 수업 보강 작성</button>}
@@ -136,7 +137,7 @@ export function PublishedTimetableBoard({ basicDay, view, memberId, date, initia
       </div>
       {onIntervention && !interventionCurrent && <p className="ttops-muted">대강·휴강·보강의 현재 수업 연결을 확인한 뒤 요청을 작성할 수 있습니다.</p>}
       {!!selectedChanges.length && <details><summary>현재 수업판과 일치하는 변경 근거</summary><ul>{selectedChanges.map((change, index) => <li key={change.kind + index}><strong>{change.label}</strong>{change.before && <p>이전 담당: {change.before.teachers.map(person => teacherLabels.get(person.id) ?? person.name + timetableCode(person.id)).join(' · ')}</p>}{change.originalLessonId && <p>취소 원수업: {originalLessonLabel(change.originalLessonId, view.lessons, view.timeZone)}</p>}</li>)}</ul><p className="ttops-muted">조회된 적용 완료 이력만 표시합니다. 개인 사유와 전체 이력을 뜻하지 않습니다.</p></details>}
-    </section></aside>}</div>
-    <PublishedTimetableExport view={view} references={validReferences} interventions={interventions} memberId={memberId} teacherId={teacher} groupId={group} date={selectedDate} mode={mode} locked={locked} />
+    </section>}</aside>}</div>
+    {!exchangeOnly && <PublishedTimetableExport view={view} references={validReferences} interventions={interventions} memberId={memberId} teacherId={teacher} groupId={group} date={selectedDate} mode={mode} locked={locked} />}
   </section>
 }

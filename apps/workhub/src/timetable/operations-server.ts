@@ -187,7 +187,8 @@ export function parseExchangePreview(v: unknown, command: ExchangeInput, source:
   })
 }
 function requestView(v: unknown, memberId: string, asOf: string, zone: string, canPublish: boolean): ExchangeRequestView {
-  exact(v, ['id', 'version', 'proposalHash', 'state', 'kind', 'requester', 'requesterIsViewer', 'createdAt', 'expiresAt', 'reason', 'changes', 'participants', 'actions'])
+  const selfApproval = !!v && typeof v === 'object' && Object.hasOwn(v, 'canSelfApprove')
+  exact(v, ['id', 'version', 'proposalHash', 'state', 'kind', 'requester', 'requesterIsViewer', 'createdAt', 'expiresAt', 'reason', 'changes', 'participants', 'actions', ...(selfApproval ? ['canSelfApprove'] : [])])
   const changed = changes(v.changes), kind = oneOf(v.kind, ['move', 'swap', 'chain']), state = oneOf(v.state, states), createdAt = timestamp(v.createdAt), expiresAt = timestamp(v.expiresAt)
   checkExchangeChanges(changed, kind, zone)
   if (createdAt > asOf || createdAt >= expiresAt || activeStates.includes(state) && expiresAt <= asOf || state === 'expired' && expiresAt > asOf) fail()
@@ -203,6 +204,11 @@ function requestView(v: unknown, memberId: string, asOf: string, zone: string, c
   const allAccepted = participants.length > 0 && participants.every(p => p.response === 'accepted')
   if (['awaiting_approval', 'applied'].includes(state) && !allAccepted || state === 'awaiting_consent' && (allAccepted || participants.some(p => p.response === 'rejected'))) fail()
   const allowed = unique(rows(v.actions, actions.length).map(a => oneOf(a, actions)))
+  const deciding = allowed.some(a => a === 'approve' || a === 'rejectApproval')
+  const participant = participants.some(p => p.id === memberId)
+  // 당사자 예외는 한 요청에만 적용한다. 기존 응답이나 다른 학교의 승인 조건을 바꾸지 않는다.
+  if (selfApproval && (v.canSelfApprove !== true || !canPublish || !deciding || !(requesterIsViewer || participant))) fail()
+  if (deciding && (state !== 'awaiting_approval' || !allAccepted || requesterIsViewer && !selfApproval)) fail()
   if (kind === 'chain') {
     // 제출 시 첫 담당자의 동의가 함께 기록되고 이후 한 명의 응답마다 요청 판이 증가한다.
     const own = participants.find(p => p.id === requester.id)
@@ -212,15 +218,14 @@ function requestView(v: unknown, memberId: string, asOf: string, zone: string, c
     if (!equal(requester, changed[0].before!.teachers[0]) || own?.response !== 'accepted' || own.respondedAt !== createdAt ||
         changed.some(c => c.before!.canRequest) || expiresAt !== changed.map(c => c.before!.time.startsAt).sort()[0] ||
         rejected !== (state === 'rejected' && !allAccepted ? 1 : 0) || v.version !== responses + Number(decision)) fail()
-    if (allowed.some(a => a === 'approve' || a === 'rejectApproval') && (!canPublish || participants.some(p => p.id === memberId))) fail()
+    if (deciding && (!canPublish || participant && !selfApproval)) fail()
   }
   for (const action of allowed) {
     if (!activeStates.includes(state)) fail()
     if (['accept', 'reject'].includes(action) && (state !== 'awaiting_consent' || !participants.some(p => p.id === memberId && p.response === 'pending'))) fail()
     if (action === 'withdraw' && !requesterIsViewer) fail()
-    if (['approve', 'rejectApproval'].includes(action) && (state !== 'awaiting_approval' || !allAccepted || requesterIsViewer)) fail()
   }
-  return { id: identifier(v.id), version: version(v.version), proposalHash: hash(v.proposalHash), state, kind, requester, requesterIsViewer, createdAt, expiresAt, reason: text(v.reason, limits.reason), changes: changed, participants, actions: allowed }
+  return { id: identifier(v.id), version: version(v.version), proposalHash: hash(v.proposalHash), state, kind, requester, requesterIsViewer, createdAt, expiresAt, reason: text(v.reason, limits.reason), changes: changed, participants, actions: allowed, ...(selfApproval ? { canSelfApprove: true as const } : {}) }
 }
 export function parseOperationsView(v: unknown, memberId: string, from: string, until: string, now = Date.now()): OperationsView {
   return response(() => {

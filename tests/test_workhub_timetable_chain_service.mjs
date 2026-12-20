@@ -186,6 +186,22 @@ await check('요청자·참여자·권한 없는 관리자와 미동의·거절 
     assert.throws(() => parse(f.approvalView), invalid)
   }
 })
+await check('연쇄 교환 지정 담당자는 요청자·참여자라도 전원 동의한 원래 판 전체를 승인한다', async () => {
+  for (const id of ['member-0', 'member-1']) {
+    const { approvalView, request, changedLessons } = fixture(4)
+    request.requesterIsViewer = id === request.requester.id
+    request.canSelfApprove = true
+    const { server } = service(id, (name, args) => name.endsWith('_get') ? approvalView : receipt(args, 'applied', changedLessons))
+    const data = await server.get(id, from, until)
+    const result = await server.execute(id, m.actionCommand(data.requests[0], 'approve'), key)
+    assert.deepEqual(result.changedLessons, changedLessons)
+    assert.throws(() => parse({ ...approvalView, canPublish: false }, id), invalid)
+    request.state = 'awaiting_consent'
+    request.version--
+    Object.assign(request.participants[2], { response: 'pending', respondedAt: null })
+    assert.throws(() => parse(approvalView, id), invalid)
+  }
+})
 await check('거절·반려·철회·만료·수업 판 변경은 승인 없이 종료 이력으로 보존한다', () => {
   for (const state of ['rejected', 'withdrawn', 'expired', 'stale']) {
     const { approvalView, request } = fixture()

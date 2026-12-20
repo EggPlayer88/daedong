@@ -53,6 +53,12 @@ assert.equal(result[2].mode,'exchange')
 assert.equal(result[2].date,week.from)
 assert.equal(result[2].detail,'1-1 수학')
 console.log('  ✓ 주간 승인함 · 본인 신청, 참여자와 응답 가능 여부에 따른 구분')
+const designated = {...move, requesterIsViewer:true, requester:mine[0], participants:mine, canSelfApprove:true}
+assert.equal(rows([designated])[0].action,'approval')
+assert.equal(rows([{...designated,actions:['withdraw']}])[0].action,'waiting')
+assert.equal(rows([{...designated,participants:pending.participants}])[0].action,'waiting')
+assert.equal(rows([],[{...cancel,requesterIsViewer:true,canSelfApprove:true}])[0].action,'waiting')
+console.log('  ✓ 주간 승인함 · 지정 당사자 예외를 교환에만 적용하고 전원 동의와 허용 응답 확인')
 for(const size of [3,4]){
   const participants=Array.from({length:size},(_,i)=>({...participant,id:i?'teacher-'+i:teacher.id}))
   const changes=participants.map((p,i)=>{
@@ -66,6 +72,7 @@ for(const size of [3,4]){
   ])
   const viewer=[...participants.slice(0,-1),mine[0]]
   assert.equal(rows([{...chain,participants:viewer}])[0].action,'waiting')
+  assert.equal(rows([{...chain,participants:viewer,canSelfApprove:true}])[0].action,'approval')
   const consent=rows([{...chain,state:'awaiting_consent',actions:['accept','reject'],
     participants:[...participants.slice(0,-1),pending.participants[0]]}])
   assert.equal(consent[0].action,'consent')

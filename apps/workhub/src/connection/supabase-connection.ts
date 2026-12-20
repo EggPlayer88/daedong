@@ -28,9 +28,10 @@ export function rpcFailure(error: RpcError): ContractError {
 }
 
 // 기본 연결은 기존 공용 인스턴스만 사용한다. 별도 회원 생성·프로필 변경은 없다.
-export function createSupabaseConnection(provided?: LegacyServices, options: { messagingPilot?: boolean; participant?: boolean; timetableManager?: boolean } = {}) {
-  if ([options.messagingPilot, options.participant, options.timetableManager].filter(Boolean).length > 1) throw new ContractError('INVALID_INPUT','하나의 참여 경로만 선택해 주세요.')
-  const contextRpc = options.timetableManager ? 'workhub_timetable_manager_context'
+export function createSupabaseConnection(provided?: LegacyServices, options: { messagingPilot?: boolean; participant?: boolean; timetableManager?: boolean; timetableExchange?: boolean } = {}) {
+  if ([options.messagingPilot, options.participant, options.timetableManager, options.timetableExchange].filter(Boolean).length > 1) throw new ContractError('INVALID_INPUT','하나의 참여 경로만 선택해 주세요.')
+  const contextRpc = options.timetableExchange ? 'workhub_timetable_exchange_context'
+    : options.timetableManager ? 'workhub_timetable_manager_context'
     : options.participant ? 'workhub_participant_context' : options.messagingPilot ? 'workhub_messaging_pilot_context' : 'workhub_context'
   let context = emptyContext()
   let generation = 0

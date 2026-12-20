@@ -128,7 +128,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const previewCurrent = Boolean(shownPreview && input && canonical(shownPreview.input) === canonical(input) && Date.parse(shownPreview.expiresAt) > clock)
   const canSubmit = previewCurrent && preview?.blockers.length === 0 && confirmed && !unavailable
   const selectedRequest = view?.requests.find(request => request.id === selected?.requestId)
-  const selectedCurrent = Boolean(selected && selectedRequest && selected.expectedVersion === selectedRequest.version && selected.proposalHash === selectedRequest.proposalHash && selectedRequest.actions.includes(selected.action) && !(selected.action === 'approve' && selectedRequest.requesterIsViewer))
+  const selectedCurrent = Boolean(selected && selectedRequest && selected.expectedVersion === selectedRequest.version && selected.proposalHash === selectedRequest.proposalHash && visibleExchangeActions(selectedRequest).includes(selected.action))
   const responseBeforeExpiry = Boolean(!selected || selectedRequest && Date.parse(selectedRequest.expiresAt) > clock)
   const hasTimedRequests = Boolean(view?.requests.some(activeExchange))
   const dirty = dirtyDraft(draft) || Boolean(selected) || busy
@@ -241,7 +241,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     finally { if (epoch === life.current) { operation.current = false; setBusy(false) } }
   }
   function chooseAction(request: ExchangeRequestView, action: RequestAction) {
-    if (unavailable || !request.actions.includes(action) || Date.parse(request.expiresAt) <= Date.now() || action === 'approve' && request.requesterIsViewer) return
+    if (unavailable || !visibleExchangeActions(request).includes(action) || Date.parse(request.expiresAt) <= Date.now()) return
     setSelected({ requestId: request.id, expectedVersion: request.version, proposalHash: request.proposalHash, action }); setActionConfirmed(false); setClock(Date.now()); setError(''); setNotice('')
   }
   async function performAction() {
@@ -324,7 +324,9 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
           <ol className="timetable-exchange-progress" aria-label="요청 처리 단계">{exchangeProgress(request, clock).map(step => <li key={step.label} data-state={step.state} aria-current={step.state === 'current' ? 'step' : undefined}><span>{step.label}</span><strong>{{ complete: '완료', current: '진행 중', waiting: '대기', stopped: '진행 안 함' }[step.state]}</strong></li>)}</ol>
           <p className="timetable-muted">동의 {exchangeConsentSummary(request).accepted}/{exchangeConsentSummary(request).total}명{exchangeConsentSummary(request).pending > 0 ? ` · 응답 대기 ${exchangeConsentSummary(request).pending}명` : ''}{exchangeConsentSummary(request).rejected > 0 ? ` · 동의하지 않음 ${exchangeConsentSummary(request).rejected}명` : ''}</p><details className="timetable-muted"><summary>요청 식별 정보</summary><p>요청 번호 {request.id}</p></details>
           <ExchangeRequestDetails request={request} timeZone={view.timeZone} selected={selected?.requestId === request.id || opened?.id === request.id} />
-          {request.requesterIsViewer && request.state === 'awaiting_approval' && <p className="timetable-muted">본인이 요청한 변경은 다른 승인 담당자가 확인해야 합니다.</p>}
+          {request.state === 'awaiting_approval' && Date.parse(request.expiresAt) > clock && (request.canSelfApprove === true && exchangeAttention(request, clock).approval
+            ? <p className="timetable-muted">관련 교사 모두가 동의했습니다. 지정 승인 담당자는 본인이 참여한 변경도 직접 확인하고 승인하거나 반려할 수 있습니다.</p>
+            : request.requesterIsViewer && <p className="timetable-muted">본인이 요청한 변경은 다른 승인 담당자가 확인해야 합니다.</p>)}
           <div className="timetable-actions">{visibleExchangeActions(request).map(action => <button type="button" key={action} className={action === 'approve' || action === 'accept' ? undefined : 'secondary'} disabled={unavailable || Date.parse(request.expiresAt) <= clock} onClick={() => chooseAction(request, action)}>{actionText[action]}</button>)}</div>
           {selected?.requestId === request.id && <section className="timetable-exchange-confirm" aria-label="변경 요청 응답 확인"><h5>{actionText[selected.action]}</h5><p>{selected.action === 'approve' ? '현재 수업판·모든 교사의 동의·자원 충돌을 서버가 다시 검사한 뒤 수업 전체를 함께 반영합니다.' : selected.action === 'accept' ? '지금 표시된 변경안에 동의합니다. 이 동의만으로 실제 시간표를 바꾸지 않습니다.' : selected.action === 'withdraw' ? '아직 반영되지 않은 요청을 철회합니다.' : '이 요청을 거절하며 실제 시간표는 바꾸지 않습니다.'}</p>
             {(!selectedCurrent || !responseBeforeExpiry) && <p role="status">요청의 판 또는 기한이 바뀌었습니다. 최신 요청을 다시 확인해 주세요.</p>}

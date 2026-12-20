@@ -4,7 +4,7 @@ import {TimetableOperationsPanel} from '../../apps/workhub/src/timetable/Timetab
 import {createTimetableOperationsServer,operationCommandHash} from '../../apps/workhub/src/timetable/operations-server'
 import {createTimetableOperationsExtensions} from '../../apps/workhub/src/timetable/operations-next-server'
 import {EditDraftsProvider,createEditDrafts} from '../../apps/workhub/src/app/edit-drafts'
-import {PendingRequestsProvider,createPendingRequests} from '../../apps/workhub/src/app/pending-requests'
+import {PendingRequestsProvider,createPendingRequests,recoveryScope} from '../../apps/workhub/src/app/pending-requests'
 import baseStyles from '../../apps/workhub/src/timetable/timetable.css?inline'
 const w:any=window, copy=(v:any)=>structuredClone(v), now=()=>new Date().toISOString()
 const date=new Date().toISOString().slice(0,10), future=new Date(Date.parse(date)+3*86400000).toISOString().slice(0,10)
@@ -12,6 +12,7 @@ const span=(hour:number)=>({startsAt:future+'T'+String(hour).padStart(2,'0')+':0
 const a={id:'m',name:'내 교사'},b={id:'other',name:'상대 교사'}
 const member={id:'m',schoolId:'s',userId:'u',name:'내 교사',role:'teacher',active:true,validFrom:'2026-01-01',validThrough:'2099-12-31',departmentIds:[],gradeIds:[],subjectIds:[]}
 w.member=member;w.calls=[];w.receipts={};w.previews={};w.actualWrites=0;w.drafts=createEditDrafts();w.pending=createPendingRequests()
+w.memberScope=()=>recoveryScope(member)
 const makeLesson=(id:string,teacher:any,hour:number,canRequest:boolean)=>({id,version:1,label:id==='one'?'국어 수업':'과학 수업',time:span(hour),teachers:[teacher],groupNames:['1학년 1반'],roomNames:['1반 교실'],state:'scheduled',canRequest,allowedTargets:[span(0),span(1),span(2)]})
 w.view={asOf:now(),timeZone:'Asia/Seoul',from:date,until:new Date(Date.parse(date)+28*86400000).toISOString().slice(0,10),canPublish:false,canRequest:true,drafts:[],lessons:[makeLesson('one',a,0,true),makeLesson('two',b,1,false)],requests:[],publications:[]}
 w.originalLessons=copy(w.view.lessons);w.future=future
@@ -97,7 +98,7 @@ if(name.endsWith('_execute')){
         w.view.lessons=w.view.lessons.map((l:any)=>copy(r.changes.find((change:any)=>change.after.id===l.id)?.after??l))
         changedLessons=r.changes.map((c:any)=>({id:c.after.id,version:c.after.version}))
       }else status=c.action==='withdraw'?'withdrawn':'rejected'
-      r.state=status;r.actions=[]
+      r.state=status;r.actions=[];delete r.canSelfApprove
     }else throw Error('unexpected publish')
     w.receipts[key]={requestKey:key,commandHash:await operationCommandHash(c),kind:c.kind,entityId,version,status,recordedAt:now(),changedLessons}
   }
@@ -105,7 +106,7 @@ if(name.endsWith('_execute')){
   return envelope(w.receipts[key])
 }
 throw Error('unexpected rpc '+name)}}
-function Harness(){const[revision,refresh]=useState(0),[server]=useState(()=>createTimetableOperationsServer(connection)),[extensions]=useState(()=>w.enableNext?createTimetableOperationsExtensions(connection):undefined);w.refresh=()=>refresh(x=>x+1);return <EditDraftsProvider store={w.drafts}><PendingRequestsProvider store={w.pending}><style>{baseStyles}</style><TimetableOperationsPanel server={server} extensions={extensions} member={member} date={date} initialDate={w.initialDate} initialOperationTab={w.initialOperationTab} initialLessonId={w.initialLessonId} initialExchangeDraft={w.initialExchangeDraft} revision={revision} onNavigationLockChange={value=>w.locked=value}/></PendingRequestsProvider></EditDraftsProvider>}
+function Harness(){const[revision,refresh]=useState(0),[server]=useState(()=>createTimetableOperationsServer(connection)),[extensions]=useState(()=>w.enableNext?createTimetableOperationsExtensions(connection):undefined);w.refresh=()=>refresh(x=>x+1);return <EditDraftsProvider store={w.drafts}><PendingRequestsProvider store={w.pending}><style>{baseStyles}</style><TimetableOperationsPanel exchangeOnly={w.exchangeOnly} server={server} extensions={extensions} member={member} date={date} initialDate={w.initialDate} initialOperationTab={w.initialOperationTab} initialLessonId={w.initialLessonId} initialExchangeDraft={w.initialExchangeDraft} revision={revision} onNavigationLockChange={value=>w.locked=value}/></PendingRequestsProvider></EditDraftsProvider>}
 w.mount=()=>{w.root=createRoot(document.getElementById('root'));w.root.render(<Harness/>)};if(!w.deferTimetableFixture)w.mount()
 
 // 대화 작업 공간 시험도 같은 합성 RPC와 실제 parser를 사용한다.

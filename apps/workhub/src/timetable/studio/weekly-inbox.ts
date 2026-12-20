@@ -29,8 +29,10 @@ function classify(row:Request, memberId:string, mode:InboxItem['mode']):InboxAct
   const viewer = row.participants.find(p=>p.id===memberId)
   if (row.state==='awaiting_consent' && viewer?.response==='pending' &&
       row.actions.some(a=>a==='accept'||a==='reject')) return 'consent'
-  if (row.state==='awaiting_approval' && !row.requesterIsViewer && row.requester.id!==memberId &&
-      (mode==='exchange'&&row.kind!=='chain'||!viewer) && row.participants.length && row.participants.every(p=>p.response==='accepted') &&
+  const selfApproval = mode==='exchange' && 'canSelfApprove' in row && row.canSelfApprove===true
+  const needsOtherApprover = row.requesterIsViewer || row.requester.id===memberId || (mode==='interventions'||row.kind==='chain') && viewer
+  if (row.state==='awaiting_approval' && (!needsOtherApprover || selfApproval) &&
+      row.participants.length && row.participants.every(p=>p.response==='accepted') &&
       row.actions.some(a=>a==='approve'||a==='rejectApproval')) return 'approval'
   return 'waiting'
 }
