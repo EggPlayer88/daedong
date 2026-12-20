@@ -106,6 +106,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     return { ...saved, chainIds: validChainIds(ids) ? ids : emptyChain() }
   })
   const [preview, setPreview] = useState<ExchangePreview>(), [confirmed, setConfirmed] = useState(false)
+  const [previewError, setPreviewError] = useState('')
   const [selected, setSelected] = useState<SelectedAction>(), [actionConfirmed, setActionConfirmed] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [clock, setClock] = useState(Date.now)
   const [suggestions, setSuggestions] = useState<ExchangeRecommendations>(), [replaceSource, setReplaceSource] = useState<string>()
@@ -120,7 +121,9 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const sourceKey = view && !loading ? canonical([view.from, view.until, view.canRequest, view.lessons, view.requests]) : ''
   const current = useRef({ sourceKey, draft, view }); current.current = { sourceKey, draft, view }
   const visible = Boolean(view && !loading), input = view && visible ? inputFor(draft, view, member.id) : null
-  const unavailable = locked || busy || !visible
+  // 미리보기 실패 시 운영 서버가 조회본을 폐기한다. 입력은 남기고 새 조회 전에는 그 판으로 요청하지 않는다.
+  const editingDisabled = locked || busy || !visible
+  const unavailable = editingDisabled || Boolean(previewError)
   const shownPreview = preview && previewSource.current === sourceKey && view?.canRequest ? preview : undefined
   const previewCurrent = Boolean(shownPreview && input && canonical(shownPreview.input) === canonical(input) && Date.parse(shownPreview.expiresAt) > clock)
   const canSubmit = previewCurrent && preview?.blockers.length === 0 && confirmed && !unavailable
@@ -132,7 +135,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
 
   useEffect(() => { life.current++; return () => { life.current++; sequence.current++; operation.current = false } }, [server])
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false) }, [dirty, onDirtyChange])
-  useEffect(() => { setPreview(undefined); setConfirmed(false); setSelected(undefined); setActionConfirmed(false); sequence.current++ }, [sourceKey, revision])
+  useEffect(() => { setPreview(undefined); setPreviewError(''); setConfirmed(false); setSelected(undefined); setActionConfirmed(false); sequence.current++ }, [sourceKey, revision])
   useEffect(() => { setSuggestions(undefined) }, [sourceKey, revision, draft.kind, draft.lessonId, draft.reason])
   useEffect(() => {
     if (!sourceSelection || sourceSelection.token === appliedSelection.current || unavailable || !view) return
@@ -167,9 +170,9 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     const timer = setInterval(() => setClock(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [preview, selected, hasTimedRequests, suggestions])
-  useEffect(() => { if (error || notice) feedback.current?.focus() }, [error, notice])
+  useEffect(() => { if (error || previewError || notice) feedback.current?.focus() }, [error, previewError, notice])
   function update(patch: Partial<ExchangeDraft>) {
-    if (unavailable) return
+    if (editingDisabled) return
     const next = { ...draft, ...patch }; setDraft(next); memory.save(next, dirtyDraft(next))
     setPreview(undefined); setConfirmed(false); setError(''); setNotice(''); sequence.current++
   }
@@ -217,7 +220,12 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
       if (epoch !== life.current || token !== sequence.current || current.current.sourceKey !== expectedSource || !current.current.view || canonical(inputFor(current.current.draft, current.current.view, member.id)) !== expectedInput) return
       setClock(Date.now()); previewSource.current = expectedSource; setPreview(next)
       if (next.blockers.length) setNotice('아직 요청할 수 없는 항목이 있습니다. 아래 사유를 확인해 주세요.')
-    } catch (failure) { if (epoch === life.current && token === sequence.current) setError(failureText(failure)) }
+    } catch (failure) {
+      if (epoch !== life.current || token !== sequence.current || current.current.sourceKey !== expectedSource) return
+      setPreviewError(input.kind === 'chain' && failure instanceof ServiceError && failure.code === 'NOT_READY'
+        ? '현재 연쇄 교환을 사용할 수 없습니다. 시간표를 다시 조회하면 다른 수업과의 교환이나 이동을 검토할 수 있습니다.'
+        : failureText(failure))
+    }
     finally { if (epoch === life.current) { operation.current = false; setBusy(false) } }
   }
   async function submit() {
@@ -277,7 +285,14 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const requestDate = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: view?.timeZone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
   return <section className="timetable-exchanges timetable-workflow-ui" aria-labelledby={id + '-title'}><style>{styles}{inboxStyles}{reviewStyles}{workflowStyles}</style>
     <header className="timetable-exchange-heading"><h2 id={id + '-title'}>수업 변경 요청</h2></header>
-    <div ref={feedback} tabIndex={-1}>{error && <p role="alert" className="timetable-error">{error}</p>}{notice && <p role="status" className="timetable-notice">{notice}</p>}</div>
+    <div ref={feedback} tabIndex={-1}>
+      {previewError && visible && <>
+        <p role="alert" className="timetable-error">{previewError}</p>
+        <button type="button" className="secondary" disabled={locked || busy} onClick={onReload}>입력 유지하고 시간표 다시 조회</button>
+      </>}
+      {error && <p role="alert" className="timetable-error">{error}</p>}
+      {notice && <p role="status" className="timetable-notice">{notice}</p>}
+    </div>
     {replaceSource && visible && <section className="ttops-pending" aria-label="기존 변경 요청 입력 보존"><p>작성 중인 요청이 있습니다. 시간표에서 선택한 수업으로 바꾸면 보내지 않은 입력을 비웁니다.</p><button type="button" disabled={unavailable} onClick={replaceSelectedSource}>기존 입력을 비우고 선택한 수업으로 시작</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceSource(undefined)}>기존 입력 계속 작성</button></section>}
     {replaceProposal && visible && <section className="ttops-pending" aria-label="교환 제안과 기존 입력 확인"><p>작성 중인 입력을 보관했습니다. 확인한 제안으로 바꾸려면 아래 버튼을 눌러 주세요.</p><p>{replaceProposal.reason}</p><button type="button" disabled={unavailable} onClick={() => adoptExternalProposal(replaceProposal)}>기존 입력 대신 확인한 제안 채우기</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceProposal(undefined)}>기존 입력 계속 작성</button></section>}
     {!visible ? <p role="status">{loading ? '현재 수업과 요청 권한을 확인하고 있습니다.' : '현재 권한과 수업을 확인할 때까지 보관한 변경 요청 입력을 숨깁니다.'}</p> : view && <>
@@ -325,7 +340,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
         {view.canRequest && !myLessons.length && <p>이 조회 기간에 변경을 요청할 수 있는 내 수업이 없습니다. 조회 기간이나 승인된 수업 배정을 확인해 주세요.</p>}
         {/* 기간·수업 상태가 달라져도 보내지 않은 입력과 정리 버튼은 보존한다. 전송 가능 여부는 최신 입력 검사로 판단한다. */}
         {!view.canRequest ? <p>새 변경 요청 권한이 없습니다.</p> : myLessons.length > 0 || dirtyDraft(draft) ? <>
-          <fieldset disabled={unavailable}><legend>바꿀 수업과 목적지 선택</legend>
+          <fieldset disabled={editingDisabled}><legend>바꿀 수업과 목적지 선택</legend>
             <div className="ttops-review-search"><label>내 수업 찾기<input type="search" aria-label="내 수업 찾기" value={sourceQuery} placeholder="수업·학급·날짜" onChange={event => setSourceQuery(event.target.value)} /></label>{draft.kind === 'swap' && <label>교환 상대 찾기<input type="search" aria-label="교환 상대 찾기" value={candidateQuery} placeholder="교사·학급·수업·날짜" disabled={!source} onChange={event => setCandidateQuery(event.target.value)} /></label>}</div>
             <div className="timetable-grid">
               <label>요청할 변경 종류<select aria-label="요청할 변경 종류" value={draft.kind} onChange={event => update({ kind: event.target.value as ExchangeDraft['kind'], targetKey: '', otherLessonId: '', chainIds: emptyChain() })}><option value="swap">다른 수업과 교환</option><option value="chain">연쇄 교환 ({CHAIN_MIN}~{CHAIN_MAX}개 수업)</option><option value="move">빈 시간으로 이동</option></select></label>
@@ -344,7 +359,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
             {draft.kind !== 'chain' && <div className="timetable-actions"><button type="button" className="secondary" disabled={!extensions || !requestSource || !draft.reason.trim() || unavailable} onClick={() => void recommend()}>가능한 교환안 추천받기</button></div>}
             <ComposerOptions className="tt-workflow-help" summary={draft.kind === 'chain' ? '요청 사유 안내' : '추천과 요청 사유 안내'}>{draft.kind !== 'chain' && <p className="timetable-muted">추천은 현재 수업과 조건을 서버에서 검사한 후보입니다. 추천만으로 요청을 보내거나 시간표를 바꾸지 않습니다.{!extensions && ' 추천 서버 연결은 준비 중입니다.'}</p>}
             <p className="timetable-muted">개인 상담이나 자세한 부재 사유는 넣지 마세요.</p></ComposerOptions>
-            <div className="timetable-actions"><button type="button" disabled={!input || unavailable} onClick={() => void inspect()}>{busy ? '확인 중…' : '변경 전후 미리보기'}</button><button type="button" className="secondary" disabled={unavailable || !dirtyDraft(draft)} onClick={clearDraft}>보내지 않은 요청 입력 비우기</button></div>
+            <div className="timetable-actions"><button type="button" disabled={!input || unavailable} onClick={() => void inspect()}>{busy ? '확인 중…' : '변경 전후 미리보기'}</button><button type="button" className="secondary" disabled={editingDisabled || !dirtyDraft(draft)} onClick={clearDraft}>보내지 않은 요청 입력 비우기</button></div>
           </fieldset>
           {source && !requestSource && <p role="status">선택했던 수업은 현재 변경 요청을 할 수 없는 상태입니다. 입력은 보관했으니 수업 상태와 배정을 확인하거나 보내지 않은 입력을 비워 주세요.</p>}
           {draft.lessonId && !source && <p role="status" className="timetable-error">선택했던 수업이 최신 조회에 없습니다. 내 입력은 유지했으니 수업을 다시 선택해 주세요.</p>}

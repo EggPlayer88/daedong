@@ -29,7 +29,7 @@ WITH expected(sig,h,sec,auth,svc) AS (VALUES
  ('workhub_private.t1_setup_get(workhub_private.actor_context)','2eb259db52f045a2c2b151bcbeeb8023',True,False,False),
  ('workhub_private.t1_target_get(workhub_private.actor_context)','b300a4edfbb569ca7b6426aa4fb12a2c',True,False,False),
  ('workhub_private.t1_target_set(workhub_private.actor_context, jsonb, text, boolean)','8b3a9936c28243d2bc585793f7ecdbf2',True,False,False),
- ('workhub_private.t2_action(workhub_private.actor_context, jsonb, text, text)','3ce3dfa066a82dfc75c983f6922b3a6f',True,False,False),
+ ('workhub_private.t2_action(workhub_private.actor_context, jsonb, text, text)','d6837bed2fb373d8acb46f756f4cbaf5',True,False,False),
  ('workhub_private.t2_approver_ids(workhub.timetable_exchange_requests, date)','d746cf894e3b2a40a4d56e9e843db958',True,False,False),
  ('workhub_private.t2_approvers(text, date)','543e38d301e81463699d0711c0b38d5f',True,False,False),
  ('workhub_private.t2_exchange_calc(workhub_private.actor_context, jsonb, timestamp with time zone)','7e5170f1716f6fc4de8c6aa9cbb331d0',True,False,False),

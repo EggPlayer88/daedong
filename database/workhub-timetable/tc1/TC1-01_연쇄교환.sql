@@ -135,12 +135,22 @@ SELECT pg_temp.tc1_patch('workhub_private.t2_req_view(workhub.timetable_exchange
  $$IF EXISTS(SELECT 1 FROM workhub.timetable_intervention_policies WHERE school_id=p_ctx.school_id) THEN$$,
  $$IF r.kind='chain' OR EXISTS(SELECT 1 FROM workhub.timetable_intervention_policies WHERE school_id=p_ctx.school_id) THEN$$);
 SELECT pg_temp.tc1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
- $$PERFORM workhub_private.t3_exchange_guard(p_ctx,rq.changes$$,
+ $$PERFORM workhub_private.t3_exchange_guard(p_ctx,rq.changes,v_act IN ('approve','rejectApproval'),rq.requester_account_id);$$,
  $$IF rq.kind='chain' THEN
     PERFORM 1 FROM workhub.participant_grants WHERE school_id=p_ctx.school_id ORDER BY membership_id FOR SHARE;
     IF workhub_private.t3_ready(p_ctx) IS NOT NULL THEN RAISE EXCEPTION 'NOT_READY'; END IF;
   END IF;
-  PERFORM workhub_private.t3_exchange_guard(p_ctx,rq.changes$$);
+  -- 다른 참여자가 전출·만료돼도 유효한 신청자·응답자·별도 담당자는 대기를 끝낼 수 있다.
+  -- 종료에는 수업 변경이 없다. 아래 T2의 주체·응답 자격·기한·요청 판 검증은 유지한다.
+  IF rq.kind='chain' AND v_act IN ('withdraw','reject','rejectApproval') THEN
+    IF v_act='rejectApproval' AND (p_ctx.account_id=rq.requester_account_id OR EXISTS(
+       SELECT 1 FROM workhub.timetable_exchange_participants p JOIN workhub.memberships m
+         ON m.school_id=p.school_id AND m.id=p.membership_id
+        WHERE p.request_id=rq.id AND m.account_id=p_ctx.account_id))
+    THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  ELSE
+    PERFORM workhub_private.t3_exchange_guard(p_ctx,rq.changes,v_act IN ('approve','rejectApproval'),rq.requester_account_id);
+  END IF;$$);
 SELECT pg_temp.tc1_patch('workhub_private.t2_action(workhub_private.actor_context,jsonb,text,text)',
  $$-- 반영 직전 다시 확인:$$,
  $$IF rq.kind='chain' THEN

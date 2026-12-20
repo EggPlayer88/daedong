@@ -66,6 +66,7 @@ if(name.endsWith('_get')){
   return envelope({...view,asOf:now(),from:args.p_from,until:args.p_until})
 }
 if(name.endsWith('_exchange_preview')){
+  if(w.chainUnavailable&&args.p_input.kind==='chain')return failure('NOT_READY')
   const p=proposal(args.p_input)
   w.previews[p.previewId]=copy(p)
   if(w.delayPreview)await new Promise(resolve=>w.releasePreview=resolve)

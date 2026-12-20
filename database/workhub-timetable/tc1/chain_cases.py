@@ -127,10 +127,25 @@ def tests(I):
                 check(label+'중복 신청 차단',execute(me,submit)=='CONFLICT')
                 check(label+'무관한 관리자 대신 동의 차단',execute(admin,action(req,'accept'))=='FORBIDDEN')
                 check(label+'다른 안의 동의 차단',execute(actors[1],dict(action(req,'accept'),proposalHash='a'*64))=='CONFLICT')
+                def expire_other():
+                    cur.execute("""UPDATE workhub.participant_grants SET expires_at=now()-interval '1 minute'
+                                   WHERE school_id=%s AND membership_id=%s""",(school,actors[1]))
+                    check(label+'다른 교사 참여 기간 종료',row(
+                        'SELECT workhub_private.t3_member(%s,%s)',(school,actors[1]))==(False,))
+
                 for actor,verb,state in ((me,'withdraw','withdrawn'),(tm,'reject','rejected')):
                     cur.execute('SAVEPOINT decline')
                     check(label+verb+' 시 원상 유지',execute(actor,action(req,verb))['status']==state and snapshots()==before
                           and execute(admin,action(req,'approve'))=='CONFLICT')
+                    cur.execute('ROLLBACK TO decline')
+                    expire_other()
+                    check(label+'다른 교사 자격 만료 후에도 동의·제삼자 철회 차단',
+                          execute(tm,action(req,'accept'))=='CONFLICT' and execute(tm,action(req,'withdraw'))=='FORBIDDEN')
+                    closed = execute(actor,action(req,verb))
+                    check(label+'다른 교사 자격 만료 시 '+verb+'로 대기 해제',
+                          isinstance(closed,dict) and closed['status']==state and snapshots()==before and
+                          row("""SELECT bool_or(workhub_private.t2_lesson_busy(%s,id,now()))
+                                 FROM unnest(%s::text[]) id""",(school,[r[0] for r in ring]))==(False,))
                     cur.execute('ROLLBACK TO decline')
                 for i,actor in enumerate(actors[1:],1):
                     check(label+str(i)+'명 동의만으로 승인 금지',execute(admin,action(req,'approve'))=='FORBIDDEN')
@@ -150,6 +165,11 @@ def tests(I):
                 check(label+'승인 요청은 비참여 관리자만',row("""SELECT workhub_private.t2_approver_ids(r,
                     workhub_private.today_in('Asia/Seoul')) FROM workhub.timetable_exchange_requests r WHERE id=%s""",(req,))==([admin],))
                 cur.execute('SAVEPOINT pending')
+                expire_other()
+                check(label+'자격 만료 후 승인·당사자 반려 불가, 비참여 관리자만 반려',
+                      execute(admin,approve)=='CONFLICT' and execute(tm,action(req,'rejectApproval'))=='FORBIDDEN'
+                      and execute(admin,action(req,'rejectApproval'))['status']=='rejected' and snapshots()==before)
+                cur.execute('ROLLBACK TO pending')
                 check(label+'관리자 반려 시 불변',execute(admin,action(req,'rejectApproval'))['status']=='rejected' and snapshots()==before)
                 cur.execute('ROLLBACK TO pending')
                 for desc,stmt,params in [
