@@ -69,7 +69,8 @@ export function SharedDesk(props:Props){
       if(!preview)return warn('담당 교사 표기가 없습니다.')
       if(!result.locked||!matchesRegister(preview,register.rows,register.internal))return warn('확정한 학급표와 일치하지 않습니다. 내부 시간표에서 차이를 먼저 확인하세요.')
       confirm({title:'명부와 일치하는 담당만 공유',change:{section:'staff',value:bytes},
-        details:[preview.ranges.map(r=>r.semester+'학기').join(' · ')+' 담당 교시 교체', '담당 표기 '+fmt(preview.rows.filter(r=>r[4].length).length)+'칸 · 동명이인과 미연결은 제외']})
+        details:[preview.ranges.map(r=>r.semester+'학기').join(' · ')+' 담당 자료 갱신',
+          '엑셀에 담당 표기 '+fmt(preview.rows.filter(r=>r[4].length).length)+'칸 · 동명이인과 명부에 없는 교사는 제외']})
     }catch(e){if(n===generation.current)error(e,false)}
     finally{if(n===generation.current)wait(false)}
   }
@@ -126,14 +127,14 @@ export function SharedDesk(props:Props){
         data={base} register={register} onDirty={edit} onReview={confirm}/>}
       {tab==='staff'&&<>
         <div className="hr-line">
-          <div><h3>보강 추천용 담당</h3><small>확정한 학기의 전체시간표 · 명부 일치 항목만 연결</small></div>
+          <div><h3>운영 수업·보강 담당</h3><small>확정한 학기의 전체 시간표 · 명부에 있는 가입 전 교사도 포함</small></div>
           <label className="hr-file">담당 엑셀 선택<input type="file" aria-label="공동 담당 엑셀 선택" accept=".xlsx" multiple
             onChange={e=>{void inspect(Array.from(e.target.files??[]));e.target.value=''}}/></label>
         </div>
         {!base.staffCurrent?<p role="alert">시간표나 명부가 바뀌었습니다. 해당 학기 엑셀을 다시 선택하세요.</p>:
           base.staff?<Staff key={base.version} staff={base.staff}/>:<p>공유한 담당이 없습니다.</p>}
         {(base.staff||!base.staffCurrent)&&<button type="button" onClick={()=>confirm({title:'공동 담당 해제',change:{section:'staff',value:[]},
-          details:['전체 학기 · 기본표 담당 기준으로 복귀']})}>공동 담당 해제</button>}
+          details:['전체 학기의 공동 담당 자료를 해제합니다.']})}>공동 담당 해제</button>}
       </>}
       {tab==='plan'&&<>
         {props.personal&&<p>내 설정으로 비교 중입니다. 학교 기준으로 복귀한 뒤 검토하세요.</p>}
@@ -212,6 +213,8 @@ function Targets({register,data,groupList,onDirty,onReview}:{
 function Staff({staff}:{staff:StaffPreview}){
   const [day,pick]=useState(staff.rows[0]?.[0]??'')
   const rows=staff.rows.filter(r=>r[0]===day&&r[3])
+  const lessons=staff.rows.filter(r=>r[3])
+  const matched=lessons.filter(r=>r[4].length).length
   const dates=Array.from(new Set(staff.rows.map(r=>r[0]))).sort()
   const groups=Array.from(new Set(rows.map(r=>r[1]))).sort()
   const map=new Map(rows.map(r=>[r[1]+'/'+r[2],r]))
@@ -219,7 +222,7 @@ function Staff({staff}:{staff:StaffPreview}){
     <Coverage ranges={staff.ranges}/>
     <div className="hr-line"><select aria-label="공동 담당 날짜" value={day} onChange={e=>pick(e.target.value)}>
       {dates.map(d=><option key={d}>{d}</option>)}
-    </select><small>담당 확인 {fmt(staff.rows.filter(r=>r[4].length).length)}칸</small></div>
+    </select><small>전체 · 명부 일치 {fmt(matched)}칸 · 담당 미확인 {fmt(lessons.length-matched)}칸</small></div>
     {rows.length?<div className="hr-scroll"><table aria-label="교시별 공동 담당"><thead><tr><th>교시</th>
       {groups.map(g=><th key={g}>{g}</th>)}</tr></thead>
       <tbody>{Array.from(new Set(rows.map(r=>r[2]))).sort((a,b)=>a-b).map(p=><tr key={p}><th>{p}</th>

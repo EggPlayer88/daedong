@@ -7,12 +7,14 @@ import { checkMonth, daysIn, monthsIn, type Readiness } from './year-schedule'
 import { connectionForDay, type ConnectionContext } from './year-connection'
 import { lostAccess, slotKey } from './comparison'
 import { download } from './register'
+import { LessonSheet } from './LessonSheet'
 import styles from './year-schedule.css?inline'
 
 type Props=Omit<ConnectionContext,'active'> & {
   current:boolean; day:string; group:string; groups:string[]; onDate:(date:string)=>void; onClass:(group:string)=>void
   onWeek:(date:string,group:string)=>void; onCompare:(date:string,group:string,period?:number)=>void
   onLock:(value:boolean)=>void; onRefresh:()=>void; onAccessLost:()=>void
+  sharedStaff:boolean; onImport:()=>void; onShared?:()=>void
 }
 const monthOf=(day:string)=>day.slice(0,7)
 const label=(d:string)=>Number(d.slice(5,7))+'/'+Number(d.slice(8))+' '+'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
@@ -28,6 +30,7 @@ export function YearSchedule(props:Props){
   const [busy,wait]=useState(false),[error,warn]=useState('')
   const [bridge,prepare]=useState<{server:RosterOperatingServer;entry:Readiness}>()
   const [locked,lock]=useState(false)
+  const [making,openSheet]=useState(false)
   const generation=useRef(0), running=useRef(false)
   const live=useRef(current);live.current=current
   useEffect(()=>{onLock(locked);return ()=>onLock(false)},[locked,onLock])
@@ -69,6 +72,8 @@ export function YearSchedule(props:Props){
     const server=connectionForDay({...props,active:()=>live.current&&generation.current===id},picked.input,audit.revision)
     prepare({server,entry:picked})
   }
+  if(making)return <LessonSheet key={[member.schoolId,member.id,register.year,span.from].join('/')} {...props} span={span} selected={selected} onLock={lock}
+    onBack={()=>{openSheet(false);save(undefined)}}/>
   if(bridge&&bridge.entry.input)return <section className="hr-card hy-bridge" aria-label="선택일 운영 연결">
     <style>{styles}</style>
     <div className="hr-line"><button type="button" disabled={locked} onClick={()=>prepare(undefined)}>‹ 연간 시간표</button>
@@ -95,9 +100,20 @@ export function YearSchedule(props:Props){
     <div className="hy-link">
       <div className="hr-line">
         <strong>전체 학급 · 운영 수업</strong>
-        <button type="button" className="hr-primary" disabled={!current||busy} onClick={()=>void inspect()}>
-          {busy?'대조 중…':audit?'이달 다시 대조':'이달 연결 점검'}</button>
+        <div className="hr-controls">
+          <button type="button" disabled={!current||busy} onClick={()=>void inspect()}>
+            {busy?'대조 중…':audit?'이달 다시 대조':'이달 연결 점검'}</button>
+          {register.internal?.confirmedAt&&<button type="button" className="hr-primary" disabled={!current||busy}
+            onClick={()=>openSheet(true)}>운영 수업안 만들기</button>}
+        </div>
       </div>
+      {current&&<div className="hr-line">
+        <small>{props.staff?(props.sharedStaff?'공동 담당':'이번 엑셀 담당'):'기본표 담당 대조'}</small>
+        <div className="hr-controls">
+          <button type="button" disabled={busy} onClick={props.onImport}>엑셀 담당 불러오기</button>
+          {props.onShared&&<button type="button" disabled={busy} onClick={props.onShared}>공동 담당 관리</button>}
+        </div>
+      </div>}
       {!current&&<small>승인 내역과 최신 자료 확인 후 점검할 수 있습니다.</small>}
       {error&&<p role="alert">{error}</p>}
       {audit&&picked&&<div>

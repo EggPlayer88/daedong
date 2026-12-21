@@ -154,7 +154,12 @@ function LoadRegister(props:Props) {
 
 function HoursBoard(props:Loaded) {
   const {member, date, onOpenExchange}=props
-  const register=useMemo(()=>currentRegister(props.register,date),[props.register,date])
+  const register=useMemo(()=>{
+    const next=currentRegister(props.register,date)
+    const sharedVersion=props.shared?.version
+    if(!next.desk||sharedVersion===undefined||sharedVersion===(next.desk.sharedVersion??0))return next
+    return {...next,desk:{...next.desk,sharedVersion}}
+  },[props.register,date,props.shared?.version])
   const {rows,year,cutoff,coverageEnd,internal}=register
   const {shared}=props
   const curriculum=useMemo(()=>sharedCurriculum(register.curriculum,shared?.targets),[register.curriculum,shared])
@@ -385,10 +390,11 @@ function HoursBoard(props:Loaded) {
     {!covered&&showNotice&&props.confirmed&&<p role="status" className="hr-met">확정한 내부 시간표로 시수를 다시 계산했습니다.</p>}
     {importing&&<InternalTimetable member={member} server={props.server} year={year} hasPlan={!!plan.length}
       school={props.connection.info().schools.find(s=>s.id===member.schoolId)?.name||'현재 학교'}
-      status={internal} current={props.current} onAccessLost={props.onAccessLost}
+      status={internal} current={props.current} onAccessLost={props.onAccessLost} forYear={page==='year'}
       onStaff={canEdit?assignments=>{
         if(!props.current||!matchesRegister(assignments,rows,internal))return props.onRefresh()
-        props.setStaff(assignments);showUpload(false);setAuto({});makeup()
+        props.setStaff(assignments);showUpload(false)
+        if(page!=='year'){setAuto({});makeup()}
       }:undefined}
       onBack={()=>showUpload(false)} onRefresh={props.onRefresh}/>}
     {(aiLock||requestLock)&&<small role="status">{aiLock?'시수 분석 요청을 확인하고 있습니다…':'변경 요청을 확인하고 있습니다…'}</small>}
@@ -551,6 +557,7 @@ function HoursBoard(props:Loaded) {
     </div>
     {page==='year'&&canEdit&&!covered&&<div ref={node=>{node?.toggleAttribute('inert',locked&&!linkBusy)}}>
       <YearSchedule register={effective} day={day} today={date} groups={groups} group={group} onDate={pickDay}
+        onImport={()=>go('excel')} onShared={shared?()=>openPanel('staff'):undefined} sharedStaff={!!staff&&staff===sharedStaff}
         onClass={pickGroup} onWeek={week} onCompare={compare} staff={staff} current={allowPlan&&!custom}
         member={member} connection={props.connection} server={props.server} onAccessLost={props.onAccessLost}
         onRefresh={()=>props.onRefresh()} onLock={setLinkBusy}/>
