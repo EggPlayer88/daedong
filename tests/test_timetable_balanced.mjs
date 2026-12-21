@@ -33,7 +33,7 @@ function canonical(value) {
   return JSON.stringify(value)
 }
 function rehash(request) { const { inputHash, ...payload } = request; return { ...payload, inputHash: createHash('sha256').update(canonical(payload)).digest('hex') } }
-// 기능 검사는 환경별 OR-Tools 기동 시간을 허용한다. 60초 성능은 별도 벤치마크로 측정한다.
+// 계산 예산은 유지한다. 60초 성능은 별도 벤치마크로 측정한다.
 async function requestFor(b, previous = null, options = {}) { return m.buildCpSatRequest(b, 'balanced-request', previous, { qualityMode: 'balanced', minimizeChanges: false, maxSeconds: 5, maxCandidates: 1, ...options }) }
 function pythonJson(code, input) {
   const result = spawnSync(python, ['-c', code], { input: JSON.stringify(input), encoding: 'utf8', maxBuffer: 16000000, timeout: 30000, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' } })
@@ -46,7 +46,9 @@ function workerChecks(rows) {
 }
 async function solve(b, previous = null, options = {}, preparationTimeout = false) {
   const request = await requestFor(b, previous, options)
-  const timing = preparationTimeout ? "it=iter(range(0,10000,10));runner.time.monotonic=lambda:next(it)\n" : ''
+  // 후보 수·품질 검사는 동시 빌드 중인 Windows에서도 모듈을 불러오는 시간에 좌우되지 않게 한다.
+  // 준비 시간 초과 시험과 별도의 하위 호환 시험은 기동부터 검증한다.
+  const timing = preparationTimeout ? "it=iter(range(0,10000,10));runner.time.monotonic=lambda:next(it)\n" : "from ortools.sat.python import cp_model\n"
   // 실제 Python 계산 결과를 작업자의 독립 검증에도 통과시킨 뒤 화면에 전달한다.
   const response = pythonJson(imports + timing + "request=json.load(sys.stdin)\nresult=runner.solve(request)\njobs_contract.validate_result(request,result)\nprint(json.dumps(result,ensure_ascii=False))", request)
   const result = await m.parseCpSatResponse(request, response)
@@ -112,7 +114,7 @@ await check('공동교사·수강집단 충돌과 공간 용량은 품질 모드
 })
 
 await check('다른 과목의 실제 배치가 다른 세 후보를 품질 상한 안에서 반환한다', async () => {
-  // 후보의 정확성을 확인하는 기능 검사이므로 OR-Tools 초기 로딩을 포함한 공통 시간 여유를 사용한다.
+  // 운영과 같은 계산 코드를 실행해 서로 다른 세 배치가 나오는지 확인한다.
   const b = oneLesson(3), { request, result } = await solve(b, null, { maxCandidates: 3 })
   assert.equal(result.candidates.length, 3)
   assert.equal(new Set(result.candidates.map(c => m.actualTimetableFingerprint(b, c.placements))).size, 3)
