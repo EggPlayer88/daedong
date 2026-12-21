@@ -9,7 +9,7 @@ type Props = {
   year:number; member:Membership; school:string; server:NeisServer
   status:InternalState; current:boolean; hasPlan:boolean
   onBack:()=>void; onRefresh:(version?:number,staff?:StaffPreview)=>void; onAccessLost:()=>void
-  onStaff?:(staff:StaffPreview)=>void
+  onStaff?:(staff:StaffPreview)=>void; forYear?:boolean
 }
 type Ready = { bytes:string[]; preview:InternalReview }
 const number=(n:number)=>n.toLocaleString('ko-KR')
@@ -24,7 +24,7 @@ export function Coverage({ranges}:{ranges:InternalState['ranges']}) {
   </div>
 }
 
-export function InternalTimetable({year,member,school,server,status,current,hasPlan,onBack,onRefresh,onAccessLost,onStaff}:Props){
+export function InternalTimetable({year,member,school,server,status,current,hasPlan,onBack,onRefresh,onAccessLost,onStaff,forYear}:Props){
   const [files,choose]=useState<File[]>([]), [ready,review]=useState<Ready>()
   const [busy,progress]=useState(''), [error,warn]=useState(''), [uncertain,unknown]=useState(false)
   const [checked,check]=useState(false), [stale,outdated]=useState(false)
@@ -122,11 +122,11 @@ export function InternalTimetable({year,member,school,server,status,current,hasP
       preview&&<>
         <header><h3>{preview.locked?'이미 확정한 시간표입니다':'확정할 기간'}</h3><Coverage ranges={preview.ranges}/></header>
         {staff&&onStaff&&<div className="hr-line">
-          <small>담당 표기 {number(staff.rows.filter(r=>r[4].length).length)}칸 · 이 화면에서만 보강 추천에 사용</small>
+          <small>담당 표기 {number(staff.rows.filter(r=>r[4].length).length)}칸 · 이 화면에서만 사용</small>
           {preview.locked&&<button type="button" className="hr-primary" disabled={!current||!!busy}
-            onClick={()=>onStaff(staff)}>엑셀 담당으로 보강 추천</button>}
+            onClick={()=>onStaff(staff)}>{forYear?'연간표에서 담당 사용':'엑셀 담당으로 보강 추천'}</button>}
         </div>}
-        {preview.assignments&&!staff&&<small>담당 교사를 확인할 수 없어 기본표로 보강을 검토합니다.</small>}
+        {preview.assignments&&!staff&&<small>담당 표기가 없어 기본표와 대조합니다.</small>}
         <ReviewTable preview={preview}/>
         {!preview.locked&&<div className="hr-internal-confirm">
           <div>

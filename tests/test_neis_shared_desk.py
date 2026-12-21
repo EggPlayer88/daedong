@@ -17,13 +17,14 @@ class SharedClient(DeskClient):
         super().__init__()
         self.people = [{"id": "first", "name": "교사갑", "kind": "person"},
                        {"id": "second", "name": "교사을", "kind": "person"}]
+        self.links = []
         self.school = "s"
 
     def public_rpc(self, name, args, authorization):
         if name == "workhub_teacher_roster_get":
             assert authorization == AUTH
             return {"contract": "teacher-roster.v1", "schoolId": self.school, "memberId": args["p_member_id"],
-                    "data": {"teachers": self.people}}
+                    "data": {"teachers": self.people, "links": self.links}}
         return super().public_rpc(name, args, authorization)
 
 
@@ -176,6 +177,38 @@ class SharedTest(unittest.TestCase):
         self.assertEqual([span["semester"] for span in shared["staff"]["ranges"]], [1, 2])
         self.assertEqual(len(shared["staff"]["rows"]), 2 * len(CONFIG["classes"]))
         self.assertEqual(self.send(member="other")["staff"], shared["staff"])
+
+    def test_unlinked_staff_survive_account_link_but_not_roster_replacement(self):
+        files = [base64.b64encode(pack(workbook())).decode()]
+        self.confirm(files)
+        saved = self.save("staff", files, desk=1)
+        self.assertEqual(saved["staff"]["rows"][2][4], ["교사갑", "교사을"])
+        original = dict(self.client.objects)
+        self.client.admin, self.client.delegated = False, True
+        self.client.links.append({"teacherId": "first", "memberId": "joined",
+                                  "from": "2026-03-01", "until": "2027-03-01"})
+        self.assertEqual(self.send(member="other")["staff"], saved["staff"])
+        # 같은 이름이더라도 명부 식별자가 바뀌면 이전 담당을 그대로 넘기지 않는다.
+        self.client.people[0]["id"] = "replacement"
+        stale = self.send(member="other")
+        self.assertFalse(stale["staffCurrent"])
+        self.assertIsNone(stale["staff"])
+        self.assertEqual(self.client.objects, original)
+
+    def test_vacancy_is_neither_a_teacher_nor_a_partial_joint_assignment(self):
+        files = [base64.b64encode(pack(workbook())).decode()]
+        self.confirm(files)
+        self.client.people[1]["kind"] = "vacancy"
+        shared = self.save("staff", files, desk=1)
+        self.assertEqual([r[4] for r in shared["staff"]["rows"][:3]], [["교사갑"], [], []])
+        original = dict(self.client.objects)
+        request = {"kind": "internal_preview", "memberId": "owner", "year": CONFIG["year"],
+                   "files": files, "includeTeachers": True}
+        preview = service.execute(request, AUTH, client=self.client)["data"]
+        self.assertTrue(preview["locked"])
+        self.assertEqual(preview["assignments"][2][4], ["교사갑", "교사을"])
+        self.assertEqual(self.send()["staff"], shared["staff"])
+        self.assertEqual(self.client.objects, original)
 
     def test_confirmed_staff_are_reference_only_and_never_persist_names(self):
         files = [base64.b64encode(pack(workbook())).decode()]

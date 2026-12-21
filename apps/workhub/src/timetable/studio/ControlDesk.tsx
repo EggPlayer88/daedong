@@ -6,6 +6,7 @@ import { PublicationWarning, useEditImpact, type EditContext } from './EditImpac
 import { localTime } from './internal'
 import { AnnualRefresh, RefreshProgress } from './AnnualRefresh'
 import { SourceDifferences } from './SourceDifferences'
+import { useSyncImpact } from './SyncImpact'
 import {
   failedWindow, pendingWindows, readWindow, refreshDays, syncThrough, yearWindows, type AnnualProgress, type AnnualReport,
 } from './annual-refresh'
@@ -259,7 +260,8 @@ export function ControlDesk(props:Props) {
   const edit=useMemo(()=>({...draft,group:draft.group??(draft.period?'':groups[0])}),[draft,groups])
   const plan=useMemo(()=>tab==='edit'&&desk ? editPlan(rows,desk.subjects,edit,termFor(year),periods) : '',
     [tab,desk,rows,edit,year,periods])
-  const impact=useEditImpact(rows, !allowed||stale||done||halt ? undefined :
+  const syncImpact=useSyncImpact(props,tab==='sync'&&allowed&&!busy&&!obsolete&&!halt&&!done?desk:undefined,choices,!!review)
+  const impact=useEditImpact(rows, tab==='sync'||!allowed||stale||done||halt ? undefined :
     review&&review.action!=='publish'?review.plan:typeof plan==='string'?undefined:plan, props,review?.action==='apply_batch')
   const reload=<div className="hr-line"><p>시간표가 갱신되었습니다. 새 시간표에서 다시 확인해 주세요.</p>
     <button type="button" className="hr-primary" onClick={onRefresh}>새 시간표 확인</button></div>
@@ -292,7 +294,7 @@ export function ControlDesk(props:Props) {
     :!desk?(!busy&&<button type="button" onClick={()=>void inspect(false)} disabled={!allowed}>다시 확인</button>)
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
       {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked&&!invalidBatch}
-        context={props} impact={stale?<small>갱신한 시수는 확정 후 다시 확인해 주세요.</small>:impact}
+        context={props} impact={tab==='sync'?syncImpact:impact}
         check={check} correct={correct} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
       :<>
         <div className="hr-line hd-tools">
@@ -302,7 +304,7 @@ export function ControlDesk(props:Props) {
               {key==='sync'&&<> <span className="hd-count">{num(desk.changes.length)}</span></>}</button>)}
           </nav>
         </div>
-        {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} queried={queried} group={group} pick={pick} choices={choices} select={select}
+        {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} queried={queried} group={group} pick={pick} choices={choices} select={select} impact={syncImpact}
           year={year} annual={annual} through={through} refreshYear={retry=>void refreshYear(retry)}
           term={term} span={sync} setSpan={changeSync} refresh={()=>void inspect(true)}
           preview={()=>preview({action:'apply',plan:selectedChanges(desk.changes,choices)})}/>
@@ -331,12 +333,13 @@ function Dates({span,term,setSpan}:{span:Span;term:Span;setSpan:(value:Span)=>vo
 
 const pageSize=40
 type SyncProps={
+  impact:ReactNode
   queried?:Span
   year:number;annual?:AnnualReport;through?:string;refreshYear:(retry:boolean)=>void
   desk:Desk;group:string;pick:(v:string)=>void;choices:Map<string,Choice>;select:(v:Map<string,Choice>)=>void
   term:Span;span:Span;setSpan:(v:Span)=>void;refresh:()=>void;preview:()=>void
 }
-function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear}:SyncProps){
+function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear,impact}:SyncProps){
   const [page,move]=useState(0), [filter,choose]=useState('all')
   const {changes,refreshStatus:status}=desk
   const classes=[...new Set(changes.map(r=>r[1]))].sort(sorted)
@@ -374,6 +377,7 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
       </div>
       <AnnualRefresh year={year} through={through} report={annual} start={refreshYear} disabled={!!count}/>
     </div>
+    {impact}
     {desk.sourceComparison&&<SourceDifferences key={desk.version} year={year} data={desk.sourceComparison}/>}
     <h3>반영할 차이 검토 <small>· 선택한 교시만 관리실에 반영</small></h3>
     <div className="hr-line hd-filters">

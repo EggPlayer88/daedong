@@ -13,6 +13,7 @@ from _internal_timetable import import_profile, preview, read_files, school_key,
 from _desk_state import views, published_week, after_excel, stamp, fields, differences, last_received
 import _desk as desk
 import _shared_desk as shared
+import _lesson_sheet as lesson_sheet
 import _internal_store as store
 
 
@@ -149,10 +150,11 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             return "recent" if result["status"] == "recent" and status == "updated" else status
 
         check_manager()
-        if payload["action"] in ("shared", "share"):
-            return shared.run(client, internal_config, base, school_id, member, payload["action"], payload["body"],
-                              guarded, lambda: client.public_rpc(
-                                  "workhub_teacher_roster_get", {"p_member_id": member}, authorization))
+        if payload["action"] in ("shared", "share", "lesson_sheet", "save_lesson_sheet"):
+            handler = shared.run if payload["action"] in ("shared", "share") else lesson_sheet.run
+            return handler(client, internal_config, base, school_id, member, payload["action"], payload["body"],
+                           guarded, lambda: client.public_rpc(
+                               "workhub_teacher_roster_get", {"p_member_id": member}, authorization))
         def read_schedule(name, params):
             return client.public_rpc(name, {"p_member_id": member, **params}, authorization)
 

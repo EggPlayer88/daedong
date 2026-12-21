@@ -10,6 +10,7 @@ import policy from '../execution-records-policy.json'
 import limits from '../operations-next-limits.json'
 import { createTimetableOperationsExtensions } from '../operations-next-server'
 import { createTimetableOperationsServer } from '../operations-server'
+import type { OperationsView } from '../operations-contracts'
 import type { Register } from './register'
 import { createLedger, type LedgerSlot, type RecordCheck, type Span } from './operation-ledger'
 
@@ -17,6 +18,7 @@ type Context = {
   connection: SupabaseConnection; member: Membership
   active: () => boolean; progress: (done: number, total: number) => void
   onVerifiedRoster?: (snapshot:Snapshot) => void
+  onWindow?: (view: OperationsView) => void
 }
 function stillCurrent({ connection, member, active }: Context) {
   const scope = recoveryScope(member)
@@ -56,6 +58,7 @@ export async function loadLedger(ctx: Context, span: Span, register: Register, o
     if (!view.canPublish) throw new ServiceError('FORBIDDEN')
     if (zone && view.timeZone !== zone) throw new ServiceError('CONFLICT')
     zone = view.timeZone
+    ctx.onWindow?.(view)
     if (view.lessons.length) {
       const ref = await extensions.references(member.id, view)
       if (!current()) return

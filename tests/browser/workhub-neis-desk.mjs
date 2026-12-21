@@ -38,10 +38,17 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     }
   }
   const weekReport=computeHours(weekRows,[{className:'1-1',subject:'국어',hours:9}],register.cutoff,date,2026)
+  const syncReport=computeHours(register.rows,['수학','국어','과학'].map(subject=>({className:'1-1',subject,hours:1}))
+    .concat({className:'3-1',subject:'수학',hours:1}),register.cutoff,date,2026)
   const connection={info:()=>({basisDate:date,schools:[{id:'s'}],memberships:[member]}),
     getIdentity:async()=>({userId:'u',approved:true})}
   const request=async payload=>{
     window.calls.push(payload)
+    if(window.scenario==='impact'&&payload.kind==='class_hours'){
+      // 검토 목록 밖에서 이미 수학 한 시간이 추가된 새 판
+      return {data:{...scope,...register,contract:'class-hours.v1',internal:{version:4,confirmedAt:null,ranges:[],canConfirm:true},
+        rows:[...register.rows,[tomorrow,2,'1-1',4,'수학','수학','수업·활동']]}}
+    }
     if(payload.kind!=='desk')throw Error('unexpected')
     const {action,body}=payload
     if(action==='publication_check'){
@@ -72,7 +79,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       return {data:{...scope,...body,contract:'desk.window.v1',days}}
     }
     if(action==='inspect'||action==='refresh')return {data:{
-      ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:window.scenario==='stale'?4:3,
+      ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:['stale','impact'].includes(window.scenario)?4:3,
       fetchedAt:'2026-12-17T05:17:00+00:00',refreshStatus:action==='refresh'?'updated':'none',
       publishedAt:'2026-12-16T04:15:00+00:00',published:[['2026-03-12',date]],approvedCount:3,
       ...(window.scenario==='through'?{sourceComparison:{confirmedAt:'2026-12-17T01:00:00Z',
@@ -100,9 +107,15 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   const root=createRoot(document.getElementById('root'))
   window.start=(initial,scenario)=>{
     window.calls=[];window.scenario=scenario;window.locked=false;window.closedDesk=''
+    const impact=scenario==='impact'?{report:syncReport,hoursStatus:'school',connection:{...connection,
+      rpcVerified:async (name,params)=>{
+        window.calls.push({name})
+        if(name!=='workhub_timetable_course_hours')throw Error(name)
+        return {contract:'timetable-interventions.v1',schoolId:'s',memberId:'m',data:{year:params.p_year,conflicts:0,rows:[]}}
+      }}}:{}
     root.render(<StrictMode><main className="hr-studio"><style>{css}</style>
       <ControlDesk key={++nonce} initial={initial} member={member} date={date} school="시험중학교"
-        register={initial.tab==='week'?{...register,rows:weekRows}:register} report={initial.tab==='week'?weekReport:undefined}
+        register={initial.tab==='week'?{...register,rows:weekRows}:register} report={initial.tab==='week'?weekReport:undefined} {...impact}
         current={true} server={server} onBack={()=>window.closedDesk='back'} onAgent={()=>window.closedDesk='agent'}
         onRefresh={()=>window.closedDesk='reload'} onLock={value=>window.locked=value}
         onAccessLost={()=>window.closedDesk='lost'}/>
@@ -125,10 +138,22 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     window.fetch=async (url,options)=>{
       if(url!=='/api/neis/data')throw Error('unexpected')
       const body=JSON.parse(options.body)
+      if(body.action==='lesson_sheet'||body.action==='save_lesson_sheet'){
+        window.sheetCalls.push(body)
+        const blank={...scope,contract:'desk.lessons.v1',month:'2026-12',deskVersion:3,sharedVersion:0,
+          rosterRevision:1,rows:[],savedAt:null,version:0}
+        if(body.action==='save_lesson_sheet'){
+          window.savedSheet={...blank,...body.body,version:body.body.version+1,savedAt:'2026-12-17T04:00:00Z'}
+          if(window.loseSheet)throw Error('저장 후 응답 유실')
+        }
+        return Response.json({data:window.savedSheet||blank})
+      }
       if(body.kind==='class_hours'){
         window.summary++
         return Response.json({data:{...scope,...register,contract:'class-hours.v1',rows:sample,curriculum,
-          internal:{version:3,confirmedAt:null,ranges:[],canConfirm:true},
+          internal:window.sheetCalls?{version:3,confirmedAt:'2026-12-16T00:00:00Z',
+            ranges:[{semester:2,from:date,to:tomorrow,count:4}],canConfirm:true}:
+            {version:3,confirmedAt:null,ranges:[],canConfirm:true},
           desk:{pending:4,unpublished:4,sharedVersion:window.shared?.version??0,receivedAt:'2026-12-17T05:17:00+00:00',publishedAt:'2026-12-16T04:15:00+00:00'}}})
       }
       return Response.json(await request(body))
@@ -176,7 +201,8 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
             courses:[{id:'science',name:'과학',subject:'과학',teacherId:'t',classId:'c',weeklyHours:1}],
             slots:[{id:'s',day:5,period:3,start:635,end:680}],lessons:[{id:'l',courseId:'science',slotId:'s'}],homerooms:[]}
           return {contract:'teacher-roster.v1',schoolId:'s',memberId:'m',data:{revision:1,
-            terms:[{id:'sample',name:'합성 학기',...period}],teachers,classes:[],
+            terms:[{id:'sample',name:'합성 학기',...period}],classes:[],
+            teachers:window.sheetCalls?[...teachers,{id:'temp',name:'미가입 담당',kind:'person'}]:teachers,
             members:[{...period,id:'tm',name:'과학 담당'}],links:[{...period,teacherId:'t',memberId:'tm'}],
             plans:[{version:1,state:'published',plan}]}}
         }
@@ -203,8 +229,10 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
           surface="studio" onOpenSchoolAdmin={()=>{throw Error('학교 관리로 이동하지 않음')}}/>
       </PendingRequestsProvider></EditDraftsProvider>)
     }
-    root.render(<HoursWorkspace key={++nonce} connection={connection} member={member} date={date} revision={1}
+    const key=++nonce
+    window.refreshHours=revision=>root.render(<HoursWorkspace key={key} connection={connection} member={member} date={date} revision={revision}
       onNavigationLockChange={value=>window.locked=value} onOpenExchange={()=>{}}/>)
+    window.refreshHours(1)
   }
 `},bundle:true,jsx:'automatic',format:'iife',loader:{'.css':'text'},write:false,plugins:[
   {name:'합성-세션',setup(b){b.onLoad({filter:/legacy-client\.ts$/},()=>({
@@ -273,6 +301,27 @@ try{
   assert.deepEqual((await calls())[1].body,{token:'b'.repeat(64),decisions:[
     ['2026-03-12','3-1',7,'keep'],['2026-12-17','1-1',1,'api']],edits:[]})
   console.log('  ✓ 나이스 14일 단일 조회, 학년도 전체 차이, 보호 칸과 필터 밖 선택 유지, 모바일, 명시적 반영')
+  await start({tab:'sync',refresh:true},'impact')
+  const impact=page.getByRole('region',{name:'나이스 반영 시수 영향'})
+  await impact.getByText('대기 전체 · API 반영 3칸').waitFor()
+  await impact.getByText('학교 전체 부족 0 → 2시간').waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await shot('impact-mobile')
+  await page.setViewportSize({width:1120,height:850})
+  await by('2026-12-17 1-1반 1교시 나이스 반영').click()
+  await impact.getByText('선택안 · API 반영 1칸').waitFor()
+  const projected=impact.getByRole('table',{name:'학급별 시수 변화'})
+  await projected.getByRole('row').filter({hasText:'1-1 · 수학'}).getByText('2 → 1').waitFor()
+  await projected.getByRole('row').filter({hasText:'1-1 · 국어'}).getByText('1 → 2').waitFor()
+  await page.getByLabel('나이스 비교 학급').selectOption('3-1')
+  await by('2026-03-12 3-1반 7교시 현재 유지').click()
+  await shot('impact')
+  await by('선택한 교시 검토').click()
+  await impact.getByText('선택안 · API 반영 1칸').waitFor()
+  assert.equal(await impact.getByText(/대기 전체/).count(),0)
+  assert.deepEqual((await calls()).map(r=>r.action||r.name||r.kind),['refresh','class_hours','workhub_timetable_course_hours'])
+  console.log('  ✓ 최신 판 재집계, 고사 보호, 대기 전체와 필터 밖 선택안 구분, 시수 확인만으로 저장·공개 없음')
+  await page.setViewportSize({width:320,height:840})
   await start({tab:'sync'},'annual')
   assert.deepEqual((await calls()).map(r=>r.action),['inspect'])
   await by('나이스 학년도 전체 갱신').click()
@@ -532,7 +581,62 @@ try{
   await page.waitForFunction(()=>document.querySelector('.hy-bridge fieldset:not([disabled])'))
   assert.deepEqual(await page.evaluate(()=>window.bridgeCalls),['workhub_timetable_roster_bridge_get'])
   await by('‹ 연간 시간표').click()
-  await page.evaluate(()=>{window.testLink=false})
+  await page.evaluate(()=>{window.sheetCalls=[];window.mountHours()})
+  await by('2026학년도 시간표').click()
+  await by('운영 수업안 만들기').click()
+  const lessonPanel=page.getByRole('region',{name:'날짜별 운영 수업안'})
+  const total=lessonPanel.getByRole('button',{name:/전체\s*3/})
+  await total.waitFor()
+  await total.click()
+  await lessonPanel.getByText('고사 1교시',{exact:false}).waitFor()
+  assert.ok(await lessonPanel.getByRole('button',{name:/소속 연결\s*1/}).count())
+  await lessonPanel.getByRole('button',{name:/확인 필요\s*2/}).click()
+  const math='12/17 목 1-1반 1교시 수학'
+  await by(math+' 담당 편집').click()
+  await page.getByLabel(math+' 명부에서 추가').selectOption({label:'미가입 담당'})
+  await by(math+' 담당 편집').click()
+  await total.click()
+  await lessonPanel.getByRole('button',{name:/임시 배정\s*1/}).waitFor()
+  await page.evaluate(()=>window.refreshHours(2))
+  await page.waitForFunction(()=>window.sheetCalls.length>1)
+  await lessonPanel.getByRole('button',{name:/임시 배정\s*1/}).waitFor()
+  const science='12/17 목 2-1반 1교시 사회'
+  await by(science+' 담당 편집').click()
+  await page.getByLabel(science+' 명부에서 추가').selectOption({label:'미가입 담당'})
+  await by(science+' 담당 편집').click()
+  await lessonPanel.getByText(/동시 수업 2교시/).waitFor()
+  assert.equal(await by('12월 비공개 저장').isDisabled(),true)
+  await by(science+' 담당 편집').click()
+  await by('편집 취소').click()
+  await shot('lesson-sheet')
+  await page.setViewportSize({width:320,height:750})
+  assert.equal(await lessonPanel.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true)
+  await shot('lesson-sheet-mobile')
+  await page.setViewportSize({width:1120,height:850})
+  await page.getByLabel('수업안 학급').selectOption('1-1')
+  await by('12월 비공개 저장').click()
+  await lessonPanel.getByText('12월 전체 3교시 · 2일').waitFor()
+  await lessonPanel.getByText('확인 필요 1교시는 담당을 비워 둡니다.').waitFor()
+  assert.deepEqual(await page.evaluate(()=>[...new Set(window.sheetCalls.map(c=>c.action))]),['lesson_sheet'])
+  await page.evaluate(()=>{window.loseSheet=true})
+  await by('전체 비공개 저장').click()
+  await by('편집 취소 후 저장안 조회').click()
+  await lessonPanel.getByRole('button',{name:/임시 배정\s*1/}).waitFor()
+  assert.equal(await by('12월 비공개 저장').isDisabled(),true)
+  await page.evaluate(()=>{window.savedSheet.deskVersion=2;window.refreshHours(3)})
+  await lessonPanel.getByText(/저장 후 원본이나/).waitFor()
+  await by('다시 만들기').click()
+  await by('일치 배정 2교시 유지').click()
+  await lessonPanel.getByRole('button',{name:/임시 배정\s*1/}).waitFor()
+  await by('‹ 연간 시간표').click()
+  await by('편집 취소하고 나가기').click()
+  assert.deepEqual(await page.evaluate(()=>window.sheetCalls.filter(c=>c.action==='save_lesson_sheet').map(c=>c.body)),[{
+    version:0,month:'2026-12',deskVersion:3,rosterRevision:1,sharedVersion:0,
+    rows:[['2026-12-17','1-1',1,'수학',['temp']],['2026-12-17','2-1',1,'사회',[]],['2026-12-18','1-1',3,'과학',['t']]],
+  }])
+  assert.deepEqual(await page.evaluate(()=>window.bridgeCalls),['workhub_timetable_roster_bridge_get'])
+  console.log('  ✓ 날짜별 운영 수업안, 미가입 담당과 고사 제외, 월 단위 비공개 저장과 재조회')
+  await page.evaluate(()=>{window.testLink=false;delete window.sheetCalls;window.loseSheet=false})
   await by('교과별 시수').click()
   await page.evaluate(()=>{window.scenario='through';window.calls=[]})
   await by('나이스 연동').click()
