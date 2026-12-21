@@ -75,7 +75,16 @@ await test('만료된 업로드 의도는 Storage 전송 전에 차단', async (
 await test('진행 중 호출자가 의도 경로를 바꾸어도 발급된 경로만 전송', async () => { const s = setup(); s.respond(async () => envelope(intent)); const issued = await s.server.prepareUpload('member', parent, file, policy, 'prepare-key'); const upload = s.server.upload('member', issued, file); issued.path = 'school/file/changed-location'; await upload; assert.equal(s.uploads[0][1], intent.path) })
 await test('같은 파일 ID를 다른 부모판에 재발급하면 거부', async () => { const s = setup(); s.respond(async () => envelope(intent)); await s.server.prepareUpload('member', parent, file, policy, 'prepare-key'); await fails(() => s.server.prepareUpload('member', { ...parent, version: 2 }, file, policy, 'prepare-new'), 'RESULT_UNKNOWN') })
 await test('완료 요청은 awaiting 상태를 영구 성공으로 보관하지 않음', async () => { const s = setup(); let count = 0; s.respond(async () => envelope({ fileId: 'file', state: ++count === 1 ? 'awaiting_upload' : 'ready', file: count === 1 ? null : ref })); assert.equal((await s.server.completeUpload('member', 'file', 'complete-key')).state, 'awaiting_upload'); assert.deepEqual((await s.server.completeUpload('member', 'file', 'complete-key')).file, ref) })
-await test('기한 없이 멈춘 파일 저장도 결과 불명으로 반환', async () => { const s = setup({ timeoutMs: 10 }); s.respond(async () => envelope(intent)); const issued = await s.server.prepareUpload('member', parent, file, policy, 'prepare-key'); s.upload(() => new Promise(() => {})); await fails(() => s.server.upload('member', issued, file), 'RESULT_UNKNOWN') })
+await test('기한 없이 멈춘 파일 저장도 결과 불명으로 반환', async () => {
+  // 같은 제한이 파일 검사에도 쓰인다. 검사 단계에서 먼저 만료되지 않도록 공통 시험 시간을 쓴다.
+  const s = setup()
+  s.respond(async () => envelope(intent))
+  const issued = await s.server.prepareUpload('member', parent, file, policy, 'prepare-key')
+  let starts = 0
+  s.upload(() => { starts++; return new Promise(() => {}) })
+  await fails(() => s.server.upload('member', issued, file), 'RESULT_UNKNOWN')
+  assert.equal(starts, 1)
+})
 const submission = (id, revision, previousSubmissionId, reviewMode = 'none') => ({ id, unitId: 'unit', revision, submittedBy: 'member', receiptAt: '2026-10-15T00:00:00Z', receiptDate: '2026-10-15', dueSnapshot: '2026-10-31', initiallyLate: false, correctionReason: '', previousSubmissionId, reviewMode, requestKey: `submit-${id}`, text: '', number: null, files: [ref] })
 const withdrawal = id => ({ id: `withdraw-${id}`, unitId: 'unit', submissionId: id, actorMemberId: 'member', reason: '자료 보완', recordedAt: '2026-10-15T00:00:00Z' })
 await test('현재판·완료판·철회·검토의 모순은 상세 성공으로 반환하지 않음', async () => {
