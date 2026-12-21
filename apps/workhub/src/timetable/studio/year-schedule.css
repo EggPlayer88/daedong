@@ -1,0 +1,30 @@
+.hr-studio .hy-year,.hr-studio .hy-bridge{display:grid;gap:14px;container-type:inline-size}
+.hr-studio .hy-months{display:grid;grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:5px}
+.hr-studio .hy-months button{border:0;background:var(--wash);font-size:14px;padding-inline:4px}
+.hr-studio .hy-months button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.hr-studio .hy-link{border:1px solid var(--hair);border-radius:14px;padding:12px 15px;display:grid;gap:10px}
+.hr-studio .hy-link details{margin-top:8px;max-height:155px;overflow:auto}
+.hr-studio .hy-link details ul{padding-left:20px;font-size:14px}
+.hr-studio .hy-link .hy-counts{margin-bottom:12px}
+.hr-studio .hy-counts span{padding:4px 10px;font-size:13px;border-radius:8px;background:var(--wash);font-weight:600}
+.hr-studio .hy-year table :is(th,td){padding:3px;text-align:center}
+.hr-studio .hy-year td{color:var(--soft)}
+.hr-studio .hy-year table button{border:0;background:none;color:var(--ink);font-weight:600;white-space:nowrap;padding:7px 8px;font-size:14px;width:100%;min-height:38px}
+.hr-studio .hy-year tr[data-focus=true] :is(th,td){background:var(--tint)}
+.hr-studio .hy-year tr[data-focus=true] th button{color:var(--blue)}
+.hr-studio .hy-year table button[data-type]:not([data-type="수업·활동"]){color:var(--soft);font-weight:500}
+.hr-studio .hy-year table button[data-type="고사"] small{margin-left:5px;color:var(--blue)}
+.hr-studio .hy-year .hr-scroll{max-height:65vh;scroll-padding:46px 0 0 96px}
+.hr-studio .hy-year table tr th:first-child{position:sticky;left:0;background:var(--paper);z-index:1}
+.hr-studio .hy-year table thead tr th:first-child{z-index:3;background:var(--wash)}
+.hr-studio .hy-year table tr[data-focus=true] th{background:var(--tint)}
+.hr-studio .hy-year table button[aria-current=date]{text-decoration:underline;text-underline-offset:4px}
+.hr-studio .hy-year table button:focus-visible{outline-offset:-2px}
+@container (max-width:620px){
+  .hr-studio .hy-months{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .hr-studio .hy-year .hr-controls{gap:6px}
+  .hr-studio .hy-year :is(input,button,select){font-size:13px;padding:7px}
+  .hr-studio .hy-year .hy-link{padding:10px}
+  .hr-studio .hy-year .hy-link .hr-line{gap:7px}
+  .hr-studio .hy-year table button{font-size:13px;padding-inline:5px}
+}

@@ -75,6 +75,10 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:window.scenario==='stale'?4:3,
       fetchedAt:'2026-12-17T05:17:00+00:00',refreshStatus:action==='refresh'?'updated':'none',
       publishedAt:'2026-12-16T04:15:00+00:00',published:[['2026-03-12',date]],approvedCount:3,
+      ...(window.scenario==='through'?{sourceComparison:{confirmedAt:'2026-12-17T01:00:00Z',
+        received:{[date]:'2026-12-18T03:00:00Z'},ranges:[{from:date,to:tomorrow,semester:2,count:4}],
+        rows:[[date,'1-1',1,'미술','국어','수학','pending'],[date,'2-1',1,'역사','사회','사회','adopted'],
+          [tomorrow,'2-1',2,'','국어','','kept']]}}:{}),
       publicationChanges:window.scenario==='bulk'?Array.from({length:82},(_,i)=>[
         new Date(Date.UTC(2026,2,12+i)).toISOString().slice(0,10),'3-1',7,'수학','영어',
       ]):[['2026-03-12','3-1',7,'역사','수학'],[date,'1-1',1,'미술','수학'],
@@ -136,6 +140,8 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         const wrap=data=>({contract:t3?'timetable-interventions.v1':'timetable-operations.v1',schoolId:'s',memberId:'m',data})
         if(name.endsWith('readiness'))return wrap(t3?{available:true,reason:null}:{available:true})
         const {p_from:from,p_until:until}=params
+        if(window.testLink&&!t3)return wrap({from,until,asOf:new Date().toISOString(),timeZone:'Asia/Seoul',
+          lessons:[],requests:[],canPublish:true,canRequest:false,drafts:[],publications:[]})
         window.weeklyVisits.push([name,from])
         const requester={id:'other',name:'합성 교사'}
         const time=h=>({startsAt:'2026-12-22T0'+h+':00:00.000Z',endsAt:'2026-12-22T0'+h+':45:00.000Z'})
@@ -160,6 +166,26 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         }
         return wrap({from,until,asOf:'2026-12-17T03:00:00.000Z',timeZone:'Asia/Seoul',requests,lessons,
           ...(t3?{teachers:[requester],closures:[]}:{canPublish:!!window.includeChain,canRequest:false,drafts:[],publications:[]})})
+      }
+      if(window.testLink){
+        const period={from:'2026-08-01',until:'2027-03-01'}
+        if(name==='workhub_teacher_roster_get'){
+          const teachers=[{id:'t',name:'과학 담당',kind:'person'}]
+          const plan={...period,id:'p',termId:'sample',title:'가상 기본표',teachers,
+            classes:[{id:'c',name:'1-1',grade:1,number:1,officialId:'official'}],
+            courses:[{id:'science',name:'과학',subject:'과학',teacherId:'t',classId:'c',weeklyHours:1}],
+            slots:[{id:'s',day:5,period:3,start:635,end:680}],lessons:[{id:'l',courseId:'science',slotId:'s'}],homerooms:[]}
+          return {contract:'teacher-roster.v1',schoolId:'s',memberId:'m',data:{revision:1,
+            terms:[{id:'sample',name:'합성 학기',...period}],teachers,classes:[],
+            members:[{...period,id:'tm',name:'과학 담당'}],links:[{...period,teacherId:'t',memberId:'tm'}],
+            plans:[{version:1,state:'published',plan}]}}
+        }
+        if(name.startsWith('workhub_timetable_roster_bridge_')){
+          window.bridgeCalls.push(name)
+          if(name.endsWith('_get'))return {contract:'timetable-roster-bridge.v1',schoolId:'s',memberId:'m',
+            data:{plans:[{...period,id:'p',version:1,title:'가상 기본표',teachers:1,classes:1,weeklyLessons:1}]}}
+          throw Error('미리보기·반영 자동 실행 금지')
+        }
       }
       if(name==='workhub_teacher_roster_get'){
         window.rosterReads++
@@ -466,7 +492,7 @@ try{
   await by('입력 초기화').click()
   await by('시수표로 돌아가기').click()
   console.log('  ✓ 대화로 여러 교시 편집·되돌리기·재검토, 저장 전 중단')
-  await by('나이스 반영').click()
+  await by('이번 주·다음 주 갱신').click()
   await by('최신 자료 조회').waitFor()
   await by('시수표로 돌아가기').click()
   await by('학급표 편집').click()
@@ -490,6 +516,43 @@ try{
   await page.getByRole('textbox',{name:'시간표 질문'}).waitFor()
   assert.deepEqual((await calls()).map(r=>r.action),['inspect','inspect','refresh','inspect','inspect'])
   console.log('  ✓ 시수표 바로가기 → 나이스 갱신·시수 재조회 → 편집 잠금 → 교사 공개 검토, 자동 확정 없음')
+  await page.evaluate(()=>window.mountHours())
+  await by('2026학년도 시간표').click()
+  await page.getByRole('table',{name:'2026-12 1-1반 월간표'}).waitFor()
+  await by('2026-03 시간표').click()
+  await page.getByLabel('연간 시간표 학급').selectOption('3-1')
+  await by('2026-03-12 3-1반 7교시 수학 대조').waitFor()
+  await shot('march')
+  await by('2026-12 시간표').click()
+  await page.getByLabel('연간 시간표 학급').selectOption('1-1')
+  await page.evaluate(()=>{window.testLink=true;window.bridgeCalls=[]})
+  await by('이달 연결 점검').click()
+  await by('이 날짜 연결 검토').click()
+  await page.getByText('가상 기본표 · 2026-12-18',{exact:true}).waitFor()
+  await page.waitForFunction(()=>document.querySelector('.hy-bridge fieldset:not([disabled])'))
+  assert.deepEqual(await page.evaluate(()=>window.bridgeCalls),['workhub_timetable_roster_bridge_get'])
+  await by('‹ 연간 시간표').click()
+  await page.evaluate(()=>{window.testLink=false})
+  await by('교과별 시수').click()
+  await page.evaluate(()=>{window.scenario='through';window.calls=[]})
+  await by('나이스 연동').click()
+  await page.getByText('졸업식까지 조회 완료').waitFor()
+  const syncCalls=await calls(), periods=syncCalls.filter(r=>r.action==='refresh_window')
+  assert.equal(periods.length,23)
+  assert.equal(periods[0].body.from,'2026-03-01')
+  assert.equal(periods.at(-1).body.to,'2027-01-06')
+  assert.deepEqual([...new Set(syncCalls.map(r=>r.action))],['inspect','refresh_window'])
+  await page.getByRole('table',{name:'엑셀과 API 원본 차이'}).waitFor()
+  await page.getByLabel('원본 차이 처리 상태').selectOption('adopted')
+  const differences=page.getByRole('table',{name:'엑셀과 API 원본 차이'})
+  assert.equal(await differences.locator('tbody tr').count(),1)
+  assert.match(await differences.innerText(),/역사.*사회/s)
+  await page.getByLabel('원본 차이 처리 상태').selectOption('kept')
+  assert.match(await differences.innerText(),/빈칸/)
+  await shot('kept')
+  await by('시수표로 돌아가기').click()
+  await page.evaluate(()=>{window.scenario='ok'})
+  console.log('  ✓ 월별 연간표와 졸업식까지 23구간 연동, 결정한 원본 차이 보존과 미공개')
   await page.evaluate(()=>window.mountHours(true))
   await by('교사 배정').click()
   await page.getByLabel('준비한 명부·시간표 가져오기').waitFor()

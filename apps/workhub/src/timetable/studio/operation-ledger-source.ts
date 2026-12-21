@@ -4,6 +4,7 @@ import { addDays, iso, range } from '../../neis/contracts'
 import { recoveryScope } from '../../services/recovery-scope'
 import { ServiceError } from '../../services/service-values'
 import { createTeacherRosterServer } from '../../teacher-roster/server'
+import type { Snapshot } from '../../teacher-roster/contracts'
 import { createTimetableExecutionRecordsServer } from '../execution-records-server'
 import policy from '../execution-records-policy.json'
 import limits from '../operations-next-limits.json'
@@ -15,6 +16,7 @@ import { createLedger, type LedgerSlot, type RecordCheck, type Span } from './op
 type Context = {
   connection: SupabaseConnection; member: Membership
   active: () => boolean; progress: (done: number, total: number) => void
+  onVerifiedRoster?: (snapshot:Snapshot) => void
 }
 function stillCurrent({ connection, member, active }: Context) {
   const scope = recoveryScope(member)
@@ -65,6 +67,7 @@ export async function loadLedger(ctx: Context, span: Span, register: Register, o
   const check = await roster.get(member.id)
   if (!current()) return
   if (check.revision !== snapshot.revision) throw new ServiceError('CONFLICT')
+  ctx.onVerifiedRoster?.(check)
   return ledger.finish()
 }
 
