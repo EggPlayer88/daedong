@@ -4,7 +4,7 @@ import type { RosterOperatingServer } from '../roster-bridge-contracts'
 import type { Snapshot } from '../../teacher-roster/contracts'
 import { loadLedger } from './operation-ledger-source'
 import { checkMonth, daysIn, monthsIn, type Readiness } from './year-schedule'
-import { connectionForDay, type ConnectionContext } from './year-connection'
+import { connectionForDay, savedSheetDays, type ConnectionContext } from './year-connection'
 import { lostAccess, slotKey } from './comparison'
 import { download } from './register'
 import { LessonSheet } from './LessonSheet'
@@ -18,7 +18,7 @@ type Props=Omit<ConnectionContext,'active'> & {
 }
 const monthOf=(day:string)=>day.slice(0,7)
 const label=(d:string)=>Number(d.slice(5,7))+'/'+Number(d.slice(8))+' '+'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
-const state=(item:Readiness,today:string)=>item.notes.length?'확인 필요':item.input?'연결 검토':!item.lessons?'—':
+const state=(item:Readiness,today:string)=>item.saved?'수업안 저장됨':item.notes.length?'확인 필요':item.input?'연결 검토':!item.lessons?'—':
   item.linked===item.lessons?'일치':item.date<today?'미연결':'대조 필요'
 
 export function YearSchedule(props:Props){
@@ -55,9 +55,11 @@ export function YearSchedule(props:Props){
     try{
       const ledger=await loadLedger({connection,member,active,progress:()=>{},onVerifiedRoster:s=>{snapshot=s}},span,register)
       if(!active()||!ledger||!snapshot)return
-      const rows=checkMonth(span,today,register,snapshot,ledger,props.staff)
+      const saved=span.to>=today?await savedSheetDays(props,span.from):undefined
+      if(!active())return
+      const rows=checkMonth(span,today,register,snapshot,ledger,props.staff,saved)
       save({rows,revision:snapshot.revision})
-      const next=rows.find(r=>r.date>=today&&r.input)??rows.find(r=>r.date>=today&&r.notes.length)
+      const next=rows.find(r=>r.date===selected&&r.saved)??rows.find(r=>r.date>=today&&r.input)??rows.find(r=>r.date>=today&&r.notes.length)
       if(next)onDate(next.date)
     }catch(e){
       if(active()){
@@ -104,7 +106,7 @@ export function YearSchedule(props:Props){
           <button type="button" disabled={!current||busy} onClick={()=>void inspect()}>
             {busy?'대조 중…':audit?'이달 다시 대조':'이달 연결 점검'}</button>
           {register.internal?.confirmedAt&&<button type="button" className="hr-primary" disabled={!current||busy}
-            onClick={()=>openSheet(true)}>운영 수업안 만들기</button>}
+            onClick={()=>openSheet(true)}>{picked?.saved?'날짜별 수업안 열기':'운영 수업안 만들기'}</button>}
         </div>
       </div>
       {current&&<div className="hr-line">

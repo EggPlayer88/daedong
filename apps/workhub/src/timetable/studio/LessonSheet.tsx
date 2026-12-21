@@ -7,6 +7,7 @@ import { download } from './register'
 import { assignSheet, prepareSheet, sameRows, serializeSheet, statusOf, type Assignment, type Inputs } from './lesson-sheet'
 import { readInputs, saveSheet, sheetBody } from './lesson-sheet-source'
 import styles from './lesson-sheet.css?inline'
+import { DatedApproval } from './DatedApproval'
 
 type Props=Omit<ConnectionContext,'active'> & {
   span:Span; selected:string; current:boolean; sharedStaff:boolean
@@ -24,7 +25,8 @@ export function LessonSheet(props:Props){
   const [confirm,ask]=useState<'save'|'discard'|'reset'>(), [editing,open]=useState('')
   const [day,pick]=useState(''), [group,choose]=useState(''), [filter,show]=useState('전체')
   const generation=useRef(0), writing=useRef(false), previous=useRef<View|undefined>(undefined)
-  const locked=!!edits.size||saving||!!confirm||!!editing||!!fresh
+  const [batch,browse]=useState(false)
+  const locked=batch||!!edits.size||saving||!!confirm||!!editing||!!fresh
   const month=span.from.slice(0,7), title=Number(month.slice(5))+'월'
   useEffect(()=>{onLock(locked);return ()=>onLock(false)},[locked,onLock])
   useEffect(()=>{
@@ -99,13 +101,24 @@ export function LessonSheet(props:Props){
     }
   }
   const editor=rows.find(c=>c.key===editing)
+  if(batch&&saved&&current&&!error)return <>
+    <style>{styles}</style>
+    <DatedApproval key={JSON.stringify([member.schoolId,member.id,month,saved.version,props.today])}
+      member={member} server={server} register={register} today={props.today} month={month} rows={rows}
+      version={saved.version} stale={changed} onAccessLost={props.onAccessLost}
+      onClose={refresh=>{browse(false);if(refresh)retry(n=>n+1)}}/>
+  </>
   return <section className="hr-card hl-sheet" aria-label="날짜별 운영 수업안">
     <style>{styles}</style>
     <div className="hr-line">
       <div><h3>{title} 운영 수업안 <small>관리자 전용</small></h3>
         <small>{staff?(props.sharedStaff?'공동 담당':'이번 엑셀 담당'):'기본표 담당 대조'}{saved?.savedAt&&' · 저장 '+localTime(saved.savedAt)}</small>
       </div>
-      <button type="button" disabled={saving||!!confirm} onClick={back}>‹ 연간 시간표</button>
+      <div className="hr-controls">
+        {!!saved?.version&&<button type="button" className="hr-primary" disabled={locked||!current||!!error}
+          onClick={()=>browse(true)}>{changed?'최근 승인 결과':'일괄 승인·반영'}</button>}
+        <button type="button" disabled={saving||!!confirm} onClick={back}>‹ 연간 시간표</button>
+      </div>
     </div>
     {busy&&<p role="status">명부와 기존 수업 대조 중…</p>}
     {!current&&<p role="alert">최신 자료를 확인한 후 다시 열어 주세요.</p>}

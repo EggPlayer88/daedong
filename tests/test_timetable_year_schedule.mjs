@@ -3,6 +3,8 @@ import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const m=await loadBrowserModule(`
   export * from '../apps/workhub/src/timetable/studio/year-schedule'
   export * from '../apps/workhub/src/timetable/studio/year-connection'
+  export * from '../apps/workhub/src/timetable/roster-bridge-guard'
+  export { NeisError } from '../apps/workhub/src/neis/contracts'
 `)
 const first='2026-03-01',date='2027-01-06',until='2027-01-07'
 const span={from:date,to:date}
@@ -61,8 +63,16 @@ const connection={info:()=>({memberships:[member],schools:[{id:'school'}],basisD
 const service={get:async()=>({plans:[{id:'p',version:1},{id:'other',version:1}]}),
   preview:async()=>{preview++;return{blockers:[],excludedDays:[],changes:[{before:null,after:{state:'scheduled'}}]}},
   commit:async()=>{commit++;return true}}
+const blank={contract:'desk.lessons.v1',schoolId:'school',memberId:'m',year:2026,month:'2027-01',
+  version:0,deskVersion:3,sharedVersion:0,rosterRevision:1,rows:[],savedAt:null}
+let sheet=blank,reads=0
 const context={member,connection,today:'2026-12-21',register,active:()=>current,
-  server:{classHours:async()=>({contract:'class-hours.v1',schoolId:'school',memberId:'m',...actual})}}
+  server:{classHours:async()=>({contract:'class-hours.v1',schoolId:'school',memberId:'m',...actual}),
+    desk:async(who,year,action,body)=>{
+      assert.deepEqual([who.id,year,action,body],['m',2026,'lesson_sheet',{month:'2027-01'}])
+      reads++
+      return sheet
+    }}}
 const guard=m.connectionForDay(context,input,1,service)
 assert.equal((await guard.get('m')).plans.length,1)
 await guard.preview('m',input)
@@ -86,3 +96,77 @@ current=true
 await send()
 assert.equal(commit,1)
 console.log('  ✓ 연결 전에 최신 명부·승인·자료 판 재검증, 다른 날짜·계정·덮어쓰기 차단')
+
+// 같은 달의 다른 날짜는 계속 연결한다. 미배정·기준판 변경 상태도 저장안이 있는 날은 보호한다.
+sheet={...blank,version:1,savedAt:'2026-12-22T01:00:00Z',deskVersion:2,rows:[['2027-01-05','1-1',1,'수학',[]]]}
+await guard.preview('m',input)
+assert.equal(preview,2)
+sheet.rows.push([date,'1-3',2,'과학',[]])
+const conflict=e=>e.code==='CONFLICT'&&e.message.includes('날짜별 수업안')
+await assert.rejects(send,conflict)
+await assert.rejects(()=>guard.preview('m',input),conflict)
+assert.equal(preview,2)
+const blockedDays=await m.savedSheetDays(context,date)
+const blocked=m.checkMonth(span,date,register,roster,slots,undefined,blockedDays)[0]
+assert.equal(blocked.input,undefined)
+assert.equal(blocked.saved,true)
+assert.match(blocked.notes[0],/날짜별 수업안/)
+sheet={...sheet,memberId:'다른 관리자'}
+await assert.rejects(send)
+assert.equal(commit,1)
+const beforeRecovery=reads
+await guard.commit('m',{input},'test-key',true)
+assert.equal(reads,beforeRecovery)
+assert.equal(commit,2)
+console.log('  ✓ 비공개 수업안이 있는 날 주간표 우회 연결 차단, 나머지 날짜·원래 요청 조회 유지')
+
+// 운영 화면에서는 기간 전체에 걸쳐 월·연도 경계를 확인한다.
+const period={...input,from:'2026-12-29',until:'2027-01-07'}
+const answers=[], statusCalls=[], dayCalls=[]
+let status={configured:true,canManage:true}, answer={}
+const rangeGuard=m.protectSavedDays({
+  preview:async()=>answers.push('preview'),
+  commit:async(_member,_command,_key,recover)=>answers.push(recover?'recover':'commit'),
+  close:async()=>answers.push('close')
+},member,{
+  read:async(_member,q)=>{
+    statusCalls.push(q)
+    if(status instanceof Error)throw status
+    return status
+  },
+  desk:async(who,year,action,body)=>{
+    assert.equal(action,'lesson_days')
+    dayCalls.push(body)
+    if(answer instanceof Error)throw answer
+    return {contract:'desk.lesson-days.v1',year,memberId:who.id,schoolId:who.schoolId,...body,days:[],...answer}
+  }
+})
+await rangeGuard.preview(member.id,period)
+assert.deepEqual(dayCalls,[{from:period.from,until:period.until}])
+answer={days:['2027-01-04']}
+await assert.rejects(()=>rangeGuard.commit(member.id,{input:period},'key',false),conflict)
+await assert.rejects(()=>rangeGuard.preview(member.id,period),conflict)
+await rangeGuard.commit(member.id,{input:period},'key',true)
+await rangeGuard.close(member.id,{input:period},'key')
+assert.deepEqual(answers,['preview','recover','close'])
+assert.equal(dayCalls.length,3)
+for(answer of [{days:['2027-01-07']},{year:2027},{schoolId:'other'},{memberId:'other'},
+    {until:period.from},{days:null},new m.NeisError('NOT_READY'),new Error('네트워크')]){
+  await assert.rejects(()=>rangeGuard.commit(member.id,{input:period},'key',false),e=>e.code==='CONFLICT')
+}
+const requests=dayCalls.length
+for(status of [{configured:false},new m.NeisError('NOT_READY')])await rangeGuard.preview(member.id,period)
+assert.equal(dayCalls.length,requests)
+status={configured:true,canManage:false}
+await assert.rejects(()=>rangeGuard.preview(member.id,period),e=>e.code==='FORBIDDEN')
+status={configured:true,canManage:true}
+const checks=statusCalls.length
+await rangeGuard.preview(member.id,{...input,from:'2027-03-01',until:'2027-04-15'})
+assert.equal(statusCalls.length,checks)
+answer={}
+await rangeGuard.preview(member.id,{...input,from:'2026-02-27',until:'2026-03-05'})
+assert.deepEqual(dayCalls.at(-1),{from:'2026-03-01',until:'2026-03-05'})
+await rangeGuard.commit(member.id,{input:{...input,from:'2027-02-25',until:'2027-03-05'}},'key',false)
+assert.deepEqual(dayCalls.at(-1),{from:'2027-02-25',until:'2027-03-01'})
+assert.deepEqual(answers,['preview','recover','close','preview','preview','preview','preview','commit'])
+console.log('  ✓ 기간 연결 시 월·연도 경계와 미저장 날짜, 미연결 학교, 응답 유실과 권한 변경')

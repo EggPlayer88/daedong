@@ -4,6 +4,7 @@ import { recoveryScope } from '../../services/recovery-scope'
 import { message, useServer } from '../../neis/shared'
 import { NeisError } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
+import { archivalYear } from './archival-year'
 import { askHours, computeHours, hoursTotals, type HoursItem } from './analysis'
 import { download, keyOf, parseRegister, targetsOf, type Register, type Values } from './register'
 import { useReplacements } from './useReplacements'
@@ -39,8 +40,6 @@ import gridStyles from './grid.css?inline'
 import styles from './hours.css?inline'
 import internalStyles from './internal.css?inline'
 
-// 현재 검증을 마친 보관본의 학년도. 새 학년도의 날짜를 이 자료에 섞지 않는다.
-const archivalYear = 2026
 type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {
   memory?:MutableRefObject<StudioMemory|null>
   onOpenExchange:(date?:string,proposal?:import('../operations-contracts').ExchangeInput)=>void
