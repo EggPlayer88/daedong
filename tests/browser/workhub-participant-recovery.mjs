@@ -11,6 +11,8 @@ const source = readFileSync(new URL('./workhub-cross-module-fixture.tsx', import
   .replace('drafts:[],lessons,requests,publications:[]', 'drafts:[],lessons,requests:[],publications:[]')
   .split("createRoot(document.getElementById('root')!)")[0] + `
 const mode=w.caseInfo;
+// 새로고침으로 브라우저 상태가 바뀌어도 합성 서버는 앞서 접수한 원장을 유지한다.
+if(mode.messageReceipt)receipts.set(mode.messageReceipt.key,mode.messageReceipt.result);
 identity.profile.role='teacher';
 if(mode.other) identity.userId=primary.userId='new-owner';
 const user=identity.userId;
@@ -197,7 +199,8 @@ try {
     await retry.waitFor()
     const original = await page.evaluate(() => window.cross.writes)
     assert.equal(original.length, 1)
-    await load()
+    const messageReceipt = await page.evaluate(() => window.cross.messageReceipt)
+    await load(undefined, { messageReceipt })
     await resume().waitFor()
     assert.equal(await discard().count(), 0)
     await resume().click()
@@ -205,7 +208,11 @@ try {
     await noWrites()
     await retry.click()
     await page.getByText(/메시지를 보냈습니다/).first().waitFor()
-    assert.deepEqual(await page.evaluate(() => window.cross.writes), original)
+    assert.equal(original[0].args.p_replay_only, false)
+    assert.deepEqual(await page.evaluate(() => window.cross.writes), [
+      { ...original[0], args: { ...original[0].args, p_replay_only: true } },
+    ])
+    assert.equal(await page.evaluate(() => window.cross.appliedMessages), 0)
     await load()
     await button('새 메시지').waitFor()
     assert.equal(await resume().count(), 0)

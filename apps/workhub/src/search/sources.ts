@@ -1,3 +1,4 @@
+import { instructionsOf } from '../collections/quick-form'
 import type { CalendarAdapter } from '../calendar/contracts'
 import { eventTime, visibilityLabels } from '../calendar/formatting'
 import { ContractError, type Membership } from '../contracts'
@@ -58,7 +59,7 @@ export function collectionSearchSource(store: WorkflowStore, member: Membership,
   return { kind: 'collection', label: '자료 수합', async load(): Promise<SearchItem[]> {
     usable(member, date)
     return store.listCollections(member.id).map(request => ({ kind: 'collection', id: request.id,
-      title: request.title, description: request.instructions, date: request.dueDate,
+      title: request.title, description: instructionsOf(request), date: request.dueDate,
       meta: `${request.dueDate}까지 · ${request.status === 'draft' ? '요청 초안' : '공개된 수합'} · ${request.managerMemberId === member.id ? '내가 만든 수합' : '참여하는 수합'}`,
     }))
   } }

@@ -2,16 +2,26 @@ import { useEffect, useRef } from 'react'
 import type { MessageAttempt } from './composer'
 import { recipientLabel } from './deliveries'
 
-export function MessagePreview({ attempt, busy, onConfirm, onEdit }: { attempt: MessageAttempt; busy: boolean; onConfirm: () => void; onEdit: () => void }) {
+interface PreviewProps {
+  attempt: MessageAttempt
+  busy: boolean
+  blocked?: boolean
+  retry?: boolean
+  onConfirm: () => void
+  onEdit: () => void
+}
+
+export function MessagePreview(props: PreviewProps) {
+  const { attempt } = props
   if (!attempt || !attempt.command || !Array.isArray(attempt.recipientNames) || attempt.recipientNames.some(name => typeof name !== 'string')
     || attempt.recipientSnapshots !== undefined && (!Array.isArray(attempt.recipientSnapshots) || attempt.recipientSnapshots.some(person => !person || typeof person.name !== 'string' || typeof person.department !== 'string' || typeof person.memberId !== 'string'))
     || attempt.attachments !== undefined && (!Array.isArray(attempt.attachments) || attempt.attachments.some(file => !file || typeof file.name !== 'string' || typeof file.bytes !== 'number'))) {
     return <section className="messaging-status" role="alert">보낼 내용을 확인하지 못했습니다. 작성 화면에서 다시 확인해 주세요.</section>
   }
-  return <MessagePreviewContent attempt={attempt} busy={busy} onConfirm={onConfirm} onEdit={onEdit} />
+  return <MessagePreviewContent {...props} />
 }
 
-function MessagePreviewContent({ attempt, busy, onConfirm, onEdit }: { attempt: MessageAttempt; busy: boolean; onConfirm: () => void; onEdit: () => void }) {
+function MessagePreviewContent({ attempt, busy, onConfirm, onEdit, blocked, retry }: PreviewProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }); heading.current?.scrollIntoView({ block: 'nearest' }) }, [attempt.key])
   const sent = attempt.command
@@ -29,6 +39,12 @@ function MessagePreviewContent({ attempt, busy, onConfirm, onEdit }: { attempt: 
     {duplicateNames.length > 0 && <p className="messaging-recipient-disambiguation">같은 이름의 교사를 확인해 주세요: {duplicateNames.map(person => recipientLabel(person, duplicateNames)).join(', ')}</p>}
     {attempt.recipientSnapshots && <details className="messaging-record-details"><summary>받는 사람 소속 정보</summary><ul className="messaging-recipient-identities" aria-label="받는 사람 소속 확인">{attempt.recipientSnapshots.map(person => <li key={person.memberId}>{recipientLabel(person, attempt.recipientSnapshots)}<small>소속 번호: {person.memberId}</small></li>)}</ul></details>}
     {Boolean(attempt.attachments?.length) && <div><h4>함께 보낼 파일</h4><ul>{attempt.attachments!.map(file => <li key={file.id}>{file.name} · {file.bytes.toLocaleString()}바이트</li>)}</ul></div>}
-    <div className="messaging-actions"><button type="button" className="messaging-primary" disabled={busy} onClick={onConfirm}>{busy ? '전송 결과 확인 중…' : '확인한 내용 보내기'}</button><button type="button" disabled={busy} onClick={onEdit}>내용 수정</button></div>
+    {blocked && <p role="status">대화와 수신 가능 여부를 확인한 뒤 보낼 수 있습니다.</p>}
+    <div className="messaging-actions">
+      <button type="button" className="messaging-primary" disabled={busy || blocked} onClick={onConfirm}>
+        {busy ? '전송 결과 확인 중…' : retry ? '같은 내용 다시 보내기' : '확인한 내용 보내기'}
+      </button>
+      <button type="button" disabled={busy} onClick={onEdit}>내용 수정</button>
+    </div>
   </section>
 }

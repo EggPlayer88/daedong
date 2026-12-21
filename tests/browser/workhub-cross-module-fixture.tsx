@@ -84,8 +84,10 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
  if(name==='workhub_message_mutate'){
   const key=member.id+':'+args.p_request_key,c=args.p_command
   if(receipts.has(key))return messaging(member,receipts.get(key))
+  if(args.p_replay_only)return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,userId:identity.userId,ok:false,error:{code:'NOT_FOUND'}}
   const result={requestKey:args.p_request_key,kind:c.kind,recordedAt:now(),deliveries:c.kind==='start'?[{threadId:'sent-thread',messageId:'sent-message',recipientMemberIds:c.recipients.map((r:any)=>r.memberId),sequence:1}]:[],threadId:c.kind==='read_thread'?c.threadId:null,throughSequence:c.kind==='read_thread'?c.throughSequence:null,noticeId:null,version:null}
   receipts.set(key,result);w.cross.appliedMessages++
+  w.cross.messageReceipt={key,result:copy(result)}
   if(w.cross.unknownMessage){w.cross.unknownMessage=false;throw Error('synthetic lost message receipt')}
   return messaging(member,result)
  }

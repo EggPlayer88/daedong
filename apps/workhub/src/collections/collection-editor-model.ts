@@ -51,6 +51,7 @@ export function isCurrentCollectionComposeRequest(
   }
 }
 export interface CollectionServerPanelProps {
+  ai?: import('../assistant/contracts').AssistantServer
   presentation?: 'page' | 'assistant'
   server: CollectionServer
   operations?: CollectionOperationsServer

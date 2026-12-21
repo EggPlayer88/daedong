@@ -3,8 +3,10 @@ import { EvaluationWorkspace, evaluationLink, type EvaluationTarget, type Legacy
 import { retryableLazy as lazy } from './retryable-lazy'
 import {guidedSetupOrigin,guidedSetupSuggestion,type GuidedSetupAiOrigin,type GuidedSetupAiSuggestion} from '../documents/guided-setup-ai'
 import { assistantDocumentDraft, documentAssistantRequest, studentAssistantRequest } from './pilot-handoff'
+import { createAssistantServer } from '../assistant/server'
 import type { AssistantContextRequest } from '../assistant/contracts'
 import type { DocumentAiDraft } from '../documents/contracts'
+import { MessageLiveProvider } from '../messaging/MessageLive'
 import type { MessageComposeRequest } from '../messaging/MessagingWorkspace'
 import type { CollectionComposeRequest } from '../collections/collection-editor-model'
 import type { GeneratedDocument } from '../documents/guided-contracts'
@@ -94,6 +96,13 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const pilotKey = teacherPilot ? JSON.stringify(teacherPilot) : ''
   const [adapter] = useState(() => createSupabaseCalendarAdapter(connection))
   const [taskAdapter] = useState(() => createSupabaseTaskAdapter(connection))
+  // 수합에서 AI 요청을 확인한 시점에만 기존 전송 모듈을 불러온다.
+  const [collectionAI] = useState(() => createAssistantServer(connection, {
+    async send(...args) {
+      const { legacyAssistantHttp } = await import('../assistant/legacy-http')
+      return legacyAssistantHttp.send(...args)
+    },
+  }, { policyReads: true }))
   const [collectionServer] = useState(() => createSupabaseCollectionServer(connection))
   const [collectionOperations] = useState(() => createCollectionOperations(connection))
   const tabCheckpoint = useMemo(() => createTabCheckpoint(expectedUserId), [connection, expectedUserId])
@@ -564,7 +573,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   }
   function renderCollections(inDelivery: boolean) {
     if (!member || !context) return null
-    return <CollectionServerPanel onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'} key={resetKey} composeRequest={collectionDraft?.scope === currentScope ? collectionDraft.draft : undefined} onComposeRequestConsumed={id => setCollectionDraft(current => current?.draft.id === id ? undefined : current)} server={collectionServer} operations={collectionOperations} incomingFile={generatedFile?.scope === currentScope ? generatedFile.value : undefined} onIncomingFileConsumed={() => setGeneratedFile(undefined)} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={inDelivery ? setDeliveryLocked : setCollectionNavigationLocked} openRequest={inDelivery ? activeDelivery?.request : requested?.kind === 'collection' && requested.id ? { key: requested.key, id: requested.id } : undefined} />
+    return <CollectionServerPanel ai={teacherPilot ? undefined : collectionAI} onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'} key={resetKey} composeRequest={collectionDraft?.scope === currentScope ? collectionDraft.draft : undefined} onComposeRequestConsumed={id => setCollectionDraft(current => current?.draft.id === id ? undefined : current)} server={collectionServer} operations={collectionOperations} incomingFile={generatedFile?.scope === currentScope ? generatedFile.value : undefined} onIncomingFileConsumed={() => setGeneratedFile(undefined)} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={inDelivery ? setDeliveryLocked : setCollectionNavigationLocked} openRequest={inDelivery ? activeDelivery?.request : requested?.kind === 'collection' && requested.id ? { key: requested.key, id: requested.id } : undefined} />
   }
   function renderSchoolAdmin(inDelivery: boolean) {
     if (!member || !context) return null
@@ -728,6 +737,8 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       <button type="button" onClick={() => restoreInputs()}>보관한 입력 이어쓰기</button>
       {!restorePending && <button type="button" onClick={() => {editDrafts.discardRestore(currentScope);setRestoreEpoch(value => value + 1)}}>보관한 입력 버리기</button>}
     </main> :
+      <MessageLiveProvider connection={connection} member={connectedPages.includes('messages') ? member : undefined}
+        locked={navigationLocked || pendingCount > 0} open={id => resource.openMessage(id)}>
       <WorkspaceShell navigationModules={teacherPilot ? displayModules : undefined} onOpenAssistant={openAssistant} assistantOpen={assistantOpen || page === 'assistant'} sidePanel={assistantPanel} mode="connected" page={page} onNavigate={navigate} schoolName={school.name} memberName={member.name}
         serviceTools={!teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
         storageLabel={page === 'timetable' ? '학교 서버에서 확인' : page === 'collections' ? '학교 계정으로 연결' : '현재 학교 서버에 저장'} locked={navigationLocked} notice={navigation.announcement}
@@ -761,7 +772,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
              page === 'documents' ? renderDocuments(false) :
              page === 'cooperation' ? renderCooperation(false) : renderKnowledge(false)}
 
-          </Suspense></main> : page === 'collections' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>자료 수합</h1><p>양식을 배부하고 제출된 파일을 확인하세요.</p></div></header><Suspense fallback={<p role="status">자료 수합 화면을 준비하고 있습니다…</p>}>{renderCollections(false)}</Suspense></main> : page === 'tasks' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>내 업무</h1><p>현재 학교에서 내가 할 일을 정리하고 진행 상황을 확인하세요.</p></div></header><TaskPanel key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setTaskNavigationLocked} openRequest={assistantTask?.scope === currentScope ? {key:assistantTask.request.key, taskId:assistantTask.request.taskId, change:assistantTask.request} : requested?.kind === 'task' ? { key: requested.key, taskId: requested.id, dueFilter: requested.dueFilter } : undefined} onAssistantTaskHandled={key => setAssistantTask(current => current?.request.key === key ? undefined : current)} /></main> :
+          </Suspense></main> : page === 'collections' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>자료 수합</h1><p>양식을 올려 파일이나 화면 답변을 받고 결과를 한 번에 내려받으세요.</p></div></header><Suspense fallback={<p role="status">자료 수합 화면을 준비하고 있습니다…</p>}>{renderCollections(false)}</Suspense></main> : page === 'tasks' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>내 업무</h1><p>현재 학교에서 내가 할 일을 정리하고 진행 상황을 확인하세요.</p></div></header><TaskPanel key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setTaskNavigationLocked} openRequest={assistantTask?.scope === currentScope ? {key:assistantTask.request.key, taskId:assistantTask.request.taskId, change:assistantTask.request} : requested?.kind === 'task' ? { key: requested.key, taskId: requested.id, dueFilter: requested.dueFilter } : undefined} onAssistantTaskHandled={key => setAssistantTask(current => current?.request.key === key ? undefined : current)} /></main> :
             page === 'calendar' && batchOpen ? <main id="main-content" className="main-content"><header className="page-header"><h1 tabIndex={-1}>시트에서 일정 가져오기</h1></header><Suspense fallback={<p role="status">일괄 가져오기를 준비하고 있습니다…</p>}><CalendarBatchImport connection={connection} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setBatchNavigationLocked} onClose={() => setBatchOpen(false)} onSaved={() => setRefreshEpoch(value => value + 1)} /></Suspense></main> :
             <CalendarPanel onOpenAssistant={openAssistant} key={resetKey} member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} adapter={adapter} revision={refreshEpoch}
               page={page === 'calendar' ? 'calendar' : 'home'} onPageChange={navigate} onNavigationLockChange={setCalendarNavigationLocked} onOpenBatchImport={() => setBatchOpen(true)}
@@ -778,7 +789,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
               homeExtras={<ModuleBoundary moduleName="내 업무" resetKey={resetKey}><TaskPanel key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} compact onNavigationLockChange={setTaskNavigationLocked} onOpenTasks={resource.openTasks} /></ModuleBoundary>}
               homeSupplementary={<ModuleBoundary moduleName="학교 급식" resetKey={resetKey}><Suspense fallback={null}><NeisMeals connection={connection} member={member} date={context.basisDate}/></Suspense></ModuleBoundary>} />}
         </ModuleBoundary>
-      </WorkspaceShell>}
+      </WorkspaceShell></MessageLiveProvider>}
     {connectionUnavailable && !teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
   </StyleBoundary></PendingRequestsProvider></EditDraftsProvider>
 }

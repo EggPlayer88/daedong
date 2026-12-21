@@ -1,3 +1,4 @@
+import { isQuick } from './quick-form'
 import { CollectionEditorView } from './CollectionEditorView'
 import type { useCollectionEditor } from './useCollectionEditor'
 import styles from './collection-conversation.css?inline'
@@ -11,7 +12,7 @@ export function CollectionConversationView({ model }: { model: ReturnType<typeof
       : model.publishReview
         ? '대상과 양식을 확인하고 공개하세요'
         : model.session.answer
-          ? '파일을 저장한 뒤 최종 제출을 확인하세요'
+          ? isQuick(model.detail?.request) ? '답변을 확인하고 제출하세요' : '파일을 저장한 뒤 최종 제출을 확인하세요'
           : undefined
   return <div className="collection-conversation" aria-label="대화로 수합 처리">
     <style>{styles}</style>

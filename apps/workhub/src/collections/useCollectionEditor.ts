@@ -1,3 +1,5 @@
+import { planError, answerError, readPlan, isQuick } from './quick-form'
+import { inputOf } from './collection-editor-model'
 import { type CollectionStatuses } from './presentation'
 import type { CollectionOperationsState } from './operations'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
@@ -46,6 +48,7 @@ import {
   layoutEffect,
 } from './collection-editor-model'
 export function useCollectionEditor({
+  ai,
   server,
   operations,
   composeRequest,
@@ -658,6 +661,39 @@ export function useCollectionEditor({
     setNotice('')
     setReload((value) => value + 1)
   }
+  // 과거 요청과 응답을 수정하지 않고, 현재 권한으로 다시 받은 원본만 새 예약에 사용한다.
+  async function reuseCollection() {
+    if (!detail || locked || operation.current || !newCollectionPolicy ||
+        detail.request.managerMemberId !== member.id || detail.request.status !== 'published') return
+    const source = detail.request
+    const epoch = life.current
+    operation.current = true
+    setBusy('기존 양식과 제출 대상을 확인하고 있습니다…')
+    setError('')
+    try {
+      if (planError(source)) throw new Error()
+      const files: File[] = []
+      for (const ref of source.fileCollection?.templates ?? []) {
+        const data = await server.download(member.id, {kind:'template',requestId:source.id,version:source.version}, ref)
+        if (!stillHere(epoch)) return
+        files.push(new File([data],ref.name,{type:data.type}))
+      }
+      const latest=await server.detail(member.id,source.id)
+      if (!stillHere(epoch)) return
+      if (!same(latest.request,source)) throw new Error()
+      const staged = files.length ? stageTemplates([],files,newCollectionPolicy,0) : []
+      const input = structuredClone(inputOf(source))
+      input.dueDate = ''
+      input.fileCollection = { policy:newCollectionPolicy, required:source.fileCollection?.required ?? false, templates:[] }
+      setSession({editor:{input,staged}})
+      focusNext('editor')
+      setNotice('새 초안입니다. 이전 답변은 가져오지 않았습니다. 제출 대상과 새 기한을 확인하세요.')
+    } catch {
+      if(stillHere(epoch))setError('원본이나 현재 파일 규칙이 달라 양식을 가져오지 못했습니다. 새 수합에서 다시 선택해 주세요.')
+    } finally {
+      if(stillHere(epoch)){operation.current=false;setBusy('')}
+    }
+  }
   async function openAnswer(unitId: string) {
     if (locked || !detail || !canWriteSubmission(unitId)) return
     const epoch = life.current
@@ -941,6 +977,8 @@ export function useCollectionEditor({
     const current = sessionRef.current,
       editor = current.editor
     if (operation.current || blocked || !editor || !unitValidation?.valid) return
+    const issue = planError(editor.input, Boolean(editor.staged?.length))
+    if(issue){setError(issue);return}
     if (editor.staged?.length) {
       setSession({ ...current, editor: { ...editor, saving: true } })
       setError('')
@@ -982,6 +1020,8 @@ export function useCollectionEditor({
       return
     }
     if (detail?.request.id !== editor.original.id) return
+    const issue = planError(editor.input, Boolean(editor.staged?.length))
+    if(issue){setSession({...session,editor:{...editor,saving:false}});setError(issue);return}
     const next = editor.staged?.[0],
       collection = editor.input.fileCollection
     if (next && collection)
@@ -1092,6 +1132,16 @@ export function useCollectionEditor({
           pendingFile: Boolean(session.upload),
         })
       : undefined
+  const quickPlan=readPlan(detail?.request)
+  if(submissionGuide && detail && session.answer && selectedUnit && isQuick(detail.request)){
+    const problem=planError(detail.request) || (quickPlan ? answerError(quickPlan,session.answer.input.text,selectedUnit.label) : '입력 항목을 확인해 주세요.')
+    if(problem){
+      submissionGuide.canSubmit=false
+      submissionGuide.message=problem
+      submissionGuide.stage='write'
+      submissionGuide.reasons.unshift(problem)
+    }
+  }
   const action = session.management ?? session.review
   const comparisonUnit = comparison?.detail.units.find((value) => value.id === action?.unitId)
   const actionTargetChanged = Boolean(
@@ -1185,6 +1235,8 @@ export function useCollectionEditor({
   }
 
   return {
+    ai,
+    reuseCollection,
     answerClosed,
     answerSubmitClosed,
     canWriteSubmission,
