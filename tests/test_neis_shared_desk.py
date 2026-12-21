@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from test_neis_desk import DeskClient, MON, TUE, WED, rows, GROUP
 from test_neis_internal_service import AUTH, CONFIG, READ, Result, service
-from test_neis_internal_xlsx import workbook, pack, SHEET
+from test_neis_internal_xlsx import workbook, pack, SHEET, SST, COLUMNS
 
 TARGET = [[GROUP, "수학", 0, 4]]
 PLAN = [{"date": MON, "period": 1, "className": GROUP, "from": "수학", "to": "과학"}]
@@ -177,6 +177,70 @@ class SharedTest(unittest.TestCase):
         self.assertEqual([span["semester"] for span in shared["staff"]["ranges"]], [1, 2])
         self.assertEqual(len(shared["staff"]["rows"]), 2 * len(CONFIG["classes"]))
         self.assertEqual(self.send(member="other")["staff"], shared["staff"])
+
+    def two_day_staff(self):
+        parts = workbook()
+        for n, column in enumerate(COLUMNS, 1):
+            ref = f'<c r="{column}20" t="s"><v>'
+            parts[SHEET] = parts[SHEET].replace(ref + "0", ref + str(n))
+        files = [base64.b64encode(pack(parts)).decode()]
+        self.confirm(files)
+        initial = self.save("staff", files, desk=1)
+        # 같은 형식으로 첫째 날의 담당 교사만 바꿔 다시 출력한다.
+        parts[SHEET] = parts[SHEET].split('<row r="20">', 1)[0] + '</sheetData></worksheet>'
+        parts[SST] = parts[SST].replace("수학(교사갑)", "수학(교사을)")
+        return initial["staff"], [base64.b64encode(pack(parts)).decode()]
+
+    def test_partial_staff_update_preserves_other_dates_of_same_term(self):
+        staff, subset = self.two_day_staff()
+        first = len(CONFIG["classes"])
+        self.assertEqual(len(staff["rows"]), 2 * first)
+        updated = self.save("staff", subset, version=1, desk=1)["staff"]
+        self.assertEqual(updated["ranges"], staff["ranges"])
+        self.assertEqual(updated["rows"][7][4], ["교사을"])
+        self.assertEqual(updated["rows"][first:], staff["rows"][first:])
+        self.assertEqual(self.send(member="other")["staff"], updated)
+
+    def test_partial_staff_update_must_not_reattach_old_assignments_after_class_change(self):
+        _, subset = self.two_day_staff()
+        self.apply("2026-03-10")
+        original = dict(self.client.objects)
+        with self.assertRaisesRegex(service.CheckError, "CONFLICT"):
+            self.save("staff", subset, version=1, desk=2)
+        self.assertEqual(self.client.objects, original)
+
+    def test_roster_recheck_before_saving_shared_staff(self):
+        files = [base64.b64encode(pack(workbook())).decode()]
+        self.confirm(files)
+        original = dict(self.client.objects)
+        check = service._manager
+
+        def changed(*args):
+            if changed.read:
+                self.client.people[0]["id"] = "replaced"
+            changed.read = True
+            return check(*args)
+
+        changed.read = False
+        with patch.object(service, "_manager", side_effect=changed):
+            with self.assertRaisesRegex(service.CheckError, "CONFLICT"):
+                self.save("staff", files, desk=1)
+        self.assertEqual(self.client.objects, original)
+
+    def test_slow_read_does_not_return_a_superseded_shared_revision(self):
+        self.save()
+        download = self.client.download
+
+        def delayed(*args):
+            raw = download(*args)
+            with patch.object(self.client, "download", side_effect=download):
+                self.save("plan", PLAN, version=1, member="other")
+            return raw
+
+        with patch.object(self.client, "download", side_effect=delayed):
+            with self.assertRaisesRegex(service.CheckError, "CONFLICT"):
+                self.send()
+        self.assertEqual(self.send()["plan"], PLAN)
 
     def test_unlinked_staff_survive_account_link_but_not_roster_replacement(self):
         files = [base64.b64encode(pack(workbook())).decode()]

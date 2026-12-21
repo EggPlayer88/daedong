@@ -86,6 +86,24 @@ def _span_rows(rows, span):
     return sorted((r for r in rows if span["from"] <= r[0] <= span["to"]), key=_key)
 
 
+def _retain_staff(desk, working, term, span, previous, assignments, people):
+    # 학기 일부만 다시 출력한 파일로 범위 밖의 담당을 지우지 않는다.
+    # 기존 학급표·명부를 재대조할 수 없으면 이전 행 번호로 추정하지 않고 중단한다.
+    if not previous or (span["from"] <= previous["range"]["from"] and span["to"] >= previous["range"]["to"]):
+        return span
+    saved = _staff_view(desk, working, {term: previous}, people)
+    _current(saved is not None)
+    outside = {(d, c, p): names for d, c, p, _, names in saved["rows"] if not span["from"] <= d <= span["to"]}
+    extended = {**span, "from": min(span["from"], previous["range"]["from"]),
+                "to": max(span["to"], previous["range"]["to"]), "count": span["count"] + len(outside)}
+    # 학기별 저장 범위는 하나다. 두 구간 사이에 미확정일이나 어느 파일에도 없는 교시가 낀 경우를 막는다.
+    _current(any(r["semester"] == span["semester"] and r["from"] <= extended["from"] and r["to"] >= extended["to"]
+                 for r in desk["ranges"]))
+    _current(len(_span_rows(working, extended)) == extended["count"])
+    assignments.update(outside)
+    return extended
+
+
 def _map_staff(config, school_id, member, desk, working, existing, files, people):
     if files == []:
         return {}
@@ -95,18 +113,22 @@ def _map_staff(config, school_id, member, desk, working, existing, files, people
     _current(review["locked"])
     # 한 학기를 다시 올려도 다른 학기의 담당은 유지한다. 이름·파일은 보관하지 않는다.
     updated = dict(existing)
-    for span in review["ranges"]:
+    for incoming in review["ranges"]:
+        term = str(incoming["semester"])
+        span = _retain_staff(desk, working, term, incoming, existing.get(term), assignments, people)
         rows = _span_rows(working, span)
         codes, slots = {}, []
+        matched = False
         for row in rows:
             names = [_clean(n) for n in assignments.get(_key(row), [])]
             if not row[5] or len(names) != len(set(names)) or not all(n in people for n in names):
                 names = []
+            if names and incoming["from"] <= row[0] <= incoming["to"]:
+                matched = True
             slots.append([codes.setdefault(people[n][0], len(codes)) for n in names])
-        # 한 학기에 담당이 전혀 없으면 기존 담당표를 비우지 않는다. 해제는 별도 빈 배열로만 받는다.
-        _check(bool(codes))
-        updated[str(span["semester"])] = {"range": span, "digest": hash_value(rows),
-                                          "codes": list(codes), "slots": slots}
+        # 이번 파일에 유효한 담당이 전혀 없으면 기존 자료를 비우지 않는다. 해제는 별도 빈 배열로만 받는다.
+        _check(matched)
+        updated[term] = {"range": span, "digest": hash_value(rows), "codes": list(codes), "slots": slots}
     return updated
 
 
@@ -218,12 +240,14 @@ def run(client, config, base, school_id, member, action, body, verify, roster):
             # 엑셀 검사 중 학급표가 바뀌었으면 중단한다. 동시에 같은 공동판을 쓰면 한 명만 성공한다.
             verify()
             _current(store.latest_version(client, school) == desk["version"])
+            if section == "staff" and value:
+                _current(_people(roster(), school_id, member, scope) == people)
             store.append_checked(client, scope, version + 1, packed)
     staff = _staff_view(desk, working, data["staff"], people)
     staff_current = not data["staff"] or staff is not None
     plan_current = not data["plan"] or (staff_current and data["basis"] == _basis(working, curriculum, data))
     # 저장·조회 사이에 편집 또는 예약 갱신이 들어오면 오래된 자료를 최신으로 표시하지 않는다.
-    _current(store.latest_version(client, school) == desk["version"])
+    _current(store.latest_version(client, school) == desk["version"] and latest_version(client, school) == data["version"])
     verify()
     return {"data": {"contract": CONTRACT, "schoolId": school_id, "memberId": member, "year": config["year"],
                      "version": data["version"], "deskVersion": desk["version"],
