@@ -15,6 +15,8 @@ import type { OperationCommand, OperationLesson, OperationReceipt, OperationsRea
 import { TimetablePublishPanel } from './TimetablePublishPanel'
 import { RosterOperatingBridgePanel } from './RosterOperatingBridgePanel'
 import { createRosterOperatingServer } from './roster-bridge-server'
+import { useServer as useNeisServer } from '../neis/shared'
+import { protectSavedDays } from './roster-bridge-guard'
 import type { RosterOperatingServer } from './roster-bridge-contracts'
 import { TimetableExchangePanel } from './TimetableExchangePanel'
 import { dateOffset } from './OperationChangeList'
@@ -58,7 +60,8 @@ const readinessMessage = { not_installed: '확정·공유·교환 기능의 서�
 const receiptMessage = (receipt: OperationsReceipt) => receipt.kind === 'publish_manifest' ? `전체 기간의 시간표 ${receipt.version}판을 확정했습니다. 변경 수업 ${receipt.changedCount}건을 공유 화면에서 확인할 수 있습니다.` : receipt.kind === 'school_day' ? `학사 변경을 ${receipt.changedLessonCount}개 수업에 반영했습니다. 보강 검토가 필요한 수업은 ${receipt.lostLessonCount}개입니다.` : receipt.kind === 'publish' ? `학교 시간표 ${receipt.version}판을 확정했습니다. 공유 화면에서 적용 기간을 확인할 수 있습니다.` : receipt.status === 'applied' ? '수업 변경을 시간표에 반영했습니다. 최신 수업을 확인해 주세요.' : '수업 변경 요청의 처리 결과를 확인했습니다. 요청 현황에서 다음 단계를 확인해 주세요.'
 
 export function TimetableOperationsWorkspace(props: Props & { aiEnabled?: boolean; onOpenBasicTimetable?: (date: string) => void }) {
-  const rosterOperatingServer = useMemo(() => createRosterOperatingServer(props.connection), [props.connection])
+  const neisServer = useNeisServer(props.connection)
+  const rosterOperatingServer = useMemo(() => protectSavedDays(createRosterOperatingServer(props.connection), props.member, neisServer), [props.connection, props.member, neisServer])
   const annualServer=useMemo(()=>createAnnualOperations(props.connection),[props.connection])
   const server = useMemo(() => createTimetableOperationsServer(props.connection), [props.connection])
   const extensions = useMemo(() => createTimetableOperationsExtensions(props.connection), [props.connection])

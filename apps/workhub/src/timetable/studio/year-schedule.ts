@@ -25,7 +25,7 @@ export function daysIn(span:Span){
 }
 export type Readiness={
   date:string; lessons:number; linked:number; notes:string[]
-  input?:RosterOperatingInput; title?:string; staffChecked:number
+  input?:RosterOperatingInput; title?:string; staffChecked:number; saved?:boolean
 }
 const covers=(span:{from:string;until:string|null},d:string)=>span.from<=d&&(!span.until||d<span.until)
 const compact=(s:string)=>s.normalize('NFC').replace(/\s/g,'')
@@ -77,7 +77,7 @@ function checkPlan(date:string,saved:SavedPlan,roster:Snapshot,rows:Register['ro
   }
 }
 
-export function checkMonth(span:Span,today:string,register:Register,roster:Snapshot,ledger:Ledger,staff?:StaffPreview) {
+export function checkMonth(span:Span,today:string,register:Register,roster:Snapshot,ledger:Ledger,staff?:StaffPreview,savedDays?:ReadonlySet<string>) {
   const schedule=new Map<string,Register['rows']>()
   for(const r of register.rows){
     if(r[0]<span.from||r[0]>span.to||r[6]==='학기 경계')continue
@@ -97,6 +97,10 @@ export function checkMonth(span:Span,today:string,register:Register,roster:Snaps
       if(!['일치','운영 미확인','고사 인정'].includes(r.state))notes.push(r.group+'반 '+r.period+'교시 · '+r.state)
     }
     if(linked&&linked<lessons)notes.push('운영 수업 일부 연결')
+    if(!linked&&date>=today&&savedDays?.has(date)){
+      out.saved=true
+      notes.unshift('저장한 날짜별 수업안에서 담당을 확인하세요.')
+    }
     if(date<today||notes.length||!lessons||linked)return out
     if(rows.some(r=>r[6]!=='수업·활동'))notes.push('고사·행사·휴업 포함')
     const plans=roster.plans.filter(({state,plan})=>state==='published'&&covers(plan,date)&&

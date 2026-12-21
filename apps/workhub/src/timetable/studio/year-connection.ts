@@ -11,13 +11,24 @@ import { loadLedger } from './operation-ledger-source'
 import { effectiveRegister, loadReplacements, mergeReplacements } from './replacements'
 import type { StaffPreview } from './internal'
 import { checkMonth } from './year-schedule'
+import { readSheet } from './lesson-sheet'
 
 export type ConnectionContext={
   member:Membership; connection:SupabaseConnection; server:NeisServer; today:string
   register:Register; staff?:StaffPreview; active:()=>boolean
 }
 
-const conflict=():never=>{throw new ServiceError('CONFLICT')}
+const conflict=(message?:string):never=>{
+  const error=new ServiceError('CONFLICT')
+  if(message)error.message=message
+  throw error
+}
+
+export async function savedSheetDays({server,member,register}:Pick<ConnectionContext,'server'|'member'|'register'>,day:string){
+  const month=day.slice(0,7)
+  const saved=readSheet(await server.desk(member,register.year,'lesson_sheet',{month}),member,register.year,month)
+  return new Set(saved.rows.map(([date])=>date))
+}
 
 // 미리보기와 첫 반영 직전에 같은 날짜의 확정표·최종 승인·명부·운영 수업을 다시 읽는다.
 // 기존 요청 번호의 결과 조회는 현재 자료가 달라졌어도 막지 않는다.
@@ -48,6 +59,10 @@ export function connectionForDay(context:ConnectionContext,input:RosterOperating
     if(merged.conflicts||canonical(selected(effectiveRegister(source,merged.rows).rows))!==canonical(selected(register.rows)))conflict()
     const check=checkMonth(span,today,register,snapshot,ledger,staff)[0]
     if(!check.input||canonical(check.input)!==canonical(input))return conflict()
+    // TR2는 전 학급을 한 번에 생성한다. 대조 후 다른 관리자가 저장한 한 교시도 덮지 않는다.
+    const saved=await savedSheetDays(context,input.from).catch(()=>conflict('날짜별 수업안을 확인하지 못했습니다. 이달 연결 점검을 다시 해 주세요.'))
+    current()
+    if(saved.has(input.from))return conflict('이 날짜에 저장한 수업안이 있습니다. 연간 시간표에서 날짜별 수업안을 열어 주세요.')
     return check.lessons
   }
   return {
