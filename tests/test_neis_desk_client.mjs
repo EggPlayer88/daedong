@@ -80,6 +80,21 @@ const subjects=['수학','국어','역사','영어']
 const data={...scope,contract:'desk.v1',token,version:4,from,to,subjects,changes,
   publishedAt:'2026-12-17T10:05:00+00:00',published:[[from,to]],approvedCount:17,refreshStatus:'recent',fetchedAt:null}
 const read=update=>m.readDesk({...data,...update},member,2026,{from,to})
+const through=m.syncThrough(2026)
+assert.equal(through,'2027-01-06')
+const ranges=m.yearWindows(2026,through)
+assert.equal(ranges.length,23)
+assert.equal(ranges.at(-1).to,through)
+assert.equal(m.annualSummary(2026,{},through).pending,312)
+assert.deepEqual(m.pendingWindows(2026,Object.assign({},...ranges.slice(1).map(w=>Object.fromEntries(
+  Object.keys(m.failedWindow(w)).map(d=>[d,'updated'])))),through),[ranges[0]])
+const original={received:{[from]:'2026-12-19T03:00:00Z'},ranges:[{from:'2026-03-12',to:from,count:5,semester:1}],
+  confirmedAt:'2026-12-17T10:05:00Z',rows:[['2026-03-12','3-1',7,'수학','역사','수학','pending'],
+    [from,'1-2',1,'국어','수학','수학','adopted'],[from,'2-1',1,'','여름방학','','kept']]}
+assert.deepEqual(read({sourceComparison:original}).sourceComparison.rows,original.rows)
+for(const patch of [{received:{'2025-11-20':original.confirmedAt}},{rows:[...original.rows,original.rows[0]]},
+  {rows:[[from,'1-2',1,'국어','수학','영어','adopted']]},{rows:[[from,'1-2',1,'','수학','','pending']]}])
+  assert.throws(()=>read({sourceComparison:{...original,...patch}}))
 assert.deepEqual(read().changes,changes)
 const exam=[to,'1-2',2,'영어','사회','exam',false]
 assert.deepEqual(read({changes:[exam]}).changes,[exam])

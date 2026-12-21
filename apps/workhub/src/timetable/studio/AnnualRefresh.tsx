@@ -13,23 +13,23 @@ export function RefreshProgress({progress,stop}:{progress:AnnualProgress;stop:()
   </div>
 }
 
-export function AnnualRefresh({year,report,disabled,start}:{
-  year:number;report?:AnnualReport;disabled:boolean;start:(retry:boolean)=>void
+export function AnnualRefresh({year,report,disabled,start,through}:{
+  year:number;report?:AnnualReport;disabled:boolean;start:(retry:boolean)=>void;through?:string
 }){
-  const term=termFor(year)
-  const summary=report&&annualSummary(year,report)
+  const term={...termFor(year),...(through&&{to:through})}
+  const summary=report&&annualSummary(year,report,through)
   return <section className="hd-annual" aria-label="나이스 학년도 갱신">
     <div className="hr-line">
       <details>
-        <summary>{year}학년도 · {yearWindows(year).length}구간</summary>
+        <summary>{year}학년도{through?' · '+through+'까지':''} · {yearWindows(year,through).length}구간</summary>
         <small>{term.from} ~ {term.to} · 최대 {refreshDays}일씩</small>
       </details>
       {summary?.retry.length
         ?<button type="button" disabled={disabled} onClick={()=>start(true)}>남은 {summary.retry.length}구간 다시 조회</button>
-        :<button type="button" disabled={disabled} onClick={()=>start(false)}>나이스 학년도 전체 갱신</button>}
+        :<button type="button" disabled={disabled} onClick={()=>start(false)}>{through?'나이스 다시 연동':'나이스 학년도 전체 갱신'}</button>}
     </div>
     {summary&&<div role="status">
-      <p><strong>{summary.retry.length?'일부 구간을 다시 확인해 주세요.':'학년도 전체 조회 완료'}</strong>{' '}
+      <p><strong>{summary.retry.length?'일부 구간을 다시 확인해 주세요.':through?'졸업식까지 조회 완료':'학년도 전체 조회 완료'}</strong>{' '}
         갱신 {summary.updated}일 · 기존 조회분 {summary.recent}일 · 자료 없음 {summary.empty}일
         {!!summary.exam&&' · 고사 보호 '+summary.exam+'일'}</p>
       {!!summary.retry.length&&<details className="hd-retry">

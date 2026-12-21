@@ -3,6 +3,7 @@ import { recoveryScope } from '../../services/recovery-scope'
 import { ServiceError } from '../../services/service-values'
 import type { WorkspaceProps } from '../designer-model'
 import { timetableDateOffset } from '../operations-calendar'
+import { exchangeDeadline } from '../exchange-inbox'
 import { lostAccess } from './comparison'
 import { inboxLabels, inboxWeek, loadWeeklyInbox, type InboxAction, type InboxItem } from './weekly-inbox'
 import styles from './weekly-inbox.css?inline'
@@ -37,17 +38,21 @@ export function InboxRequests({rows,partial,thisWeek,onOpen}: Result & Pick<Prop
       </button>)}
     </div>
     {visible.length?<ul className="wi-items">
-      {visible.slice(0,limit).map(row=><li key={row.mode+'/'+row.requestId}>
+      {visible.slice(0,limit).map(row=>{
+        const deadline = exchangeDeadline(row.expires,clock)
+        return <li key={row.mode+'/'+row.requestId}>
         <button type="button" aria-label={[inboxLabels[row.action],short(row.date),row.label,row.detail,'요청 열기'].filter(Boolean).join(' ')}
+          aria-description={deadline.label}
           onClick={()=>{
             if (row.expires<=Date.now()) {tick(Date.now());return}
             onOpen(row.mode,row.date,row.requestId)
           }}>
           <span className="wi-status" data-action={row.action}>{inboxLabels[row.action]}</span>
           <span className="wi-main"><b>{short(row.date)} · {row.label}</b>{row.detail&&<small>{row.detail}</small>}</span>
+          <span className="wi-deadline" data-urgent={deadline.urgent}>{deadline.label}</span>
           <span aria-hidden="true">›</span>
         </button>
-      </li>)}
+      </li>})}
     </ul>:<p className="hr-muted" role="status">{filter?inboxLabels[filter]+' 항목이 없습니다.':
       (thisWeek?'이번 주':'선택한 주')+(partial?' 대기 중인 교환·이동 요청이 없습니다.':' 대기 중인 요청이 없습니다.')}</p>}
     {visible.length>limit&&<button type="button" onClick={()=>expand(n=>n+8)}>요청 더 보기 · {visible.length-limit}건 남음</button>}

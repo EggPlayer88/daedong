@@ -6,7 +6,8 @@ from datetime import datetime
 from _provider import day, hash_value, NeisError
 from _hwpx_basic import CheckError
 from _internal_timetable import _check, _key, _index, _days, _term, _category, school_key
-from _desk_state import fields, views, stamp, next_revision, _slot, _overlay, ranges, differences, publication_changes
+from _desk_state import (fields, views, stamp, next_revision, _slot, _overlay, ranges, differences,
+                         publication_changes, source_comparison, last_received)
 from _internal_store import load, append
 
 
@@ -249,11 +250,11 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
     desk = fields(state)
     if action in ("refresh", "inspect"):
         verify()
-        times = [t for d,t in desk["received"].items() if a <= d <= b]
         return {"data": {**scope, "contract": "desk.v1", "from": a, "to": b, "token": token,
-                "version": state["version"], "fetchedAt": max(times, default=None), "refreshStatus": status,
+                "version": state["version"], "fetchedAt": last_received(desk, a, b), "refreshStatus": status,
                 "publishedAt": desk["publishedAt"], "published": ranges(desk["dates"]),
                 "publicationChanges": publication_changes(config, state, working),
+                "sourceComparison": source_comparison(config, state, latest, working, changes),
                 "approvedCount": len(desk["released"]), "subjects": _subjects(config), "changes": changes}}
     _check(isinstance(body["token"], str) and re.fullmatch("[0-9a-f]{64}", body["token"]))
     if not hmac.compare_digest(token, body["token"]):

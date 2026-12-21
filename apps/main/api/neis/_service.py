@@ -10,7 +10,7 @@ from _hwpx_basic import SupabaseClient, CheckError, parse_json, _token, SHA256
 from _provider import Provider, NeisError, query
 from _class_hours import profile as hours_profile, read_curriculum, read_hours
 from _internal_timetable import import_profile, preview, read_files, school_key, take_assignments
-from _desk_state import views, published_week, after_excel, stamp, fields, differences
+from _desk_state import views, published_week, after_excel, stamp, fields, differences, last_received
 import _desk as desk
 import _shared_desk as shared
 import _internal_store as store
@@ -200,7 +200,7 @@ def class_hours(payload, authorization, client, provider=None, env=None):
                         "pending": len(differences(internal_config, current, latest, rows)),
                         "unpublished": len(desk.publication_changes(internal_config, current, rows)),
                         "publishedAt": fields(current)["publishedAt"],
-                        "receivedAt": max(fields(current)["received"].values(), default=None)}
+                        "receivedAt": last_received(fields(current))}
     if curriculum is not None:
         data["curriculum"] = curriculum
     return {"data": data}

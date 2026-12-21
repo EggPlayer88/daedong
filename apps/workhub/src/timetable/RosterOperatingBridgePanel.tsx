@@ -6,7 +6,7 @@ import { canonical, ServiceError } from '../services/service-values'
 import { OperationChangeList, dateOffset } from './OperationChangeList'
 import type { RosterOperatingChoice, RosterOperatingCommand, RosterOperatingInput, RosterOperatingPreview, RosterOperatingReceipt, RosterOperatingServer } from './roster-bridge-contracts'
 type Form = { planId: string; from: string; lastDay: string }
-interface Props { server: RosterOperatingServer; member: Membership; date: string; canManage: boolean; disabled: boolean; onLock: (locked: boolean) => void; onPublished: () => void }
+interface Props { server: RosterOperatingServer; member: Membership; date: string; canManage: boolean; disabled: boolean; onLock: (locked: boolean) => void; onPublished: () => void; prepared?: RosterOperatingInput }
 const errorText = (e: unknown) => e instanceof ServiceError ? e.message : '결과를 확인하지 못했습니다. 입력과 요청 번호는 보관합니다.'
 const rejected = (e: unknown) => e instanceof ServiceError && ['CONFLICT', 'FORBIDDEN', 'INVALID_INPUT', 'INACTIVE_MEMBERSHIP', 'NOT_READY', 'IDEMPOTENCY_CONFLICT'].includes(e.code)
 
@@ -14,11 +14,11 @@ export function RosterOperatingBridgePanel(props: Props) {
  const store = useRecoveryStore()
  return <PendingRequestsProvider store={store}><RosterOperatingBridgeContent {...props} /></PendingRequestsProvider>
 }
-function RosterOperatingBridgeContent({ server, member, date, canManage, disabled, onLock, onPublished }: Props) {
+function RosterOperatingBridgeContent({ server, member, date, canManage, disabled, onLock, onPublished, prepared }: Props) {
  const memory = useEditDraft<Form>(member, 'timetable-roster-bridge'), pending = usePendingRequest(member, 'timetableRosterBridge')
  const recovery = useRecoveryStore(), scope = recoveryScope(member)
- const [form, setForm] = useState<Form>(() => memory.initial ?? { planId: '', from: date, lastDay: dateOffset(date, 6) })
- const [dirty, setDirty] = useState(Boolean(memory.initial))
+ const [form, setForm] = useState<Form>(() => prepared ? { planId: prepared.planId, from: prepared.from, lastDay: dateOffset(prepared.until,-1) } : memory.initial ?? { planId: '', from: date, lastDay: dateOffset(date, 6) })
+ const [dirty, setDirty] = useState(!prepared && Boolean(memory.initial))
  const [plans, setPlans] = useState<RosterOperatingChoice[]>([]), [loading, setLoading] = useState(false), [busy, setBusy] = useState(false)
  const [preview, setPreview] = useState<RosterOperatingPreview>(), [confirmed, setConfirmed] = useState(false), [closeConfirmed, setCloseConfirmed] = useState(false)
  const [missing, setMissing] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [retry, setRetry] = useState(0), [now, setNow] = useState(Date.now)
@@ -47,7 +47,7 @@ function RosterOperatingBridgeContent({ server, member, date, canManage, disable
  }
  function currentRequest(token: number, key: string) { return token === generation.current && live.current.canManage && !live.current.disabled && recovery.get(scope, 'timetableRosterBridge')?.key === key }
  function complete(receipt: RosterOperatingReceipt, key: string) {
-  pending.remove(key); memory.remove(); setDirty(false); setForm({ planId: '', from: date, lastDay: dateOffset(date, 6) }); setPreview(undefined); setConfirmed(false); setMissing(false); setCloseConfirmed(false)
+  pending.remove(key); if (!prepared) memory.remove(); setDirty(false); setForm({ planId: '', from: date, lastDay: dateOffset(date, 6) }); setPreview(undefined); setConfirmed(false); setMissing(false); setCloseConfirmed(false)
   setNotice(`날짜별 운영 수업 ${receipt.changedLessons}건의 반영을 확인했습니다. ${receipt.from} ~ ${dateOffset(receipt.until, -1)} 수업을 공유 시간표에서 확인하세요.`)
   try { onPublished() } catch { setError('날짜별 수업은 반영됐지만 화면을 갱신하지 못했습니다. 다시 반영하지 말고 공유 시간표에서 확인해 주세요.') }
  }
@@ -83,9 +83,10 @@ function RosterOperatingBridgeContent({ server, member, date, canManage, disable
   </div> : <>
    {loading && <p role="status">확정 기본표를 확인 중…</p>}
    {!loading && !plans.length && canManage && <p>선택할 확정 기본표가 없습니다. 교사 명부·기본 시간표에서 먼저 확정해 주세요.</p>}
-   <fieldset disabled={locked || loading || !canManage}><legend>기본표와 적용 기간</legend><label>운영할 기본 주간표<select aria-label="운영할 기본 주간표" value={form.planId} onChange={e => change({ planId: e.target.value })}><option value="">기본표 선택</option>{plans.map(p => <option key={p.id} value={p.id}>{p.title} · {p.version}판</option>)}</select></label>
+   <fieldset disabled={locked || loading || !canManage}><legend>기본표와 적용 기간</legend>
+    {prepared?<strong>{selected?.title} · {form.from}</strong>:<label>운영할 기본 주간표<select aria-label="운영할 기본 주간표" value={form.planId} onChange={e => change({ planId: e.target.value })}><option value="">기본표 선택</option>{plans.map(p => <option key={p.id} value={p.id}>{p.title} · {p.version}판</option>)}</select></label>}
     {selected && <p>{selected.teachers}명 · {selected.classes}학급 · 주 {selected.weeklyLessons}교시 · 기본표 기간 {selected.from} ~ {dateOffset(selected.until, -1)}</p>}
-    <div className="ttops-form-row"><label>운영 연결 시작일<input aria-label="운영 연결 시작일" type="date" value={form.from} onChange={e => change({ from: e.target.value })} /></label><label>운영 연결 마지막 날<input aria-label="운영 연결 마지막 날" type="date" value={form.lastDay} onChange={e => change({ lastDay: e.target.value })} /></label></div>
+    {!prepared&&<div className="ttops-form-row"><label>운영 연결 시작일<input aria-label="운영 연결 시작일" type="date" value={form.from} onChange={e => change({ from: e.target.value })} /></label><label>운영 연결 마지막 날<input aria-label="운영 연결 마지막 날" type="date" value={form.lastDay} onChange={e => change({ lastDay: e.target.value })} /></label></div>}
     {input && !inRange && <p>오늘 이후이며 기본표 기간 안인 날짜를 선택하세요.</p>}<button disabled={!inRange} onClick={() => void inspect()}>날짜별 연결 미리보기</button><button type="button" className="secondary" onClick={() => { setRetry(v => v + 1); setPreview(undefined) }}>기본표 목록 다시 확인</button>
    </fieldset>
    {preview && <section className="ttops-preview" aria-label="운영 연결 미리보기"><h4>{preview.input.from} ~ {dateOffset(preview.input.until, -1)} 연결 검토</h4><p>{preview.summary.teachers}명 · {preview.summary.classes}학급 · 기본 주 {preview.summary.weeklyLessons}교시 / 날짜별 변경 {preview.summary.changedLessons}건</p><p>기존 편성 기준판과 준비 입력은 유지합니다. 휴업·교환 내역도 보존됩니다. 미리보기만으로 수업은 바뀌지 않습니다.</p>

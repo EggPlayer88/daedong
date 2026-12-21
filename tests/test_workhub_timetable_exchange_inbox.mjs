@@ -63,6 +63,31 @@ check('응답 기한이 지난 요청은 지금 응답할 건수에서 제외하
   assert.match(m.exchangeNextStep(row, now), /응답 기한이 지났습니다/)
   assert.equal(row.state, 'awaiting_consent')
 })
+check('승인함과 교환함은 같은 24시간 경계로 마감을 구분하고 먼저 끝나는 내 요청을 우선한다', () => {
+  assert.deepEqual(m.exchangeDeadline(now, now), { urgent: false, label: '기한 지남' })
+  assert.deepEqual(m.exchangeDeadline(now + 1, now), { urgent: true, label: '1분 미만' })
+  assert.deepEqual(m.exchangeDeadline(now + 3600000, now), { urgent: true, label: '1시간 남음' })
+  assert.equal(m.exchangeDeadline(now + 86400000, now).urgent, true)
+  assert.equal(m.exchangeDeadline(now + 86400001, now).urgent, false)
+  const rows = [
+    request({ id: 'newer' }),
+    request({ id: 'urgent', createdAt: '2026-10-16T00:00:00.000Z', expiresAt: new Date(now + 60000).toISOString() }),
+    request({ id: 'wait', actions: [], expiresAt: new Date(now + 30000).toISOString() }),
+  ]
+  assert.deepEqual(m.selectExchangeRequests(rows, 'all', '', now).map(r => r.id), ['urgent', 'newer', 'wait'])
+})
+check('수업 칸의 대기 요청은 변경 전 수업과 판을 대조해 만료·처리 완료·다른 판을 제외한다', () => {
+  const changes = [{ before: { id: 'one', version: 2 } }, { before: { id: 'two', version: 3 } }]
+  const map = m.pendingForLessons([
+    request({ changes }),
+    request({ id: 'expired', changes, expiresAt: new Date(now).toISOString() }),
+    request({ id: 'done', changes, state: 'applied' }),
+    request({ id: 'old', changes: [{ before: { id: 'one', version: 1 } }] }),
+  ], now)
+  assert.deepEqual(map.get('one/2').map(row => row.id), ['incoming'])
+  assert.deepEqual(map.get('two/3').map(row => row.id), ['incoming'])
+  assert.equal(map.get('one/3'), undefined)
+})
 check('자기 승인 버튼을 집계에 다시 만들지 않는다', () => {
   const row = request({ requesterIsViewer: true, state: 'awaiting_approval', participants: [{ id: 'me', response: 'accepted' }], actions: ['approve', 'rejectApproval', 'withdraw'] })
   assert.deepEqual(m.visibleExchangeActions(row), ['withdraw'])

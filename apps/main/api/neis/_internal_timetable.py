@@ -180,13 +180,16 @@ def preview(config, base, current, books, school_id, member, working=None):
             difference += int(c != b)
     ranges = _ranges(config, dates, rows)
     lock = protected(current)
+    # 관리자 편집이나 API 채택으로 현재 수업이 새 파일과 같아진 경우에도
+    # 저장된 엑셀 원본이 다르면 새 기준본 확정이 가능해야 한다.
+    same_excel = dates <= lock and new == _index(r for r in current["rows"] if r[0] in dates)
     proposed = [r for r in current["rows"] if r[0] not in dates] + rows
     _check(any(r[5] for r in proposed))
     next_state = revision(config, school, version + 1, lock | dates, proposed, hash_value([school, member]))
     result = {"contract": CONTRACT, "schoolId": school_id, "memberId": member, "year": config["year"],
               "version": version, "confirmedAt": current["confirmedAt"], "ranges": ranges,
               "changes": changes, "changed": changed, "difference": difference,
-              "locked": changed == 0 and dates <= lock}
+              "locked": changed == 0 and same_excel}
     # 학교·사용자·기존 판·기간·모든 입력 셀·공개 기준을 다시 계산해야 같은 확인 번호가 나온다.
     result["token"] = hash_value([result, current, next_state["rows"], base])
     return result, next_state

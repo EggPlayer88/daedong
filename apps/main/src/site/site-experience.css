@@ -1,4 +1,8 @@
 /* 평가계획서·계정·기간 업무도 같은 사이트의 표면과 글자 규칙을 따른다. */
+.ws-shell .site-exchange-notice{display:grid;gap:4px;line-height:1.45;overflow-wrap:anywhere;word-break:keep-all}
+.ws-shell .site-exchange-notice small{font-size:var(--ui-small-size,14px);font-weight:500;color:var(--ui-muted)}
+.ws-shell .site-exchange-notice strong{font-size:var(--ui-small-size,14px);color:var(--ui-accent)}
+.ws-shell .site-exchange-notice strong[data-urgent=true]{color:var(--ui-danger,#a33e36)}
 .ws-shell .site-legacy-surface{--bg:var(--ui-bg);--card:var(--ui-surface);--card-hover:var(--ui-surface-muted);--border:var(--ui-line);--border-light:var(--ui-line);--accent:var(--ui-accent);--text:var(--ui-text);--text-mid:var(--ui-muted);--text-dim:var(--ui-muted);--green:var(--ui-success);--yellow:var(--ui-warning);--red:var(--ui-danger);padding:30px clamp(20px,3vw,44px) 40px;color:var(--ui-text);font-family:inherit;font-size:var(--ui-body-size);min-width:0}
 .ws-shell .site-legacy-surface .site-page{max-width:1300px;margin:0 auto}
 .ws-shell .site-legacy-surface :is(h1,h2){font-weight:750;letter-spacing:-.04em;line-height:1.4}

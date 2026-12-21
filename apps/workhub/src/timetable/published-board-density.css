@@ -22,6 +22,7 @@
 .ttboard .ttboard-main-heading .ttboard-mode button{font-size:.8125rem;border-color:transparent;background:transparent;padding:8px 10px}
 .ttboard .ttboard-main-heading .ttboard-mode button[aria-pressed=true]{background:var(--ui-surface,var(--surface,#fff));color:var(--ui-text,var(--text,#172333));box-shadow:0 1px 4px #13243b12}
 .ttboard .ttboard-toolbar{display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:0 0 12px}
+.ttboard .ttboard-toolbar .ttboard-day-count{margin:0;align-self:center;font-variant-numeric:tabular-nums}
 .ttboard .ttboard-toolbar>.ttboard-filters{border:0;margin:0;min-width:0}
 .ttboard .ttboard-toolbar>.ttboard-filters[open]{flex-basis:100%;padding:0 0 12px;border-bottom:1px solid var(--ui-line,var(--border,#e2e7ed))}
 .ttboard .ttboard-filters>summary{font-size:.8125rem;font-weight:550;padding:8px 11px;border-radius:9px;background:var(--ui-surface-muted,var(--surface-subtle,#f4f6f8))}
@@ -42,14 +43,42 @@
 .ttboard .ttboard-days .ttboard-lesson>span.ttboard-status{grid-column:1/-1;justify-self:start}
 .ttboard .ttboard-days .ttboard-lesson>:is(small,span,strong){min-width:0;overflow-wrap:anywhere;white-space:normal}
 .ttboard .ttboard-days button.ttboard-lesson>small,.ttboard .ttboard-days button.ttboard-lesson>.ttboard-lesson-teachers{max-width:10em;justify-self:end}
+.ttboard .ttboard-day-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:8px 0}
+.ttboard .ttboard-day-strip button.ttboard-day-button{background:transparent;border:0;display:grid;justify-items:center;align-content:center;gap:3px;color:var(--text,#212d40);border-radius:12px;padding:6px 0;min-width:0;min-height:54px;line-height:1.2}
+.ttboard .ttboard-day-button span{font-size:.75rem;font-weight:500}
+.ttboard .ttboard-day-button b{font-size:.9rem;font-variant-numeric:tabular-nums}
+.ttboard .ttboard-day-strip .ttboard-day-button::after{content:'';width:4px;height:4px;border-radius:50%}
+.ttboard .ttboard-day-strip .ttboard-day-button[data-filled=true]::after{background:currentColor}
+.ttboard .ttboard-day-strip .ttboard-day-button[aria-current=date]{box-shadow:inset 0 0 0 1px var(--accent,#315ed3);color:var(--accent,#315ed3)}
+.ttboard .ttboard-day-strip .ttboard-day-button[aria-pressed=true]{background:var(--ui-accent,#315ed3);color:var(--ui-on-accent,#fff)}
+.ttboard .ttboard-day-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px}
+.ttboard .ttboard-day-row button.ttboard-lesson{margin:0}
+.ttboard .ttboard-day-row button.ttboard-start{min-width:44px;min-height:44px;padding:8px;border:0;font-size:.875rem;border-radius:10px;color:var(--accent,#315ed3);background:var(--accent-soft,#edf3ff)}
+.ttboard .ttboard-day-strip .ttboard-day-button:hover:enabled,.ttboard .ttboard-day-row button.ttboard-start:hover:enabled{box-shadow:inset 0 0 0 2px var(--accent,#315ed3)}
+.ttboard .ttboard-status{color:var(--text-muted,#5e6878);margin-top:2px}
+.ttboard .ttboard-status[data-current=true]{color:var(--accent,#315ed3)}
+.ttboard .ttboard-no-class{display:grid;justify-items:center;text-align:center;gap:6px;overflow-wrap:anywhere;padding:28px 8px}
+.ttboard .ttboard-no-class p{margin:0;font-size:.875rem;color:var(--text-muted,#5e6878)}
+.ttboard .ttboard-no-class button{margin-top:6px;font-size:.875rem}
+.ttboard .ttboard-inspector .ttboard-detail{scroll-margin-block:5rem}
+@media(max-width:480px){
+ .ttboard .ttboard-day-strip button.ttboard-day-button{letter-spacing:-.025em}
+ .ttboard .ttboard-day-button b{font-size:clamp(14px,.9rem,18px)}
+ .ttboard .ttboard-day-row button.ttboard-lesson>small,.ttboard .ttboard-days .ttboard-day-row button.ttboard-lesson>.ttboard-lesson-teachers{max-width:6em}
+ .ttboard .ttboard-days .ttboard-day-row button.ttboard-lesson{grid-template-columns:minmax(0,1fr) minmax(0,auto);column-gap:6px}
+}
 /* 작은 휴대폰의 하루 목록도 수업 한 건은 하단 메뉴 위에서 볼 수 있게 한다. */
 @media(max-width:480px){
  .ws-shell .timetable-operations .ttops-navigation{row-gap:3px;margin-block:8px}
  .ws-shell .ttboard .ttboard-main-heading{margin-bottom:8px;gap:8px}
  .ws-shell .ttboard .ttboard-main-heading .ttboard-current-target{flex-basis:90px}
- .ws-shell .ttboard .ttboard-days h4{margin-block:10px}
+ .ws-shell .ttboard[data-view=day] .ttboard-toolbar{margin-bottom:6px}
+ .ws-shell .ttboard .ttboard-toolbar .ttboard-day-count{font-size:.875rem}
+ .ws-shell .ttboard .ttboard-day-count>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .ws-shell .ttboard .ttboard-day-strip{margin-block:6px 8px}
+ .ws-shell .ttboard .ttboard-days button.ttboard-lesson:not(:has(.ttboard-cross-day))>span.ttboard-status{grid-row:1;grid-column:2;justify-self:end;max-width:6em;margin-top:0}
  .ws-shell .ttboard .ttboard-days ol{margin-top:0}
- .ws-shell .ttboard .ttboard-days button.ttboard-lesson{padding:8px 10px;row-gap:2px}
+ .ws-shell .ttboard .ttboard-days .ttboard-day-row button.ttboard-lesson{min-height:62px;padding:8px 10px;row-gap:2px;align-content:center}
  .ws-shell .ttboard .ttboard-days button.ttboard-lesson small{margin:0}
 }
 @media(min-width:310px) and (max-width:380px){
