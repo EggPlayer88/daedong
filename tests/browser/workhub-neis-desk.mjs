@@ -138,8 +138,21 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     window.fetch=async (url,options)=>{
       if(url!=='/api/neis/data')throw Error('unexpected')
       const body=JSON.parse(options.body)
+      if(body.action?.includes('dated_')||['approve_dated','apply_dated'].includes(body.action)){
+        window.approvalCalls??=[]
+        window.approvalCalls.push(body)
+        const reply=details=>Response.json({data:{contract:'desk.approval.v1',memberId:'m',schoolId:'s',
+          month:'2026-12',approval:window.approvedSheet??null,...details}})
+        if(body.action==='dated_latest')return reply({})
+        if(body.action==='dated_result')return reply({receipt:{days:1,lessons:1,recordedAt:'2026-12-17T04:06:00Z'}})
+        if(body.action==='apply_dated')throw Error('반영 후 연결 끊김')
+        if(body.action==='approve_dated')window.approvedSheet={number:1,key:'c'.repeat(64),dates:body.body.dates,
+          approvedAt:'2026-12-17T04:05:00Z',version:1,count:1}
+        return reply({approved:!!window.approvedSheet,ready:!!window.datedReady,token:'a'.repeat(64),
+          checks:[{date:'2026-12-18',count:1,canApprove:true,reasons:[]}]})
+      }
       if(body.action==='lesson_sheet'||body.action==='save_lesson_sheet'){
-        window.sheetCalls.push(body)
+        window.sheetCalls?.push(body)
         const blank={...scope,contract:'desk.lessons.v1',month:'2026-12',deskVersion:3,sharedVersion:0,
           rosterRevision:1,rows:[],savedAt:null,version:0}
         if(body.action==='save_lesson_sheet'){
@@ -623,6 +636,38 @@ try{
   await by('편집 취소 후 저장안 조회').click()
   await lessonPanel.getByRole('button',{name:/임시 배정\s*1/}).waitFor()
   assert.equal(await by('12월 비공개 저장').isDisabled(),true)
+  await by('일괄 승인·반영').click()
+  const batch=page.getByRole('region',{name:'수업안 일괄 승인'})
+  await by('승인 후보 전체 선택').click()
+  assert.equal(await batch.getByRole('checkbox',{checked:true}).count(),1)
+  await by('선택일 점검').click()
+  await by('1일 비공개 승인').click()
+  await batch.getByText(/운영 반영 서버의 준비 상태/).waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.approvalCalls.map(c=>c.action)),['dated_latest','dated_review','approve_dated'])
+  await by('‹ 수업안').click()
+  await page.evaluate(()=>{window.datedReady=true})
+  await by('일괄 승인·반영').click()
+  await by('승인한 날짜 선택').click()
+  await by('선택일 점검').click()
+  const apply=by('선택한 1교시 운영 반영')
+  await apply.waitFor()
+  assert.equal(await apply.isDisabled(),true)
+  await shot('approval')
+  await page.setViewportSize({width:320,height:750})
+  assert.equal(await batch.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true)
+  await shot('approval-mobile')
+  await page.setViewportSize({width:1120,height:850})
+  await batch.getByLabel(/반영 즉시 교사가/).check()
+  await apply.click()
+  await batch.getByText(/재전송 없이/).waitFor()
+  assert.equal(await apply.count(),0)
+  await by('운영 반영 결과 조회').click()
+  await batch.getByText(/운영 반영 완료/).waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.approvalCalls.filter(c=>c.action==='apply_dated').map(c=>c.body)),[
+    {month:'2026-12',dates:['2026-12-18'],version:1,key:'c'.repeat(64),token:'a'.repeat(64),confirmVisible:true}])
+  await by('‹ 수업안').click()
+  await lessonPanel.getByRole('button',{name:/임시 배정\s*1/}).waitFor()
+  console.log('  ✓ 날짜별 비공개 승인, 운영 반영 사전 확인, 응답 유실 후 결과만 조회')
   await page.evaluate(()=>{window.savedSheet.deskVersion=2;window.refreshHours(3)})
   await lessonPanel.getByText(/저장 후 원본이나/).waitFor()
   await by('다시 만들기').click()
