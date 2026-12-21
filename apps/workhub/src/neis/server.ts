@@ -35,7 +35,8 @@ export function createNeisServer(connection:SupabaseConnection,http:RefreshHttp,
  }
  return{
   desk(member:Membership,year:number,action:string,body:Record<string,unknown>){
-   return call(member,action==='apply'||action==='apply_batch'||action==='publish'||action==='share'||action==='save_lesson_sheet',async()=>record(await http({memberId:member.id,kind:'desk',year,action,body},member.userId)).data)
+   const writing=['apply','apply_batch','publish','share','save_lesson_sheet','approve_dated','apply_dated'].includes(action)
+   return call(member,writing,async()=>record(await http({memberId:member.id,kind:'desk',year,action,body},member.userId)).data)
   },
   teacherPublication(member:Membership,year:number,from:string,to:string){
    return call(member,false,async()=>record(await http({memberId:member.id,kind:'teacher_publication',year,from,to},member.userId)).data)

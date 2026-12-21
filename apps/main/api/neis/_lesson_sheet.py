@@ -6,7 +6,7 @@ import _internal_store as store
 import _shared_desk as shared
 from _desk_state import _slot, _timestamp, stamp, views
 from _hwpx_basic import CheckError, SHA256, parse_json
-from _internal_timetable import _check, _index, protected, school_key
+from _internal_timetable import _check, _days, _index, protected, school_key
 from _provider import NeisError, day, hash_value
 
 CONTRACT = "desk.lessons.v1"
@@ -97,6 +97,27 @@ def _unpack(config, packed, scope, month, version):
         return data
     except (NeisError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
         raise CheckError("INVALID_RESPONSE", 502) from None
+
+
+def saved_days(client, config, school_id, member, body, verify):
+    # 기본표 기간 연결은 마지막 날을 포함하지 않는다. 담당자·과목·미배정 내역은 돌려주지 않는다.
+    _check(isinstance(body, dict) and set(body) == {"from", "until"})
+    start, end = day(body["from"]), day(body["until"])
+    _check(day(config["from"]) <= start < end and (end - day(config["to"])).days <= 1)
+    school = school_key(school_id, config)
+    months = sorted({d[:7] for d in _days(body["from"], body["until"]) if d < body["until"]})
+    versions, dates = {}, set()
+    for month in months:
+        scope = hash_value([CONTRACT, school, month])
+        version = versions[scope] = store.latest_version(client, scope)
+        if version:
+            raw = client.download(store.BUCKET, store._prefix(scope) + f"{version:09}.json", store.LIMIT)
+            rows = _unpack(config, parse_json(raw), scope, month, version)["rows"]
+            dates.update(r[0] for r in rows if body["from"] <= r[0] < body["until"])
+    _current(all(store.latest_version(client, scope) == version for scope, version in versions.items()))
+    verify()
+    return {"data": {"contract": "desk.lesson-days.v1", "year": config["year"], "schoolId": school_id,
+                     "memberId": member, **body, "days": sorted(dates)}}
 
 
 def run(client, config, base, school_id, member, action, body, verify, roster):

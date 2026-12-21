@@ -41,6 +41,41 @@ class LessonSheetTest(unittest.TestCase):
                 "rosterRevision": 5, "rows": LESSONS}
         return self.send("save_lesson_sheet", {**data, **changes}, member)
 
+    def test_bridge_dates_cross_month_without_returning_plans_or_teacher_data(self):
+        span = {"from": TUE, "until": "2027-01-05"}
+        self.assertEqual(self.send("lesson_days", span)["days"], [])
+        self.save()
+        self.save(month=NEXT[:7], rows=[[NEXT, GROUP, 1, "수학", []]])
+        before = dict(self.client.objects)
+        self.assertEqual(self.send("lesson_days", span), {
+            "contract": "desk.lesson-days.v1", "year": CONFIG["year"], "schoolId": "s", "memberId": "owner",
+            **span, "days": [TUE, NEXT]})
+        self.assertEqual(self.send("lesson_days", {**span, "until": NEXT})["days"], [TUE])
+        self.assertEqual(self.send("lesson_days", {"from": MON, "until": TUE})["days"], [MON])
+        self.assertEqual(self.client.objects, before)
+        self.assertEqual(self.client.operations, [])
+
+    def test_bridge_dates_fail_closed_on_invalid_span_changed_sheet_or_lost_access(self):
+        span = {"from": MON, "until": TUE}
+        for wrong in ({"from": MON, "until": MON}, {**span, "until": "2027-03-02"},
+                      {**span, "schoolId": "other"}, {"from": "2026-02-28", "until": MON}):
+            with self.assertRaises(service.NeisError):
+                self.send("lesson_days", wrong)
+        self.save()
+        download = self.client.download
+
+        def race(*args):
+            raw = download(*args)
+            with patch.object(self.client, "download", side_effect=download):
+                self.save(version=1, rows=LESSONS[-1:])
+            return raw
+
+        with patch.object(self.client, "download", side_effect=race), self.assertRaisesRegex(service.CheckError, "CONFLICT"):
+            self.send("lesson_days", span)
+        self.client.manager = False
+        with self.assertRaisesRegex(service.CheckError, "FORBIDDEN"):
+            self.send("lesson_days", span)
+
     def test_private_roundtrip_without_account_or_plan_and_month_isolation(self):
         empty = {"contract": "desk.lessons.v1", "schoolId": "s", "memberId": "owner",
                  "year": CONFIG["year"], "month": MONTH, "version": 0, "savedAt": None, "rows": [],

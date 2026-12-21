@@ -14,6 +14,7 @@ from _desk_state import views, published_week, after_excel, stamp, fields, diffe
 import _desk as desk
 import _shared_desk as shared
 import _lesson_sheet as lesson_sheet
+import _lesson_approval as lesson_approval
 import _internal_store as store
 
 
@@ -21,13 +22,14 @@ class Client(SupabaseClient):
     def public_rpc(self,name,args,authorization):
         if name not in ("workhub_neis_status", "workhub_school_admin_readiness",
                         "workhub_timetable_readiness", "workhub_timetable_operations_readiness",
-                        "workhub_teacher_roster_get", "workhub_timetable_course_hours",
+                        "workhub_teacher_roster_get", "workhub_timetable_course_hours", "workhub_timetable_dated_commit",
                         "workhub_timetable_operations_get", "workhub_timetable_operations_references"):
             raise CheckError("INVALID_INPUT",400)
         return parse_json(self._request("POST","/rest/v1/rpc/"+name,args,authorization=authorization,maximum=4000000))
 
     def server_rpc(self,name,args):
-        if name not in ("workhub_neis_refresh_targets","workhub_neis_claim","workhub_neis_finish"):
+        if name not in ("workhub_neis_refresh_targets","workhub_neis_claim","workhub_neis_finish",
+                        "workhub_timetable_dated_ready", "workhub_timetable_dated_stage"):
             raise CheckError("INVALID_INPUT",400)
         return parse_json(self._request("POST","/rest/v1/rpc/"+name,args,maximum=4000000))
 
@@ -150,6 +152,12 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             return "recent" if result["status"] == "recent" and status == "updated" else status
 
         check_manager()
+        if payload["action"] == "lesson_days":
+            return lesson_sheet.saved_days(client, internal_config, school_id, member, payload["body"], guarded)
+        if payload["action"] in lesson_approval.ACTIONS:
+            return lesson_approval.run(client, internal_config, base, school_id, member, payload["action"],
+                                       payload["body"], guarded,
+                                       lambda name, args: client.public_rpc(name, args, authorization))
         if payload["action"] in ("shared", "share", "lesson_sheet", "save_lesson_sheet"):
             handler = shared.run if payload["action"] in ("shared", "share") else lesson_sheet.run
             return handler(client, internal_config, base, school_id, member, payload["action"], payload["body"],
