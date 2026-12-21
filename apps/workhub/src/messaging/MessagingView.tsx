@@ -11,6 +11,7 @@ import inboxStyles from './inbox-ui.css?inline'
 import assistantStyles from './assistant-messaging.css?inline'
 import coherentStyles from './messaging-coherent.css?inline'
 import { timeLabel, sourceLabels } from './workspace-model'
+import { MessageLiveOptions } from './message-live-context'
 import type { useMessagingWorkspace } from './useMessagingWorkspace'
 export function MessagingView({ model }: { model: ReturnType<typeof useMessagingWorkspace> }) {
   const {
@@ -46,6 +47,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     focusThread,
     folded,
     heading,
+    hasNewMessages,
     id,
     inbox,
     inboxError,
@@ -54,6 +56,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     loadRecipients,
     loadThreads,
     loadingInbox,
+    liveActive,
     loadingMessages,
     loadingRecipients,
     loadingThreads,
@@ -85,6 +88,9 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     recipientQuery,
     recipients,
     refreshReplyParticipants,
+    replyBlocked,
+    replyUnavailable,
+    resumeDraft,
     selected,
     selectedSequence,
     send,
@@ -99,7 +105,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     setRecipientSearch,
     setRefresh,
     setSearch,
-    setTab,
+    changeTab,
     setUnreadOnly,
     sourceError,
     start,
@@ -131,7 +137,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
   const markThroughOpened = () => {
     if (selected && !readDisabled) mark({ kind: 'read_thread', threadId: selected.id, throughSequence: selectedSequence })
   }
-  const replyAtConversation = Boolean(draft.thread && tab === 'messages' && (!assistant || openedId || showThreadList))
+  const replyAtConversation = Boolean(draft.thread && tab === 'messages' && draft.thread.id === openedId)
   const selectedPeople = draft.thread ? draft.thread.participants.filter(person => person.memberId !== member.id) : draft.recipients
   const listFilters = (
     <div className="messaging-list-controls">
@@ -162,11 +168,11 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               {discardConfirm && (
                 <p role="status">닫기를 한 번 더 누르면 아직 보내지 않은 입력을 버립니다.</p>
               )}
-              {conflict && (
+              {(conflict || replyUnavailable) && (
                 <div className="messaging-status" role="alert">
                   <p>
                     {draft.thread
-                      ? '참여자가 바뀌었습니다. 아래 버튼으로 현재 참여자를 확인한 뒤 다시 보내 주세요.'
+                      ? '답장을 보낼 수 있는지 참여자를 다시 확인해 주세요. 작성한 내용은 보관됩니다.'
                       : '받는 사람 정보를 다시 확인해 주세요. 교사 명단을 다시 조회하고 받는 사람을 다시 선택하면 최신 정보를 사용합니다. 메시지 내용은 유지됩니다.'}
                   </p>
                   {draft.thread && (
@@ -198,6 +204,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                             setDraft((value) => ({
                               ...value,
                               mode: event.target.value as MessageDraft['mode'],
+                            title: event.target.value === 'group' ? value.title : '',
                               recipients:
                                 event.target.value === 'direct'
                                   ? value.recipients.slice(0, 1)
@@ -321,7 +328,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     <div>
                       <div className="wh-compose-label">
                         <label htmlFor={`${id}-body`}>메시지</label>
-                        <span id={`${id}-count`}>{Array.from(draft.body).length.toLocaleString()} / {readiness?.limits?.bodyCharacters.toLocaleString()}자</span>
+                        <span id={`${id}-count`}>{draft.body.length.toLocaleString()} / {readiness?.limits?.bodyCharacters.toLocaleString()}자</span>
                       </div>
                       <textarea
                         id={`${id}-body`}
@@ -339,7 +346,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     </div>
                   </fieldset>
                   <details className="messaging-attachment-editor" open={!assistant || fileLocked || draft.attachments.length > 0}>
-                    <summary hidden={!assistant}>파일 첨부{draft.attachments.length > 0 ? ` · ${draft.attachments.length}개` : ''}</summary>
+                    <summary hidden={!assistant || fileLocked}>파일 첨부{draft.attachments.length > 0 ? ` · ${draft.attachments.length}개` : ''}</summary>
+                    {fileLocked && <p className="messaging-muted">파일 확인을 마치면 입력을 접거나 다른 대화로 이동할 수 있습니다.</p>}
                     <MessageAttachments
                     server={fileServer}
                     member={member}
@@ -358,12 +366,12 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     <button
                       className="messaging-primary"
                       type="submit"
-                      disabled={busy || fileLocked || (conflict && Boolean(draft.thread))}
+                      disabled={busy || fileLocked || replyBlocked}
                     >
                       받는 사람과 내용 확인
                     </button>
                     {dirty && (
-                      <button type="button" disabled={busy} onClick={() => setFolded(true)}>
+                      <button type="button" disabled={busy || fileLocked} onClick={() => setFolded(true)}>
                         {assistant ? '입력 보관하고 접기' : '입력 접고 목록 보기'}
                       </button>
                     )}
@@ -380,7 +388,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           <h2 id={`${id}-heading`} tabIndex={-1} ref={heading}>
             {assistant ? tab === 'inbox' ? '업무 알림' : '메시지 보내기' : '메시지와 알림'}
           </h2>
-
+          <MessageLiveOptions />
         </div>
         {!assistant && !writing && <button
           type="button"
@@ -458,12 +466,11 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           {pending.command.kind === 'start' || pending.command.kind === 'reply' ? '메시지 전송 결과 확인 중…' : '읽음 처리 결과 확인 중…'}
         </p>
       )}
-      {pending && !busy && (
+      {pending && !busy && (!preview || !usable) && (
         <section className="messaging-status messaging-recovery" aria-label="이전 메시지 요청 확인">
           <h3>이전 요청의 결과를 먼저 확인해 주세요</h3>
           <p>
-            이 탭에 보관한 같은 내용과 요청 번호로 확인합니다. 확인 전까지 새 전송은 잠깁니다.
-            {!usable && ' 연결이 준비되지 않아 기존 접수증만 조회합니다.'}
+            기존 접수증만 조회합니다. 다시 확인해도 메시지를 보내거나 읽음으로 표시하지 않습니다.
           </p>
           <div className="messaging-actions">
             <button
@@ -474,7 +481,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
             >
               이전 요청 그대로 다시 확인
             </button>
-            {!assistant && <button type="button" disabled={busy} onClick={() => setFolded((value) => !value)}>
+            {!assistant && composing && <button type="button" disabled={busy || fileLocked} onClick={() => folded ? resumeDraft() : setFolded(true)}>
               {folded ? '보관한 입력 보기' : '입력 접고 목록 보기'}
             </button>}
           </div>
@@ -493,11 +500,13 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
       )}
       {usable && (
         <>
-          {!replyAtConversation && composer}
+          {!draft.thread && composer}
           {composing && folded && !pending && (
             <div className="messaging-status">
-              <p>작성 중인 메시지를 현재 탭에 보관했습니다.</p>
-              <button type="button" onClick={() => setFolded(false)}>
+              <p>{draft.thread
+                ? `${draft.thread.title || selectedPeople.map(person => recipientLabel(person, selectedPeople)).join(', ')} 답장을 현재 탭에 보관했습니다.`
+                : '작성 중인 메시지를 현재 탭에 보관했습니다.'}</p>
+              <button type="button" disabled={busy || fileLocked} onClick={resumeDraft}>
                 작성 계속하기
               </button>
             </div>
@@ -505,6 +514,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           {preview && (
             <MessagePreview
               attempt={preview}
+              retry={pending?.key === preview.key}
+              blocked={checking || (preview.command.kind === 'reply' && replyBlocked)}
               busy={busy}
               onConfirm={() => void send(preview)}
               onEdit={editPreview}
@@ -524,11 +535,12 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
             <button
               type="button"
               aria-pressed={tab === 'messages'}
-              onClick={() => setTab('messages')}
+              disabled={busy || fileLocked || Boolean(preview)}
+              onClick={() => changeTab('messages')}
             >
               대화
             </button>
-            <button type="button" aria-pressed={tab === 'inbox'} onClick={() => setTab('inbox')}>
+            <button type="button" aria-pressed={tab === 'inbox'} disabled={busy || fileLocked || Boolean(preview)} onClick={() => changeTab('inbox')}>
               업무 알림
             </button>
           </div>}
@@ -560,14 +572,15 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 {listFilters}
                 </div>
                 {threadError && <p role="alert">{threadError}</p>}
-                {loadingThreads && <p role="status">대화를 불러오는 중…</p>}
+                {loadingThreads && <p className={liveActive && threads.items.length ? 'messaging-sr-only' : undefined} role="status">대화를 불러오는 중…</p>}
                 <ul className="messaging-list">
                   {threads.items.map((thread) => (
                     <li key={thread.id}>
                       <button
                         type="button"
                         aria-current={selected?.id === thread.id}
-                        onClick={() => openThread(thread.id)}
+                        disabled={busy || fileLocked || Boolean(preview)}
+                          onClick={() => openThread(thread.id)}
                       >
                         <strong>
                           {thread.title ||
@@ -608,7 +621,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               <section className="messaging-panel messaging-thread-detail" aria-label="선택한 대화">
                 {openedId && (
                   <div className="messaging-actions">
-                    <button type="button" onClick={closeThread}>
+                    <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}>
                       {assistant ? '발송 결과로 돌아가기' : '대화 목록으로 돌아가기'}
                     </button>
                   </div>
@@ -634,6 +647,14 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         {messageError}
                         <button type="button" onClick={() => void loadMessages(selected.id, false)}>
                           대화 다시 불러오기
+                        </button>
+                      </div>
+                    )}
+                    {hasNewMessages && !loadingMessages && !messageError && (
+                      <div className="messaging-actions">
+                        <span role="status">새 메시지가 있습니다.</span>
+                        <button type="button" disabled={busy || fileLocked} onClick={() => void loadMessages(selected.id, false)}>
+                          새 메시지 보기
                         </button>
                       </div>
                     )}
@@ -667,7 +688,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         </li>
                       ))}
                     </ol>
-                    {loadingMessages && <p role="status">메시지를 불러오는 중…</p>}
+                    {loadingMessages && <p className={liveActive ? 'messaging-sr-only' : undefined} role="status">메시지를 불러오는 중…</p>}
                     <div className="messaging-actions">
                       <button
                         type="button"

@@ -1,5 +1,5 @@
 declare module '@daedong/shared' {
-  export const supabase: {
+  export const supabase: Pick<import('@supabase/supabase-js').SupabaseClient, 'channel' | 'removeChannel'> & {
     rpc: import('./contracts').LegacyServices['rpc']
     storage: { from(bucket: string): {
       upload(path: string, file: File, options: { upsert: false; cacheControl: string; contentType: string }): Promise<{ data: unknown; error: unknown }>

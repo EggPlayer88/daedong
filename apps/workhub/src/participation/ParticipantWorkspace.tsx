@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Membership } from '../contracts'
 import { enabledModules, type PageId } from '../modules'
 import '../typography.css'
+import { MessageLiveProvider } from '../messaging/MessageLive'
 import { WorkspaceShell } from '../app/WorkspaceShell'
 import { createSupabaseConnection, type SupabaseConnection } from '../connection/supabase-connection'
 import { activeAt } from '../domain'
@@ -119,7 +120,8 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
    {!restorePending&&<button type="button" className="secondary" onClick={()=>{drafts.discardRestore(scope);updateRestore(n=>n+1)}}>보관한 입력 버리기</button>}
   </div>
   <p className="hint">공용 PC에서는 사용 후 로그아웃해 주세요.</p>
- </main>:<WorkspaceShell participant mode="connected" page={page} onNavigate={next=>{open(next)}} schoolName={context?.name??'업무실'} memberName={context?.member.name??'선생님'} navigationModules={displayModules} locked={locked} notice={navigation.announcement&&<p role="status">{navigation.announcement}</p>}><main className="main-content participant-workspace"><header className="page-header"><div><p className="eyebrow">{context?.name??'업무실'} · 업무 참여</p><h1>{pages.find(scope=>participantPage(scope.id)===page)?.label??'업무실'}</h1></div></header>
+ </main>:<MessageLiveProvider connection={connection} member={!error && access.scopes.includes('messages') ? context?.member : undefined}
+   locked={locked || pendingCount > 0} open={id=>open('messages',id)}><WorkspaceShell participant mode="connected" page={page} onNavigate={next=>{open(next)}} schoolName={context?.name??'업무실'} memberName={context?.member.name??'선생님'} navigationModules={displayModules} locked={locked} notice={navigation.announcement&&<p role="status">{navigation.announcement}</p>}><main className="main-content participant-workspace"><header className="page-header"><div><p className="eyebrow">{context?.name??'업무실'} · 업무 참여</p><h1>{pages.find(scope=>participantPage(scope.id)===page)?.label??'업무실'}</h1></div></header>
  {checkpointStatus==='unavailable'&&<p role="status">이 브라우저에서는 새로고침 후 입력 복구를 사용할 수 없습니다. 작성 중에는 탭을 유지해 주세요.</p>}
  {error?<div role="alert"><p>{error}</p><button onClick={()=>setAttempt(n=>n+1)}>학교 소속 다시 확인</button></div>:props&&context?<ModuleBoundary moduleName={pages.find(s=>participantPage(s.id)===page)?.label??'업무'} resetKey={`${access.userId}:${access.memberId}:${page}`}><Suspense fallback={<p role="status">업무 화면을 준비하고 있습니다…</p>}>
  {page==='messages'?<Messages {...props} openRequest={opened?.page===page?{key:opened.key,id:opened.id,fromInbox:true}:undefined} canOpenSource={s=>['messages','cooperation','timetable','collections','tasks','calendar','transitions'].includes(s.module)&&access.scopes.includes(s.module)} onOpenSource={s=>{if(!open(s.module==='transitions'?'schoolAdmin':s.module as PageId,s.id))throw new Error(navigationBlockedMessage)}}/>:null}
@@ -132,6 +134,6 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
  {page==='students'?<Teaching {...props}/>:null}
  {page==='collections'?<Collections server={collectionServer} operations={collectionOperations} member={context.member} members={context.members} date={context.date} onNavigationLockChange={setLocked} openRequest={opened?.page===page?{key:opened.key,id:opened.id}:undefined}/>:null}
  </Suspense></ModuleBoundary>:<p role="status">학교 소속을 확인하고 있습니다…</p>}
- </main></WorkspaceShell>
+ </main></WorkspaceShell></MessageLiveProvider>
  return <div ref={host}>{root?createPortal(<EditDraftsProvider store={drafts}><PendingRequestsProvider store={pending}><style>{theme.replaceAll(':root',':host').replace(/(^|[}\s,])body(?=\s*[{,])/g,'$1.participant-workspace')}{`:host{display:block}.participant-workspace{min-width:0}.ws-participant .participant-workspace>.page-header{margin-bottom:20px}.ws-participant .ws-context{min-height:64px}@media(max-width:720px){.ws-shell.ws-participant .ws-navigation{grid-template-columns:repeat(var(--ws-nav-count),minmax(0,1fr))}.ws-participant .ws-context{min-height:36px}}`}</style>{content}</PendingRequestsProvider></EditDraftsProvider>,root):<p role="status">업무 참여 화면을 준비하고 있습니다…</p>}</div>
 }
