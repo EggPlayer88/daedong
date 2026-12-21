@@ -13,18 +13,22 @@
 .wi-filters strong {font-size:16px;color:var(--blue)}
 .wi-inbox .wi-items {list-style:none;padding:0;margin:0}
 .wi-items li+li {border-top:1px solid var(--hair)}
-.hr-studio .wi-items button {display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+.hr-studio .wi-items button {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;
   align-items:center;text-align:left;gap:12px;padding:12px 6px;width:100%;border-color:transparent}
 .wi-inbox .wi-main {display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
 .wi-inbox .wi-status {display:inline-block;border-radius:8px;background:var(--tint);color:var(--blue);font-size:13px;
   line-height:1.5;padding:4px 9px}
 .wi-inbox .wi-status[data-action=waiting] {background:var(--wash);color:var(--soft)}
 .wi-items [aria-hidden=true] {color:var(--soft);font-size:20px}
+.wi-inbox .wi-deadline {font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.wi-inbox .wi-deadline[data-urgent=true] {color:var(--ui-warning,#975013);font-weight:700}
 @container (max-width:520px) {
   .wi-inbox .wi-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
   .wi-inbox .wi-week span{min-width:0}
   .hr-studio .wi-filters button {font-size:13px;line-height:1.25;flex-direction:column;gap:2px}
-  .hr-studio .wi-items button {padding:10px 2px;gap:8px}
+  .hr-studio .wi-items button {padding:10px 2px;gap:4px 8px;grid-template-columns:auto minmax(0,1fr) auto}
+  .wi-inbox .wi-deadline {grid-column:2;grid-row:2}
+  .wi-inbox .wi-status,.wi-items [aria-hidden=true]{grid-row:1/3}
   .wi-inbox .wi-main {display:grid;gap:2px}
   .wi-inbox .wi-status {padding:3px 6px;font-size:12px}
   .wi-inbox .wi-week {font-size:13px}

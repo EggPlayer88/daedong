@@ -7,6 +7,32 @@ export const exchangeFilters = {
 export type ExchangeFilter = keyof typeof exchangeFilters
 export const activeExchange = (request: ExchangeRequestView) => request.state === 'awaiting_consent' || request.state === 'awaiting_approval'
 
+// 마감 판정은 항상 원본 만료 시각으로 한다. 화면의 반올림한 남은 시간은 정렬이나 승인에 쓰지 않는다.
+export function exchangeDeadline(expires: number, now: number) {
+  const left = expires - now
+  if (!Number.isFinite(left) || left <= 0) return { urgent: false, label: '기한 지남' }
+  const minutes = Math.floor(left / 60_000)
+  const label = minutes < 1 ? '1분 미만' : minutes < 60 ? minutes + '분 남음'
+    : minutes < 1440 ? Math.floor(minutes / 60) + '시간 남음' : Math.floor(minutes / 1440) + '일 남음'
+  return { urgent: left <= 86_400_000, label }
+}
+
+// 교사·과목이 같더라도 승인 대기 중인 원 수업과 판이 일치해야 해당 요청을 연결한다.
+export function pendingForLessons(requests: ExchangeRequestView[], now: number) {
+  const pending = new Map<string, ExchangeRequestView[]>()
+  for (const request of requests) {
+    if (!activeExchange(request) || !(Date.parse(request.expiresAt) > now)) continue
+    for (const { before } of request.changes) {
+      if (!before) continue
+      const key = before.id + '/' + before.version
+      const rows = pending.get(key) ?? []
+      if (!rows.some(row => row.id === request.id)) rows.push(request)
+      pending.set(key, rows)
+    }
+  }
+  return pending
+}
+
 // 목록의 분류는 버튼과 같은 서버 actions를 사용한다. 권한이나 요청 상태를 새로 만들어 내지 않는다.
 export function visibleExchangeActions(request: ExchangeRequestView): RequestAction[] {
   return request.actions.filter(action => {
@@ -31,7 +57,9 @@ export function selectExchangeRequests(requests: ExchangeRequestView[], filter: 
     return terms.every(term => text.includes(term))
   }).sort((a, b) => {
     const left = exchangeAttention(a, now), right = exchangeAttention(b, now)
-    return Number(right.consent || right.approval) - Number(left.consent || left.approval) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
+    const priority = Number(right.consent || right.approval) - Number(left.consent || left.approval)
+    const deadline = left.consent || left.approval ? Date.parse(a.expiresAt) - Date.parse(b.expiresAt) : 0
+    return priority || deadline || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
   })
 }
 export function exchangeNextStep(request: ExchangeRequestView, now: number) {

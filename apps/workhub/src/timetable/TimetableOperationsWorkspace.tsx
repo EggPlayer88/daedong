@@ -123,13 +123,14 @@ export function TimetableOperationsPanel({ exchangeOnly = false, initialExchange
   const [recordLessonId, setRecordLessonId] = useState((initialRecordsRecovery.request?.command as { lessonId?: string } | undefined)?.lessonId ?? initialLessonId ?? ''), [recordsLocked, setRecordsLocked] = useState(false)
   const recordsPending = initialRecordsRecovery, incomingLesson = useRef(initialLessonId)
   const [boardMode, setBoardMode] = useState<'week' | 'day'>()
+  const boardNode = useRef<HTMLElement>(null), browse = useRef(false)
   const [fetched, setFetched] = useState<{ key: string; value: OperationsView }>(), [loading, setLoading] = useState(true), [loadError, setLoadError] = useState('')
   const [missingKey, setMissingKey] = useState<string>(), [resendConfirmed, setResendConfirmed] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [discard, setDiscard] = useState(false)
   const [publishDirty, setPublishDirty] = useState(!exchangeOnly && Boolean(publishMemory.initial)), [exchangeDirty, setExchangeDirty] = useState(Boolean(exchangeMemory.initial)), [publishEpoch, setPublishEpoch] = useState(0), [exchangeEpoch, setExchangeEpoch] = useState(0)
   const [schoolDayEpoch, setSchoolDayEpoch] = useState(0), [publicationBusy, setPublicationBusy] = useState(false), [schoolDayBusy, setSchoolDayBusy] = useState(false)
   const inspecting = useRef({ publication: false, schoolDay: false })
-  const [requestSelection, setRequestSelection] = useState<{ requestId: string; token: number }>(), handledRequest = useRef('')
+  const [requestSelection, setRequestSelection] = useState<{ requestId: string; token: number; fromBoard?: boolean }>(), handledRequest = useRef('')
   const [sourceSelection, setSourceSelection] = useState<{ lessonId: string; token: number }>(), selectionToken = useRef(0)
   const [publishLink, setPublishLink] = useState<{ id: string; version: number }>(), handledPublishLink = useRef('')
   const [references, setReferences] = useState<OperationReferenceView>(), [referenceError, setReferenceError] = useState('')
@@ -235,6 +236,17 @@ export function TimetableOperationsPanel({ exchangeOnly = false, initialExchange
     return () => { cancelled = true }
   }, [view, extensions, member.id, exchangeOnly])
   function open(next: Tab) { if (locked || next === tab) return; route.save(next, false); setTab(next); setDiscard(false) }
+  function browseSchedule() {
+    if (locked || !view) return
+    browse.current = true
+    setReturnTo(undefined); open('shared')
+  }
+  useEffect(() => {
+    if (tab !== 'shared' || !browse.current) return
+    browse.current = false
+    boardNode.current?.focus({ preventScroll: true })
+    boardNode.current?.scrollIntoView({ block: 'start' })
+  }, [tab])
   function changePeriod(value: string) {
     if (locked || loading || !dateOffset(value, 0)) return
     setBoardDate(value); setFrom(timetableWeekStart(value)); setDiscard(false)
@@ -373,7 +385,9 @@ export function TimetableOperationsPanel({ exchangeOnly = false, initialExchange
     setPublishDirty(false); setExchangeDirty(false); setSchoolDayDirty(false); setDiscard(false); setNotice('보관한 입력을 버렸습니다. 다른 메뉴로 이동할 수 있습니다.'); setError('')
   }
   function requestLesson(lesson: OperationLesson) {
-    if (locked || !view?.canRequest || !lesson.canRequest) return
+    if (locked || !view?.canRequest || !lesson.canRequest || lesson.state !== 'scheduled') return
+    if (Date.parse(lesson.time.startsAt) <= Date.now()) { setError('이미 시작된 수업은 교환할 수 없습니다.'); return }
+    setReturnTo('shared')
     setSourceSelection({ lessonId: lesson.id, token: ++selectionToken.current }); setRequestMode('exchange'); open('exchange')
   }
   if (otherPending) return <p role="status">다른 시간표 업무의 처리 결과가 아직 확인되지 않았습니다. 원래 화면에서 결과를 확인한 뒤 교환을 진행해 주세요.</p>
@@ -406,9 +420,14 @@ export function TimetableOperationsPanel({ exchangeOnly = false, initialExchange
     <details className="ttops-period-tools" open={!embeddedHeader || undefined}><summary>조회 기간 조정</summary><OperationsPeriodNavigation from={from} until={until} date={boardDate} today={date} days={nextLimits.sharedWindowDays} locked={locked || loading || !enabled} hasDraft={publishDirty || exchangeDirty || schoolDayDirty} onChange={changePeriod} /></details></div>
     {returnTo && tab === 'exchange' && <button type="button" className="secondary" disabled={locked} onClick={() => { const next = returnTo === 'shared' ? 'shared' : 'publish'; setTab(next); route.save(next, false); setReturnTo(undefined) }}>{returnTo === 'shared' ? '선택 수업으로 돌아가기' : '보관한 학사 변경으로 돌아가기'}</button>}
     <div hidden={tab !== 'shared'}>
-      {view && <section className="ttops-card" aria-label="확정 수업 조회">
+      {view && <section className="ttops-card" ref={boardNode} tabIndex={-1} aria-label="확정 수업 조회">
         <PublishedTimetableBoard
           exchangeOnly={exchangeOnly}
+          onOpenRequest={requestId => {
+            if (locked || !view.requests.some(row => row.id === requestId)) return
+            setReturnTo('shared'); setRequestMode('exchange')
+            setRequestSelection({ requestId, token: ++selectionToken.current, fromBoard: true }); open('exchange')
+          }}
           basicDay={!exchangeOnly && !view.lessons.length && !view.publications.length ? renderBasicDay?.(boardDate, navLocked) : undefined}
           view={view} memberId={member.id} date={date} initialDate={boardDate} initialFilter={boardFilter} onFilterChange={setBoardFilter} initialMode={boardMode} onModeChange={setBoardMode} locked={locked} selectionLocked={recordsLocked || Boolean(recordsPending.request)} references={references} interventions={linkedInterventions} interventionLocked={navLocked} onIntervention={interventions ? openLessonIntervention : undefined} onOpenRecords={exchangeOnly ? undefined : lessonId => { if (!locked) { setRecordLessonId(lessonId); setRecordOpen({ lessonId, token: ++selectionToken.current }) } }} onRequest={requestLesson} onRangeChange={(first, selected) => { if (locked) return; setBoardDate(selected); if (first < view.from || dateOffset(first, 7) > view.until) setFrom(first) }} initialLessonId={recordLessonId} onSelectLesson={setRecordLessonId} onOpenLesson={exchangeOnly ? undefined : onOpenLesson} />
         {referenceError && <details><summary>학급 연결 상태</summary><p className="ttops-muted">{referenceError}</p></details>}
@@ -423,7 +442,7 @@ export function TimetableOperationsPanel({ exchangeOnly = false, initialExchange
         <button type="button" aria-pressed={requestMode === 'interventions'} disabled={otherLocked || exchangeDirty} onClick={() => setRequestMode('interventions')}>대강·휴강·보강</button>
         {assistantServer && <button type="button" className="secondary ttops-ai-entry" disabled={otherLocked || exchangeDirty || publishDirty || schoolDayDirty || interventionLock || !enabled || !linkedInterventions} onClick={() => { setRequestMode('interventions'); setAssistantOpenToken(value => value + 1) }}><WorkspaceIcon name="assistant" /><span>AI로 수업 변경 준비</span></button>}
       </nav>}
-      <div hidden={requestMode !== 'exchange'}><TimetableExchangePanel presentation={presentation} key={exchangeEpoch} server={server} member={member} view={view} loading={loading} locked={locked} onCommand={execute} onDirtyChange={changeExchangeDirty} onReload={refresh} revision={revision + reload} requestSelection={requestSelection} onRequestSelectionConsumed={() => setRequestSelection(undefined)} sourceSelection={sourceSelection} onSelectionConsumed={() => setSourceSelection(undefined)} proposalSelection={proposalSelection} onProposalSelectionConsumed={() => setProposalSelection(undefined)} extensions={extensions} /></div>
+      <div hidden={requestMode !== 'exchange'}><TimetableExchangePanel onBrowse={browseSchedule} presentation={presentation} key={exchangeEpoch} server={server} member={member} view={view} loading={loading} locked={locked} onCommand={execute} onDirtyChange={changeExchangeDirty} onReload={refresh} revision={revision + reload} requestSelection={requestSelection} onRequestSelectionConsumed={() => setRequestSelection(undefined)} sourceSelection={sourceSelection} onSelectionConsumed={() => setSourceSelection(undefined)} proposalSelection={proposalSelection} onProposalSelectionConsumed={() => setProposalSelection(undefined)} extensions={extensions} /></div>
       {interventions && <div hidden={requestMode !== 'interventions'}><TimetableInterventionsPanel initialIntent={lessonIntent ?? initialIntent} onInitialIntentConsumed={consumeLessonIntent} server={interventions} member={member} date={boardDate} view={view ?? undefined} selectedLessonId={recordLessonId} initialRequestId={interventionLink?.requestId} initialSchoolDayChangeId={interventionLink?.schoolDayChangeId} revision={revision + reload} disabled={otherLocked || exchangeDirty || publishDirty || schoolDayDirty || !enabled} assistantServer={assistantServer} assistantOpenToken={assistantOpenToken} onChanged={refresh} onViewChange={setInterventionView} onApplied={interventionApplied} onLockChange={setInterventionsLocked} onWorkflowResult={onWorkflowResult} onExchangeProposal={input => { setProposalSelection({ input, token: ++selectionToken.current }); setRequestMode('exchange') }} /></div>}
     </div>
     {(publishDirty || exchangeDirty || schoolDayDirty) && !locked && (!view || tab === 'shared' || tab === 'publish' && !view.canPublish || tab === 'exchange' && (!view.canRequest || schoolDayDirty)) && <section className="ttops-reset" aria-label="보관한 입력 정리">

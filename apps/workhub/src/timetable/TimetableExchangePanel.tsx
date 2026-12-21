@@ -12,7 +12,7 @@ import styles from './timetable-exchanges.css?inline'
 import inboxStyles from './timetable-exchange-inbox.css?inline'
 import apiLimits from './operations-api-limits.json'
 import type { ExchangeRecommendations, OperationsExtensions } from './operations-next-contracts'
-import { activeExchange, exchangeAttention, exchangeConsentSummary, exchangeFilters, exchangeNextStep, exchangeProgress, findExchangeRequest, selectExchangeRequests, visibleExchangeActions, type ExchangeFilter } from './exchange-inbox'
+import { activeExchange, exchangeAttention, exchangeConsentSummary, exchangeDeadline, exchangeFilters, exchangeNextStep, exchangeProgress, findExchangeRequest, selectExchangeRequests, visibleExchangeActions, type ExchangeFilter } from './exchange-inbox'
 import { timetableDateOffset } from './operations-calendar'
 import { operationTeacherLabels, selectOperationLessons } from './operation-review'
 import reviewStyles from './operation-review.css?inline'
@@ -24,7 +24,8 @@ export interface TimetableExchangePanelProps {
   server: TimetableOperationsServer; member: Membership; view: OperationsView | null; loading: boolean; locked: boolean
   onCommand: (command: OperationCommand) => Promise<OperationReceipt>; onDirtyChange: (dirty: boolean) => void
   onReload: () => void; revision?: number
-  requestSelection?: { requestId: string; token: number }; onRequestSelectionConsumed?: () => void
+  requestSelection?: { requestId: string; token: number; fromBoard?: boolean }; onRequestSelectionConsumed?: () => void
+  onBrowse?: () => void
   sourceSelection?: { lessonId: string; token: number }; extensions?: OperationsExtensions; onSelectionConsumed?: () => void
   proposalSelection?: { input: ExchangeInput; token: number }; onProposalSelectionConsumed?: () => void
 }
@@ -78,20 +79,37 @@ function inputFor(draft: ExchangeDraft, view: OperationsView, memberId: string):
   const other = swapCandidates(lesson, view).find(item => item.id === draft.otherLessonId)
   return other ? { kind: 'swap', lessonId: lesson.id, expectedVersion: lesson.version, otherLessonId: other.id, otherExpectedVersion: other.version, reason: draft.reason.trim() } : null
 }
-function ExchangeRequestDetails({ request, timeZone, selected }: { request: ExchangeRequestView; timeZone: string; selected: boolean }) {
+// 날짜가 같은 교환도 구별되도록 변경 비교에서만 시작 시각을 나란히 보여 준다.
+function ExchangeRoute({ rows, timeZone }: { rows: { lesson: OperationLesson; target: OperationTime }[]; timeZone: string }) {
+  const labels = operationTeacherLabels(rows.flatMap(row => row.lesson.teachers))
+  function when(instant: string) {
+    return <time dateTime={instant}>{operationDate(instant, timeZone).slice(5).replace('-', '/')} {operationClock(instant, timeZone)}</time>
+  }
+  return <ul className="tt-exchange-route" aria-label="수업별 변경 전후">
+    {rows.map(({ lesson, target }) => <li key={lesson.id}>
+      <span><b>{[lesson.label, ...lesson.groupNames].join(' · ')}</b> {lesson.teachers.map(t => labels.get(t.id)).join(' · ')}</span>
+      <span><span className="timetable-exchanges-sr">변경 전 </span>{when(lesson.time.startsAt)}
+        <span aria-hidden="true">→</span><span className="timetable-exchanges-sr">변경 후 </span>{when(target.startsAt)}</span>
+    </li>)}
+  </ul>
+}
+function ExchangeRequestDetails({ request, timeZone, selected, opened }: { request: ExchangeRequestView; timeZone: string; selected: boolean; opened: boolean }) {
   const participantLabels = operationTeacherLabels(request.participants)
-  const [expanded, setExpanded] = useState(() => visibleExchangeActions(request).length > 0 && Date.parse(request.expiresAt) > Date.now())
-  useEffect(() => { if (selected) setExpanded(true) }, [selected])
+  const [expanded, setExpanded] = useState(() => selected || visibleExchangeActions(request).length > 0 && Date.parse(request.expiresAt) > Date.now())
+  useEffect(() => { if (selected || opened) setExpanded(true) }, [selected, opened])
   return <details className="timetable-exchange-details" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}><summary>변경 전후와 교사별 응답 보기</summary>
-    <OperationChangeList changes={request.changes} timeZone={timeZone} />
     <ul className="timetable-exchange-consents" aria-label="교사별 동의 상태">{request.participants.map(participant => <li key={participant.id}><span>{participantLabels.get(participant.id)}</span><strong>{participant.response === 'accepted' ? '동의함' : participant.response === 'rejected' ? '동의하지 않음' : '응답 대기'}</strong></li>)}</ul>
+    <details open={selected || undefined}><summary>교실·시각 등 상세 비교</summary>
+      <OperationChangeList changes={request.changes} timeZone={timeZone} />
+      <details className="timetable-muted"><summary>요청 식별 정보</summary><p>요청 번호 {request.id}</p></details>
+    </details>
   </details>
 }
 // 같은 학교의 권한 범위가 바뀌어도 이전 입력을 새 소속 화면에 표시하지 않는다.
 export function TimetableExchangePanel(props: TimetableExchangePanelProps) {
   return <ExchangePanelSession key={recoveryScope(props.member)} {...props} />
 }
-function ExchangePanelSession({ presentation = 'page', server, member, view, loading, locked, onCommand, onDirtyChange, onReload, revision = 0, sourceSelection, extensions, onSelectionConsumed, requestSelection, onRequestSelectionConsumed, proposalSelection, onProposalSelectionConsumed }: TimetableExchangePanelProps) {
+function ExchangePanelSession({ presentation = 'page', server, member, view, loading, locked, onCommand, onDirtyChange, onReload, revision = 0, sourceSelection, extensions, onSelectionConsumed, requestSelection, onRequestSelectionConsumed, proposalSelection, onProposalSelectionConsumed, onBrowse }: TimetableExchangePanelProps) {
   const composeHeading = useRef<HTMLHeadingElement>(null), requestsHeading = useRef<HTMLHeadingElement>(null)
   function jumpTo(section: 'compose' | 'requests') {
     const node = (section === 'compose' ? composeHeading : requestsHeading).current
@@ -113,10 +131,12 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   const [replaceProposal, setReplaceProposal] = useState<ExchangeInput>(), usedProposal = useRef<number>()
   const [requestFilter, setRequestFilter] = useState<ExchangeFilter>('all'), [requestQuery, setRequestQuery] = useState(''), [requestLimit, setRequestLimit] = useState(20)
   const [sourceQuery, setSourceQuery] = useState(''), [candidateQuery, setCandidateQuery] = useState('')
-  const [openedRequest, setOpenedRequest] = useState<{ requestId: string; token: number }>()
+  const [openedRequest, setOpenedRequest] = useState<TimetableExchangePanelProps['requestSelection']>()
   const opened = view && openedRequest ? findExchangeRequest(view.requests, openedRequest.requestId) : undefined
   const appliedRequest = useRef<number>(), focusedRequest = useRef<number>(), requestCards = useRef(new Map<string, HTMLElement>()), requestFeedback = useRef<HTMLDivElement>(null)
-  const appliedSelection = useRef<number>()
+  const appliedSelection = useRef<number>(), focusCompose = useRef(false)
+  const previewPanel = useRef<HTMLElement>(null), responsePanel = useRef<HTMLElement>(null)
+  const replacePanel = useRef<HTMLElement>(null), recommendations = useRef<HTMLElement>(null)
   const life = useRef(0), operation = useRef(false), sequence = useRef(0), feedback = useRef<HTMLDivElement>(null), previewSource = useRef('')
   const sourceKey = view && !loading ? canonical([view.from, view.until, view.canRequest, view.lessons, view.requests]) : ''
   const current = useRef({ sourceKey, draft, view }); current.current = { sourceKey, draft, view }
@@ -143,7 +163,8 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     onSelectionConsumed?.()
     const source = view.lessons.find(lesson => lesson.id === sourceSelection.lessonId && lesson.canRequest && futureLesson(lesson))
     if (!source || !view.canRequest) { setError('선택한 수업의 현재 판과 요청 권한을 다시 확인해 주세요.'); return }
-    if (dirtyDraft(draft)) { setReplaceSource(source.id); return }
+    if (dirtyDraft(draft) || selected) { setReplaceSource(source.id); return }
+    focusCompose.current = true
     const next = { ...emptyDraft(), lessonId: source.id }; setDraft(next); memory.save(next, true); setPreview(undefined); setConfirmed(false); setSelected(undefined); setActionConfirmed(false); setNotice('시간표에서 선택한 수업으로 변경 요청을 시작합니다.'); sequence.current++
   }, [sourceSelection, unavailable, sourceKey])
   useEffect(() => {
@@ -170,7 +191,21 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     const timer = setInterval(() => setClock(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [preview, selected, hasTimedRequests, suggestions])
-  useEffect(() => { if (error || previewError || notice) feedback.current?.focus() }, [error, previewError, notice])
+  useEffect(() => {
+    if (focusCompose.current) {
+      focusCompose.current = false
+      jumpTo('compose')
+    } else if (error || previewError || notice) feedback.current?.focus()
+  }, [error, previewError, notice, draft])
+  function focusPanel(panel: HTMLElement | null) {
+    if (!panel || panel.closest('[hidden]')) return
+    panel.focus({ preventScroll: true })
+    panel.scrollIntoView({ block: 'nearest' })
+  }
+  useEffect(() => { if (replaceSource) focusPanel(replacePanel.current) }, [replaceSource])
+  useEffect(() => { if (shownPreview) focusPanel(previewPanel.current) }, [shownPreview])
+  useEffect(() => { if (suggestions) focusPanel(recommendations.current) }, [suggestions])
+  useEffect(() => { if (selected) focusPanel(responsePanel.current) }, [selected])
   function update(patch: Partial<ExchangeDraft>) {
     if (editingDisabled) return
     const next = { ...draft, ...patch }; setDraft(next); memory.save(next, dirtyDraft(next))
@@ -178,7 +213,8 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   }
   function replaceSelectedSource() {
     if (!replaceSource || unavailable || !view?.lessons.some(lesson => lesson.id === replaceSource && lesson.canRequest && futureLesson(lesson))) return
-    update({ ...emptyDraft(), lessonId: replaceSource }); setReplaceSource(undefined)
+    focusCompose.current = true
+    update({ ...emptyDraft(), lessonId: replaceSource }); setReplaceSource(undefined); setSelected(undefined); setActionConfirmed(false)
   }
   async function recommend() {
     if (!extensions || !view || !view.canRequest || unavailable || operation.current || !draft.reason.trim()) return
@@ -196,6 +232,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
   }
   function selectRecommendation(input: ExchangeInput) {
     if (unavailable) return
+    focusCompose.current = true
     update(draftFromInput(input))
     setSuggestions(undefined); setNotice('추천안을 선택했습니다. 변경 전후를 다시 확인한 뒤 직접 요청을 보내 주세요.')
   }
@@ -204,6 +241,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     const next = draftFromInput(proposal)
     // 편집기와 상담 제안 모두 전체 수업의 순서·판·허용 시간을 최신 조회와 대조한다.
     if (canonical(inputFor(next, view, member.id)) !== canonical(proposal)) { setError('제안 이후 수업 판이나 허용 시간이 바뀌었습니다. 최신 수업을 다시 선택해 주세요. 기존 입력은 유지합니다.'); return }
+    focusCompose.current = true
     update(next); setReplaceProposal(undefined); setSelected(undefined); setActionConfirmed(false)
     setNotice('확인한 제안을 입력에 채웠습니다. 서버에서 변경 전후를 다시 확인한 뒤 직접 보내 주세요.')
   }
@@ -271,7 +309,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     const date = operationDate(lesson.time.startsAt, view!.timeZone)
     const people = lesson.teachers.map(person => peopleLabels.get(person.id)).join('·')
     if (draft.kind === 'chain') return [date + ' ' + operationClock(lesson.time.startsAt, view!.timeZone), lesson.label, people, lesson.groupNames.join('·')].join(' · ')
-    return [lessonNames.get(lesson.id) ?? lesson.label, lesson.groupNames.join('·'), people, date].filter(Boolean).join(' · ')
+    return [date.slice(5).replace('-', '/'), lessonNames.get(lesson.id) ?? lesson.label, lesson.groupNames.join('·'), people].filter(Boolean).join(' · ')
   }
   const selectedCandidate = candidates.find(lesson => lesson.id === draft.otherLessonId)
   const requests = view?.requests ?? [], shownRequests = selectExchangeRequests(requests, requestFilter, requestQuery, clock)
@@ -293,11 +331,11 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
       {error && <p role="alert" className="timetable-error">{error}</p>}
       {notice && <p role="status" className="timetable-notice">{notice}</p>}
     </div>
-    {replaceSource && visible && <section className="ttops-pending" aria-label="기존 변경 요청 입력 보존"><p>작성 중인 요청이 있습니다. 시간표에서 선택한 수업으로 바꾸면 보내지 않은 입력을 비웁니다.</p><button type="button" disabled={unavailable} onClick={replaceSelectedSource}>기존 입력을 비우고 선택한 수업으로 시작</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceSource(undefined)}>기존 입력 계속 작성</button></section>}
+    {replaceSource && visible && <section ref={replacePanel} tabIndex={-1} className="ttops-pending" aria-label="기존 변경 요청 입력 보존"><p>작성 중인 요청이 있습니다. 시간표에서 선택한 수업으로 바꾸면 보내지 않은 입력을 비웁니다.</p><button type="button" disabled={unavailable} onClick={replaceSelectedSource}>기존 입력을 비우고 선택한 수업으로 시작</button><button type="button" className="secondary" disabled={unavailable} onClick={() => { setReplaceSource(undefined); jumpTo(selected ? 'requests' : 'compose') }}>기존 입력 계속 작성</button></section>}
     {replaceProposal && visible && <section className="ttops-pending" aria-label="교환 제안과 기존 입력 확인"><p>작성 중인 입력을 보관했습니다. 확인한 제안으로 바꾸려면 아래 버튼을 눌러 주세요.</p><p>{replaceProposal.reason}</p><button type="button" disabled={unavailable} onClick={() => adoptExternalProposal(replaceProposal)}>기존 입력 대신 확인한 제안 채우기</button><button type="button" className="secondary" disabled={unavailable} onClick={() => setReplaceProposal(undefined)}>기존 입력 계속 작성</button></section>}
     {!visible ? <p role="status">{loading ? '현재 수업과 요청 권한을 확인하고 있습니다.' : '현재 권한과 수업을 확인할 때까지 보관한 변경 요청 입력을 숨깁니다.'}</p> : view && <>
       <section className="tt-exchange-overview" aria-label="변경 요청 빠른 이동">
-        <div className="tt-workflow-title"><strong>내 요청 현황</strong><nav className="tt-workflow-jumps" aria-label="교환 요청 화면 이동"><button type="button" disabled={!view.canRequest || unavailable} onClick={() => jumpTo('compose')}>새 요청 작성</button><button type="button" className="secondary" onClick={() => jumpTo('requests')}>동의·승인 확인</button></nav></div>
+        <div className="tt-workflow-title"><strong>내 요청 현황</strong><nav className="tt-workflow-jumps" aria-label="교환 요청 화면 이동">{onBrowse && myLessons.length > 0 && <button type="button" className="secondary" disabled={editingDisabled} onClick={onBrowse}>시간표에서 고르기</button>}<button type="button" disabled={!view.canRequest || unavailable} onClick={() => jumpTo('compose')}>새 요청 작성</button><button type="button" className="secondary" onClick={() => jumpTo('requests')}>동의·승인 확인</button></nav></div>
         <div className="timetable-exchange-inbox-summary" role="group" aria-label="내가 확인할 변경 요청">
           {([{ filter: 'consent', title: '내 동의', count: attentionCounts.consent }, { filter: 'approval', title: '내 승인', count: attentionCounts.approval }, { filter: 'requested', title: '내 요청', count: attentionCounts.requested }] as const).map(item => <button key={item.filter} type="button" className="secondary" aria-pressed={requestFilter === item.filter} aria-label={`${item.title} ${item.count}건 보기`} onClick={() => { changeRequestFilter(item.filter); jumpTo('requests') }}><span>{item.title}</span><strong>{item.count}</strong></button>)}
         </div>
@@ -305,7 +343,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
       <ConversationRequests compact={presentation === 'assistant'} active={requests.length > 0 || Boolean(openedRequest)} count={requests.length}>
       <section className="timetable-card timetable-exchange-list" aria-labelledby={id + '-requests'}><div className="timetable-toolbar"><h3 ref={requestsHeading} tabIndex={-1} className="tt-workflow-focus" id={id + '-requests'}>관련 변경 요청</h3><button type="button" className="secondary" disabled={locked || busy} onClick={onReload}>요청 상태 새로 확인</button></div><p className="timetable-muted timetable-exchange-period">{view.from} ~ {timetableDateOffset(view.until, -1)}</p>
         {openedRequest && <div className="timetable-exchange-opened" ref={requestFeedback} tabIndex={-1} role="status" aria-label="선택한 변경 요청 안내">
-          <p>{opened ? '알림에서 선택한 요청을 표시했습니다. 읽는 것만으로 동의하거나 승인하지 않습니다.' : '선택한 요청을 현재 조회 기간과 권한에서 찾지 못했습니다. 다른 요청을 대신 열지 않았습니다.'}</p>
+          <p>{opened ? openedRequest.fromBoard ? '이 수업의 변경 요청입니다.' : '알림에서 선택한 요청을 표시했습니다. 읽는 것만으로 동의하거나 승인하지 않습니다.' : '선택한 요청을 현재 조회 기간과 권한에서 찾지 못했습니다. 다른 요청을 대신 열지 않았습니다.'}</p>
           {!isTimetableInternalId(openedRequest.requestId) && <p className="timetable-muted">요청 번호 <span>{openedRequest.requestId}</span></p>}
           {!opened && <p className="timetable-muted">조회 기간 또는 학교를 확인한 뒤 요청 상태를 다시 조회해 주세요.</p>}
           <button type="button" className="secondary" disabled={busy || locked} onClick={() => setOpenedRequest(undefined)}>선택한 요청 표시 닫기</button>
@@ -317,29 +355,37 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
         </>}
         {pinnedRequest && <p className="timetable-notice">확인 중인 요청은 검색·필터와 관계없이 함께 표시합니다. 응답 확인을 닫으면 원래 목록으로 돌아갑니다.</p>}
         {!shownRequests.length && <p className="timetable-exchange-empty">{!requests.length ? '이 기간에 변경 요청이 없습니다.' : requestQuery.trim() ? '검색 조건에 맞는 요청이 없습니다.' : requestFilter === 'consent' || requestFilter === 'approval' || requestFilter === 'mine' ? '지금 내가 응답할 요청이 없습니다.' : '선택한 상태의 요청이 없습니다.'}</p>}
-        {displayedRequests.length > 0 && <div className="timetable-exchange-requests">{displayedRequests.map(request => <article key={request.id} ref={element => { if (element) requestCards.current.set(request.id, element); else requestCards.current.delete(request.id) }} tabIndex={-1} data-request-id={request.id} className={'timetable-exchange-request' + (pinnedRequest?.id === request.id || opened?.id === request.id ? ' timetable-exchange-pinned' : '')} aria-labelledby={id + '-request-' + request.id}>
+        {displayedRequests.length > 0 && <div className="timetable-exchange-requests">{displayedRequests.map(request => {
+          const deadline = exchangeDeadline(Date.parse(request.expiresAt), clock)
+          const summary = exchangeConsentSummary(request)
+          const attention = exchangeAttention(request, clock)
+          return <article key={request.id} data-attention={attention.consent || attention.approval} ref={element => { if (element) requestCards.current.set(request.id, element); else requestCards.current.delete(request.id) }} tabIndex={-1} data-request-id={request.id} className={'timetable-exchange-request' + (pinnedRequest?.id === request.id || opened?.id === request.id ? ' timetable-exchange-pinned' : '')} aria-labelledby={id + '-request-' + request.id}>
           <div className="timetable-toolbar"><h4 id={id + '-request-' + request.id}>{request.requester.name} · {{ swap: '수업 교환', move: '수업 이동', chain: '연쇄 교환' }[request.kind]}</h4><strong className="timetable-badge">{activeExchange(request) && Date.parse(request.expiresAt) <= clock ? '응답 기한 지남 · 상태 확인 필요' : statusText[request.state]}</strong></div><p className="timetable-exchange-reason">{request.reason}</p>
-          <p className="timetable-muted">{request.changes.map(change => { const lesson = change.before ?? change.after; return `${lesson.label} · ${lesson.groupNames.join('·')}` }).join(' / ')}</p>
-          <p className="timetable-exchange-request-meta"><span>요청 {requestDate(request.createdAt)}</span><span>응답 기한 {requestDate(request.expiresAt)}</span></p><p className="timetable-exchange-next">{exchangeNextStep(request, clock)}</p>
+          <ExchangeRoute timeZone={view.timeZone} rows={request.changes.flatMap(change => change.before ? [{ lesson: change.before, target: change.after.time }] : [])} />
+          <p className="timetable-exchange-request-meta"><span>요청 {requestDate(request.createdAt)}</span><span>응답 기한 {requestDate(request.expiresAt)}</span>
+            {activeExchange(request) && <strong className="tt-exchange-deadline" data-urgent={deadline.urgent}>{deadline.label}</strong>}</p><p className="timetable-exchange-next">{exchangeNextStep(request, clock)}</p>
           <ol className="timetable-exchange-progress" aria-label="요청 처리 단계">{exchangeProgress(request, clock).map(step => <li key={step.label} data-state={step.state} aria-current={step.state === 'current' ? 'step' : undefined}><span>{step.label}</span><strong>{{ complete: '완료', current: '진행 중', waiting: '대기', stopped: '진행 안 함' }[step.state]}</strong></li>)}</ol>
-          <p className="timetable-muted">동의 {exchangeConsentSummary(request).accepted}/{exchangeConsentSummary(request).total}명{exchangeConsentSummary(request).pending > 0 ? ` · 응답 대기 ${exchangeConsentSummary(request).pending}명` : ''}{exchangeConsentSummary(request).rejected > 0 ? ` · 동의하지 않음 ${exchangeConsentSummary(request).rejected}명` : ''}</p><details className="timetable-muted"><summary>요청 식별 정보</summary><p>요청 번호 {request.id}</p></details>
-          <ExchangeRequestDetails request={request} timeZone={view.timeZone} selected={selected?.requestId === request.id || opened?.id === request.id} />
+          <p className="timetable-muted">동의 {summary.accepted}/{summary.total}명{summary.pending > 0 ? ` · 응답 대기 ${summary.pending}명` : ''}{summary.rejected > 0 ? ` · 동의하지 않음 ${summary.rejected}명` : ''}</p>
+          <ExchangeRequestDetails request={request} timeZone={view.timeZone} selected={selected?.requestId === request.id} opened={opened?.id === request.id} />
           {request.state === 'awaiting_approval' && Date.parse(request.expiresAt) > clock && (request.canSelfApprove === true && exchangeAttention(request, clock).approval
             ? <p className="timetable-muted">관련 교사 모두가 동의했습니다. 지정 승인 담당자는 본인이 참여한 변경도 직접 확인하고 승인하거나 반려할 수 있습니다.</p>
             : request.requesterIsViewer && <p className="timetable-muted">본인이 요청한 변경은 다른 승인 담당자가 확인해야 합니다.</p>)}
           <div className="timetable-actions">{visibleExchangeActions(request).map(action => <button type="button" key={action} className={action === 'approve' || action === 'accept' ? undefined : 'secondary'} disabled={unavailable || Date.parse(request.expiresAt) <= clock} onClick={() => chooseAction(request, action)}>{actionText[action]}</button>)}</div>
-          {selected?.requestId === request.id && <section className="timetable-exchange-confirm" aria-label="변경 요청 응답 확인"><h5>{actionText[selected.action]}</h5><p>{selected.action === 'approve' ? '현재 수업판·모든 교사의 동의·자원 충돌을 서버가 다시 검사한 뒤 수업 전체를 함께 반영합니다.' : selected.action === 'accept' ? '지금 표시된 변경안에 동의합니다. 이 동의만으로 실제 시간표를 바꾸지 않습니다.' : selected.action === 'withdraw' ? '아직 반영되지 않은 요청을 철회합니다.' : '이 요청을 거절하며 실제 시간표는 바꾸지 않습니다.'}</p>
+          {selected?.requestId === request.id && <section ref={responsePanel} tabIndex={-1} className="timetable-exchange-confirm" aria-label="변경 요청 응답 확인"><h5>{actionText[selected.action]}</h5><p>{selected.action === 'approve' ? '현재 수업판·모든 교사의 동의·자원 충돌을 서버가 다시 검사한 뒤 수업 전체를 함께 반영합니다.' : selected.action === 'accept' ? '지금 표시된 변경안에 동의합니다. 이 동의만으로 실제 시간표를 바꾸지 않습니다.' : selected.action === 'withdraw' ? '아직 반영되지 않은 요청을 철회합니다.' : '이 요청을 거절하며 실제 시간표는 바꾸지 않습니다.'}</p>
             {(!selectedCurrent || !responseBeforeExpiry) && <p role="status">요청의 판 또는 기한이 바뀌었습니다. 최신 요청을 다시 확인해 주세요.</p>}
             <label className="timetable-exchange-check"><input type="checkbox" checked={actionConfirmed} disabled={unavailable || !selectedCurrent || !responseBeforeExpiry} onChange={event => setActionConfirmed(event.target.checked)} />현재 수업과 변경 내용을 확인했습니다</label>
             <div className="timetable-actions"><button type="button" disabled={unavailable || !selectedCurrent || !responseBeforeExpiry || !actionConfirmed} onClick={() => void performAction()}>{selected.action === 'approve' ? '승인하고 시간표에 반영' : selected.action === 'accept' ? '확인한 변경에 동의' : selected.action === 'withdraw' ? '확인한 요청 철회' : '확인한 요청 반려'}</button><button type="button" className="secondary" disabled={locked || busy} onClick={() => { setSelected(undefined); setActionConfirmed(false) }}>응답 확인 닫기</button></div>
           </section>}
-        </article>)}</div>}
+        </article>})}</div>}
         {shownRequests.length > requestLimit && <button type="button" className="secondary" onClick={() => setRequestLimit(value => value + 20)}>변경 요청 20건 더 보기 ({requestLimit}/{shownRequests.length})</button>}
       </section>
       </ConversationRequests>
       <section className="timetable-card tt-exchange-compose" aria-labelledby={id + '-compose'}>
         <div className="tt-workflow-title"><div><h3 ref={composeHeading} tabIndex={-1} className="tt-workflow-focus" id={id + '-compose'}>새 변경 요청</h3></div></div>
-        {view.canRequest && !myLessons.length && <p>이 조회 기간에 변경을 요청할 수 있는 내 수업이 없습니다. 조회 기간이나 승인된 수업 배정을 확인해 주세요.</p>}
+        {view.canRequest && !myLessons.length && <div className="tt-exchange-empty-state">
+          <strong>{!view.lessons.length && !view.publications?.length ? '이 기간에 공개된 시간표가 없습니다.' : view.lessons.some(lesson => lesson.teachers.some(person => person.id === member.id)) ? '변경을 요청할 예정 수업이 없습니다.' : '이 기간에 배정된 내 수업이 없습니다.'}</strong>
+          {onBrowse && <button type="button" className="secondary" disabled={editingDisabled} onClick={onBrowse}>다른 날짜의 시간표 보기</button>}
+        </div>}
         {/* 기간·수업 상태가 달라져도 보내지 않은 입력과 정리 버튼은 보존한다. 전송 가능 여부는 최신 입력 검사로 판단한다. */}
         {!view.canRequest ? <p>새 변경 요청 권한이 없습니다.</p> : myLessons.length > 0 || dirtyDraft(draft) ? <>
           <fieldset disabled={editingDisabled}><legend>바꿀 수업과 목적지 선택</legend>
@@ -353,7 +399,11 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
             {(sourceQuery || candidateQuery && draft.kind === 'swap') && <p className="ttops-review-result" role="status">내 수업 검색 {sourceOptions.matches}건{draft.kind === 'swap' ? ` · 교환 후보 검색 ${candidateOptions.matches}건` : ''}{sourceOptions.pinned || draft.kind === 'swap' && candidateOptions.pinned ? ' · 검색 밖의 선택한 수업도 유지합니다.' : ''} 검색만으로 요청할 수업은 바뀌지 않습니다.</p>}
             {draft.kind === 'swap' && draft.otherLessonId && !selectedCandidate && <p role="status">선택했던 상대 수업의 현재 시간·판·허용 조건을 다시 확인해야 합니다. 사유와 기존 선택은 보관했습니다.</p>}
             {draft.kind === 'move' && draft.targetKey && !selectedTarget && <p role="status">선택했던 이동 시각을 현재 허용 목록에서 확인할 수 없습니다. 사유와 시각은 보관했으니 조회 기간을 되돌리거나 허용된 시간을 다시 선택해 주세요.</p>}
-            {source && <div className="timetable-muted">현재 수업: <OperationLessonLabel lesson={source} timeZone={view.timeZone} showTime={draft.kind === 'chain'} /></div>}
+            {requestSource && (selectedCandidate || selectedTarget)
+              ? <ExchangeRoute timeZone={view.timeZone} rows={selectedCandidate
+                ? [{ lesson: requestSource, target: selectedCandidate.time }, { lesson: selectedCandidate, target: requestSource.time }]
+                : [{ lesson: requestSource, target: selectedTarget! }]} />
+              : source && <div className="timetable-muted">현재 수업: <OperationLessonLabel lesson={source} timeZone={view.timeZone} showTime={draft.kind === 'chain'} /></div>}
             {draft.kind === 'chain' && <ExchangeChainFields view={view} source={requestSource} memberId={member.id} ids={draft.chainIds} onChange={chainIds => update({ chainIds })} lessonOption={lessonOption} peopleLabels={peopleLabels} />}
             {draft.kind === 'move' && source && !moveTargets(source).length && <p>이 수업에 등록된 다른 허용 시간이 없습니다. 담당자에게 공식 일과를 확인해 주세요.</p>}
             {draft.kind === 'swap' && source && !candidates.length && <p>현재 기간에 시간이 맞는 교환 후보가 없습니다. 조회 기간이나 담당자가 정한 허용 시간을 확인해 주세요.</p>}
@@ -365,9 +415,9 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
           </fieldset>
           {source && !requestSource && <p role="status">선택했던 수업은 현재 변경 요청을 할 수 없는 상태입니다. 입력은 보관했으니 수업 상태와 배정을 확인하거나 보내지 않은 입력을 비워 주세요.</p>}
           {draft.lessonId && !source && <p role="status" className="timetable-error">선택했던 수업이 최신 조회에 없습니다. 내 입력은 유지했으니 수업을 다시 선택해 주세요.</p>}
-          {suggestions && <section className="timetable-exchange-preview" aria-label="검사된 교환 후보"><h4>교환 후보 비교</h4>{suggestions.explanations.map((explanation, index) => <p key={index}>{explanation}</p>)}{suggestions.status === 'search_limited' && <p role="status">탐색 한도 안에서 확인한 결과입니다. 다른 교환이 불가능하다는 뜻은 아닙니다.</p>}{!suggestions.candidates.length && <p role="status">검사한 범위에 추천할 후보가 없습니다. 조회 기간이나 공식 허용 시간을 확인하고 직접 상대 수업을 선택할 수 있습니다.</p>}{suggestions.candidates.map((candidate, index) => <article key={candidate.id}><h5>후보 {index + 1}</h5><p>{candidate.explanation}</p><OperationChangeList changes={candidate.preview.changes} timeZone={view.timeZone} /><p>동의 대상: {candidate.preview.participants.map(person => operationTeacherLabels(candidate.preview.participants).get(person.id)).join(' · ')}</p><button type="button" className="secondary" disabled={unavailable || Date.parse(candidate.preview.expiresAt) <= clock} onClick={() => selectRecommendation(candidate.input)}>후보 {index + 1} 선택</button></article>)}</section>}
+          {suggestions && <section ref={recommendations} tabIndex={-1} className="timetable-exchange-preview" aria-label="검사된 교환 후보"><h4>교환 후보 비교</h4>{suggestions.explanations.map((explanation, index) => <p key={index}>{explanation}</p>)}{suggestions.status === 'search_limited' && <p role="status">탐색 한도 안에서 확인한 결과입니다. 다른 교환이 불가능하다는 뜻은 아닙니다.</p>}{!suggestions.candidates.length && <p role="status">검사한 범위에 추천할 후보가 없습니다. 조회 기간이나 공식 허용 시간을 확인하고 직접 상대 수업을 선택할 수 있습니다.</p>}{suggestions.candidates.map((candidate, index) => <article key={candidate.id}><h5>후보 {index + 1}</h5><p>{candidate.explanation}</p><OperationChangeList changes={candidate.preview.changes} timeZone={view.timeZone} /><p>동의 대상: {candidate.preview.participants.map(person => operationTeacherLabels(candidate.preview.participants).get(person.id)).join(' · ')}</p><button type="button" className="secondary" disabled={unavailable || Date.parse(candidate.preview.expiresAt) <= clock} onClick={() => selectRecommendation(candidate.input)}>후보 {index + 1} 선택</button></article>)}</section>}
         </> : null}
-        {shownPreview && <section className="timetable-exchange-preview" aria-label="수업 변경 미리보기"><h4>변경 전후 확인</h4><OperationChangeList changes={shownPreview.changes} timeZone={view.timeZone} />
+        {shownPreview && <section ref={previewPanel} tabIndex={-1} className="timetable-exchange-preview" aria-label="수업 변경 미리보기"><h4>변경 전후 확인</h4><OperationChangeList changes={shownPreview.changes} timeZone={view.timeZone} />
           <p><strong>동의가 필요한 교사:</strong> {shownPreview.participants.map(participant => operationTeacherLabels(shownPreview.participants).get(participant.id)).join(' · ')}</p>
           {shownPreview.blockers.length > 0 && <ul className="timetable-issues" aria-label="변경 요청을 막는 사유">{shownPreview.blockers.map((blocker, index) => <li key={blocker.code + index}>{blocker.message}</li>)}</ul>}
           {!previewCurrent && <p role="status" className="timetable-error">확인 기한이나 입력이 달라졌습니다. 변경 전후를 다시 확인해 주세요.</p>}

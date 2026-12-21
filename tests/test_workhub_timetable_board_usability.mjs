@@ -5,6 +5,21 @@ const m = await loadBrowserModule(`export * from '../apps/workhub/src/timetable/
 let count = 0
 function check(name, run) { run(); count++; console.log('  ✓ ' + name) }
 const rows = [['first', '김 교사'], ['second', '김 교사'], ['third', '박 교사'], ['ABC-4', '이 교사']]
+check('내 수업 없음·공개된 표 없음·이미 시작한 수업을 구별하고 지나간 수업에 빠른 변경을 달지 않는다', () => {
+  const fixture = publishedFixture(), { view } = fixture
+  view.asOf = view.lessons[0].time.endsAt
+  view.lessons[0].canRequest = true
+  view.canRequest = true
+  const options = { initialMode: 'day' }
+  const past = render({ ...options, initialLessonId: 'first' }, fixture)
+  assert.match(past, /지난 수업/)
+  assert.match(past, /이미 시작된 수업은 교환할 수 없습니다/)
+  assert.doesNotMatch(past, /aria-label="[^"]*변경 요청 작성"/)
+  view.lessons = []
+  assert.match(render(options, fixture), /내게 배정된 수업 없음/)
+  view.publications = []
+  assert.match(render(options, fixture), /공개된 시간표 없음/)
+})
 function render(patch = {}, fixture = publishedFixture()) { return m.render({ view: fixture.view, references: fixture.references, memberId: 'teacher-a', date: '2026-10-19', locked: false, onRequest() {}, onRangeChange() {}, ...patch }) }
 check('검색은 동명이인을 ID로 분리하며 선택한 다른 대상도 숨기지 않는다', () => { const before = JSON.stringify(rows), result = m.filterBoardTargets(rows, '김', 'third'); assert.equal(result.matches, 2); assert.deepEqual(result.rows.map(row => row[0]), ['first', 'second', 'third']); assert.equal(JSON.stringify(rows), before) })
 check('빈 검색과 공백·대소문자·전각 입력을 처리하고 없는 결과에서도 선택을 유지한다', () => { assert.equal(m.filterBoardTargets(rows, ' ', '').matches, 4); assert.deepEqual(m.filterBoardTargets(rows, 'ａｂｃ－４ 이', '').rows, [rows[3]]); assert.deepEqual(m.filterBoardTargets(rows, '없는 교사', 'first'), { matches: 0, rows: [rows[0]] }) })

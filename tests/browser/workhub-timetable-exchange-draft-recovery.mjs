@@ -34,7 +34,7 @@ async function check(name, run, initial = {}) {
 try {
   await check('수업이 없는 기간에서도 원수업·사유·이동 시각을 보존하며 돌아오면 이어 쓸 수 있다', async () => {
     const target = await draft(); await button('다음 조회 기간').click()
-    await page.getByText('이 조회 기간에 변경을 요청할 수 있는 내 수업이 없습니다. 조회 기간이나 승인된 수업 배정을 확인해 주세요.', { exact: true }).waitFor()
+    await page.getByText('이 기간에 공개된 시간표가 없습니다.', { exact: true }).waitFor()
     assert.equal(await field('변경 요청 사유').inputValue(), '기간을 바꿔도 보존할 시험 입력')
     assert.equal(await field('변경할 내 수업').inputValue(), 'scheduled'); assert.equal(await field('이동할 공식 시간').inputValue(), target)
     assert.equal(await button('변경 전후 미리보기').isDisabled(), true)
@@ -48,7 +48,7 @@ try {
   })
   await check('새 조회에서 원수업의 요청 자격이 사라져도 입력 정리를 제공하고 재전송하지 않는다', async () => {
     await draft(); await page.evaluate(() => { window.lessons[0].canRequest = false; window.refresh() })
-    await page.getByText('이 조회 기간에 변경을 요청할 수 있는 내 수업이 없습니다. 조회 기간이나 승인된 수업 배정을 확인해 주세요.', { exact: true }).waitFor()
+    await page.getByText('변경을 요청할 예정 수업이 없습니다.', { exact: true }).waitFor()
     assert.equal(await field('변경 요청 사유').inputValue(), '기간을 바꿔도 보존할 시험 입력')
     assert.equal(await button('변경 전후 미리보기').isDisabled(), true)
     assert.equal(await button('가능한 교환안 추천받기').isDisabled(), true)
@@ -69,7 +69,7 @@ try {
   })
   await check('처음부터 수업이 없는 기간에는 빈 작성 양식과 이동 잠금을 만들지 않는다', async () => {
     await button('다음 조회 기간').click()
-    await page.getByText('이 조회 기간에 변경을 요청할 수 있는 내 수업이 없습니다. 조회 기간이나 승인된 수업 배정을 확인해 주세요.', { exact: true }).waitFor()
+    await page.getByText('이 기간에 공개된 시간표가 없습니다.', { exact: true }).waitFor()
     assert.equal(await field('변경 요청 사유').count(), 0); assert.equal(await page.evaluate(() => window.locked), false)
   })
   await check('조회 실패 중에는 보관 입력을 숨기고 정상 재조회 뒤 같은 입력만 복원한다', async () => {

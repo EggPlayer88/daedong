@@ -97,6 +97,8 @@ assert.throws(()=>inboxRows(member.id,date,t2,{...t3,from:date},now))
 console.log('  ✓ 주간 승인함 · 기간 밖과 만료 요청 제외, 보강·교과 변경과 조회 범위 대조')
 
 const markup=list({rows:result,partial:false,thisWeek:true})
+assert.match(markup,/wi-deadline" data-urgent="true"/)
+assert.match(markup,/1분 미만/)
 assert.match(markup,/내 승인 12\/21 휴강 1-1 수학 요청 열기/)
 assert.match(markup,/내 동의/)
 assert.match(markup,/대기 중/)
