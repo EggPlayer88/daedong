@@ -14,6 +14,28 @@ pg = baseline.H
 def sql(step):
     return next(HERE.glob(f'MR1-{step}_*.sql')).read_text(encoding='utf8')
 
+def integrated_check(current, payload):
+    # INT-26 원문에서 점검 기준과 설치 여부 판정만 확장한다. 기존 객체는 예외로 빼지 않는다.
+    def once(text, old, new):
+        if text.count(old) != 1:
+            raise ValueError('INT-26 형식 변경 확인 필요 ' + old)
+        return text.replace(old, new)
+
+    body = current.split('\n', 1)[1]
+    end = 'JOIN attrs ON id=(r->>3)::integer),'
+    body = once(body, end, end[:-2] + """
+    UNION ALL SELECT 'MR1-01', kind, key, attrs::text FROM jsonb_to_recordset($mr1$""" + payload + """$mr1$::jsonb)
+         AS mr(kind text,key text,attrs jsonb)),""")
+    last = "('TD1-01',64,'TE1-01')"
+    body = once(body, last, last + ",\n ('MR1-01',65,'TD1-01 P3')")
+    anchor = "WHEN s.stage = 'TD1-01' THEN"
+    body = once(body, anchor, """WHEN s.stage = 'MR1-01' THEN (to_regclass('workhub_private.mr1_receivers') IS NOT NULL)::int
+                 + (to_regprocedure('public.workhub_message_stream(text)') IS NOT NULL)::int
+              """ + anchor)
+    body = once(body, "'TE1-01','TD1-01')", "'TE1-01','TD1-01','MR1-01')")
+    body = once(body, '65단계', '66단계').replace("'INT-26-", "'MR1-INT26-")
+    return "-- MR1-02c. INT-26 및 MR1-01 포함. 읽기 전용 18행, 12·13 info. Realtime 정책은 MR1-02로 확인한다.\n" + body
+
 def run():
     import gen_int_05 as plan
     q, check = baseline.run, pg.check
@@ -37,13 +59,17 @@ def run():
                   'NT1-01','CL1-01','TR2-01','KR1-01','XF1-01','KX1-01','TR3-01','HA1-01','TA1-01'):
         install, = (ROOT/'database').glob('*/*/'+stage+'_*.sql')
         baseline.apply(install)
-    current = baseline.read(baseline.stage_file('database/workhub-current/int22','INT-22'))
+    previous = baseline.read(baseline.stage_file('database/workhub-current/int22','INT-22'))
     def verify(full):
         rows=q(full)
         errors=[row for row in rows if row[2]!=('info' if row[0][-2:] in ('12','13') else 'ok')]
         if errors: print(errors,flush=True)
         return len(rows)==18 and not errors
-    check('시간표 TA1 포함 INT-22 원본 18행 정상',verify(current))
+    check('시간표 TA1 포함 INT-22 원본 18행 정상',verify(previous))
+    for stage in ('TM1','TC1','TE1','TD1'):
+        baseline.apply(baseline.stage_file('database/workhub-timetable/'+stage.lower(),stage+'-01'))
+    current = baseline.read(baseline.stage_file('database/workhub-timetable/td1','INT-26'))
+    check('날짜별 수업 TD1 포함 INT-26 원본 18행 정상',verify(current))
     school, admin = q("select school_id,m.id from workhub.memberships m join workhub.accounts a on m.account_id=a.id where auth_user_id=%s", (pg.ADMIN,))[0]
     users = [f'00000000-0000-0000-0000-{9000+i:012d}' for i in range(30)]
     members = ['mr-'+uid[-4:] for uid in users]
@@ -89,21 +115,19 @@ def run():
     check('새 수신 객체 20개만 추가',len(additions)==20 and all(
         key.startswith(('workhub_private.mr1_', 'workhub.outbox.mr1_', 'public.workhub_message_can_listen(',
                         'public.workhub_message_stream(')) for _,key in additions))
-    # 기존 점검의 예상 목록에만 MR1 원문과 권한을 더한다. 나머지 차이는 계속 실패로 판정한다.
+    # 기존 MR1-02b의 검증된 원문·권한과 동일한 개체만 새 점검에 추가한다.
     delta = [dict(kind=k,key=name,attrs=after[(k,name)]) for k,name in additions]
     payload = json.dumps(delta,ensure_ascii=False,separators=(',',':'))
-    anchor = 'want AS (SELECT kind, key, attrs, stage FROM exp WHERE attrs IS NOT NULL),'
-    assert current.count(anchor)==1
-    integrated = '-- MR1 설치 후 전용. INT-22 전체 구조와 MR1 추가 객체를 함께 검사한다. Realtime 정책은 MR1-02로 확인한다.\n'
-    integrated += current.replace(anchor,anchor[:-2]+"""
-    UNION ALL SELECT kind,key,attrs,'MR1-01' FROM jsonb_to_recordset($mr1$"""+payload+"""$mr1$::jsonb)
-         AS mr(kind text,key text,attrs jsonb)),""").replace("'INT-22-","'MR1-INT-")
-    check('INT-22 및 MR1 통합 점검 18행 정상',verify(integrated))
-    target=HERE/'MR1-02b_integrated.sql'
+    check('기존 MR1-02b와 신규 원문·권한 일치',sql('02b').split('$mr1$')[1]==payload)
+    integrated = integrated_check(current, payload)
+    check('INT-26 및 MR1 통합 점검 18행 정상',verify(integrated))
+    check('통합 점검에 TD1과 MR1 모두 표시',all(stage in q(integrated)[0][3] for stage in ('TD1-01','MR1-01')))
+    target=HERE/'MR1-02c_integrated.sql'
     if os.environ.get('MR1_CREATE_CHECK')=='1':
         with target.open('x',encoding='utf8',newline='\n') as output:output.write(integrated)
     check('통합 점검 원문 재생성 일치',target.read_text(encoding='utf8')==integrated)
     for label,statement in [('수신 권한','GRANT EXECUTE ON FUNCTION public.workhub_message_stream(text) TO anon'),
+                            ('날짜별 수업 반영 권한','GRANT EXECUTE ON FUNCTION public.workhub_timetable_dated_commit(text,text,boolean) TO anon'),
                             ('기존 시간표 권한','GRANT EXECUTE ON FUNCTION workhub_private.ta1_input(jsonb) TO authenticated')]:
         with closing(pg.connect(db=baseline.DB)) as conn,conn.cursor() as cursor:
             cursor.execute('BEGIN')
@@ -184,7 +208,7 @@ def run():
             check('학교 단위 중지 및 원본 보존',stream(1) is None and visible(topics[1])==0 and q('select count(*) from workhub.messages')[0][0]==3)
             q(register,(school,members))
             check('재승인 시 채널 교체',snapshot(1)['topic']!=topics[1])
-    check('30명 시험 후 INT-22 및 MR1 점검 18행 정상',verify(integrated))
+    check('30명 시험 후 INT-26 및 MR1 점검 18행 정상',verify(integrated))
 
 if __name__=='__main__':
     pg.tests = run
