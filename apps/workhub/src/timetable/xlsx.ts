@@ -1,4 +1,5 @@
-import { zipSync, strToU8, Inflate } from 'fflate'
+import { packTable } from '../files/table-workbook'
+import { readBoundedPackage } from '../files/bounded-package'
 import limits from './workbook-limits.json'
 
 export type WorkbookSheet = { name: string; rows: string[][]; hidden?: boolean }
@@ -6,10 +7,7 @@ export class TimetableWorkbookError extends Error {
   constructor(message: string) { super(message); this.name = 'TimetableWorkbookError' }
 }
 const fail = (message = '시간표 양식으로 저장한 XLSX 파일인지 확인해 주세요.'): never => { throw new TimetableWorkbookError(message) }
-const xml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;')
-const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const relns = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
-const colName = (index: number): string => index < 26 ? String.fromCharCode(65 + index) : colName(Math.floor(index / 26) - 1) + String.fromCharCode(65 + index % 26)
 function checkSheet(sheet: WorkbookSheet) {
   if (!sheet.name || sheet.name.length > 31 || /[\\/?*\[\]:]/.test(sheet.name) || sheet.rows.length > limits.rows) fail()
   for (const row of sheet.rows) {
@@ -22,62 +20,14 @@ function checkSheet(sheet: WorkbookSheet) {
 export function writeTimetableXlsx(sheets: WorkbookSheet[]): Uint8Array {
   if (!sheets.length || sheets.length > limits.sheets || new Set(sheets.map(s => s.name)).size !== sheets.length || sheets.every(s => s.hidden)) fail()
   sheets.forEach(checkSheet)
-  const files: Record<string, Uint8Array> = {}
-  files['[Content_Types].xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`)
-  files['_rels/.rels'] = strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relns}/officeDocument" Target="xl/workbook.xml"/></Relationships>`)
-  files['xl/workbook.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${ns}" xmlns:r="${relns}"><sheets>${sheets.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"${s.hidden ? ' state="hidden"' : ''}/>`).join('')}</sheets></workbook>`)
-  files['xl/_rels/workbook.xml.rels'] = strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${relns}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="style" Type="${relns}/styles" Target="styles.xml"/></Relationships>`)
-  files['xl/styles.xml'] = strToU8(`<?xml version="1.0"?><styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF245B99"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`)
-  sheets.forEach((sheet, i) => {
-    const width = Math.max(1, ...sheet.rows.map(row => row.length))
-    const body = sheet.rows.map((row, y) => `<row r="${y + 1}">${row.map((value, x) => `<c r="${colName(x)}${y + 1}" t="inlineStr" s="${y === 0 ? 1 : 0}"><is><t xml:space="preserve">${xml(value)}</t></is></c>`).join('')}</row>`).join('')
-    files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(`<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="${width}" width="24" customWidth="1"/></cols><sheetData>${body}</sheetData>${sheet.rows.length > 1 ? `<autoFilter ref="A1:${colName(width - 1)}${sheet.rows.length}"/>` : ''}</worksheet>`)
-  })
-  if (Object.values(files).reduce((n, b) => n + b.length, 0) > limits.expandedBytes) fail('엑셀 자료가 한 번에 처리할 수 있는 크기를 넘습니다.')
-  const result = zipSync(files, { level: 6 })
+  const result = packTable(sheets, limits.expandedBytes, fail)
   if (result.length > limits.fileBytes) fail('엑셀 파일 크기가 한도를 넘습니다.')
   return result
 }
 
-const crcTable = Uint32Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ n >>> 1 : n >>> 1; return n >>> 0 })
-const crc32 = (data: Uint8Array) => { let crc = 0xffffffff; for (const b of data) crc = crcTable[(crc ^ b) & 255] ^ crc >>> 8; return (crc ^ 0xffffffff) >>> 0 }
-// 중앙 목록을 먼저 검사하고, DEFLATE도 작은 입력 조각으로 풀어 실제 출력 한도를 확인한다.
 function unzipWorkbook(bytes: Uint8Array): Map<string, Uint8Array> {
   if (bytes.length < 22 || bytes.length > limits.fileBytes) fail('XLSX 파일은 8 MiB 이하로 올려 주세요.')
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), decoder = new TextDecoder('utf-8', { fatal: true })
-  let end = -1
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (view.getUint32(i, true) === 0x06054b50 && i + 22 + view.getUint16(i + 20, true) === bytes.length) { end = i; break }
-  if (end < 0 || view.getUint16(end + 4, true) || view.getUint16(end + 6, true)) fail()
-  const count = view.getUint16(end + 10, true), offset = view.getUint32(end + 16, true), size = view.getUint32(end + 12, true)
-  if (!count || count > limits.zipEntries || count !== view.getUint16(end + 8, true) || offset + size !== end) fail()
-  const files = new Map<string, Uint8Array>(), ranges: [number, number][] = []
-  let cursor = offset, total = 0
-  for (let i = 0; i < count; i++) {
-    if (cursor + 46 > end || view.getUint32(cursor, true) !== 0x02014b50) fail()
-    const flags = view.getUint16(cursor + 8, true), method = view.getUint16(cursor + 10, true), crc = view.getUint32(cursor + 16, true)
-    const compressed = view.getUint32(cursor + 20, true), expanded = view.getUint32(cursor + 24, true), nameLength = view.getUint16(cursor + 28, true), extra = view.getUint16(cursor + 30, true), comment = view.getUint16(cursor + 32, true), local = view.getUint32(cursor + 42, true)
-    const next = cursor + 46 + nameLength + extra + comment
-    if (next > end || flags & 1 || ![0, 8].includes(method) || expanded > limits.entryBytes || (total += expanded) > limits.expandedBytes || local + 30 > offset) fail('암호화되었거나 지원 범위를 넘는 엑셀 파일입니다.')
-    const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength))
-    if (!name || name.startsWith('/') || name.includes('\\') || name.split('/').includes('..') || files.has(name) || /(?:vbaProject|externalLinks|embeddings)/i.test(name)) fail('중복 경로·외부 연결·매크로가 없는 XLSX 양식을 사용해 주세요.')
-    if (view.getUint32(local, true) !== 0x04034b50 || view.getUint16(local + 8, true) !== method || view.getUint16(local + 6, true) !== flags) fail()
-    const localName = view.getUint16(local + 26, true), start = local + 30 + localName + view.getUint16(local + 28, true), finish = start + compressed
-    if (finish > offset || decoder.decode(bytes.subarray(local + 30, local + 30 + localName)) !== name || ranges.some(([a, b]) => local < b && finish > a)) fail()
-    ranges.push([local, finish])
-    let data: Uint8Array
-    if (method === 0) data = bytes.slice(start, finish)
-    else {
-      const chunks: Uint8Array[] = []; let actual = 0
-      const stream = new Inflate(chunk => { actual += chunk.length; if (actual > expanded || actual > limits.entryBytes) fail('압축을 푼 파일의 크기가 목록과 다릅니다.'); chunks.push(chunk) })
-      if (!compressed) fail()
-      for (let at = start; at < finish; at += 1024) stream.push(bytes.subarray(at, Math.min(at + 1024, finish)), at + 1024 >= finish)
-      data = new Uint8Array(actual); let pos = 0; for (const chunk of chunks) { data.set(chunk, pos); pos += chunk.length }
-    }
-    if (data.length !== expanded || crc32(data) !== crc) fail('파일 일부가 손상되었습니다. 엑셀에서 다시 저장한 파일을 올려 주세요.')
-    files.set(name, data); cursor = next
-  }
-  if (cursor !== end) fail()
-  return files
+  return readBoundedPackage(bytes, limits, fail)
 }
 
 function parseXml(bytes: Uint8Array | undefined): XMLDocument {

@@ -1,3 +1,4 @@
+import { readableAnswer } from './quick-form'
 import { useState } from 'react'
 import type { Membership } from '../contracts'
 import { activeAt } from '../domain'
@@ -58,7 +59,7 @@ export function CollectionSubmissionHistoryEntries({ detail, unit, date, onDownl
           <p className="csh-muted">제출자 {actor(submission.submittedBy)} · <RecordedTime value={submission.receiptAt} /></p>
           <p className="csh-muted">접수일 {text(submission.receiptDate)} · 제출 당시 마감 {text(submission.dueSnapshot)}{submission.initiallyLate ? ' · 최초 제출 지연' : ''}</p>
           {text(submission.correctionReason) && <p className="csh-text">재제출 사유: {submission.correctionReason}</p>}
-          {text(detail.request.textLabel) && <p className="csh-text"><strong>{detail.request.textLabel}</strong>: {text(submission.text) || '미입력'}</p>}
+          {text(detail.request.textLabel) && <p className="csh-text"><strong>{detail.request.textLabel}</strong>: {readableAnswer(detail.request,text(submission.text),unit.label) || '미입력'}</p>}
           {text(detail.request.numberLabel) && <p><strong>{detail.request.numberLabel}</strong>: {typeof submission.number === 'number' && Number.isFinite(submission.number) ? submission.number : '미입력'}</p>}
           {files.length > 0 && <ul className="csh-files" aria-label={`제출 v${submission.revision} 파일`}>{files.map(file => <li key={file.id}>
             <span>{file.name}<small>{new Intl.NumberFormat('ko-KR').format(file.bytes)}바이트</small></span>
