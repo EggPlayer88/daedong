@@ -1,5 +1,12 @@
 .hr-studio .hr-desk{--hd-space:16px;container-type:inline-size;container-name:desk}
 .hr-studio .hr-desk h2:focus{outline:none}
+.hr-studio .hd-sources{background:var(--tint);border-radius:14px;padding:12px 16px;min-width:0}
+.hr-studio .hd-sources summary{cursor:pointer;font-size:15px;font-weight:650}
+.hr-studio .hd-sources summary b{color:var(--blue);padding:0 6px}
+.hr-studio .hd-sources :is(p,small){font-weight:450;font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+.hr-studio .hd-sources th small{display:block;margin-top:3px;font-size:12px}
+.hr-studio .hd-sources .hr-scroll{margin-top:12px;background:var(--paper,#fff);border-radius:10px}
+.hr-studio .hd-sources select{max-width:100%}
 .hr-studio .hr-desk .hd-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
 .hr-studio .hr-desk .hd-head button{min-height:38px;border-color:transparent;color:var(--soft)}
 .hr-studio .hr-desk .hd-head button.hd-agent{background:var(--tint);color:var(--blue);font-weight:700}

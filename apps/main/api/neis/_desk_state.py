@@ -19,6 +19,13 @@ def fields(state):
                                  "released": {}, "dates": [], "publishedAt": None}
 
 
+def last_received(desk, start=None, end=None):
+    # 예약 수신과 수동 수신의 표준시 표기가 달라도 같은 시계로 비교한다.
+    times = (t for d, t in desk["received"].items()
+             if (start is None or start <= d) and (end is None or d <= end))
+    return max(times, key=lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")), default=None)
+
+
 def next_revision(config, current, school, actor):
     result = deepcopy(current)
     result.update(version=current["version"] + 1, year=config["year"], school=school,
@@ -198,3 +205,33 @@ def differences(config, state, latest, working):
         source = "exam" if exam else "manual" if manual else "excel"
         changes.append([*key, a, b, source, not exam])
     return changes
+
+
+def source_comparison(config, state, latest, working, changes):
+    """처리 대기열과 별개로 확정 엑셀과 가장 최근에 검증된 나이스 원본을 대조한다."""
+    desk = fields(state)
+    # 수신 시각은 해당 날짜의 마지막 수신이다. 교시가 실제로 수정된 시각은 추정하지 않는다.
+    result = {"confirmedAt": state["confirmedAt"], "ranges": state["ranges"],
+              "received": desk["received"], "rows": []}
+    dates = protected(state)
+    if not dates:
+        return result
+    # 엑셀 기간 밖의 교시는 비교에서 제외한다. 기간 안의 빈칸은 양쪽 모두 유효한 값이다.
+    excel = {_key(r): r[4] for r in state["rows"]}
+    public = {_key(r): r[4] for r in latest if r[0] in dates}
+    current = {_key(r): r[4] for r in working if r[0] in dates}
+    pending = {tuple(change[:3]) for change in changes}
+    for key in sorted(excel.keys() | public.keys()):
+        original, api = excel.get(key, ""), public.get(key, "")
+        if original == api:
+            continue
+        active = current.get(key, "")
+        if key in pending:
+            status = "pending"
+        elif desk["kept"].get(_slot(config, key)) == api:
+            status = "adopted" if active == api else "kept"
+        else:
+            # 별도 편집한 현재 값과 API가 일치해도 API를 채택했다고 기록하지 않는다.
+            status = "edited"
+        result["rows"].append([*key, original, api, active, status])
+    return result

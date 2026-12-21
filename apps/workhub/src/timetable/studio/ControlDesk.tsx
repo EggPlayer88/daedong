@@ -5,8 +5,9 @@ import type { Register } from './register'
 import { PublicationWarning, useEditImpact, type EditContext } from './EditImpact'
 import { localTime } from './internal'
 import { AnnualRefresh, RefreshProgress } from './AnnualRefresh'
+import { SourceDifferences } from './SourceDifferences'
 import {
-  failedWindow, pendingWindows, readWindow, refreshDays, yearWindows, type AnnualProgress, type AnnualReport,
+  failedWindow, pendingWindows, readWindow, refreshDays, syncThrough, yearWindows, type AnnualProgress, type AnnualReport,
 } from './annual-refresh'
 import {
   contains, editPlan, keyAt, maxChoices, publicationDelta, publishSpans, readDesk, selectedChanges, syncSpan, termFor,
@@ -58,6 +59,8 @@ export function ControlDesk(props:Props) {
   const [queried,setQueried]=useState<Span>()
   const [annual,setAnnual]=useState<AnnualReport>(), [progress,setProgress]=useState<AnnualProgress>()
   const stopping=useRef(false)
+  const through=initial.syncYear?syncThrough(year):undefined
+  const syncRequested=useRef(initial.tab==='sync'&&initial.syncYear===true)
   const loading=useRef(false), generation=useRef(0), started=useRef(false)
   const back=changed||halt||done?onRefresh:onBack
   const lock=useRef(props.onLock)
@@ -101,6 +104,12 @@ export function ControlDesk(props:Props) {
     return ()=>{active=false}
   },[allowed])
   useEffect(()=>{if(review||halt||done)title.current?.focus()},[!!review,halt,done])
+  useEffect(()=>{
+    if(syncRequested.current&&desk&&allowed&&!busy&&!obsolete){
+      syncRequested.current=false
+      void refreshYear(false)
+    }
+  },[desk,allowed,busy,obsolete])
   // 서버의 현재 자료를 확인한 뒤 한 번만 채운다. 초기화·되돌리기 후에는 다시 덮어쓰지 않는다.
   useEffect(()=>{
     if(!agentPending.current||!desk||!allowed||busy)return
@@ -151,7 +160,7 @@ export function ControlDesk(props:Props) {
   async function refreshYear(retry:boolean){
     if(!allowed||loading.current||hasInput||tab!=='sync'||!desk||done||halt||obsolete)return
     const report:AnnualReport=retry?{...annual}:{}
-    const windows=retry?pendingWindows(year,report):yearWindows(year)
+    const windows=retry?pendingWindows(year,report,through):yearWindows(year,through)
     const id=++generation.current
     loading.current=true
     stopping.current=false
@@ -294,7 +303,7 @@ export function ControlDesk(props:Props) {
           </nav>
         </div>
         {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} queried={queried} group={group} pick={pick} choices={choices} select={select}
-          year={year} annual={annual} refreshYear={retry=>void refreshYear(retry)}
+          year={year} annual={annual} through={through} refreshYear={retry=>void refreshYear(retry)}
           term={term} span={sync} setSpan={changeSync} refresh={()=>void inspect(true)}
           preview={()=>preview({action:'apply',plan:selectedChanges(desk.changes,choices)})}/>
         :tab==='week'?<WeeklyEditor state={week} groups={groups} today={date} desk={desk} periods={periods} term={term}
@@ -323,11 +332,11 @@ function Dates({span,term,setSpan}:{span:Span;term:Span;setSpan:(value:Span)=>vo
 const pageSize=40
 type SyncProps={
   queried?:Span
-  year:number;annual?:AnnualReport;refreshYear:(retry:boolean)=>void
+  year:number;annual?:AnnualReport;through?:string;refreshYear:(retry:boolean)=>void
   desk:Desk;group:string;pick:(v:string)=>void;choices:Map<string,Choice>;select:(v:Map<string,Choice>)=>void
   term:Span;span:Span;setSpan:(v:Span)=>void;refresh:()=>void;preview:()=>void
 }
-function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,refreshYear}:SyncProps){
+function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear}:SyncProps){
   const [page,move]=useState(0), [filter,choose]=useState('all')
   const {changes,refreshStatus:status}=desk
   const classes=[...new Set(changes.map(r=>r[1]))].sort(sorted)
@@ -363,8 +372,10 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
             {queried&&dateLabel(queried)+' · '}{statusText[status]}
           </p>}
       </div>
-      <AnnualRefresh year={year} report={annual} start={refreshYear} disabled={!!count}/>
+      <AnnualRefresh year={year} through={through} report={annual} start={refreshYear} disabled={!!count}/>
     </div>
+    {desk.sourceComparison&&<SourceDifferences key={desk.version} year={year} data={desk.sourceComparison}/>}
+    <h3>반영할 차이 검토 <small>· 선택한 교시만 관리실에 반영</small></h3>
     <div className="hr-line hd-filters">
       <div className="hr-controls">
         <select aria-label="나이스 비교 범위" value={filter} onChange={e=>{choose(e.target.value);move(0)}}>

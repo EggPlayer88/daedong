@@ -212,6 +212,80 @@ class DeskTest(unittest.TestCase):
         self.assertIn([MON, OTHER, 1, "영어", "사회", "manual", True], changes)
         self.assertEqual(self.teacher()["rows"], [])
 
+    def test_source_comparison_keeps_reviewed_differences_without_exposing_them_to_teachers(self):
+        self.assertEqual(self.desk()["sourceComparison"],
+                         {"confirmedAt": None, "ranges": [], "received": {}, "rows": []})
+        saved = self.excel()
+        self.publish(MON, MON)
+        visible = self.teacher()
+        report = self.desk("refresh")["sourceComparison"]
+        self.assertEqual(report["ranges"], saved["ranges"])
+        self.assertEqual(report["confirmedAt"], saved["confirmedAt"])
+        self.assertEqual(report["received"], {MON: self.client.clock})
+        self.assertIn([MON, GROUP, 1, "국어", "영어", "국어", "pending"], report["rows"])
+        self.assertIn([MON, GROUP, 2, "", "과학", "", "pending"], report["rows"])
+
+        third = CONFIG["classes"][2]
+        self.apply(decisions=[[MON, GROUP, 1, "keep"], [MON, OTHER, 1, "api"]])
+        self.apply(edits=[[MON, third, 1, "영어"]])
+        self.apply(edits=[[TUE, GROUP, 1, "영어"]])  # 엑셀 미확정 범위
+        view = self.desk(body={"from": TUE, "to": WED})
+        rows = view["sourceComparison"]["rows"]
+        self.assertIn([MON, GROUP, 1, "국어", "영어", "국어", "kept"], rows)
+        self.assertIn([MON, OTHER, 1, "국어", "영어", "영어", "adopted"], rows)
+        self.assertIn([MON, third, 1, "국어", "영어", "영어", "edited"], rows)
+        self.assertEqual(len(rows), len(report["rows"]))
+        self.assertTrue(all(r[0] == MON for r in rows))
+        self.assertIn([TUE, GROUP, 1, "영어", "사회", "manual", True], view["changes"])
+        self.assertEqual({tuple(r[:3]) for r in rows if r[-1] == "pending"},
+                         {tuple(r[:3]) for r in view["changes"] if r[0] == MON})
+        # 같은 API 값을 다시 받아도 결정을 지우지 않는다. 이후 과목이 바뀐 칸만 재검토한다.
+        self.client.clock = "2026-12-17T04:01:00Z"
+        same = self.desk("refresh")["sourceComparison"]
+        self.assertEqual(same["rows"], rows)
+        self.assertEqual(same["received"], {MON: self.client.clock})
+        self.client.clock = "2026-12-17T04:02:00Z"
+        self.api[2]["subject"] = "미술"
+        new = self.desk("refresh")["sourceComparison"]["rows"]
+        self.assertEqual([r for r in new if r not in rows],
+                         [[MON, OTHER, 1, "국어", "미술", "영어", "pending"]])
+        self.assertEqual(self.teacher(), visible)
+        self.assertNotIn("sourceComparison", visible)
+        self.assertNotIn("sourceComparison", self.send(READ))
+
+    def test_reuploaded_excel_replaces_original_even_when_working_rows_already_match(self):
+        self.excel("국어", "과학")
+        self.desk("refresh")
+        self.apply(decisions=[[MON, group, 1, "api"] for group in CONFIG["classes"]])
+        self.assertTrue(self.desk()["sourceComparison"]["rows"])
+        self.assertEqual(self.excel("영어", "과학")["changed"], 0)
+        self.assertEqual(self.desk()["sourceComparison"]["rows"], [])
+        self.client.clock = "2026-12-17T04:02:00Z"
+        self.api = items(first="사회")
+        new = self.desk("refresh")
+        self.assertIn([MON, OTHER, 1, "영어", "사회", "영어", "pending"], new["sourceComparison"]["rows"])
+        self.assertIn([MON, OTHER, 1, "영어", "사회", "excel", True], new["changes"])
+
+    def test_comparison_distinguishes_empty_api_vacation_and_keeps_last_complete_receipt(self):
+        # 엑셀에만 있는 2교시와 방학인 1교시를 구분한다. 빈 응답은 삭제 근거가 아니다.
+        self.base[:] = rows(MON, second=None) + rows(TUE)
+        self.excel("국어", "과학")
+        self.api = items(first="여름방학", second=None)
+        self.client.clock = "2026-12-17T13:01:00+09:00"
+        report = self.desk("refresh")["sourceComparison"]
+        self.assertIn([MON, GROUP, 1, "국어", "여름방학", "국어", "pending"], report["rows"])
+        self.assertIn([MON, GROUP, 2, "과학", "", "과학", "pending"], report["rows"])
+        self.client.clock = "2026-12-17T04:02:00Z"
+        self.api = items(TUE)
+        checked = self.desk("refresh")
+        self.assertEqual(checked["fetchedAt"], self.client.clock)
+        self.assertEqual(self.send(READ)["desk"]["receivedAt"], self.client.clock)
+        self.assertEqual(checked["sourceComparison"]["rows"], report["rows"])
+        self.assertEqual(checked["sourceComparison"]["received"][MON], report["received"][MON])
+        self.api = items()[:-2]
+        self.client.clock = "2026-12-17T04:03:00Z"
+        self.assertEqual(self.desk("refresh")["sourceComparison"], checked["sourceComparison"])
+
     def test_automatic_refresh_and_older_cache_do_not_replace_newer_slots(self):
         self.excel()
         self.publish(MON, MON)

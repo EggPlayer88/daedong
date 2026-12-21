@@ -1,6 +1,7 @@
 import type { Membership } from '../../contracts'
 import { addDays, fail, iso, range, record } from '../../neis/contracts'
 import type { HoursRow } from './analysis'
+import { readSourceComparison, type SourceComparison } from './source-comparison'
 
 export type DeskIntent = {
   tab:'sync'|'edit'|'week'|'publish'
@@ -8,6 +9,7 @@ export type DeskIntent = {
   otherDate?:string; otherPeriod?:number; action?:'swap'|'change'|'makeup'
   agentEdits?:{version:number; edits:Edit[]; chain?:true}
   refresh?:boolean
+  syncYear?:boolean
 }
 export type Span = { from:string; to:string }
 export const contains = (span:Span, date:string)=>span.from<=date&&date<=span.to
@@ -49,6 +51,7 @@ export type Desk = {
   version:number; token:string; fetchedAt:string|null; refreshStatus:Refresh
   publishedAt:string|null; published:Span[]; approvedCount:number; subjects:string[]; changes:Diff[]
   publicationChanges?:PublicationChange[]
+  sourceComparison?:SourceComparison
 }
 export const keyAt=([date,group,p]:[...Position,...unknown[]])=>[date,group,p].join('/')
 const natural=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
@@ -112,7 +115,9 @@ export function readDesk(raw:unknown,member:Scope,year:number,span:Span):Desk {
       return [day,c,p,before,after]
     })
   }
+  const comparison=r.sourceComparison===undefined?undefined:readSourceComparison(r.sourceComparison,year,changes)
   return {token:r.token,version:r.version,fetchedAt:stamp(r.fetchedAt),refreshStatus:status as Refresh,
+    ...(comparison&&{sourceComparison:comparison}),
     publishedAt:stamp(r.publishedAt),approvedCount:r.approvedCount,published,subjects,changes,publicationChanges}
 }
 
