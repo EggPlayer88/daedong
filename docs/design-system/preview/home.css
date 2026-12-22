@@ -1,0 +1,94 @@
+.morning {
+  border-radius: var(--dd-radius); padding: 24px 3.2%; margin-bottom: var(--dd-gap);
+  background: linear-gradient(106deg,#e6f1ff 8%,#e1f3ff 55%,#b9e2ff);
+  isolation: isolate; position: relative; overflow: hidden; display: flex; align-items: center;
+}
+.campus { position: absolute; bottom: 0; right: 0; width: min(52%, 516px); z-index: -1 }
+.morning-text { width: 49%; min-width: 370px }
+.morning p { color: #365da2; font-weight: 620; margin-bottom: 4px; font-size: var(--dd-small) }
+.morning h1 { color: #162f56; font-size: clamp(25px, 2.1vw, var(--dd-title)); letter-spacing: -.05em }
+.dd-ui[data-theme=warm] .morning { background: linear-gradient(115deg, #ffe8d8,#fff3e1 55%,#d3eaff) }
+.dd-ui[data-theme=dark] .morning { background: linear-gradient(95deg,#1a324f,#1e3a62 55%,#426391) }
+.dd-ui[data-theme=dark] .campus { filter: brightness(.82) }
+.dd-ui[data-theme=dark] .morning h1 { color: var(--dd-ink) }
+.dd-ui[data-theme=dark] .morning p { color: var(--dd-brand) }
+.ask {
+  margin-top: 18px; display: flex; gap: 12px; padding: 5px 7px 5px 18px; align-items: center; border: 1px solid #7ca4df30;
+  background: var(--dd-paper); box-shadow: 0 4px 14px #25589e0c; border-radius: 16px; color: var(--dd-brand);
+}
+.ask>svg { width: 24px; height: 24px }
+.ask .dd-action[data-icon] { border-radius: 13px }
+.preview .ask input { font-size: var(--dd-size); color: var(--dd-ink); border: 0; padding: 0; min-height: var(--dd-hit); outline: none }
+.ask:focus-within, .composer:focus-within { outline: 3px solid var(--dd-brand); outline-offset: 2px }
+.preview .daily-overview { --daily-line: var(--dd-line); --daily-surface: var(--dd-paper); --ui-workspace-gap: var(--dd-gap); --ui-radius: var(--dd-radius); --dd-row-height: calc(var(--dd-row) - 4px) }
+.preview .daily-overview .daily-overview-card {
+  box-shadow: var(--dd-shadow); padding: calc(var(--dd-pad) - 10px) var(--dd-pad) calc(var(--dd-pad) - 8px);
+  container: tile / inline-size;
+}
+.preview .dd-head { margin-bottom: 5px }
+.preview .dd-head .dd-action { margin-right: -6px }
+.preview .dd-head .dd-icon { width: 16px }
+.preview .row-data { min-width: 0; display: grid; gap: 2px; text-align: left }
+.preview .row-data strong { font-weight: 640; letter-spacing: -.027em; line-height: 1.4 }
+.preview :is(.inbox-row,.class-row,.event-row):not(.dd-action), .check-row {
+  width: 100%; display:flex; align-items:center; gap: 14px; min-height: var(--dd-row-height); text-align:left;
+  padding: 7px 0; cursor: pointer; position: relative; isolation: isolate;
+}
+.preview :is(.inbox-row,.event-row):not(.dd-action) { min-height: calc(var(--dd-row-height) * 1.3333) }
+.preview :is(.inbox-row,.event-row,.class-row,.check-row) + :is(.inbox-row,.event-row,.class-row,.check-row) { border-top: 1px solid var(--dd-line) }
+.preview :is(.inbox-row,.class-row,.event-row,.check-row)::before { content: ''; position: absolute; inset: 1px 0; z-index: -1; border-radius: 10px; box-shadow: -8px 0 var(--row-fill,transparent), 8px 0 var(--row-fill,transparent); background: var(--row-fill) }
+.preview :is(.inbox-row,.class-row,.event-row,.check-row):hover::before { --row-fill: var(--dd-quiet) }
+.inbox-row .tile { width: 42px; height: 42px; border-radius: 14px; flex: none; display: grid; place-items: center }
+.inbox-row .tile .ws-tossface { font-size: 24px }
+.preview .inbox-row>:last-child, .event-row svg, .check-row small { margin-left:auto; flex:none }
+.event-row svg { width:17px; color:var(--dd-muted) }
+.preview .class-row:not(.dd-action) { display:grid; grid-template-columns: .85fr 1.25fr 1fr 1.1fr 1.1fr; gap:6px; font-size: var(--dd-size); color:var(--dd-body) }
+.class-row b { font-size: var(--dd-small); font-weight: 630 }
+.class-row strong { font-weight: 650; color: var(--dd-ink) }
+.class-row>:last-child { justify-self:end; white-space:nowrap }
+.class-row[data-next=true]::before { --row-fill: color-mix(in srgb, var(--dd-sky) 65%, var(--dd-paper)) }
+.class-row[data-next=true] b { color: var(--dd-brand) }
+.preview .class-row[data-next=true] .dd-tag { background:var(--dd-brand); color:var(--dd-on-brand) }
+.event-row b { width: 3em; font-size: var(--dd-size); font-weight: 650; flex:none }
+.event-row i { border-radius: 2px; width: 4px; height: 36px; background: currentColor!important; opacity: .75; flex: none }
+.check-row input { position:absolute; opacity:0; width: 22px; height: 22px; margin: 0; cursor:pointer }
+.tick { color:transparent; border:1.5px solid var(--dd-field); border-radius:7px; width:22px; height:22px; display:grid; place-items:center; flex:none }
+.tick svg { width:16px; height:16px; stroke-width: 2.8 }
+.check-row input:focus-visible + .tick { outline: 3px solid var(--dd-brand); outline-offset: 3px }
+.check-row input:checked + .tick { background: var(--dd-brand); border-color: var(--dd-brand); color:var(--dd-on-brand) }
+.check-row input:checked ~ span:not(.tick) { text-decoration:line-through; color:var(--dd-muted) }
+.check-row span { font-weight: 550 }
+.add-row, .meal { display:flex; align-items:center; gap:12px }
+.add-row button,.meal b { flex:none }
+.meal span:last-child { font-size: var(--dd-small); color:var(--dd-body) }
+@container tile (max-width: 374px) {
+  .preview .inbox-row:not(.dd-action), .preview .event-row:not(.dd-action), .check-row { gap:9px }
+  .inbox-row .tile { width: 34px; height: 34px; border-radius: 10px }
+  .inbox-row .tile .ws-tossface { font-size: 20px }
+  .preview .class-row:not(.dd-action) { grid-template-columns: .85fr 1.4fr 1fr 1fr; font-size:var(--dd-small) }
+  .class-row small:nth-child(4) { display:none }
+  .preview .class-row .dd-tag { padding-inline:6px }
+  .preview .inbox-row .row-data strong { font-size: calc(var(--dd-size) - 1px) }
+}
+@media(max-width:1100px) {
+  .morning { padding:18px 24px }
+  .preview .daily-overview .daily-overview-card { padding-inline:18px }
+}
+@media(max-width:720px) {
+  .morning { padding:18px }
+  .morning-text { width:100%; min-width: 0 }
+  .morning p { margin-bottom: 6px }
+  .morning h1 { font-size: calc(var(--dd-size) + 6px); max-width: 56%; text-wrap:balance }
+  .campus { width: min(59%, 244px); bottom: 69px; right:0 }
+  .ask { gap:8px; padding:3px 4px 3px 12px; margin-top:14px; border-radius: 13px }
+  .ask>svg { width:20px }
+  .preview .ask input { font-size:16px }
+  .preview .ask input::placeholder { font-size:var(--dd-small) }
+  .meal { flex-wrap:wrap; gap:8px }
+  .preview .daily-overview .daily-overview-card { padding: 10px 16px }
+}
+@media(max-width:360px) {
+  .preview .inbox-row .tile { display:none }
+  .ask>svg { display:none }
+  .morning { padding-inline:12px }
+}

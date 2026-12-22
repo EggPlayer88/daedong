@@ -1,0 +1,140 @@
+/* 화면 단위로 적용한다. 기존 셸 안에서는 저장된 테마·밀도·글자 크기를 이어받는다. */
+.dd-ui {
+  --dd-canvas: #f5f7fb;
+  --dd-paper: #fff;
+  --dd-quiet: #f2f5f9;
+  --dd-line: #e7ebf2;
+  --dd-field: #818da1;
+  --dd-ink: #172439;
+  --dd-body: #35435a;
+  --dd-muted: #627087;
+  --dd-brand: #195ad6;
+  --dd-brand-hover: #1148ba;
+  --dd-on-brand: #fff;
+  --dd-sky: #ebf3ff;
+  --dd-success: #087458;
+  --dd-mint: #ddf7ee;
+  --dd-warning: #994600;
+  --dd-sand: #fff2dd;
+  --dd-danger: #bd3446;
+  --dd-rose: #fff0f1;
+  --dd-violet: #6940bd;
+  --dd-lilac: #f2eeff;
+  --dd-shadow: 0 3px 10px #1e385806, 0 1px 2px #1e385806;
+  --dd-lift: 0 10px 36px #193d6914;
+  --dd-font: 'Pretendard Variable', Pretendard, -apple-system, 'Malgun Gothic', sans-serif;
+  --dd-size: 16px;
+  --dd-title: calc(var(--dd-size) + 14px);
+  --dd-section: calc(var(--dd-size) + 4px);
+  --dd-small: calc(var(--dd-size) - 2px);
+  --dd-label: calc(var(--dd-size) - 3px);
+  --dd-pad: 24px;
+  --dd-gap: 20px;
+  --dd-row: 56px;
+  --dd-hit: 44px;
+  --dd-radius: 20px;
+  --dd-control: 12px;
+  --dd-motion: 140ms;
+  color-scheme: light;
+  font: 500 var(--dd-size)/1.55 var(--dd-font);
+  color: var(--dd-ink);
+  letter-spacing: -.024em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+:where(.ws-shell[data-theme=warm]) .dd-ui:not([data-theme]), .dd-ui[data-theme=warm] {
+  --dd-canvas: #f6f4ef; --dd-paper: #fffefa; --dd-quiet: #f3f0eb;
+  --dd-ink: #302e29; --dd-body: #49443c; --dd-muted: #696257;
+  --dd-line: #e8e4db; --dd-field: #8e8475;
+  --dd-brand: #2a5ca6; --dd-brand-hover: #20467f; --dd-sky: #e9f1f9;
+}
+:where(.ws-shell[data-theme=dark]) .dd-ui:not([data-theme]), .dd-ui[data-theme=dark] {
+  color-scheme: dark;
+  --dd-canvas: #101622; --dd-paper: #1b2534; --dd-quiet: #263245;
+  --dd-line: #354259; --dd-field: #8394ad;
+  --dd-ink: #f0f5ff; --dd-body: #d2dcec; --dd-muted: #afbdd2;
+  --dd-brand: #99bfff; --dd-brand-hover: #b8d3ff; --dd-on-brand: #0d2445;
+  --dd-sky: #233c60; --dd-success: #79e5bd; --dd-mint: #173e38;
+  --dd-danger: #ffabb1; --dd-rose: #492632; --dd-warning: #ffcd86; --dd-sand: #473522;
+  --dd-violet: #ccbaff; --dd-lilac: #392f55;
+  --dd-shadow: none; --dd-lift: 0 10px 32px #0003;
+}
+:where(.ws-shell[data-density=compact]) .dd-ui:not([data-density]), .dd-ui[data-density=compact] {
+  --dd-gap: 12px; --dd-pad: 18px; --dd-row: 48px;
+}
+:where(.ws-shell[data-text-size=large]) .dd-ui:not([data-text-size]), .dd-ui[data-text-size=large] {
+  --dd-size: 17px;
+}
+@media (max-width: 720px) {
+  .dd-ui { --dd-gap: 14px; --dd-pad: 18px; --dd-radius: 16px; --dd-title: calc(var(--dd-size) + 9px) }
+}
+@media (prefers-reduced-motion: reduce) { .dd-ui { --dd-motion: 0ms } }
+.dd-ui :where(*, *::before, *::after) { box-sizing: border-box }
+.dd-ui :focus-visible { outline: 3px solid var(--dd-brand); outline-offset: 2px }
+.dd-ui .ws-tossface { font: normal 1.35em/1 Tossface, sans-serif; letter-spacing: 0 }
+.dd-ui .dd-icon { width: 1.25em; height: 1.25em; flex: none }
+.dd-ui .dd-panel {
+  min-width: 0; border-radius: var(--dd-radius); background: var(--dd-paper);
+  border: 1px solid var(--dd-line); padding: var(--dd-pad); box-shadow: var(--dd-shadow);
+}
+.dd-ui .dd-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px }
+.dd-ui .dd-head h2 {
+  margin: 0; color: var(--dd-ink); font: 730 var(--dd-section)/1.4 var(--dd-font);
+  letter-spacing: -.04em; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+}
+.dd-ui .dd-count { color: var(--dd-brand); font-size: .9em; font-weight: 680 }
+.dd-ui .dd-action {
+  display: inline-flex; gap: 7px; align-items: center; justify-content: center;
+  min-height: var(--dd-hit); padding: 8px 15px; border: 1px solid transparent; border-radius: var(--dd-control);
+  font: 640 var(--dd-small)/1.45 var(--dd-font); letter-spacing: -.02em;
+  cursor: pointer; color: var(--dd-body); background: transparent;
+  transition: background-color var(--dd-motion), color var(--dd-motion);
+}
+.dd-ui .dd-action[data-kind=solid] { color: var(--dd-on-brand); background: var(--dd-brand) }
+.dd-ui .dd-action[data-kind=soft] { color: var(--dd-brand); background: var(--dd-sky) }
+.dd-ui .dd-action[data-kind=line] { border-color: var(--dd-line); background: var(--dd-paper) }
+.dd-ui .dd-action[data-kind=plain] { color: var(--dd-muted); padding-inline: 6px; gap: 3px; font-weight: 560 }
+.dd-ui .dd-action[data-icon] { min-width: var(--dd-hit); padding-inline: 0; font-size: var(--dd-size) }
+.dd-ui .dd-action:hover:enabled { color: var(--dd-ink); background: var(--dd-quiet) }
+.dd-ui .dd-action[data-kind=solid]:hover:enabled { color: var(--dd-on-brand); background: var(--dd-brand-hover) }
+.dd-ui .dd-action:disabled { color: var(--dd-muted); background: var(--dd-quiet); cursor: not-allowed }
+.dd-ui .dd-tag {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border-radius: 8px; padding: 4px 9px; line-height: 1.4; font-size: var(--dd-label);
+  font-weight: 650; color: var(--dd-body); background: var(--dd-quiet);
+}
+.dd-ui [data-tone=info] { color: var(--dd-brand); background: var(--dd-sky) }
+.dd-ui [data-tone=success] { color: var(--dd-success); background: var(--dd-mint) }
+.dd-ui [data-tone=warning] { color: var(--dd-warning); background: var(--dd-sand) }
+.dd-ui [data-tone=danger] { color: var(--dd-danger); background: var(--dd-rose) }
+.dd-ui [data-tone=assistant] { color: var(--dd-violet); background: var(--dd-lilac) }
+.dd-ui .dd-meter { width: 100%; height: 8px; background: var(--dd-quiet); border-radius: 8px; overflow: hidden }
+.dd-ui .dd-meter > span { display: block; height: 100%; background: var(--dd-brand); border-radius: inherit; transition: width var(--dd-motion) }
+.dd-ui .dd-filters { display: flex; flex-wrap: wrap; gap: 4px }
+.dd-ui .dd-filters button[type=button] {
+  padding: 0 12px; min-height: var(--dd-hit); cursor: pointer; border: 0; border-radius: var(--dd-control);
+  background: transparent; color: var(--dd-muted); font: 620 var(--dd-small)/1.5 var(--dd-font);
+}
+.dd-ui .dd-filters button[type=button]:hover { color: var(--dd-ink); background: var(--dd-quiet) }
+.dd-ui .dd-filters button[aria-pressed=true] { color: var(--dd-brand); background: var(--dd-sky) }
+.dd-ui .dd-search {
+  display: flex; align-items: center; gap: 8px; background: var(--dd-quiet); color: var(--dd-muted);
+  border-radius: var(--dd-control); min-width: 0; max-width: 100%; padding: 0 12px;
+}
+.dd-ui .dd-search:focus-within { outline: 3px solid var(--dd-brand); outline-offset: 2px }
+.dd-ui .dd-search input[type=search] {
+  min-width: 0; width: 100%; min-height: var(--dd-hit); background: transparent; padding: 0;
+  border: 0; outline: none; color: var(--dd-ink); font: 500 var(--dd-size)/1.5 var(--dd-font);
+}
+.dd-ui .dd-search input::placeholder { color: var(--dd-muted); opacity: 1; font-size: var(--dd-small) }
+.dd-ui .dd-table { width: 100%; border-collapse: collapse; text-align: left; color: var(--dd-body) }
+.dd-ui .dd-table tr > * { border-bottom: 1px solid var(--dd-line); padding: 4px 10px; font-size: calc(var(--dd-size) - 1px); height: var(--dd-row) }
+.dd-ui .dd-table thead th { background: var(--dd-canvas); height: var(--dd-hit); color: var(--dd-muted); font-size: var(--dd-small); font-weight: 600 }
+.dd-ui .dd-table tbody tr:last-child > * { border: 0 }
+.dd-ui .dd-table tbody tr:focus-within { background: var(--dd-sky) }
+@media (forced-colors: active) {
+  .dd-ui .dd-tag, .dd-ui .dd-meter { border: 1px solid CanvasText }
+  .dd-ui .dd-meter > span { background: Highlight; forced-color-adjust: none }
+}
