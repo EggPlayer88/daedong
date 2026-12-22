@@ -16,6 +16,9 @@ Codex가 merge commit으로 병합하고 배포/main 검사를 확인한다. 중
 **대동여중 업무혁신시스템** — 배포: https://daedong-school.vercel.app
 교사들이 실제로 쓰고 있는 서비스다. `main` 에 합쳐지는 순간 운영 사이트가 바뀐다.
 
+화면 작업 참고 자료 — [공통 디자인 기준과 대표 화면](docs/design-system/README.md).
+1차 시안의 예시는 합성 자료이며 실제 기능·권한·공개 범위를 정하는 근거로 쓰지 않는다.
+
 ## 작업 방식 (`CLAUDE.md` 3-1절)
 
 - **`main` 에 직접 커밋·push 하지 않는다.** 작업 브랜치(`feat/…`, `fix/…`, `docs/…`, `chore/…`)를
