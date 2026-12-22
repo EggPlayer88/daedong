@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { DailyOverviewLayout } from '../../../apps/workhub/src/home/DailyOverviewLayout'
 import { Action, SectionHeading, StatusTag } from '../../../apps/workhub/src/design/Primitives'
 import { Glyph } from '../../../apps/workhub/src/design/Symbol'
-import { Campus } from './Campus'
+import { Campus } from '../../../apps/workhub/src/design/Campus'
 import { events, lessons, people, received, title, type OpenInfo, tasks as initial } from './sample'
 
 type Props = { info: OpenInfo; collect: () => void; ask: (text: string) => void }

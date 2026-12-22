@@ -48,6 +48,23 @@ try{
   await reload();await button('보관한 입력 버리기').click();await input().waitFor();assert.equal(await input().inputValue(),'');
   await reload();await input().waitFor();assert.equal(await button('보관한 입력 이어쓰기').count(),0)
  })
+ await test('홈에서 검토용으로 넘긴 질문도 복구 선택 뒤에만 열리고 전송되지 않는다',async()=>{
+  await start('home')
+  const home=page.getByLabel('AI 비서에게 부탁하기',{exact:true})
+  await home.fill('내일 급식 알려줘')
+  await home.press('Enter')
+  await button('확인하기').waitFor()
+  assert.equal(await input().inputValue(),'내일 급식 알려줘')
+  assert.equal(await home.inputValue(),'')
+  await reload()
+  await button('AI 질문·업무 초안부터 이어쓰기').waitFor()
+  assert.equal(await input().count(),0)
+  assert.equal(await home.count(),0)
+  await button('AI 질문·업무 초안부터 이어쓰기').click()
+  await button('확인하기').waitFor()
+  assert.equal(await input().inputValue(),'내일 급식 알려줘')
+  assert.equal(await page.evaluate(()=>window.dailyConnected.calls.some(c=>/_ask$|_execute$|_mutate$|_save$/.test(c.name))),false)
+ })
  await test('메시지 입력 보관하고 접기는 새로고침 뒤 본문과 접은 상태를 유지한다',async()=>{
   await start('messages');await button('새 메시지').click();await page.getByLabel('메시지',{exact:true}).fill('접어둔 메시지 본문');await button('입력 접고 목록 보기').click();
   await reload();await button('보관한 입력 이어쓰기').click();await button('작성 계속하기').waitFor();await button('작성 계속하기').click();

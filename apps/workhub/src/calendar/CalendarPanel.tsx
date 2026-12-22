@@ -9,6 +9,8 @@ import { addDays, dateRange, dayLabel, daysInRange, filterCalendarEvents, monthG
 import calendarStyles from './calendar-views.css?inline'
 import homeStyles from './home-dashboard.css?inline'
 import { DailyOverviewLayout } from '../home/DailyOverviewLayout'
+import { Glyph } from '../design/Symbol'
+import { Action } from '../design/Primitives'
 import type { ResourceOpenRequest } from '../search/contracts'
 import { CalendarImport } from './CalendarImport'
 import { CalendarCancellation, type CalendarCancelDraft } from './CalendarCancellation'
@@ -16,7 +18,7 @@ import { cancelCommand } from './lifecycle'
 import { PendingRequestsProvider, useRecoveryStore, usePendingRequest, recoveryScope } from '../app/pending-requests'
 import { useEditDraft } from '../app/edit-drafts'
 import type { WorkflowResultListener } from '../app/workflow-results'
-import { WorkspaceIcon } from '../app/WorkspaceIcon'
+import { HomeWelcome, type OpenHomeAssistant } from '../home/HomeWelcome'
 interface CalendarSession { editor?: { original?: CalendarEvent; initialDraft?: EventDraft; audienceQueries?: string[] }; importing: boolean; importedCount: number }
 interface CalendarBrowseState { search: string; view: CalendarView; anchor: string; relation: CalendarRelation; allDates: boolean }
 const Icon = ({ name }: { name: 'arrow' | 'plus' }) => <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d={name === 'plus' ? 'M12 5v14M5 12h14' : 'M5 12h14m-5-5 5 5-5 5'} /></svg>
@@ -26,7 +28,7 @@ export function CalendarPanel(props: Parameters<typeof CalendarPanelScope>[0]) {
   return <PendingRequestsProvider store={recovery}><CalendarPanelScope key={recoveryScope(props.member)} {...props} /></PendingRequestsProvider>
 }
 
-function CalendarPanelScope({ member, members, schoolName, date, adapter, revision, page, onPageChange, relationOptions, demo = false, homePriority, homeExtras, homeSupplementary, homeFollowUp, storageLabel, onNavigationLockChange, onWorkflowResult, openRequest, onOpenBatchImport, renderLessonAgenda, assistantDraftRequest, onAssistantDraftHandled, onOpenRequestHandled, onOpenAssistant, presentation = 'page' }: { presentation?: 'page' | 'assistant'; member: Membership; members: Membership[]; schoolName: string; date: string; adapter: Adapter; revision: number; page: 'home' | 'calendar'; onPageChange: (page: 'home' | 'calendar') => void; onOpenAssistant?: () => void; relationOptions?: RelationOptions; demo?: boolean; homePriority?: ReactNode; homeExtras?: ReactNode; homeSupplementary?: ReactNode; homeFollowUp?: ReactNode; storageLabel?: string; onNavigationLockChange?: (locked: boolean) => void; onWorkflowResult?: WorkflowResultListener; openRequest?: ResourceOpenRequest; onOpenRequestHandled?: (key: string) => void; onOpenBatchImport?: () => void; renderLessonAgenda?: (date: string) => ReactNode; assistantDraftRequest?: AssistantCalendarDraftRequest; onAssistantDraftHandled?: (id: string, accepted: boolean) => void }) {
+function CalendarPanelScope({ member, members, schoolName, date, adapter, revision, page, onPageChange, relationOptions, demo = false, homePriority, homeExtras, homeSupplementary, homeFollowUp, storageLabel, onNavigationLockChange, onWorkflowResult, openRequest, onOpenBatchImport, renderLessonAgenda, assistantDraftRequest, onAssistantDraftHandled, onOpenRequestHandled, onOpenAssistant, presentation = 'page' }: { presentation?: 'page' | 'assistant'; member: Membership; members: Membership[]; schoolName: string; date: string; adapter: Adapter; revision: number; page: 'home' | 'calendar'; onPageChange: (page: 'home' | 'calendar') => void; onOpenAssistant?: OpenHomeAssistant; relationOptions?: RelationOptions; demo?: boolean; homePriority?: ReactNode; homeExtras?: ReactNode; homeSupplementary?: ReactNode; homeFollowUp?: ReactNode; storageLabel?: string; onNavigationLockChange?: (locked: boolean) => void; onWorkflowResult?: WorkflowResultListener; openRequest?: ResourceOpenRequest; onOpenRequestHandled?: (key: string) => void; onOpenBatchImport?: () => void; renderLessonAgenda?: (date: string) => ReactNode; assistantDraftRequest?: AssistantCalendarDraftRequest; onAssistantDraftHandled?: (id: string, accepted: boolean) => void }) {
   const Frame = presentation === 'assistant' ? 'section' : 'main'
   const Heading = presentation === 'assistant' ? 'h2' : 'h1'
   const recovery = usePendingRequest(member, 'calendar')
@@ -172,9 +174,11 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
   }
   const registerAction = <button type="button" className={page === 'home' && onOpenAssistant ? 'secondary home-register-action' : 'primary'} disabled={!activeAt(member, date) || pendingWrite} onClick={() => { setEditor({}); setMessage('') }}><Icon name="plus" />일정 등록</button>
   return <><style>{calendarStyles}{homeStyles}</style><Frame id={presentation === 'page' ? 'main-content' : undefined} aria-label={presentation === 'assistant' ? '일정 작업' : undefined} className={page === 'home' ? 'main-content ui-home-main' : 'main-content'}>
-    <header className="page-header"><div><p className="eyebrow">{page === 'home' ? dateLabel(date) : `${schoolName} · ${dateLabel(date)}`}{demo && <span className="home-basis-label"> · 합성 기준일</span>}</p><Heading ref={heading} tabIndex={-1}>{page === 'home' ? '오늘' : '학교 일정'}</Heading>{page === 'calendar' && <p>학교의 일정을 함께 보고, 필요한 일을 함께 준비해요.</p>}</div>
-      <div className="button-row">{page === 'home' && onOpenAssistant ? <button type="button" className="primary home-assistant-action" onClick={onOpenAssistant}><WorkspaceIcon name="assistant" />AI에게 부탁하기</button> : registerAction}{page === 'calendar' && <button type="button" className="secondary" disabled={!activeAt(member, date) || pendingWrite || loading || Boolean(error)} onClick={() => { if (onOpenBatchImport) onOpenBatchImport(); else { setImportedCount(0); setImporting(true); setMessage('') } }}>시트에서 가져오기</button>}</div>
-    </header>
+    {page === 'home' && onOpenAssistant && activeAt(member, date)
+      ? <HomeWelcome member={member} date={date} headingRef={heading} onOpenAssistant={onOpenAssistant} />
+      : <header className="page-header"><div><p className="eyebrow">{page === 'home' ? dateLabel(date) : `${schoolName} · ${dateLabel(date)}`}{demo && <span className="home-basis-label"> · 합성 기준일</span>}</p><Heading ref={heading} tabIndex={-1}>{page === 'home' ? '오늘' : '학교 일정'}</Heading>{page === 'calendar' && <p>학교의 일정을 함께 보고, 필요한 일을 함께 준비해요.</p>}</div>
+      <div className="button-row">{registerAction}{page === 'calendar' && <button type="button" className="secondary" disabled={!activeAt(member, date) || pendingWrite || loading || Boolean(error)} onClick={() => { if (onOpenBatchImport) onOpenBatchImport(); else { setImportedCount(0); setImporting(true); setMessage('') } }}>시트에서 가져오기</button>}</div>
+    </header>}
     {page === 'calendar' && <div className="basis-strip"><span className="small-tag">{demo ? '합성 기준일' : '한국 시간'}</span><span><strong>{date}</strong> 기준입니다. 종일 일정의 종료일을 포함합니다.</span></div>}
     {recovery.request && !editor && !importing && <section ref={recoveryMessage} tabIndex={-1} className="notice-box" aria-label="보관한 일정 저장 요청"><h2>확인이 필요한 일정 저장이 있습니다</h2><p>이전 요청은 현재 탭에 보관되어 있습니다. 새로 등록하기 전에 같은 요청으로 저장 결과를 확인하세요.</p><button type="button" className="secondary" onClick={() => setEditor({ original: recovery.request?.original })}>보관한 일정 확인</button></section>}
     {pendingCancelId && !cancelling && <section className="notice-box" aria-label="보관한 일정 취소 요청"><h2>일정 취소 결과를 확인해 주세요</h2><p>원래 요청을 보관했습니다.</p><button className="secondary" onClick={() => setCancelling(pendingCancelId)}>보관한 취소 요청 확인</button></section>}
@@ -188,7 +192,12 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
     {page === 'calendar' && !showCancelled && renderLessonAgenda?.(anchor)}
     {page === 'home' ? <DailyOverviewLayout presentation="home" attention={homePriority} lessons={renderLessonAgenda?.(date)} tasks={homeExtras} supplementary={homeSupplementary}
       calendar={<section className="home-calendar-section" aria-labelledby={id + '-today'}>
-        <div className="section-heading home-calendar-heading"><div><h2 id={id + '-today'}><span className="home-heading-icon"><WorkspaceIcon name="calendar" /></span>오늘의 일정</h2>{!initialLoading && !error && <span className="count" aria-label={'오늘 관련 일정 ' + cards.today.length + '개'}>{cards.today.length}</span>}</div><div className="home-calendar-actions">{onOpenAssistant && registerAction}<button type="button" className="text-button" aria-label="학교 전체 일정 살펴보기" onClick={() => { setAllDates(false); setAnchor(date); clearFilters(); changePage('calendar') }}>전체 일정 <Icon name="arrow" /></button></div></div>
+        <div className="section-heading home-calendar-heading dd-head">
+          <div><h2 id={id + '-today'}>오늘의 일정</h2>{!initialLoading && !error && <span className="count dd-count" aria-label={'오늘 관련 일정 ' + cards.today.length + '개'}>{cards.today.length}</span>}</div>
+          <div className="home-calendar-actions">{onOpenAssistant && registerAction}
+            <Action kind="plain" aria-label="학교 전체 일정 살펴보기" onClick={() => { setAllDates(false); setAnchor(date); clearFilters(); changePage('calendar') }}>전체 일정 <Glyph name="right" /></Action>
+          </div>
+        </div>
         {initialLoading ? <section className="loading-state" role="status" aria-live="polite"><div className="skeleton" /><div className="skeleton" /><p>현재 소속의 일정을 불러오는 중…</p></section> : error ? <section className="error-state" role="alert"><span className="state-symbol">!</span><h2>일정을 확인할 수 없어요</h2><p>{error}</p><button className="secondary" onClick={() => setReload(value => value + 1)}>다시 불러오기</button></section> : <><div className="event-list" id={id + '-today-list'}>{shownToday.length ? shownToday.map(({ event, reason }) => <EventCard key={event.id} event={event} reason={reason} onOpen={setDetail} summary today shownDate={date} />) : <p className="home-empty">오늘 나와 관련된 일정이 없습니다.</p>}</div>{cards.today.length > 3 && <button type="button" className="text-button cv-home-more" aria-expanded={todayExpanded} aria-controls={id + '-today-list'} onClick={() => setTodayExpanded(value => !value)}>{todayExpanded ? '오늘 일정 접기' : '오늘 일정 ' + cards.today.length + '개 모두 보기'}</button>}</>}
       </section>}>
       {homeFollowUp && <div className="home-follow-up">{homeFollowUp}</div>}
@@ -215,7 +224,7 @@ function EventCard({ event, reason, onOpen, compact = false, summary = false, to
   const summaryMeta = [today && event.startDate === event.endDate ? '' : time, event.location].filter(Boolean).join(' · ')
   return <button className={'event-card' + (compact ? ' compact' : '') + (summary ? ' home-event-card' : '')} onClick={() => onOpen(event.id)} aria-label={event.title + ' · 원본 v' + event.version + ' 보기'} aria-describedby={today ? timeDescriptionId : undefined}>{today && <span className="sr-only" id={timeDescriptionId}>{time}</span>}<span className={today ? "home-time-tile" : "date-tile"} aria-hidden={today || undefined}>{today ? <><strong>{timing.primary}</strong>{timing.secondary && <small>{timing.secondary}</small>}</> : <><small>{date.getUTCMonth() + 1}월</small><strong>{date.getUTCDate()}</strong></>}</span><span className="event-body">
     {summary ? <><strong className="event-title">{event.title}</strong>{summaryMeta && <span className="event-meta">{summaryMeta}</span>}{event.visibility === 'private' && <span className="event-badges"><span className="reason-tag">나만 보는 일정</span></span>}</> : <><span className="event-meta">{time}</span><strong className="event-title">{event.title}</strong><span className="event-location">{event.location || '장소 미지정'}</span><span className="event-badges"><span className="reason-tag">{reason ?? visibilityLabels[event.visibility]}</span><span className="version-tag">원본 v{event.version}</span>{event.status === 'cancelled' && <span className="reason-tag">취소됨</span>}</span></>}
-  </span><span className="card-arrow" aria-hidden="true">{summary ? "›" : "↗"}</span></button>
+  </span><span className="card-arrow" aria-hidden="true">{summary ? <Glyph name="right" /> : "↗"}</span></button>
 }
 
 function Empty({ title, text }: { title: string; text: string }) { return <div className="empty-state"><span aria-hidden="true">○</span><h3>{title}</h3><p>{text}</p></div> }

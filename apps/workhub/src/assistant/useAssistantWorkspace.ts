@@ -53,6 +53,7 @@ import {
 export function useAssistantWorkspace({
   workActive = false,
   memoryEnabled = true,
+  homeQuestion,
   connection,
   member,
   date,
@@ -256,6 +257,25 @@ export function useAssistantWorkspace({
     memory.save(value, Boolean(value.workspacePlan || value.prompt.trim() || value.proposal || value.calendarDialogue || value.calendarReviewDialogue || value.draftDialogue))
     setSession(value)
   }
+  const handledHomeQuestion = useRef<AssistantPanelProps['homeQuestion']>()
+  useEffect(() => {
+    if (homeQuestion === handledHomeQuestion.current) return
+    handledHomeQuestion.current = homeQuestion
+    if (!homeQuestion) return
+    // 닫아 둔 대화, 복구 요청, 초안에 대한 후속 답변을 홈의 질문으로 덮어쓰지 않는다.
+    if (!workspaceEditable || locked || operation.current || latest.current.calendarReviewDialogue ||
+        !commandContext || !homeQuestion.prompt.trim()) {
+      setNotice('작성 중인 내용과 요청을 먼저 확인해 주세요. 새 질문은 홈에 남겨 두었습니다.')
+      homeQuestion.onHandled(false)
+      return
+    }
+    // 다른 화면의 원문·대화와 섞지 않고 일반 입력으로 시작한다. 실행은 기존 확인 버튼만 맡는다.
+    update({ ...initial, prompt: homeQuestion.prompt })
+    setWorkspaceResult(undefined)
+    setWorkspaceActionNotice(undefined)
+    setNotice('홈에서 작성한 질문을 불러왔습니다. 내용을 확인한 뒤 요청해 주세요.')
+    homeQuestion.onHandled(true)
+  }, [homeQuestion, workspaceEditable, locked, commandContext])
   useEffect(
     () => () => {
       life.current++

@@ -5,7 +5,7 @@ import UnifiedPageShell from '../site/UnifiedPageShell.jsx'
 import { Outlet, useLocation } from 'react-router-dom'
 import { signOut, ROLE_LABELS, ROLE_COLORS } from '@daedong/shared'
 import { useAuth } from '../lib/AuthContext.jsx'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 export default function Layout() {
   const { profile } = useAuth()
@@ -13,8 +13,25 @@ export default function Layout() {
   const workhub = ['/workhub', '/workhub/timetable', '/workhub/exchange'].includes(pathname.replace(/\/+$/, ''))
   const content = useRef(null)
 
+  const [integrated, setIntegrated] = useState(false)
+  const account = (
+    <div className="me">
+      {profile && (
+        <>
+          <span className="me-name" title={profile.name}>
+            {profile.name}
+          </span>
+          <RoleBadge role={profile.role} />
+        </>
+      )}
+      <button className="btn-plain" onClick={() => { clearTabCheckpoints(); return signOut() }}>
+        로그아웃
+      </button>
+    </div>
+  )
+
   return (
-    <SiteNavigationProvider>
+    <SiteNavigationProvider account={account} onIntegrated={setIntegrated}>
       <div className="app app-workhub app-unified">
         <a
           className="site-skip-link"
@@ -26,23 +43,11 @@ export default function Layout() {
         >
           본문으로 바로가기
         </a>
-        <header className="topbar">
+        {/* 연결 확인·입력 복구 중에도 계정과 로그아웃은 항상 사용할 수 있다. */}
+        {!integrated && <header className="topbar">
           <div className="brand">대동여중 업무혁신시스템</div>
-
-          <div className="me">
-            {profile && (
-              <>
-                <span className="me-name" title={profile.name}>
-                  {profile.name}
-                </span>
-                <RoleBadge role={profile.role} />
-              </>
-            )}
-            <button className="btn-plain" onClick={() => { clearTabCheckpoints(); return signOut() }}>
-              로그아웃
-            </button>
-          </div>
-        </header>
+          {account}
+        </header>}
 
         <main className="content" id="site-main" ref={content} tabIndex={-1}>
           {workhub ? (

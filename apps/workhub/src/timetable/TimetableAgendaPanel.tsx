@@ -6,6 +6,8 @@ import { createTimetableOperationsServer } from './operations-server'
 import { homeLessonPreview, projectTimetableCalendar, timetableDateOffset, type TimetableCalendarItem } from './operations-calendar'
 import { recoveryScope } from '../app/pending-requests'
 import { ServiceError } from '../services/service-values'
+import { Action, SectionHeading } from '../design/Primitives'
+import { Glyph } from '../design/Symbol'
 import styles from './operations-agenda.css?inline'
 import themeStyles from './timetable-theme.css?inline'
 import { BasicTimetableDay } from './BasicTimetableDay'
@@ -60,19 +62,29 @@ export function TimetableAgendaContent({ title, date, state, onRetry, onOpen, ho
   const visible = preview ? expanded ? items : preview.visible : items.slice(0, 5)
   const canExpand = preview && items.length > preview.visible.length
   const fallback = state.status === 'ready' && state.noPublication && !items.length ? emptyFallback : undefined
-  return <section className={`ttagenda ttagenda-${state.status}${state.status === 'ready' && !state.items.length ? ' ttagenda-empty' : ''}`} aria-labelledby={id + '-title'}><style>{themeStyles + styles}</style><div className="ttagenda-header"><h3 id={id + '-title'}>{title}</h3>
-    {fallback ? <span>날짜별 미확정</span> : preview ? <span>{preview.remaining ? `남은 수업 ${preview.remaining}개` : '남은 수업 없음'}{preview.cancelled > 0 && ` · 취소 ${preview.cancelled}개`}</span> : <span>{date}</span>}</div>
+  return <section className={`ttagenda ttagenda-${state.status}${state.status === 'ready' && !state.items.length ? ' ttagenda-empty' : ''}`} aria-label={home ? title : undefined} aria-labelledby={home ? undefined : id + '-title'}>
+    <style>{themeStyles + styles}</style>
+    {home ? <SectionHeading count={state.status === 'ready' && !fallback ? items.length : undefined}
+      action={state.status === 'ready' && <Action kind="plain" className="ttagenda-all" aria-label="시간표 전체 보기" onClick={() => onOpen('', date)}>시간표 <Glyph name="right" /></Action>}>
+      {title === '내 수업' ? '오늘 수업' : title}
+    </SectionHeading> : <div className="ttagenda-header"><h3 id={id + '-title'}>{title}</h3><span>{fallback ? '날짜별 미확정' : date}</span></div>}
     {state.status !== 'ready' ? <div><p role={state.status === 'error' ? 'alert' : 'status'}>{state.message}</p>{state.status === 'error' && <button type="button" onClick={onRetry}>내 수업 다시 확인</button>}</div> : <>
       {!items.length ? fallback ?? <p>이 날짜에 확인된 내 수업이 없습니다.</p> : <ol id={id + '-lessons'}>{visible.map(item => {
         const badge = item.state === 'cancelled' ? '취소' : item.state === 'performed' ? '진행 완료' :
           item.id === preview?.current ? '지금' : item.id === preview?.next ? '다음' : preview && Date.parse(item.endsAt) <= now ? '시간 지남' : '예정'
-        return <li key={item.id}><button type="button" onClick={() => onOpen(item.lessonId, item.startDate)}>
-          <span><strong>{item.title}</strong><span>{item.groupNames.join(' · ')}{item.location ? ' · ' + item.location : ''}</span></span>
-          <small className={item.id === preview?.current || item.id === preview?.next ? 'ttagenda-highlight' : undefined}>{badge}</small>
+        const highlighted = item.id === preview?.current || item.id === preview?.next
+        // 확정 수업에는 교시 번호가 없다. 공강이 있을 수 있어 목록 순서로 교시를 추정하지 않는다.
+        return <li key={item.id}><button type="button" className={home ? 'home-lesson' : undefined} data-highlight={highlighted || undefined} onClick={() => onOpen(item.lessonId, item.startDate)}>
+          {home ? <><strong>{item.groupNames.join(' · ')}</strong><span>{item.title}</span><small className="home-lesson-room">{item.location}</small></> :
+            <span><strong>{item.title}</strong><span>{item.groupNames.join(' · ')}{item.location ? ' · ' + item.location : ''}</span></span>}
+          <small className={highlighted ? 'ttagenda-highlight' : undefined}>{item.id === preview?.next ? '다음 수업' : badge}</small>
         </button></li>
       })}</ol>}
-      {canExpand && <button type="button" className="ttagenda-expand" aria-expanded={expanded} aria-controls={id + '-lessons'} onClick={() => setExpanded(!expanded)}>{expanded ? '간단히 보기' : `오늘 ${items.length}건 펼치기`}</button>}
-      <button type="button" className="ttagenda-all" onClick={() => onOpen('', date)}>{!home && items.length > 5 ? `내 수업 ${items.length}건 전체 보기` : '시간표 전체 보기'}</button>
+      {preview && <div className="home-lesson-summary">
+        <span>{preview.remaining ? `남은 수업 ${preview.remaining}개` : '남은 수업 없음'}{preview.cancelled > 0 && ` · 취소 ${preview.cancelled}개`}</span>
+        {canExpand && <Action kind="plain" className="ttagenda-expand" aria-expanded={expanded} aria-controls={id + '-lessons'} onClick={() => setExpanded(!expanded)}>{expanded ? '간단히 보기' : `오늘 ${items.length}건 펼치기`} <Glyph name="down" /></Action>}
+      </div>}
+      {!home && <button type="button" className="ttagenda-all" onClick={() => onOpen('', date)}>{items.length > 5 ? `내 수업 ${items.length}건 전체 보기` : '시간표 전체 보기'}</button>}
     </>}
   </section>
 }

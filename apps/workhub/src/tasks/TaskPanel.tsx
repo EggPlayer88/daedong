@@ -11,6 +11,7 @@ import { usePendingRequest, recoveryScope, type TaskRecovery } from '../app/pend
 import { useEditDraft } from '../app/edit-drafts'
 import { TaskEditor } from './TaskEditor'
 import { TaskCard } from './TaskCard'
+import { Glyph } from '../design/Symbol'
 import { changedTaskMessage, reviewAssistantTaskChange, verifyTaskChangeReceipt, type AssistantTaskChangeRequest, type TaskChangeReview } from './assistant-change'
 import { TaskChangeConfirmation } from './TaskChangeConfirmation'
 
@@ -384,9 +385,22 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
   const emptyMessage = !tasks.length ? '아직 등록한 개인 업무가 없습니다.' : compact ? '지금 진행할 개인 업무가 없습니다.' : '현재 검색·분류에 맞는 업무가 없습니다.'
   // 확인된 빈 목록만 작게 표시한다. 입력·오류·결과 미상 안내는 기존 공간을 유지한다.
   const compactEmpty = compact && !initialLoading && !loadError && !denied && enabled && !pending && !editor && !conflict && !error && !openError && !notice && restoreState === 'ready' && summary.total === 0
+  const listStatus = loading ? '내 업무 확인 중' : loadError ? '조회 실패 · 건수 확인 안 됨' : compact
+    ? summary.total > shown.length ? `진행할 업무 ${summary.total}개 · 먼저 ${shown.length}개 표시` : ''
+    : `현재 분류 ${filtered.length}개`
+  const listActions = <div ref={listHeading} className={compactEmpty ? 'task-empty-actions' : 'task-list-heading'} tabIndex={-1} aria-label="내 업무 목록">
+    {listStatus && <span>{listStatus}</span>}
+    {compact && onOpenTasks && <button type="button" className="task-text-button task-more" disabled={navigationLocked} onClick={() => onOpenTasks()}>모든 내 업무 보기</button>}
+    <button type="button" className="task-text-button" disabled={!!busy || loading} onClick={() => { if (compactEmpty) panel.current?.querySelector<HTMLElement>('h2')?.focus(); setReload(value => value + 1) }}>목록 새로고침</button>
+  </div>
   return <section ref={panel} className={`task-panel${compact ? ' task-compact' : ''}${compactEmpty ? ' task-state-empty' : ''}`} aria-labelledby={`${id}-heading`}>
     <style>{taskStyles}</style>
-    <header className={`task-heading${compact ? '' : ' ws-page-intro'}`}><div><p className="task-eyebrow">나만 보기</p><h2 id={`${id}-heading`} tabIndex={-1}>{compact ? '내 할 일' : '내 업무'}</h2></div><button ref={registrationButton} type="button" className="task-primary" disabled={locked || !!editor || loading || !!loadError} onClick={event => { editorTrigger.current = event.currentTarget; nextFocus.current = 'title'; retiredDraft.current = false; setEditor({}); setInput(blank()); setError(''); setNotice('') }}>할 일 등록</button></header>
+    <header className={`task-heading${compact ? ' dd-head' : ' ws-page-intro'}`}>
+      <div><p className="task-eyebrow">나만 보기</p><h2 id={`${id}-heading`} tabIndex={-1}>{compact ? '내 할 일' : '내 업무'}</h2>
+        {compact && !loading && !loadError && !denied && enabled && <span className="dd-count" aria-label={`진행할 업무 ${summary.total}개`}>{summary.total}</span>}
+      </div>
+      <button ref={registrationButton} type="button" className="task-primary" disabled={locked || !!editor || loading || !!loadError} onClick={event => { editorTrigger.current = event.currentTarget; nextFocus.current = 'title'; retiredDraft.current = false; setEditor({}); setInput(blank()); setError(''); setNotice('') }}>{compact && <Glyph name="add" />}할 일 등록</button>
+    </header>
     {denied || !enabled ? <div ref={deniedMessage} tabIndex={-1} className="task-error" role="alert"><p>{denied || failureText.INACTIVE_MEMBERSHIP}</p>{enabled && <button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>연결 다시 확인</button>}</div> : <>
       {notice && <div ref={noticeMessage} className="task-notice" role="status" tabIndex={-1}>{notice}{savedTaskId && !compact && <button type="button" className="task-text-button" disabled={navigationLocked} onClick={showSavedTask}>저장한 업무 보기</button>}</div>}
       {error && <p ref={errorMessage} id={`${id}-error`} className="task-error" role="alert" tabIndex={-1}>{error}</p>}
@@ -405,18 +419,15 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
         onSubmit={submit}
         onCancel={() => { nextFocus.current = 'return'; retiredDraft.current = true; editMemory.remove(); setEditor(undefined); setInput(blank()); setError('') }} />}
       {!compact && <div className="task-filters"><label htmlFor={`${id}-search`}>업무 검색<input id={`${id}-search`} aria-label="업무 검색" type="search" value={search} onChange={event => { setSearch(event.target.value); setListPage(0) }} placeholder="제목·나의 메모 검색" /></label><label htmlFor={`${id}-status`}>상태<select id={`${id}-status`} aria-label="상태" value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setListPage(0) }}><option value="open">진행할 업무</option><option value="all">모든 상태</option>{TASK_STATUSES.map(status => <option key={status} value={status}>{labels[status]}</option>)}</select></label><label htmlFor={`${id}-filter-due`}>기한 분류<select id={`${id}-filter-due`} aria-label="기한 분류" value={dueFilter} onChange={event => { setDueFilter(event.target.value); setListPage(0) }}><option value="all">모든 기한</option><option value="overdue">기한 지남</option><option value="today">오늘까지</option><option value="upcoming">앞으로</option><option value="none">기한 없음</option></select></label></div>}
-      {!compactEmpty && <div ref={listHeading} className="task-list-heading" tabIndex={-1} aria-label="내 업무 목록"><span>{loading ? '내 업무 확인 중' : loadError ? '조회 실패 · 건수 확인 안 됨' : compact ? `진행할 업무 ${summary.total}개${summary.total > 4 ? ' · 먼저 4개 표시' : ''}` : `현재 분류 ${filtered.length}개`}</span><button type="button" className="task-text-button" disabled={!!busy || loading} onClick={() => setReload(value => value + 1)}>목록 새로고침</button></div>}
-      {compact && summary.total > 0 && <TaskDueSummary tasks={currentTasks} date={date} state={initialLoading ? 'loading' : loadError ? 'error' : 'ready'} disabled={navigationLocked} onOpenTasks={onOpenTasks} />}
+      {!compact && listActions}
       {initialLoading ? <p className="task-loading" role="status">내 업무를 불러오는 중…</p> : loadError ? <div className="task-error" role="alert"><p>{loadError}</p><button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>다시 불러오기</button></div> : <div className="task-list">{shown.length ? shown.map(task => <TaskCard key={task.id} id={id} task={task} date={date} compact={compact}
         highlighted={selectedTask?.id === task.id} locked={locked || loading} editing={!!editor}
         onStatusChange={status => { void perform({ kind: 'status', taskId: task.id, status, expectedVersion: task.version }) }}
         onEdit={trigger => { void beginEdit(task, trigger) }} />) : <p className="task-empty">{emptyMessage}</p>}</div>}
       {!compact && !initialLoading && !loadError && <ListPagination label="내 업무 목록 페이지" window={taskWindow} disabled={navigationLocked} onPageChange={changeListPage} />}
       {busy === 'opening' && <p role="status" className="task-loading">업무 원본을 확인하는 중…</p>}
-      {compact && <div className={compactEmpty ? 'task-empty-actions' : undefined}>
-        {onOpenTasks && <button type="button" className="task-text-button task-more" disabled={navigationLocked} onClick={() => onOpenTasks()}>모든 내 업무 보기</button>}
-        {compactEmpty && <button type="button" className="task-text-button" disabled={!!busy || loading} onClick={() => { panel.current?.querySelector<HTMLElement>('h2')?.focus(); setReload(value => value + 1) }}>목록 새로고침</button>}
-      </div>}
+      {compact && summary.total > 0 && <TaskDueSummary tasks={currentTasks} date={date} state={initialLoading ? 'loading' : loadError ? 'error' : 'ready'} disabled={navigationLocked} onOpenTasks={onOpenTasks} />}
+      {compact && listActions}
       {!compact && <details className="ws-context-help"><summary>개인 할 일 이용 안내</summary><p>개인 할 일과 메모를 정리합니다. 업무를 완료해도 수합 제출이나 학교 일정은 바뀌지 않습니다.</p></details>}
     </>}
   </section>

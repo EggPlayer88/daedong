@@ -1,0 +1,97 @@
+/* AI 옆자리가 열려도 남은 홈 너비에 맞춰 그림과 입력란을 배치한다. */
+.ws-shell .home-welcome {
+  container: home-welcome / inline-size;
+  border-radius: var(--dd-radius);
+  overflow: hidden;
+  margin-bottom: var(--dd-gap);
+  background: linear-gradient(106deg, #e6f1ff 8%, #e1f3ff 55%, #b9e2ff);
+}
+.ws-shell[data-theme=warm] .home-welcome { background: linear-gradient(115deg, #ffe8d8, #fff3e1 55%, #d3eaff) }
+.ws-shell[data-theme=dark] .home-welcome { background: linear-gradient(95deg, #1a324f, #1e3a62 55%, #426391) }
+.ws-shell[data-theme=dark] .home-welcome .campus { filter: brightness(.82) }
+.ws-shell .home-welcome-body {
+  position: relative;
+  isolation: isolate;
+  padding: 24px 3.2%;
+}
+.ws-shell .home-welcome .campus {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(52%, 516px);
+  z-index: -1;
+  pointer-events: none;
+}
+.ws-shell .home-welcome time {
+  display: block;
+  font: 620 var(--dd-small)/1.55 var(--dd-font);
+  color: #365da2;
+}
+.ws-shell .home-welcome h1 {
+  margin: 4px 0 0;
+  max-width: 60%;
+  font: 760 clamp(25px, 2.1vw, var(--dd-title))/1.4 var(--dd-font);
+  letter-spacing: -.05em;
+  color: #162f56;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.ws-shell[data-theme=dark] .home-welcome h1 { color: var(--dd-ink) }
+.ws-shell[data-theme=dark] .home-welcome time { color: var(--dd-brand) }
+.ws-shell .home-welcome-ask {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  width: max(49%, 370px);
+  padding: 5px 7px 5px 18px;
+  border: 1px solid #7ca4df30;
+  border-radius: 16px;
+  box-shadow: 0 4px 14px #25589e0c;
+  background: var(--dd-paper);
+  color: var(--dd-brand);
+}
+.ws-shell .home-welcome-ask:has(input:focus) { outline: 3px solid var(--dd-brand); outline-offset: 2px }
+.ws-shell .home-welcome-ask > svg { width: 24px; height: 24px }
+.ws-shell .home-welcome-ask .dd-action[data-icon] { border-radius: 13px; flex: none }
+.ws-shell .home-welcome-ask input[type=text] {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  min-height: var(--dd-hit);
+  font: 500 var(--dd-size)/1.5 var(--dd-font);
+  letter-spacing: -.024em;
+  color: var(--dd-ink);
+  background: transparent;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+.ws-shell .home-welcome-ask input::placeholder { color: var(--dd-muted); opacity: 1 }
+.ws-shell .home-welcome-body p {
+  display: none;
+  max-width: 55%;
+  margin: 10px 0 0;
+  color: var(--dd-body);
+  font: 500 var(--dd-small)/1.5 var(--dd-font);
+}
+.ws-shell .home-welcome-ask:has(input:focus) + p { display: block }
+@container home-welcome (max-width: 720px) {
+  .ws-shell .home-welcome-body { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr) }
+  .ws-shell .home-welcome h1 {
+    margin-top: 6px;
+    font-size: calc(var(--dd-size) + 6px);
+    max-width: 56%;
+    text-wrap: balance;
+  }
+  .ws-shell .home-welcome .campus { width: min(59%, 244px); grid-row: 1 / 3; bottom: -14px }
+  .ws-shell .home-welcome-ask { width: 100%; gap: 8px; padding: 3px 4px 3px 12px; margin-top: 14px; border-radius: 13px }
+  .ws-shell .home-welcome-ask > svg { width: 20px }
+  .ws-shell .home-welcome-ask input::placeholder { font-size: var(--dd-small) }
+  .ws-shell .home-welcome-body p { max-width: none }
+}
+@container home-welcome (max-width: 330px) {
+  .ws-shell .home-welcome-body { padding-inline: 12px }
+  .ws-shell .home-welcome-ask > svg { display: none }
+}

@@ -156,6 +156,21 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
   const [notice, setNotice] = useState('')
   const [states, setStates] = useState<SearchSourceState[]>([])
   const [loader] = useState(() => createWorkspaceSearchLoader(setStates))
+  useEffect(() => {
+    if (open || locked) return
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey ||
+        !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      const root = trigger.current?.getRootNode() as Document | ShadowRoot | undefined
+      if (!trigger.current?.getClientRects().length || root?.querySelector('dialog[open]') ||
+        document.querySelector('dialog[open]') || event.composedPath().some(node =>
+          node instanceof HTMLElement && (node.isContentEditable || node.matches('input, textarea, select, [role=textbox], [role=dialog]')))) return
+      event.preventDefault()
+      setOpen(true)
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [open, locked])
   useBrowserLayoutEffect(() => {
     if (!open) return
     dialog.current?.showModal()
@@ -186,7 +201,7 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
   }
   return <div className="ws-search">
     <style>{searchStyles}</style>
-    <button ref={trigger} type="button" className="ws-search-trigger" aria-haspopup="dialog" disabled={locked} onClick={() => { if (!locked) setOpen(true) }}><WorkspaceIcon name="search" />업무 찾기</button>
+    <button ref={trigger} type="button" className="ws-search-trigger" aria-label="업무 찾기" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" disabled={locked} onClick={() => { if (!locked) setOpen(true) }}><WorkspaceIcon name="search" /><kbd aria-hidden="true">Ctrl K</kbd>업무 찾기</button>
     <dialog ref={dialog} className="ws-search-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`} onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close() } }} onCancel={event => { event.preventDefault(); close() }} onClose={handleNativeClose}>
       {open && <><header className="ws-search-header"><div><p>메뉴와 업무 자료를 한곳에서</p><h2 id={`${id}-title`}>업무 찾기</h2></div><button className="ws-search-close" type="button" onClick={() => close()} aria-label="업무 찾기 닫기">닫기</button></header>
       <div className="ws-search-body"><p className="ws-search-hint" id={`${id}-help`}>현재 이용할 수 있는 자료만 찾습니다. 검색어와 결과는 이 창을 닫으면 지워집니다.</p>

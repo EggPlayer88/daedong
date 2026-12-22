@@ -1,5 +1,6 @@
 import {collectionStateLabel,createCollectionPresentation,type CollectionStatuses} from '../collections/presentation'
-import { WorkspaceIcon } from '../app/WorkspaceIcon'
+import { Glyph } from '../design/Symbol'
+import { Action } from '../design/Primitives'
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { Membership } from '../contracts'
 import type { SupabaseConnection } from '../connection/supabase-connection'
@@ -10,6 +11,7 @@ import { homeCountRows, homeOverviewEmpty } from './counts'
 
 interface Props { connection: SupabaseConnection; member: Membership; revision: number; onOpen: (item: HomeAction) => void; onOpenList?: (kind: HomeKind) => void; locked?: boolean }
 const iconNames = { collection: 'collections', supplement: 'collections', message: 'messages', student_followup: 'students', cooperation: 'cooperation' } as const
+const iconTones = { collection: 'info', supplement: 'warning', message: 'success', student_followup: 'warning', cooperation: 'assistant' } as const
 
 export function HomeOverviewPanel(props: Props) { return <HomeOverviewScope key={recoveryScope(props.member)} {...props} /> }
 function HomeOverviewScope({ connection, member, revision, onOpen, onOpenList, locked = false }: Props) {
@@ -31,28 +33,44 @@ function HomeOverviewScope({ connection, member, revision, onOpen, onOpenList, l
 
   const empty = Boolean(data && homeOverviewEmpty(data))
   const counts = data ? homeCountRows(data) : []
+  // 종류별 수는 서로 더하지 않는다. 대표 목록이 일부이거나 같은 원본이 겹치면 제목의 숫자는 생략한다.
+  const complete = data && !loading && !data.unavailable.length &&
+    counts.every(row => row.count === data.items.filter(item => item.kind === row.kind).length) &&
+    new Set(data.items.map(item => item.sourceId)).size === data.items.length
   // 서버가 준 순서는 유지한다. 첫 목록을 줄이더라도 긴급 항목은 접지 않는다.
   const collapsedItems = data?.items.filter((item, index) => index < 4 || item.priority === 'urgent') ?? []
   const shownItems = data ? (expanded ? data.items : collapsedItems) : []
   return <section className={`home-overview${empty ? ' home-overview-empty-state' : ''}`} aria-label="확인할 학교 업무" aria-busy={loading}>
     <style>{styles}</style>
-    <header className="home-overview-heading"><h2><span className="home-heading-icon"><WorkspaceIcon name="collections" /></span>확인할 일</h2></header>
+    <header className="home-overview-heading dd-head">
+      <h2>확인할 일{complete && <span className="dd-count">{data.items.length}</span>}</h2>
+      {data && data.items.length > collapsedItems.length && <Action kind="plain" className="home-overview-more"
+        aria-label={expanded ? '업무 목록 접기' : `확인할 업무 ${data.items.length}개 모두 보기`} aria-expanded={expanded} aria-controls={listId}
+        onClick={() => setExpanded(value => !value)}>{expanded ? '접기' : '전체 보기'} <Glyph name="down" /></Action>}
+    </header>
     {failed ? <div className="home-overview-failure" role="alert">
       <p>업무를 불러오지 못했어요</p>
       <p>일정과 내 업무는 계속 확인할 수 있습니다.</p>
       <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>추가 업무 다시 확인</button>
     </div> : !data ? <p className="home-overview-empty" role="status">내게 연결된 업무를 확인 중…</p> : <>
+      <ul className="home-overview-items" id={listId}>{shownItems.map(item => {
+        const urgent = item.priority === 'urgent'
+        const row = (item.kind === 'collection' || item.kind === 'supplement') && statuses?.items.find(r => r.requestId === item.sourceId)
+        const status = row && statuses && collectionStateLabel(row.status, row.dueDate, statuses.today, row.phase)
+        return <li key={item.id}>
+          <button type="button" disabled={locked || loading} onClick={() => onOpen(item)} className={urgent ? 'is-urgent' : undefined}>
+            <span className="home-overview-icon" data-tone={iconTones[item.kind]} aria-hidden="true"><Glyph name={iconNames[item.kind]} /></span>
+            <span className="home-overview-content">
+              <span className="home-overview-title">{urgent && <strong>확인 필요<span> · </span></strong>}<span>{item.title}</span></span>
+              <small>{item.label}{status && ` · ${status}`}{item.dueDate && ` · ${item.dueDate}까지`}</small>
+            </span>
+            {!urgent && <Glyph name="right" />}
+          </button>
+        </li>
+      })}</ul>
       {!empty && <div className="home-overview-counts" aria-label="종류별 전체 업무 건수">{counts.filter(row => row.count !== 0).map(row => <div key={row.kind}>
-        {row.count === null ? <span>{row.label}<strong>확인 중</strong></span> : onOpenList ? <button type="button" disabled={locked || loading} onClick={() => onOpenList(row.kind)} aria-label={`${row.label} ${row.count.toLocaleString()}${row.unit} · ${row.destination} 목록 열기`}><span>{row.label}</span><strong>{row.count.toLocaleString()}{row.unit}<span aria-hidden="true"> ›</span></strong></button> : <span>{row.label}<strong>{row.count.toLocaleString()}{row.unit}</strong></span>}
+        {row.count === null ? <span>{row.label}<strong>확인 중</strong></span> : onOpenList ? <button type="button" disabled={locked || loading} onClick={() => onOpenList(row.kind)} aria-label={`${row.label} ${row.count.toLocaleString()}${row.unit} · ${row.destination} 목록 열기`}><span>{row.label}</span><strong>{row.count.toLocaleString()}{row.unit}</strong><Glyph name="right" /></button> : <span>{row.label}<strong>{row.count.toLocaleString()}{row.unit}</strong></span>}
       </div>)}</div>}
-      <ul className="home-overview-items" id={listId}>{shownItems.map(item => <li key={item.id}>
-        <button type="button" disabled={locked || loading} onClick={() => onOpen(item)} className={item.priority === 'urgent' ? 'is-urgent' : undefined}>
-          <span className="home-overview-icon" aria-hidden="true"><WorkspaceIcon name={iconNames[item.kind]} /></span>
-          <span className="home-overview-content"><span className="home-overview-title">{item.priority === 'urgent' && <strong>확인 필요 · </strong>}{item.title}</span><small>{item.label}{(()=>{const row=statuses?.items.find(r=>r.requestId===item.sourceId);return (item.kind==='collection'||item.kind==='supplement')&&row?' · '+collectionStateLabel(row.status,row.dueDate,statuses!.today,row.phase):''})()}{item.dueDate && ` · ${item.dueDate}까지`}</small></span>
-          <span className="home-overview-arrow" aria-hidden="true">›</span>
-        </button>
-      </li>)}</ul>
-      {data.items.length > collapsedItems.length && <button type="button" className="text-button home-overview-more" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(value => !value)}>{expanded ? '업무 목록 접기' : `확인할 업무 ${data.items.length}개 모두 보기`}</button>}
       {empty && <p className="home-overview-empty">지금 표시할 추가 업무가 없습니다.</p>}
       {!empty && !data.items.length && counts.some(row => row.count !== null && row.count > 0) && <p className="home-overview-note">위 업무 건수를 눌러 해당 목록에서 확인해 주세요.</p>}
       {data.unavailable.length > 0 && <p className="home-overview-note">일부 연결 항목은 확인 중입니다. 확인되지 않은 항목은 건수에 포함하지 않았습니다.</p>}

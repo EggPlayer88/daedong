@@ -16,6 +16,12 @@ import { availableNavigation } from './navigation-groups'
 import renewalStyles from './workspace-renewal.css?inline'
 import navigationStyles from './navigation-ui.css?inline'
 import experienceStyles from './site-experience.css?inline'
+import foundationStyles from '../design/foundation.css?inline'
+import frameStyles from './school-frame.css?inline'
+import welcomeStyles from '../home/HomeWelcome.css?inline'
+import overviewStyles from '../home/overview-design.css?inline'
+import { Glyph } from '../design/Symbol'
+import { SchoolMark } from '../design/SchoolMark'
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
@@ -39,17 +45,24 @@ export interface WorkspaceShellProps {
   sidePanel?: ReactNode
   navigationModules?: readonly WorkhubModule[]
   participant?: boolean
+  onOpenInbox?: () => void
 }
 
-export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName, contextControls, contextControlsInline = true, quickActions, locked = false, notice, storageLabel, children, tools, serviceTools, onOpenAssistant, assistantOpen, sidePanel, navigationModules, participant = false }: WorkspaceShellProps) {
+export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName, contextControls, contextControlsInline = true, quickActions, locked = false, notice, storageLabel, children, tools, serviceTools, onOpenAssistant, assistantOpen, sidePanel, navigationModules, onOpenInbox, participant = false }: WorkspaceShellProps) {
   const site = useSiteNavigation()
   const sitePage = site.current
+  useBrowserLayoutEffect(() => {
+    if (!site.onIntegrated) return
+    site.onIntegrated(true)
+    return () => site.onIntegrated?.(false)
+  }, [site.onIntegrated])
   const content = useRef<HTMLDivElement>(null)
   const previousPage = useRef<string>(sitePage?.key ?? page)
   const moreButton = useRef<HTMLButtonElement>(null)
   const mobileSheet = useRef<HTMLDialogElement>(null)
   const desktopUtilities = useRef<HTMLDivElement>(null)
   const assistantButton = useRef<HTMLButtonElement>(null)
+  const sheetReturn = useRef<HTMLButtonElement | null>(null)
   const utilityReturn = useRef<HTMLElement | null>(null)
   const previousMobile = useRef<boolean>()
   const restoreAfterResize = useRef(false)
@@ -66,14 +79,17 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
   const current = modules.find(module => module.id === page)
   // 이용 가능 목록은 그대로 두고 자주 쓰는 화면만 바깥에 배치한다.
   const { primary, related, additional } = availableNavigation(modules, page, participant)
-  const mobilePrimary = primary.filter(group => participant ? ['messages', 'timetable', 'tasks', 'calendar'].includes(group.home) : ['home', 'calendar', 'timetable', 'tasks'].includes(group.home))
+  const collection = modules.find(item => item.id === 'collections')
+  const direct = !participant && !!onOpenAssistant && assistantAvailable && !!collection && primary.some(item => item.home === 'home')
+  const mobilePrimary = direct ? primary.filter(group => group.home === 'home' || group.home === 'timetable') : primary.filter(group => participant ? ['messages', 'timetable', 'tasks', 'calendar'].includes(group.home) : ['home', 'calendar', 'timetable', 'tasks'].includes(group.home))
   const showMessages = modules.some(item => item.id === 'messages')
-  const hideToolbar = participant && mobile && !quickActions &&
+  const hideToolbar = !site.account && participant && mobile && !quickActions &&
     (!showMessages || mobilePrimary.some(group => group.home === 'messages'))
   const sheetModules = mobile ? modules.filter(item => item.id !== 'assistant') : additional
   const currentGroupLabel = primary.find(group => group.active)?.label
-  const secondaryPage = mobile
-    ? !mobilePrimary.some(group => group.active) && sheetModules.some(module => module.id === page)
+  const directPage = direct && ['collections', 'assistant'].includes(page)
+  const secondaryPage = directPage ? false : mobile
+    ? !mobilePrimary.some(group => group.home === page) && sheetModules.some(module => module.id === page)
     : !primary.some(group => group.active) && additional.some(module => module.id === page)
   const name = typeof memberName === 'string' && memberName.trim() ? memberName : '선생님'
   const school = typeof schoolName === 'string' && schoolName.trim() ? schoolName : '학교 업무실'
@@ -135,9 +151,14 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
     if (!restore) utilityReturn.current = null
     mobileSheet.current?.close()
     setMobilePanel(null)
-    if (restore && moreButton.current?.getClientRects().length) moreButton.current.focus()
+    const trigger = sheetReturn.current ?? moreButton.current
+    if (restore && trigger?.getClientRects().length) trigger.focus()
   }
-  function openUtility(panel: 'appearance' | 'assistant' | 'info', source: HTMLElement | null = moreButton.current) {
+  function openMenu(trigger: HTMLButtonElement) {
+    sheetReturn.current = trigger
+    setMobilePanel('more')
+  }
+  function openUtility(panel: 'appearance' | 'assistant' | 'info', source: HTMLElement | null = sheetReturn.current ?? moreButton.current) {
     if (panel === 'assistant' && !assistantAvailable) return
     // 먼저 현재 top-layer를 닫아 설정·비서와 포커스 함정이 겹치지 않게 한다.
     if (panel === 'assistant' && onOpenAssistant) { closeMobile(false); onOpenAssistant(); return }
@@ -167,19 +188,55 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
     return items.length ? <div className={`ws-menu-group ws-group-${groupId}`} key={groupId}><p className="ws-group-label">{moduleGroupLabels[groupId]}</p>{items.map(menuButton)}</div> : null
   }
 
-  return <div className={`ws-shell ws-mode-${mode}${participant ? ' ws-participant' : ''}`} style={{ '--ws-nav-count': mobilePrimary.length + (site.home ? 1 : 0) + 1 } as CSSProperties} data-workspace-mode={mode} data-theme={appearance.preferences.theme} data-density={appearance.preferences.density} data-text-size={appearance.preferences.textSize}>
+  const assistantShortcut = assistantAvailable && <button ref={assistantButton} type="button"
+    aria-label={mobile && direct ? 'AI 비서 열기' : 'AI 비서'} className="ws-menu-button ws-assistant-trigger"
+    disabled={locked && !onOpenAssistant} aria-describedby={locked && !onOpenAssistant ? lockId : undefined}
+    aria-current={page === 'assistant' ? 'page' : undefined} aria-expanded={onOpenAssistant ? assistantOpen : undefined}
+    aria-haspopup={mode === 'preview' || onOpenAssistant ? 'dialog' : undefined}
+    onClick={() => openUtility('assistant', assistantButton.current)}>
+    <span className="ws-menu-icon"><WorkspaceIcon name="assistant" /></span><span>AI 비서</span>
+  </button>
+  const mainButton = (group: typeof primary[number]) => (
+    <button key={group.home} type="button" className={`ws-menu-button${mobilePrimary.includes(group) ? '' : ' ws-desktop-menu'}`}
+      aria-label={group.label} aria-current={!sitePage && !directPage && group.active ? 'page' : undefined}
+      disabled={locked} aria-describedby={locked ? lockId : undefined} onClick={() => navigate(group.home)}>
+      <span className="ws-menu-icon"><WorkspaceIcon name={group.home} /></span><span>{group.label}</span>
+      {group.home === 'messages' && <MessageBadge />}
+    </button>
+  )
+  const shortcuts = direct && collection && (
+    <button type="button" className="ws-menu-button ws-collection-shortcut" aria-label={collection.title}
+      aria-current={!sitePage && page === collection.id ? 'page' : undefined}
+      disabled={locked} aria-describedby={locked ? lockId : undefined} onClick={() => navigate(collection.id)}>
+      <span className="ws-menu-icon"><WorkspaceIcon name={collection.id} /></span><span>{collection.title}</span>
+    </button>
+  )
+  return <div className={`ws-shell ws-mode-${mode}${participant ? ' ws-participant' : ''} dd-ui`} style={{ '--ws-nav-count': mobilePrimary.length + (site.home ? 1 : 0) + (direct ? 3 : 1) } as CSSProperties} data-workspace-mode={mode} data-theme={appearance.preferences.theme} data-density={appearance.preferences.density} data-text-size={appearance.preferences.textSize}>
     <a className="ws-skip-link" href={`#${contentId}`} onClick={event => { event.preventDefault(); focusContent() }}>본문으로 건너뛰기</a>
     {mode === 'preview' && <div className="ws-mode-banner"><strong>로컬 개발 미리보기</strong><span>{storageLabel ?? '합성 자료 · 실제 서비스 연결 없음'}</span></div>}
     <div className="ws-frame">
       <aside className="ws-sidebar" aria-label="학교 업무실 안내">
-        <div className="ws-brand"><span className="ws-brand-mark"><WorkspaceIcon name="school" /></span><div><strong>학교 업무</strong><span>업무혁신시스템</span></div></div>
-        <div className="ws-school"><span className="ws-school-dot" aria-hidden="true" /><strong>{school}</strong>{mode === 'preview' && <span className="ws-mode-tag">가상</span>}</div>
+        <div className="ws-brand ws-school">
+          <SchoolMark />
+          <strong>{school}</strong>
+        </div>
         {!mobile && contextControlsInline && contextControls && <div className="ws-school-context">{contextControls}</div>}
         <nav className="ws-navigation" aria-label={participant ? '허용된 업무' : '업무 메뉴'}>
-          <div className="ws-primary-menus">{site.home}{primary.map(group => <button key={group.home} type="button" className={`ws-menu-button${mobilePrimary.includes(group) ? '' : ' ws-desktop-menu'}`} aria-label={group.label} aria-current={!sitePage && group.active ? 'page' : undefined} disabled={locked} aria-describedby={locked ? lockId : undefined} onClick={() => navigate(group.home)}><span className="ws-menu-icon"><WorkspaceIcon name={group.home} /></span><span>{group.label}</span>{group.home === 'messages' && <MessageBadge />}</button>)}</div>
-          {assistantAvailable && <button ref={assistantButton} type="button" aria-label="AI 비서" className="ws-menu-button ws-assistant-trigger" disabled={locked && !onOpenAssistant} aria-describedby={locked && !onOpenAssistant ? lockId : undefined} aria-current={page === 'assistant' ? 'page' : undefined} aria-expanded={onOpenAssistant ? assistantOpen : undefined} aria-haspopup={mode === 'preview' || onOpenAssistant ? 'dialog' : undefined} onClick={() => openUtility('assistant', assistantButton.current)}><span className="ws-menu-icon"><WorkspaceIcon name="assistant" /></span><span>AI 비서</span></button>}
+          <div className="ws-primary-menus" data-direct={direct}>
+            {site.home}
+            {direct ? <>
+              {primary.filter(group => group.home === 'home').map(mainButton)}
+              {!mobile && assistantShortcut}
+              {primary.filter(group => group.home === 'calendar' || group.home === 'timetable').map(mainButton)}
+              {mobile && assistantShortcut}
+              {primary.filter(group => group.home === 'tasks').map(mainButton)}
+              {shortcuts}
+              {primary.filter(group => !['home','calendar','timetable','tasks'].includes(group.home)).map(mainButton)}
+            </> : primary.map(mainButton)}
+          </div>
+          {!direct && assistantShortcut}
           {site.seasonal && <section className="ws-site-seasonal" aria-label="진행 중인 기간 업무"><p className="ws-group-label">기간 업무</p>{site.seasonal}</section>}
-          <button ref={moreButton} className={`ws-more-button${secondaryPage ? ' ws-more-current' : ''}`} type="button" aria-expanded={expanded} aria-controls={moreId} aria-haspopup="dialog" onClick={() => setMobilePanel('more')}><span aria-hidden="true">•••</span><span>더보기</span></button>
+          <button ref={moreButton} className={`ws-more-button${secondaryPage ? ' ws-more-current' : ''}`} type="button" aria-expanded={expanded} aria-controls={moreId} aria-haspopup="dialog" onClick={event => openMenu(event.currentTarget)}><span aria-hidden="true">•••</span><span>더보기</span></button>
           <dialog ref={mobileSheet} id={moreId} className="ws-mobile-sheet" aria-labelledby={`${moreId}-title`} onKeyDown={event => {
             if (event.key !== 'Tab' || event.nativeEvent.isComposing) return
             const candidates = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex]')).filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length > 0)
@@ -195,6 +252,7 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
                 {locked && <p className="ws-sheet-lock">작성 중인 내용을 저장하거나 편집을 마친 뒤 이동할 수 있습니다.</p>}
                 <section className="ws-sheet-settings" aria-label="계정과 설정"><h3 className="ws-group-label">계정·설정</h3>
                 {site.utilities && <section className="ws-site-utilities" aria-label="사이트 관리">{site.utilities}</section>}
+                {mobile && site.account && <div className="ws-account">{site.account}</div>}
                 <div className="ws-sheet-utilities">{assistantAvailable && <button type="button" className="ws-utility-button" aria-haspopup={mode === 'preview' || onOpenAssistant ? 'dialog' : undefined} disabled={locked && !onOpenAssistant} onClick={() => openUtility('assistant')}><WorkspaceIcon name="assistant" /><span>AI 비서</span>{mode === 'preview' && <small>준비 중</small>}</button>}<button type="button" className="ws-utility-button" aria-haspopup="dialog" onClick={() => openUtility('appearance')}><WorkspaceIcon name="appearance" /><span>화면 설정</span></button></div>
                 {(mobile || !contextControlsInline) && contextControls && <div className="ws-sheet-context">{contextControls}</div>}
                 <button type="button" className="ws-info-button" onClick={() => openUtility('info')}>서비스 정보</button>
@@ -202,11 +260,33 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
               </div></>}
           </dialog>
         </nav>
-        <div ref={desktopUtilities} className="ws-utilities">{!mobile && <><AppearancePanel preferences={appearance.preferences} onChange={appearance.update} onReset={appearance.reset} persistenceError={appearance.persistenceError} /><button type="button" className="ws-info-button" onClick={event => openUtility('info', event.currentTarget)}>서비스 정보</button></>}</div>
-        <div className="ws-member"><span className="ws-avatar" aria-hidden="true">{Array.from(name)[0]}</span><div><strong>{name}</strong><span>{mode === 'preview' ? '미리보기 계정' : '나의 학교 업무실'}</span></div></div>
+        <div ref={desktopUtilities} className="ws-utilities">{!mobile && <>
+          <button type="button" className="ws-info-button" onClick={event => openUtility('info', event.currentTarget)}>
+            <Glyph name="guide" />서비스 정보
+          </button>
+          <AppearancePanel preferences={appearance.preferences} onChange={appearance.update} onReset={appearance.reset} persistenceError={appearance.persistenceError} />
+        </>}</div>
+
       </aside>
       <div className="ws-workspace">
-        <header className="ws-context" hidden={hideToolbar}><nav aria-label="현재 위치" className="ws-breadcrumb"><span>학교 업무</span><span aria-hidden="true">/</span>{!sitePage && currentGroupLabel && currentGroupLabel !== current?.title && <><span className="ws-breadcrumb-group">{currentGroupLabel}</span><span aria-hidden="true">/</span></>}<strong aria-current="page">{sitePage?.title ?? current?.title ?? '화면 확인'}</strong></nav><div className="ws-header-actions">{quickActions}{showMessages && <button type="button" className="ws-header-messages" aria-label="메시지와 알림" aria-current={page === 'messages' ? 'page' : undefined} disabled={locked} onClick={() => navigate('messages')}><WorkspaceIcon name="messages" /><span className="ws-header-messages-label">메시지</span><MessageBadge /></button>}{assistantAvailable && (onOpenAssistant || mode === 'preview') && <button className="ws-mobile-ai" type="button" aria-label="AI 비서 열기" aria-haspopup="dialog" aria-expanded={assistantOpen} onClick={event => openUtility('assistant', event.currentTarget)}><WorkspaceIcon name="assistant" /></button>}</div></header>
+        <header className="ws-context" hidden={hideToolbar}>
+          {mobile && <div className="ws-mobile-brand">
+            <button type="button" aria-label="전체 메뉴" aria-expanded={expanded} aria-controls={moreId} aria-haspopup="dialog"
+              onClick={event => openMenu(event.currentTarget)}><Glyph name="menu" /></button>
+            <strong>{school}</strong>
+          </div>}
+          <nav aria-label="현재 위치" className="ws-breadcrumb"><span>학교 업무</span><span aria-hidden="true">/</span>{!sitePage && currentGroupLabel && currentGroupLabel !== current?.title && <><span className="ws-breadcrumb-group">{currentGroupLabel}</span><span aria-hidden="true">/</span></>}<strong aria-current="page">{sitePage?.title ?? current?.title ?? '화면 확인'}</strong></nav>
+          <div className="ws-header-actions">
+            {quickActions}
+            {showMessages && <button type="button" className="ws-header-messages" aria-label="메시지와 알림" aria-current={page === 'messages' ? 'page' : undefined} disabled={locked} onClick={() => navigate('messages')}><Glyph name="chat" /><span className="ws-header-messages-label">메시지</span><MessageBadge /></button>}
+            {showMessages && onOpenInbox && page !== 'messages' && <button type="button" className="ws-header-inbox" title="업무 알림" aria-label="업무 알림 열기" disabled={locked} onClick={onOpenInbox}><Glyph name="alert" /></button>}
+            {!direct && assistantAvailable && (onOpenAssistant || mode === 'preview') && <button className="ws-mobile-ai" type="button" aria-label="AI 비서 열기" aria-haspopup="dialog" aria-expanded={assistantOpen} onClick={event => openUtility('assistant', event.currentTarget)}><WorkspaceIcon name="assistant" /></button>}
+            {!mobile && <div className="ws-member ws-account">
+              <span className="ws-avatar" aria-hidden="true">{Array.from(name)[0]}</span>
+              {site.account ?? <strong>{name}</strong>}
+            </div>}
+          </div>
+        </header>
         {!sitePage && related.length > 1 && <nav className="ws-related" aria-label="관련 업무 메뉴"><span className="ws-related-label">관련 업무</span>{related.map(module => <button type="button" key={module.id} aria-current={!sitePage && page === module.id ? 'page' : undefined} disabled={locked} onClick={() => navigate(module.id)}>{module.title}</button>)}</nav>}
         <div className="ws-stage"><div className="ws-stage-main">
         {notice && <div className="ws-notice">{notice}</div>}
@@ -219,6 +299,6 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
     {mobilePanel === 'appearance' && <AppearanceDialog preferences={appearance.preferences} onChange={appearance.update} onReset={appearance.reset} persistenceError={appearance.persistenceError} onClose={closeUtility} returnFocus={utilityReturn.current} restoreFocus={restoreUtilityFocus} />}
     {mobilePanel === 'assistant' && <WorkspaceAssistantDialog modules={modules} onNavigate={navigate} locked={locked} onClose={closeUtility} returnFocus={utilityReturn.current} />}
     {mobilePanel === 'info' && <ServiceInfoDialog school={school} name={name} tools={serviceTools} connection={<>{mode === 'preview' ? '미리보기 · 합성 자료' : participant ? '허용된 업무 참여' : '관리자 시범 사용'} · {storageLabel ?? '현재 학교 서버에 저장'}</>} onClose={closeUtility} restoreFocus={restoreUtilityFocus} />}
-    <style>{themeStyles}{shellStyles}{mobileStyles}{appearanceStyles}{renewalStyles}{navigationStyles}{experienceStyles}</style>
+    <style>{themeStyles}{shellStyles}{mobileStyles}{appearanceStyles}{renewalStyles}{navigationStyles}{experienceStyles}{foundationStyles}{frameStyles}{welcomeStyles}{overviewStyles}</style>
   </div>
 }

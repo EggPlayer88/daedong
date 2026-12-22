@@ -1,6 +1,7 @@
 import type { PersonalTask, TaskStatus } from './contracts'
 import { TASK_STATUSES } from './validation'
 import { isOpenTask, taskNoteExcerpt, taskStatusLabels } from './presentation'
+import { Glyph } from '../design/Symbol'
 
 interface Props {
   id: string
@@ -16,18 +17,22 @@ interface Props {
 
 // 카드는 표시와 조작 의도만 전달한다. 저장 요청·버전 검증은 상위 화면이 맡는다.
 export function TaskCard({ id, task, date, compact, highlighted, locked, editing, onStatusChange, onEdit }: Props) {
+  const action = isOpenTask(task) ? '완료' : '다시 시작'
+  const overdue = task.dueDate && task.dueDate < date && isOpenTask(task)
   return <article className={`task-card task-status-${task.status}${highlighted ? ' task-card-highlighted' : ''}`} data-task-id={task.id} tabIndex={-1} aria-label={task.title}>
     <div className="task-card-content">
       <h3 id={`${id}-task-${task.id}`}>{task.title}</h3>
       <div className="task-meta">
-        <span className="task-status-badge">{taskStatusLabels[task.status]}</span>
-        <span className={task.dueDate && task.dueDate < date && isOpenTask(task) ? 'task-overdue' : ''}>{task.dueDate ? `${task.dueDate}까지${task.dueDate < date && isOpenTask(task) ? ' · 기한 지남' : ''}` : '기한 없음'}</span>
+        {(!compact || task.status !== 'todo') && <span className="task-status-badge">{taskStatusLabels[task.status]}</span>}
+        <span className={overdue ? 'task-overdue' : ''}>{compact && task.dueDate === date ? '오늘까지' : task.dueDate ? `${task.dueDate}까지${overdue ? ' · 기한 지남' : ''}` : '기한 없음'}</span>
         {!compact && <small>v{task.version}</small>}
       </div>
       {task.notes && <p className="task-notes">{compact ? taskNoteExcerpt(task.notes) : task.notes}</p>}
     </div>
     <div className="task-card-actions">
-      <button type="button" className="task-secondary" aria-describedby={`${id}-task-${task.id}`} disabled={locked} onClick={() => onStatusChange(task.status === 'done' || task.status === 'cancelled' ? 'todo' : 'done')}>{task.status === 'done' || task.status === 'cancelled' ? '다시 시작' : '완료'}</button>
+      <button type="button" className="task-secondary" aria-describedby={`${id}-task-${task.id}`} title={compact ? action : undefined} disabled={locked} onClick={() => onStatusChange(isOpenTask(task) ? 'done' : 'todo')}>
+        {compact ? <><Glyph name="check" /><span>{action}</span></> : action}
+      </button>
       {!compact && <>
         <select aria-label={`${task.title} 상태`} value={task.status} disabled={locked} onChange={event => onStatusChange(event.target.value as TaskStatus)}>
           {TASK_STATUSES.map(status => <option value={status} key={status}>{taskStatusLabels[status]}</option>)}

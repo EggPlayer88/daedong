@@ -21,7 +21,7 @@ export function ExchangeLinkLabel({ label, notice }) {
   </span>
 }
 
-export function SiteNavigationProvider({ children }) {
+export function SiteNavigationProvider({ children, account, onIntegrated }) {
   const { profile } = useAuth(),
     { access, managerAccess, exchangeAccess } = useMessagingPilot(),
     { pathname } = useLocation()
@@ -38,6 +38,8 @@ export function SiteNavigationProvider({ children }) {
   )
   const visible = seasonal.state?.enabled === true
   const value = {
+    account,
+    onIntegrated,
     current:
       pathname === '/workhub' ? undefined : { key: pathname, title: current?.label ?? '학교 업무' },
     seasonal: visible
