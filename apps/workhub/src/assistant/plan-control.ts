@@ -1,5 +1,5 @@
 import { validWorkspaceText } from './workspace-commands'
-import type { WorkspacePlan } from './workspace-plan'
+import { parseWorkspacePlan, type WorkspacePlan } from './workspace-plan'
 import type { WorkspaceOperationReceipt } from './workspace-operations'
 import type { WorkflowResult } from '../app/workflow-results'
 
@@ -11,7 +11,7 @@ export type WorkspacePlanControl =
   | { kind: 'choose'; number: number }
 export type WorkspacePlanOutcome =
   | { kind: 'opened' }
-  | { kind: 'confirmed'; receipt: Pick<WorkspaceOperationReceipt, 'kind' | 'key' | 'id' | 'title' | 'version'> | { kind: 'taskCreate'; key: string; id: string; title: string; version: number } }
+  | { kind: 'confirmed'; sourceDate?: string; receipt: Pick<WorkspaceOperationReceipt, 'kind' | 'key' | 'id' | 'title' | 'version'> | { kind: 'taskCreate'; key: string; id: string; title: string; version: number } }
   | { kind: 'recorded'; results: WorkflowResult[] }
 export interface SavedWorkspacePlan {
   instanceId?: string
@@ -19,6 +19,16 @@ export interface SavedWorkspacePlan {
   scope: string
   selectedId?: string
   outcomes?: Record<string, WorkspacePlanOutcome>
+}
+
+// 날짜·제목을 고친 뒤에는 전달된 최종 값으로 명시적인 연결 표현만 다시 해석한다.
+export function replayWorkspacePlan(saved: SavedWorkspacePlan) {
+  const confirmed = new Map<string, { title: string; date?: string }>()
+  for (const [id, outcome] of Object.entries(saved.outcomes ?? {})) {
+    if (outcome?.kind === 'confirmed')
+      confirmed.set(id, { title: outcome.receipt.title, date: outcome.sourceDate })
+  }
+  return parseWorkspacePlan(saved.plan.prompt, saved.plan.basisDate, confirmed)
 }
 
 export function hasWorkspacePlanResult(outcome?: WorkspacePlanOutcome): boolean {
@@ -59,12 +69,27 @@ export function recordWorkspacePlanOutcome(saved: SavedWorkspacePlan | undefined
   let outcome: WorkspacePlanOutcome
   if (kind === 'opened') outcome = { kind }
   else {
-    if (!receipt || !((step.command.kind === 'taskChange' && receipt.kind === 'taskChange') ||
+    if (!receipt || !((step.command.kind === 'task' && receipt.kind === 'taskCreate') ||
+      (step.command.kind === 'taskChange' && receipt.kind === 'taskChange') ||
       (step.command.kind === 'calendar' && receipt.kind === 'calendarCreate')) ||
       typeof receipt.key !== 'string' || !receipt.key.trim() || typeof receipt.id !== 'string' || !receipt.id.trim() ||
       typeof receipt.title !== 'string' || !receipt.title.trim() || !Number.isSafeInteger(receipt.version) || receipt.version < 1) return saved
     const { kind: receiptKind, key, id, title, version } = receipt
-    outcome = { kind, receipt: { kind: receiptKind, key, id, title, version } }
+    const linked = saved.plan.steps[saved.plan.steps.indexOf(step) + 1]?.fromPrevious
+    const sourceDate = !linked ? undefined : receipt.kind === 'calendarCreate' ? receipt.result?.startDate
+      : receipt.kind === 'taskCreate' ? receipt.result?.dueDate : undefined
+    outcome = { kind, receipt: { kind: receiptKind, key, id, title, version }, ...(sourceDate ? { sourceDate } : {}) }
   }
-  return { ...saved, outcomes: { ...saved.outcomes, [step.id]: outcome } }
+  const updated = { ...saved, outcomes: { ...saved.outcomes, [step.id]: outcome } }
+  if (kind === 'confirmed' && saved.plan.steps.some(row => row.fromPrevious)) {
+    const replay = replayWorkspacePlan(updated)
+    // 이미 열었거나 저장한 업무는 어떤 경우에도 다시 쓰지 않는다.
+    if (replay?.kind === 'plan' && replay.steps.length === saved.plan.steps.length &&
+        replay.steps.every((row, index) => row.id === saved.plan.steps[index].id &&
+          row.command.kind === saved.plan.steps[index].command.kind &&
+          (!updated.outcomes[row.id] || row.prompt === saved.plan.steps[index].prompt))) {
+      updated.plan = replay
+    }
+  }
+  return updated
 }

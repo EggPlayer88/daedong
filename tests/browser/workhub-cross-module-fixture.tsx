@@ -62,7 +62,13 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
  w.cross.calls.push(copy({name,args}))
  if(/_(mutate|execute|close|render|publish|commit|save|confirm_task)$/.test(name))w.cross.writes.push(copy({name,args}))
  if(w.cross.workText && name==='workhub_calendar_save')return calendar.save(member.id,args.p_command)
- if(w.cross.workText && name==='workhub_task_mutate' && args.p_command.kind==='create')return tasks.createTask(member.id,args.p_command.input,args.p_request_key)
+ if(w.cross.workText && name==='workhub_task_mutate' && args.p_command.kind==='create'){
+  const task=tasks.createTask(member.id,args.p_command.input,args.p_request_key)
+  // 실제 저장 뒤 응답이 끊겨도 같은 명령의 복구가 두 번째 할 일을 만들지 않아야 한다.
+  w.cross.createdTaskCount=tasks.listTasks(member.id).filter(item=>item.title===task.title).length
+  if(w.cross.dropCreateReceipt){w.cross.dropCreateReceipt=false;throw Error('합성 할 일 저장 응답 유실')}
+  return task
+ }
  if(name==='workhub_calendar_list')return calendar.list(member.id)
  if(name==='workhub_calendar_get')return calendar.get(member.id,args.p_event_id)
  if(name==='workhub_task_list')return tasks.listTasks(member.id).filter(t=>t.id!==w.cross.createdTaskId)
@@ -94,7 +100,9 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   return messaging(member,{items:people.filter(person=>(person.name+' '+person.department).includes(search)),nextCursor:null})
  }
  if(name==='workhub_message_get'){
-  const result=messaging(member,{thread:thread(member,args.p_thread_id),items:[message(member,args.p_thread_id)],nextCursor:null})
+  const item=message(member,args.p_thread_id)
+  if(args.p_thread_id==='sent-thread'&&w.cross.sentBody)item.body=w.cross.sentBody
+  const result=messaging(member,{thread:thread(member,args.p_thread_id),items:[item],nextCursor:null})
   if(w.cross.holdMessage&&args.p_thread_id==='home-thread'){await new Promise(resolve=>w.cross.releaseMessage=resolve);w.cross.heldSettled=true}
   return result
  }
@@ -104,6 +112,7 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   if(args.p_replay_only)return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,userId:identity.userId,ok:false,error:{code:'NOT_FOUND'}}
   const result={requestKey:args.p_request_key,kind:c.kind,recordedAt:now(),deliveries:c.kind==='start'?[{threadId:'sent-thread',messageId:'sent-message',recipientMemberIds:c.recipients.map((r:any)=>r.memberId),sequence:1}]:[],threadId:c.kind==='read_thread'?c.threadId:null,throughSequence:c.kind==='read_thread'?c.throughSequence:null,noticeId:null,version:null}
   receipts.set(key,result);w.cross.appliedMessages++
+  if(w.cross.workText&&c.kind==='start')w.cross.sentBody=c.body
   w.cross.messageReceipt={key,result:copy(result)}
   if(w.cross.unknownMessage){w.cross.unknownMessage=false;throw Error('synthetic lost message receipt')}
   return messaging(member,result)

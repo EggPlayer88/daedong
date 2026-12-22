@@ -1,7 +1,8 @@
+import { usePlanSequence } from './usePlanSequence'
 import { useWorkspacePlan } from './useWorkspacePlan'
 import { parseWorkspacePlanControl } from './plan-control'
 import { captureTaskPlanOrigin, recordTaskPlanReceipt } from './plan-task-receipts'
-import { recordedCalendarPlanTarget } from './plan-workflow-results'
+import { recordedWorkspacePlanTarget } from './plan-workflow-results'
 import { unavailableWorkspaceCommand } from './workspace-availability'
 import { assistantPageActions } from './page-actions'
 import { searchCommand } from './workspace-search'
@@ -238,10 +239,27 @@ export function useAssistantWorkspace({
     feedback: (error, notice = '') => { setError(error); setNotice(notice) },
     selected: () => { setWorkspaceResult(undefined); setWorkspaceActionNotice(undefined) },
   })
-  const freeCommand = Boolean(session.proposal || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
+  const handledHomeQuestion = useRef<AssistantPanelProps['homeQuestion']>()
+  const sequence = usePlanSequence({ session, latest, workspacePlan, date, scope: dialogueScope,
+    actions: workspaceActions, prepareWorkspaceCommand, prepareTask: (prompt, input) => {
+      const create = workspaceActions?.operations?.prepareTaskCreate
+      if (!create) return
+      const epoch = life.current, plan = latest.current.workspacePlan
+      void workspaceOperation.prepare(prompt, async () => {
+        const review = await create(input)
+        if (life.current !== epoch || latest.current.workspacePlan !== plan || latest.current.prompt !== prompt)
+          throw new Error('업무 목록이 바뀌었습니다. 현재 요청을 다시 확인해 주세요.')
+        update({ ...latest.current, prompt: '' })
+        return review
+      })
+    },
+    blocked: Boolean(operation.current || homeQuestion && handledHomeQuestion.current !== homeQuestion),
+    feedback: (error) => { setError(error); setNotice('') },
+  })
+  const freeCommand = Boolean(session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
   const promptLimit = freeCommand ? ASSISTANT_LIMITS.promptChars : conversationPromptLimit(conversationProfile.id, session.prompt)
   const canSubmit = session.proposal ? editable && !session.taskReview : !workspacePlan.blockedSelection && (freeCommand ? workspaceEditable : editable)
-  const submitLabel = session.proposal ? '할 일 초안 수정' : workspacePlan.control ? '업무 목록 확인' : workspacePlan.candidate ? (workspacePlan.candidate.kind === 'plan' ? '업무 나누기' : '요청 확인') : continuation.draftFollowup ? '초안 정보 이어 입력' : calendarFollowup ? '일정 정보 이어 입력' :
+  const submitLabel = session.proposal ? '할 일 초안 수정' : workspacePlan.runRequested ? '순서대로 준비' : workspacePlan.control ? '업무 목록 확인' : workspacePlan.candidate ? (workspacePlan.candidate.kind === 'plan' ? '업무 나누기' : '요청 확인') : continuation.draftFollowup ? '초안 정보 이어 입력' : calendarFollowup ? '일정 정보 이어 입력' :
     workspaceCommand?.kind === 'evaluation' ? '평가계획서 연결 확인' :
     workspaceCommand?.kind === 'daily' ? '확인하기' :
     workspaceCommand?.kind === 'taskChange' ? '내 할 일 찾기' :
@@ -258,7 +276,6 @@ export function useAssistantWorkspace({
     memory.save(value, Boolean(value.workspacePlan || value.prompt.trim() || value.proposal || value.calendarDialogue || value.calendarReviewDialogue || value.draftDialogue))
     setSession(value)
   }
-  const handledHomeQuestion = useRef<AssistantPanelProps['homeQuestion']>()
   useEffect(() => {
     if (homeQuestion === handledHomeQuestion.current) return
     handledHomeQuestion.current = homeQuestion
@@ -679,6 +696,97 @@ export function useAssistantWorkspace({
     setReviewConfirm(undefined)
     update({ ...session, thread: undefined, contextId: undefined })
   }
+  function prepareWorkspaceCommand(command: Exclude<WorkspaceCommand, { kind: 'task' }>) {
+    const unavailable = unavailableWorkspaceCommand(command, workspaceActions)
+    if (unavailable) { setError(unavailable); setNotice(''); return }
+    if (command.kind === 'clarify') {
+      setNotice(command.message)
+      setError('')
+      return
+    }
+    if (command.kind === 'evaluation') {
+      if (!workspaceActions?.evaluation?.(command.target)) {
+        setError('평가계획서 연결을 열지 못했습니다. 기간 업무 표시 상태와 작성 중인 업무를 확인해 주세요. 요청은 유지했습니다.')
+        return
+      }
+      setWorkspaceActionNotice({prompt:latest.current.prompt,message:'새 탭으로 열 연결을 준비했습니다. 작성·제출은 열린 화면에서 직접 확인합니다.'})
+      workspacePlan.mark(latest.current.prompt, 'opened')
+      setWorkspaceResult(undefined); setNotice(''); setError('')
+      update({...latest.current,prompt:''})
+      return
+    }
+    if (command.kind === 'daily' || command.kind === 'specialist') {
+      openWorkspaceView(command, latest.current.prompt)
+      return
+    }
+    if (command.kind === 'search' || command.kind === 'taskChange') {
+      void searchWorkspace(command)
+      return
+    }
+    if (command.kind === 'messageDraft' || command.kind === 'collectionDraft') {
+      if (command.firstTurn) {
+        if (!workspaceActions?.findDraftPeople) { setError('연결된 업무실에서 초안을 확인해 주세요.'); return }
+        startDraftFollowup(command)
+        return
+      }
+      const destination = command.kind === 'messageDraft' ? '메시지' : '수합'
+      const composeId = crypto.randomUUID()
+      if (!workspaceActions?.prepareDraft?.(command, undefined, workspacePlan.resultListener(command.prompt, {kind: 'compose', id: composeId}), composeId)) {
+        setError(`${destination} 초안을 열 수 없습니다. 작성 중인 입력이나 확인할 요청을 마친 뒤 다시 시도해 주세요. 원문은 유지했습니다.`)
+        return
+      }
+      draftOpened(command)
+      return
+    }
+    if (command.kind === 'navigate' || command.kind === 'calendar') {
+      if (command.kind === 'calendar' && calendarQuestion(command)) {
+        const plan = latest.current.workspacePlan
+        const planPrompt = latest.current.calendarDialogue?.planPrompt ??
+          (plan?.scope === dialogueScope && plan.plan.basisDate === date &&
+            plan.plan.steps.find(step => step.id === plan.selectedId)?.prompt === command.prompt ? command.prompt : undefined)
+        update({ ...latest.current, prompt: '', calendarDialogue: { command, basisDate: date, scope: dialogueScope, planPrompt } })
+        setWorkspaceResult(undefined)
+        setWorkspaceActionNotice(undefined)
+        setNotice('')
+        setError('')
+        return
+      }
+      if (command.kind === 'calendar' && !command.audienceQueries?.length && workspaceActions?.operations) {
+        const calendarCommand = command, epoch = life.current
+        const plan = latest.current.workspacePlan
+        const planPrompt = latest.current.calendarDialogue?.planPrompt ??
+          (plan?.scope === dialogueScope && plan.plan.basisDate === date &&
+            plan.plan.steps.find(step => step.id === plan.selectedId)?.prompt === command.prompt ? command.prompt : undefined)
+        void workspaceOperation.prepare(command.prompt, async () => {
+          const review = await workspaceActions.operations!.prepareCalendar(calendarCommand)
+          if (life.current === epoch) update({ ...latest.current, prompt: '', calendarDialogue: undefined,
+            calendarReviewDialogue: { command: calendarCommand, basisDate: date, scope: dialogueScope, planPrompt, reviewKey: review.key } })
+          return review
+        })
+        setError(''); setNotice('')
+        return
+      }
+      try {
+        // 이동 전에 busy를 세우면 부모의 기존 이동 보호가 자기 요청까지 막으므로 동기로 넘긴다.
+        const accepted = command.kind === 'navigate'
+          ? workspaceActions!.navigate(command.page, workspacePlan.resultListener(latest.current.prompt))
+          : workspaceActions!.calendar(command)
+        if (!accepted) throw new Error('기존 작업 확인 필요')
+        workspacePlan.mark(command.kind === 'calendar' ? latest.current.calendarDialogue?.planPrompt ?? command.prompt : latest.current.prompt, 'opened')
+        setWorkspaceActionNotice({ prompt: command.kind === 'calendar' ? command.prompt : latest.current.prompt,
+          message: command.kind === 'calendar'
+            ? '일정 화면에서 초안을 확인한 뒤 저장해 주세요. 아직 저장하지 않았습니다.'
+            : '요청한 화면을 열었습니다.' })
+        setWorkspaceResult(undefined)
+        update({ ...latest.current, prompt: '', calendarDialogue: undefined })
+        setError('')
+        setNotice('')
+      } catch {
+        setError('화면을 열지 못했습니다. 입력은 유지했습니다. 현재 작성 중인 작업과 이용 가능한 메뉴를 확인해 주세요.')
+      }
+      return
+    }
+  }
   function ask(calendarReply?: string) {
     // 빠른 답은 지금 화면의 빈 일정 대화에만 유효하다. 다른 대화나 유료 요청으로 넘기지 않는다.
     if (calendarReply !== undefined && (!calendarFollowup || !canSubmit || operation.current ||
@@ -704,6 +812,7 @@ export function useAssistantWorkspace({
       return
     }
     if (latest.current.draftDialogue) { void continuation.reply(); return }
+    if (workspacePlan.runRequested) { sequence.prepare(); return }
     if (workspacePlan.handleControl()) return
     if (workspacePlan.blockedSelection) { setError('계획의 기준 날짜가 바뀌었습니다. 입력을 유지했으니 현재 날짜로 다시 검토해 주세요.'); return }
     if (workspacePlan.build()) return
@@ -717,95 +826,7 @@ export function useAssistantWorkspace({
     }
     if (workspaceCommand && !workspaceEditable) return
     if (command && workspaceEditable && !operation.current) {
-      const unavailable = unavailableWorkspaceCommand(command, workspaceActions)
-      if (unavailable) { setError(unavailable); setNotice(''); return }
-      if (command.kind === 'clarify') {
-        setNotice(command.message)
-        setError('')
-        return
-      }
-      if (command.kind === 'evaluation') {
-        if (!workspaceActions?.evaluation?.(command.target)) {
-          setError('평가계획서 연결을 열지 못했습니다. 기간 업무 표시 상태와 작성 중인 업무를 확인해 주세요. 요청은 유지했습니다.')
-          return
-        }
-        setWorkspaceActionNotice({prompt:latest.current.prompt,message:'새 탭으로 열 연결을 준비했습니다. 작성·제출은 열린 화면에서 직접 확인합니다.'})
-        workspacePlan.mark(latest.current.prompt, 'opened')
-        setWorkspaceResult(undefined); setNotice(''); setError('')
-        update({...latest.current,prompt:''})
-        return
-      }
-      if (command.kind === 'daily' || command.kind === 'specialist') {
-        openWorkspaceView(command, latest.current.prompt)
-        return
-      }
-      if (command.kind === 'search' || command.kind === 'taskChange') {
-        void searchWorkspace(command)
-        return
-      }
-      if (command.kind === 'messageDraft' || command.kind === 'collectionDraft') {
-        if (command.firstTurn) {
-          if (!workspaceActions?.findDraftPeople) { setError('연결된 업무실에서 초안을 확인해 주세요.'); return }
-          startDraftFollowup(command)
-          return
-        }
-        const destination = command.kind === 'messageDraft' ? '메시지' : '수합'
-        const composeId = crypto.randomUUID()
-        if (!workspaceActions?.prepareDraft?.(command, undefined, workspacePlan.resultListener(command.prompt, {kind: 'compose', id: composeId}), composeId)) {
-          setError(`${destination} 초안을 열 수 없습니다. 작성 중인 입력이나 확인할 요청을 마친 뒤 다시 시도해 주세요. 원문은 유지했습니다.`)
-          return
-        }
-        draftOpened(command)
-        return
-      }
-      if (command.kind === 'navigate' || command.kind === 'calendar') {
-        if (command.kind === 'calendar' && calendarQuestion(command)) {
-          const plan = latest.current.workspacePlan
-          const planPrompt = latest.current.calendarDialogue?.planPrompt ??
-            (plan?.scope === dialogueScope && plan.plan.basisDate === date &&
-              plan.plan.steps.find(step => step.id === plan.selectedId)?.prompt === command.prompt ? command.prompt : undefined)
-          update({ ...latest.current, prompt: '', calendarDialogue: { command, basisDate: date, scope: dialogueScope, planPrompt } })
-          setWorkspaceResult(undefined)
-          setWorkspaceActionNotice(undefined)
-          setNotice('')
-          setError('')
-          return
-        }
-        if (command.kind === 'calendar' && !command.audienceQueries?.length && workspaceActions?.operations) {
-          const calendarCommand = command, epoch = life.current
-          const plan = latest.current.workspacePlan
-          const planPrompt = latest.current.calendarDialogue?.planPrompt ??
-            (plan?.scope === dialogueScope && plan.plan.basisDate === date &&
-              plan.plan.steps.find(step => step.id === plan.selectedId)?.prompt === command.prompt ? command.prompt : undefined)
-          void workspaceOperation.prepare(command.prompt, async () => {
-            const review = await workspaceActions.operations!.prepareCalendar(calendarCommand)
-            if (life.current === epoch) update({ ...latest.current, prompt: '', calendarDialogue: undefined,
-              calendarReviewDialogue: { command: calendarCommand, basisDate: date, scope: dialogueScope, planPrompt, reviewKey: review.key } })
-            return review
-          })
-          setError(''); setNotice('')
-          return
-        }
-        try {
-          // 이동 전에 busy를 세우면 부모의 기존 이동 보호가 자기 요청까지 막으므로 동기로 넘긴다.
-          const accepted = command.kind === 'navigate'
-            ? workspaceActions!.navigate(command.page, workspacePlan.resultListener(latest.current.prompt))
-            : workspaceActions!.calendar(command)
-          if (!accepted) throw new Error('기존 작업 확인 필요')
-          workspacePlan.mark(command.kind === 'calendar' ? latest.current.calendarDialogue?.planPrompt ?? command.prompt : latest.current.prompt, 'opened')
-          setWorkspaceActionNotice({ prompt: command.kind === 'calendar' ? command.prompt : latest.current.prompt,
-            message: command.kind === 'calendar'
-              ? '일정 화면에서 초안을 확인한 뒤 저장해 주세요. 아직 저장하지 않았습니다.'
-              : '요청한 화면을 열었습니다.' })
-          setWorkspaceResult(undefined)
-          update({ ...latest.current, prompt: '', calendarDialogue: undefined })
-          setError('')
-          setNotice('')
-        } catch {
-          setError('화면을 열지 못했습니다. 입력은 유지했습니다. 현재 작성 중인 작업과 이용 가능한 메뉴를 확인해 주세요.')
-        }
-        return
-      }
+      if (command.kind !== 'task') { prepareWorkspaceCommand(command); return }
     }
     if (!editable || operation.current) return
     if (latest.current.intent === 'guided_collection' && !canUseGuidedDraft(latest.current.contextId)) {
@@ -938,7 +959,7 @@ export function useAssistantWorkspace({
     const receipt = outcome?.kind === 'confirmed' ? outcome.receipt : undefined
     const target: SearchItem | undefined = receipt ? { kind: receipt.kind === 'calendarCreate' ? 'calendar' : 'task',
       id: receipt.id, title: receipt.title, version: receipt.version, description: '', meta: '' }
-      : recordedCalendarPlanTarget(plan, stepId, dialogueScope)
+      : recordedWorkspacePlanTarget(plan, stepId, dialogueScope)
     if (!target) return
     try {
       if (!workspaceActions.open(target))
@@ -1027,6 +1048,7 @@ export function useAssistantWorkspace({
     setConversationFocus,
     workspaceOperation,
     workspacePlan,
+    sequence,
     openPlanResult,
     contextRequest,
     date,

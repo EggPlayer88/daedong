@@ -46,8 +46,15 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
       feedback('보관한 업무 목록을 먼저 닫아 주세요. 새 요청은 입력칸에 유지했습니다.'); return true
     }
     update({ ...latest.current, prompt: '', workspacePlan: { plan: candidate, scope, instanceId: crypto.randomUUID() } })
-    selected(); feedback('', '할 일을 나눴습니다. 먼저 할 단계를 선택해 주세요.')
+    selected(); feedback('')
     return true
+  }
+  const runRequested = Boolean(active && !continuing && /^순서대로\s*준비(?:해\s*(?:줘|주세요))?[.!?。！？]*$/.test(session.prompt.trim()))
+  function chooseSequenceStep(id: string) {
+    if (!manageable || stale || !saved || (!selectable && !runRequested) || latest.current !== session ||
+        latest.current.workspacePlan !== saved || saved.outcomes?.[id]) return
+    prepareStep(id)
+    return latest.current.workspacePlan?.selectedId === id
   }
   function choose(id: string) {
     const current = latest.current.workspacePlan
@@ -130,5 +137,5 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
     }
   }
   const nextStep = saved ? nextWorkspacePlanStep(saved) : undefined
-  return { candidate, control, saved, stale, blockedSelection, selectable, manageable, nextStep, build, choose, dismiss, restoreOriginal, handleControl, mark, resultListener }
+  return { candidate, control, runRequested, chooseSequenceStep, saved, stale, blockedSelection, selectable, manageable, nextStep, build, choose, dismiss, restoreOriginal, handleControl, mark, resultListener }
 }

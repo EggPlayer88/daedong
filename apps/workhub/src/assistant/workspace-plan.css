@@ -7,3 +7,10 @@
 .assistant-plan details{font-size:.85rem;color:var(--ui-muted,#64748b)}.assistant-plan-hint{font-size:.8rem;color:var(--ui-muted,#64748b);margin:12px 0 0}.assistant-plan button:disabled{cursor:default}.assistant-plan button:focus-visible{outline:2px solid var(--ui-accent,#2563eb);outline-offset:3px}
 @media(max-width:480px){.assistant-plan{padding:12px}.assistant-plan li>button{gap:8px;flex-wrap:wrap}.assistant-plan small{width:100%;padding-left:36px}.assistant-plan header>button{min-height:44px}}
 .assistant-plan-progress{display:flex;flex-wrap:wrap;gap:4px 8px;padding:8px 12px;font-size:.8rem;color:var(--ui-muted,#64748b);overflow-wrap:anywhere}.assistant-plan-progress[data-outcome="confirmed"] strong{color:var(--ui-accent,#2563eb)}.assistant-plan-progress span{min-width:0;overflow-wrap:anywhere}.assistant-plan-next{min-height:44px;margin-bottom:12px}
+.assistant-plan h3 span{margin-left:6px;color:var(--ui-accent,#2563eb);font-variant-numeric:tabular-nums}
+.assistant-plan li[data-current="true"]>button{opacity:1;border-color:var(--ui-accent,#2563eb)}
+.assistant-plan-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.assistant-plan-actions:empty{display:none}
+.assistant-plan-actions button{margin:0;min-height:44px;flex:1 1 auto}
+.assistant-plan-actions .assistant-plan-run{background:var(--ui-accent,#2563eb);color:#fff;border-color:transparent;font-weight:700}
+.assistant-plan-actions .assistant-plan-run:hover{filter:brightness(.94)}
