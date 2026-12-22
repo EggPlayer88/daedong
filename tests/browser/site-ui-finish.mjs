@@ -26,7 +26,24 @@ try{
  })
  await test('관리자 바로가기와 상단 메뉴는 같은 공개 목록을 사용한다',{},async()=>{assert.deepEqual(await page.locator('.site-shortcuts a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href'))),await page.evaluate(()=>window.qa.allowed.filter(to=>to!=='/')));assert.deepEqual(await page.evaluate(()=>window.qa.writes),[])})
  await test('기존 화면 이동 뒤 초점은 새 제목이고 대시보드 복귀도 같은 규칙을 따른다',{role:'teacher'},async()=>{
-  await page.locator('.site-shortcuts').getByRole('link',{name:'평가계획서 제출'}).click();await page.getByRole('heading',{name:'평가계획 제출',exact:true}).waitFor();assert.equal(await page.evaluate(()=>(()=>{let el=document.activeElement;while(el?.shadowRoot?.activeElement)el=el.shadowRoot.activeElement;return el?.textContent})()),'평가계획 제출');await page.locator('.ws-navigation').getByRole('link',{name:'홈',exact:true}).click();assert.equal(await page.evaluate(()=>(()=>{let el=document.activeElement;while(el?.shadowRoot?.activeElement)el=el.shadowRoot.activeElement;return el?.textContent})()),'홈')
+  const focused = heading => heading.evaluate(el => {
+    let active = document.activeElement
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+    return active === el
+  })
+  await page.locator('.site-shortcuts').getByRole('link',{name:'평가계획서 제출'}).click()
+  const submissions = page.getByRole('heading',{name:'평가계획 제출',exact:true})
+  await submissions.waitFor()
+  assert.equal(await focused(submissions), true)
+  const home = page.locator('.ws-navigation').getByRole('link',{name:'홈',exact:true})
+  assert.equal(await home.getAttribute('href'), '/')
+  await home.click()
+  // 홈 링크에 잠시 머무는 초점 대신 합성 홈 화면의 실제 제목이 나타난 뒤 확인한다.
+  const dashboard = page.locator('.dashboard-page .site-page-heading h2')
+  await dashboard.waitFor()
+  assert.equal(await home.getAttribute('aria-current'), 'page')
+  assert.equal(await dashboard.textContent(), '내 계정')
+  assert.equal(await focused(dashboard), true)
  })
  await test('본문 바로가기는 키보드로 메뉴를 건너뛰며 쓰기 요청을 만들지 않는다',{},async()=>{await page.keyboard.press('Tab');assert.equal(await page.locator('.site-skip-link').evaluate(el=>el===el.getRootNode().activeElement),true);await page.keyboard.press('Enter');assert.equal(await page.locator('#site-main').evaluate(el=>el===el.getRootNode().activeElement),true);assert.deepEqual(await page.evaluate(()=>window.qa.writes),[])})
  await test('긴 이름·이메일과 일반 교사 메뉴는 320px와 200% 확대에서 잘리지 않는다',{role:'teacher',long:true},async()=>{await page.setViewportSize({width:320,height:820});await fits();await page.setViewportSize({width:1280,height:900});await page.evaluate(()=>document.body.style.zoom='2');await fits();await capture('02-dashboard-large-text')})
