@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import { WorkspacePlanCard } from './WorkspacePlanCard'
+import { Glyph } from '../design/Symbol'
 import { AiMemoryPanel } from './AiMemoryPanel'
 import { WorkspaceIcon } from '../app/WorkspaceIcon'
 import { composeMemoryPrompt } from './memory-prompt'
@@ -108,7 +110,30 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
     workspaceResult,
     workspaceSearching,
   } = model
+  const promptInput = useRef<HTMLTextAreaElement>(null)
+  const [composing, setComposing] = useState(false)
+  const pendingSelection = useRef<{ session: typeof session; text: string }>()
+  useEffect(() => {
+    const selection = pendingSelection.current, input = promptInput.current
+    pendingSelection.current = undefined
+    if (!selection || selection.session !== session || latest.current !== session || !input ||
+        composing || !input.matches(':focus') || input.value !== session.prompt) return
+    const start = input.value.indexOf(selection.text)
+    if (start >= 0) input.setSelectionRange(start, start + selection.text.length)
+  }, [session, composing, latest])
+  function startPageAction(action: (typeof model.pageActions)[number]) {
+    const input = promptInput.current
+    if (!input || input.disabled || input.value || composing || latest.current !== session) return
+    model.startPageAction(action)
+    if (latest.current === session) return
+    if (action.select) pendingSelection.current = { session: latest.current, text: action.select }
+    if (action.select || latest.current.draftDialogue) input.focus()
+  }
+  const starterBlocked = composing || Boolean(session.prompt)
   const continuing = Boolean(calendarFollowup || draftFollowup)
+  const draftPlaceholder = draftFollowup?.command.kind === 'messageDraft'
+    ? draftFollowup.command.body ? '예: 김민지 선생님 · 본문: 변경할 내용' : '예: 회의 자료를 확인해 주세요.'
+    : draftFollowup?.command.title ? '예: 다음 주 금요일, 김민지 선생님 · 기한만 내일로' : '예: 현장체험학습 계획서'
   const supportedPrompt = (prompt: string) => !unavailableWorkspaceCommand(parseWorkspaceCommand(prompt, date), workspaceActions)
   const visibleProfiles = CONVERSATION_PROFILES.filter(profile => !workspaceActions?.availablePages ||
     !['administration', 'documents'].includes(profile.id) ||
@@ -187,8 +212,8 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         <button
           type="button"
           className="assistant-quiet"
-          disabled={locked || busy}
-          onClick={() => update({ ...latest.current, thread: undefined, contextId: undefined })}
+          disabled={locked || busy || starterBlocked}
+          onClick={model.newConversation}
         >
           새 대화
         </button>
@@ -479,7 +504,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             className="assistant-compose"
             onSubmit={(event) => {
               event.preventDefault()
-              ask()
+              if (!composing) ask()
             }}
           >
             {(session.references.length > 0 || session.studentContext) && (
@@ -524,18 +549,31 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             )}
             <label htmlFor={`${uid}-prompt`}>질문 또는 부탁할 일</label>
             <textarea
+              ref={promptInput}
               id={`${uid}-prompt`}
               rows={3}
               aria-describedby={`${uid}-prompt-hint`}
               aria-invalid={Array.from(session.prompt).length > model.promptLimit}
-              placeholder={draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? (draftFollowup.command.kind === 'messageDraft' ? '예: 김민지 선생님 · 본문: 변경할 내용' : '예: 다음 주 금요일, 김민지 선생님 · 기한만 내일로') : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : '질문이나 필요한 업무를 적어 주세요.'}
+              placeholder={draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? draftPlaceholder : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : '질문이나 필요한 업무를 적어 주세요.'}
               disabled={busy || draftSearching || memoryLocked || Boolean(recovery.request) || Boolean(draft && session.taskReview) || model.workspaceOperation.locked}
               value={session.prompt}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
               onChange={(event) => update({ ...latest.current, prompt: event.target.value })}
             />
             <span id={`${uid}-prompt-hint`} className="assistant-hint">
               {Array.from(session.prompt).length} / {model.promptLimit}자 · 상담·건강 정보 입력 금지
             </span>
+            {model.pageActions.length > 0 && (
+              <div key={workspaceActions?.currentPage} className="assistant-page-actions" role="group" aria-label="현재 화면에서 시작">
+                {model.pageActions.map(action => (
+                  <button type="button" key={action.prompt} disabled={starterBlocked}
+                    onClick={() => startPageAction(action)}>
+                    {action.label}<Glyph name={action.select ? 'add' : 'right'} />
+                  </button>
+                ))}
+              </div>
+            )}
             {Array.from(session.prompt).length > model.promptLimit && (
               <p role="alert">
                 질문은 {model.promptLimit}자 이내로 줄여 주세요. 입력은 자동으로 자르지
@@ -605,20 +643,20 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               <button
                 type="button"
                 className="assistant-quiet"
-                disabled={busy || draftSearching || memoryLocked || Boolean(recovery.request) || !session.prompt || model.workspaceOperation.locked}
+                disabled={composing || busy || draftSearching || memoryLocked || Boolean(recovery.request) || !session.prompt || model.workspaceOperation.locked}
                 onClick={() => update({ ...latest.current, prompt: '' })}
               >
                 질문 비우기
               </button>
             </div>
           </form>
-          {!readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
+          {!model.pageContext && !readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
             <div className="assistant-welcome">
               <h3>이렇게 시작해 보세요</h3>
               {conversationProfile.id === 'general' && assistantEntryActions(workspaceActions).length > 0 ? (
                 <div className="assistant-entry-actions" aria-label="업무 시작">
                   {assistantEntryActions(workspaceActions).map(({ page, label, prompt }) => (
-                    <button type="button" key={page} disabled={(!editable && !workspaceEditable) || Boolean(session.prompt.trim())}
+                    <button type="button" key={page} disabled={(!editable && !workspaceEditable) || starterBlocked}
                       onClick={() => update({ ...latest.current, prompt })}>
                       <WorkspaceIcon name={page} /><span>{label}</span>
                     </button>
@@ -626,7 +664,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 </div>
               ) : <div className="assistant-starters" aria-label="대화 시작 예시">
                 {(workspaceActions?.specialist ? specialistStarters(conversationProfile.id) ?? conversationProfile.starterPrompts : conversationProfile.starterPrompts).filter(supportedPrompt).slice(0, 3).map((prompt) => (
-                  <button type="button" key={prompt} disabled={(!editable && !workspaceEditable) || Boolean(session.prompt.trim())}
+                  <button type="button" key={prompt} disabled={(!editable && !workspaceEditable) || starterBlocked}
                     onClick={() => update({ ...latest.current, prompt })}>
                     {prompt}
                   </button>
@@ -742,7 +780,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               <summary>대화로 할 수 있는 일</summary>
               <div className="assistant-command-examples">
               {['오늘 업무 요약해줘', '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
-                <button type="button" key={text} disabled={!workspaceEditable || Boolean(session.prompt.trim())}
+                <button type="button" key={text} disabled={!workspaceEditable || starterBlocked}
                   onClick={() => update({ ...latest.current, prompt: text })}>{text}</button>
               ))}
               </div>

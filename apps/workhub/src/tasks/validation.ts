@@ -57,3 +57,11 @@ export function taskListResponse(value: unknown, scope: TaskScope): PersonalTask
   if (new Set(tasks.map(task => task.id)).size !== tasks.length) return invalidResponse()
   return tasks
 }
+
+// 같은 요청을 다시 확인할 때도 최초 등록 시점의 접수 결과만 신규 저장으로 인정한다.
+export function verifyTaskCreationReceipt(input: TaskInput, result: PersonalTask) {
+  if (result.version !== 1 || result.status !== 'todo' || result.title !== input.title
+    || result.notes !== input.notes || result.dueDate !== input.dueDate) {
+    throw new TaskError('SAVE_FAILED', '요청한 할 일의 저장 결과를 확인할 수 없습니다.')
+  }
+}

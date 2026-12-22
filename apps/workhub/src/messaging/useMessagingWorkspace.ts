@@ -23,12 +23,14 @@ import {
   type MessageDraft,
 } from './composer'
 import { restoreSentDelivery, sentDeliveryRecord, type SentDeliveryRecord } from './deliveries'
-import { canonical, command as checkedCommand } from './validation'
+import { canonical, command as checkedCommand, messages as checkedMessages } from './validation'
+import { allowedMessageWork, locateMessage, messageWorkSource } from './message-work'
 import { currentDraftRecipients, parseDraftRecipients } from './draft-recipients'
 import { createMessageFileServer } from './files'
 import { requestBlobDownload } from '../files/download'
 import {
   MessagingWorkspaceProps,
+  MessageWorkDestination,
   DraftMemory,
   errorOf,
   timeLabel,
@@ -44,6 +46,8 @@ export function useMessagingWorkspace({
   initialTab = 'messages',
   showThreadList = false,
   openRequest,
+  workDestinations,
+  onStartWork,
   onReturnToSource,
   connection,
   member,
@@ -121,6 +125,9 @@ export function useMessagingWorkspace({
     [handledOpenKey, setHandledOpenKey] = useState('')
   const focusThread = useRef(false),
     threadHeading = useRef<HTMLHeadingElement>(null)
+  const requestedMessage = useRef<string>()
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string>()
+  const originalMessage = useRef<HTMLLIElement>(null)
   const [selected, setSelected] = useState<ThreadSummary | null>(null),
     [messages, setMessages] = useState<Message[]>([]),
     [messageCursor, setMessageCursor] = useState<string | null>(null)
@@ -300,8 +307,8 @@ export function useMessagingWorkspace({
     // 홈의 선택은 한 번만 처리한다. 재렌더·배경 조회가 사용자의 다른 대화 선택을 되돌리지 않는다.
     if (!usable || !openRequest || openRequest.key === handledOpenKey || navigationLocked) return
     setHandledOpenKey(openRequest.key)
-    openThread(openRequest.id)
-  }, [usable, openRequest?.key, openRequest?.id, handledOpenKey, navigationLocked])
+    openThread(openRequest.id, openRequest.messageId)
+  }, [usable, openRequest?.key, openRequest?.id, openRequest?.messageId, handledOpenKey, navigationLocked])
   useEffect(() => {
     if (!usable || !openedId || tab !== 'messages') return
     void loadMessages(openedId, false)
@@ -311,9 +318,12 @@ export function useMessagingWorkspace({
   }, [server, usable, openedId, refresh, revision, tab])
   useEffect(() => {
     if (!usable || loadingMessages || (!selected && !messageError) || !focusThread.current) return
-    threadHeading.current?.focus()
+    if (originalMessage.current && !messageError) {
+      originalMessage.current.focus({ preventScroll: true })
+      originalMessage.current.scrollIntoView({ block: 'center', inline: 'nearest' })
+    } else threadHeading.current?.focus()
     focusThread.current = false
-  }, [usable, loadingMessages, selected, messageError])
+  }, [usable, loadingMessages, selected, messageError, highlightedMessageId])
   // 답장은 처음 선택한 대화에만 속한다. 다른 대화로 이동해도 수신자를 바꾸지 않는다.
   function leaveReply() {
     if (!draft.thread || folded) return
@@ -335,7 +345,7 @@ export function useMessagingWorkspace({
     if (draft.thread) resumeReply(draft.thread.id)
     setFolded(false)
   }
-  function openThread(threadId: string) {
+  function openThread(threadId: string, messageId?: string) {
     if (threadId !== draft.thread?.id) leaveReply()
     messageGeneration.current++
     setTab('messages')
@@ -344,6 +354,8 @@ export function useMessagingWorkspace({
     setMessages([])
     setMessageCursor(null)
     setMessageError('')
+    requestedMessage.current = messageId
+    setHighlightedMessageId(undefined)
     focusThread.current = true
     // 같은 대화를 다시 요청한 경우에도 현재 권한과 내용을 다시 확인한다.
     if (openedId === threadId && tab === 'messages') void loadMessages(threadId, false)
@@ -358,6 +370,8 @@ export function useMessagingWorkspace({
     setMessageError('')
     setLoadingMessages(false)
     focusThread.current = false
+    requestedMessage.current = undefined
+    setHighlightedMessageId(undefined)
     heading.current?.focus()
   }
   function returnToInbox() {
@@ -442,19 +456,28 @@ export function useMessagingWorkspace({
   }, [messages])
   async function loadMessages(threadId: string, more: boolean, liveUpdate = false) {
     const generation = ++messageGeneration.current
+    const target = requestedMessage.current
+    const current = () => alive.current && generation === messageGeneration.current
+    const read = async (cursor?: string) => {
+      const page = await server.messages(member.id, threadId, cursor)
+      if (!current()) throw new MessagingError('CANCELLED')
+      // 기본 서버가 이미 확인하는 학교·참여자·원문 범위를 주입한 서버에서도 대조한다.
+      return provided ? checkedMessages(page, {
+        schoolId: member.schoolId, memberId: member.id, userId: member.userId,
+      }, threadId) : page
+    }
     setLoadingMessages(true)
     setMessageError('')
     try {
-      const result = await server.messages(
-        member.id,
-        threadId,
-        more ? (messageCursor ?? undefined) : undefined,
-      )
-      if (!alive.current || generation !== messageGeneration.current) return
-      if (result.thread.id !== threadId || result.items.some(item => item.threadId !== threadId))
-        throw new MessagingError('INVALID_RESPONSE')
+      const result = target !== undefined ? await locateMessage(target, read)
+        : await read(more ? (messageCursor ?? undefined) : undefined)
+      if (!current()) return
+      if (target !== undefined) {
+        requestedMessage.current = undefined
+        setHighlightedMessageId(target)
+      }
       // 같은 대화의 최신 쪽과 이어지는 경우에만 이전에 펼친 글과 그 위치를 보존한다.
-      const keepHistory = !more && selected?.id === threadId && messages.length > 0 && result.items.length > 0 &&
+      const keepHistory = target === undefined && !more && selected?.id === threadId && messages.length > 0 && result.items.length > 0 &&
         messages[0].sequence < result.items[0].sequence &&
         messages[messages.length - 1].sequence + 1 >= result.items[0].sequence
       if (liveUpdate && composerInput.current?.matches(':focus')) {
@@ -473,6 +496,10 @@ export function useMessagingWorkspace({
         setSelected(null)
         setMessages([])
         setMessageCursor(null)
+        if (target !== undefined) {
+          setMessageError('원본 메시지가 없거나 현재 소속으로 열 수 없습니다.')
+          return
+        }
       }
       report(failure, setMessageError)
     } finally {
@@ -807,6 +834,18 @@ export function useMessagingWorkspace({
     }
   }
   const selectedSequence = messages.reduce((max, item) => Math.max(max, item.sequence), 0)
+  const workChoices = allowedMessageWork(typeof onStartWork === 'function' ? workDestinations : undefined)
+  const workBlocked = !usable || checking || loadingMessages || Boolean(messageError) || !threadMatches ||
+    tab !== 'messages' || waitingOpen || locked || navigationLocked || composing ||
+    Boolean(recovery.request || fileRecovery.request)
+  function startWork(destination: MessageWorkDestination, message: Message) {
+    if (workBlocked || !onStartWork || !alive.current || inFlight.current || sourceInFlight.current ||
+      !workChoices.some(choice => choice.destination === destination) ||
+      !selected || selected.schoolId !== member.schoolId || selected.id !== message.threadId ||
+      message.schoolId !== member.schoolId || !message.body.trim() || !messages.includes(message) ||
+      !selected.participants.some(person => person.memberId === message.senderMemberId)) return
+    onStartWork(destination, messageWorkSource(message))
+  }
   const liveItems = live?.items
   const incoming = liveItems?.find(row => row.threadId === openedId)?.sequence ?? 0
   const lastList = useRef(liveItems)
@@ -895,6 +934,11 @@ export function useMessagingWorkspace({
     messageCursor,
     messageError,
     messages,
+    highlightedMessageId,
+    originalMessage,
+    workChoices,
+    workBlocked,
+    startWork,
     navigationLocked,
     notice,
     onOpenSource,

@@ -18,6 +18,7 @@ const member={id:'teacher',userId:'user',schoolId:'school',name:'나',role:'teac
 const recipients=[{memberId:'kim',schoolId:'school',name:'김교사',department:'교무부',version:1},{memberId:'lee',schoolId:'school',name:'이교사',department:'연구부',version:1}];
 const thread={id:'thread',schoolId:'school',kind:'direct',title:'김교사와의 대화',participants:[{memberId:'teacher',schoolId:'school',name:'나',department:'',version:1},recipients[0]],version:1,latestSequence:2,readSequence:0,unreadCount:1,updatedAt:now,canSend:true};
 const conversations=new Map([[thread.id,thread]]);
+const ownPagedSequence=27;
 const message={id:'message',schoolId:'school',threadId:'thread',senderMemberId:'kim',senderName:'김교사',sequence:2,body:'회의자료를 확인해 주세요.',createdAt:now,attachments:[]};
 const notifications=[{id:'notice',schoolId:'school',ownerMemberId:'teacher',title:'수합 제출 기한',body:'학급 자료를 제출해 주세요.',createdAt:now,readAt:null,version:1,source:{module:'collections',id:'collection-one'}},{id:'student-notice',schoolId:'school',ownerMemberId:'teacher',title:'학생 확인',body:'학생 기록 원본을 확인해 주세요.',createdAt:now,readAt:null,version:1,source:{module:'students',id:'student-one'}},{id:'cooperation-notice',schoolId:'school',ownerMemberId:'teacher',title:'협업 요청 도착',body:'최신 담당자와 상태를 원본에서 확인해 주세요.',createdAt:now,readAt:null,version:1,source:{module:'cooperation',id:'cooperation-one'}}];
 window.calls=[];window.delivered=0;window.readWrites=0;window.sourceError=null;window.sourceDeferred=false;window.fileCalls=[];window.fileUploaded=false;window.fileFailed=false;window.sources=[];window.listFailed=false;window.saved=new Map();window.pending=createPendingRequests();window.drafts=createEditDrafts();window.readinessCalls=0;window.replayOptions=[];
@@ -25,7 +26,9 @@ function receipt(command,key){return{requestKey:key,kind:command.kind,recordedAt
 const server={async readiness(){window.readinessCalls++;if(window.forceDisabled)return{available:false,reason:'disabled',limits:null,attachments:'not_configured'};if(window.scenario==='missing')throw new MessagingError('QUERY_FAILED');return{available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:window.recipientLimit ?? 50},attachments:window.scenario==='files'?'hwpx_basic_v1':'not_configured'}},async recipients(member,query,cursor){if(window.recipientQueryFail)throw new MessagingError('QUERY_FAILED');return{items:clone(recipients.filter(r=>(r.name+r.department).includes(query))),nextCursor:null}},async threads(){if(window.listFailed)throw new MessagingError('QUERY_FAILED');return{items:[clone(thread)],nextCursor:null}},async messages(){return{thread:clone(thread),items:[clone(message)],nextCursor:null}},async inbox(member,unread){return{items:clone(notifications.filter(n=>!unread||!n.readAt)),nextCursor:null}},async mutate(member,command,key,options){window.replayOptions.push(clone(options));window.calls.push(clone({member,command,key}));if(window.scenario==='conflict'&&command.kind==='reply'&&thread.version===1){thread.version=2;thread.kind='group';thread.participants.push(recipients[1]);throw new MessagingError('CONFLICT')}if(window.saved.has(key))return clone(window.saved.get(key));if(window.scenario==='notice_conflict'&&command.kind==='read_notice'&&!window.readConflict){window.readConflict=true;notifications.find(n=>n.id===command.noticeId).version=2;throw new MessagingError('CONFLICT')}const result=receipt(command,key);if(command.kind==='start'||command.kind==='reply')window.delivered++;if(command.kind==='read_thread'){
     const target=conversations.get(command.threadId);
     target.readSequence=command.throughSequence;
-    if(target.latestSequence===target.readSequence)target.unreadCount=0;
+    // 읽음 확인 뒤 새 글이 왔다면 남은 순번 중 상대가 쓴 글만 미읽음이다.
+    const ownUnread=window.scenario==='paged'&&target.readSequence<ownPagedSequence&&ownPagedSequence<=target.latestSequence;
+    target.unreadCount=target.latestSequence-target.readSequence-Number(ownUnread);
   }if(command.kind==='read_notice'){window.readWrites++;const n=notifications.find(n=>n.id===command.noticeId);n.readAt=now;n.version++}window.saved.set(key,result);if((window.scenario==='unknown'||window.scenario==='notice_unknown')&&!window.failed){window.failed=true;throw new MessagingError('RESULT_UNKNOWN')}return clone(result)}};
 if(window.scenario==='paged'){
   Object.assign(thread,{latestSequence:60,readSequence:0,unreadCount:59});
@@ -33,7 +36,7 @@ if(window.scenario==='paged'){
   server.messages=async(_member,_thread,cursor)=>{
     const end=cursor?Number(cursor):thread.latestSequence,start=Math.max(1,end-49);
     const items=Array.from({length:end-start+1},(_,i)=>({...message,id:'row-'+(start+i),sequence:start+i,body:'메시지 '+(start+i),
-      ...(start+i===27?{senderMemberId:member.id,senderName:member.name}:{})}));
+      ...(start+i===ownPagedSequence?{senderMemberId:member.id,senderName:member.name}:{})}));
     return {thread:clone(thread),items,nextCursor:start>1?String(start-1):null}
   };
   window.newMessage=()=>{thread.latestSequence++;thread.unreadCount++};
@@ -249,6 +252,7 @@ try {
     assert.equal(await page.evaluate(() => window.calls.length), 0)
     await page.getByRole('button', { name: '이전 메시지 포함해 읽음 표시' }).click()
     await page.getByText('메시지 131', { exact: true }).waitFor()
+    await page.getByText('읽지 않은 메시지 1개', { exact: true }).waitFor()
     assert.deepEqual(await page.evaluate(() => window.calls.map(c => c.command.throughSequence)), [130])
   }, 'paged')
   await test('이전 메시지를 포함한 읽음도 확인 시점 이후 도착한 새 메시지는 포함하지 않는다', async () => {
@@ -258,6 +262,7 @@ try {
     await page.evaluate(() => window.newMessage())
     await page.getByRole('button', { name: '이전 메시지 포함해 읽음 표시' }).click()
     await page.getByText('메시지 61', { exact: true }).waitFor()
+    await page.getByText('읽지 않은 메시지 1개', { exact: true }).waitFor()
     assert.deepEqual(await page.evaluate(() => window.calls.map(c => c.command)), [{kind:'read_thread',threadId:'thread',throughSequence:60}])
   }, 'paged')
   await test('알림 읽음은 제출하지 않으며 지원하는 원본 자원만 링크한다', async () => {

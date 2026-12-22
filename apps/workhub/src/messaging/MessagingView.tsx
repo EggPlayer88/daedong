@@ -4,6 +4,7 @@ import { MessagePreview } from './MessagePreview'
 import { SentDeliveryPanel } from './SentDeliveryPanel'
 import { recipientLabel, sortedRecipients } from './deliveries'
 import { MessageAttachments } from './MessageAttachments'
+import { MessageList } from './MessageList'
 import { MessageRecipientPicker } from './MessageRecipientPicker'
 import messagingStyles from './messaging.css?inline'
 import composerStyles from '../app/composer-layout.css?inline'
@@ -37,7 +38,6 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     denied,
     dirty,
     discardConfirm,
-    downloadMessageFile,
     draft,
     enabled,
     error,
@@ -667,27 +667,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         이전 메시지 보기
                       </button>
                     )}
-                    <ol className="messaging-messages" aria-label="메시지 내용">
-                      {messages.map((message) => (
-                        <li key={message.id} data-own={message.senderMemberId === member.id}>
-                          <div className="messaging-message-meta">
-                            <strong>{message.senderName}</strong>
-                            <time dateTime={message.createdAt}>{timeLabel(message.createdAt)}</time>
-                          </div>
-                          <p className="messaging-body">{message.body}</p>
-                          {message.attachments.map((file) => (
-                            <button
-                              type="button"
-                              disabled={busy || readiness?.attachments !== 'hwpx_basic_v1'}
-                              key={file.id}
-                              onClick={() => void downloadMessageFile(message, file)}
-                            >
-                              {file.name} 내려받기
-                            </button>
-                          ))}
-                        </li>
-                      ))}
-                    </ol>
+                    <MessageList model={model} />
                     {loadingMessages && <p className={liveActive ? 'messaging-sr-only' : undefined} role="status">메시지를 불러오는 중…</p>}
                     <div className="messaging-actions">
                       <button

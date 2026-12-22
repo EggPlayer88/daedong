@@ -19,8 +19,13 @@ const bundle = buildSync({ stdin: { contents: `
   const day=offset=>{const value=new Date(date+'T00:00:00Z');value.setUTCDate(value.getUTCDate()+offset);return value.toISOString().slice(0,10)};
   const make=(id,title,status='todo',dueDate='',owner=member)=>({id,title,status,dueDate,notes:'합성 메모 '+id,version:1,schoolId:owner.schoolId,ownerMemberId:owner.id});
   let rows=[make('t1','지난 업무','todo',day(-1)),make('t2','오늘 업무','doing',date),make('t3','미래 업무','waiting',day(1)),make('t4','기한 없는 업무'),make('t5','다섯째 업무','todo',day(2)),make('t6','여섯째 업무'),make('done','끝난 업무','done'),make('cancelled','취소한 업무','cancelled'),make('foreign','다른 학교 업무','todo','',other)];
-  const receipts=new Map();let serial=0,listRelease,writeRelease;
+  const receipts=new Map();let serial=0,listRelease,writeRelease,composeRequest;
   const scenario={attempts:[],lists:0,gets:0,more:0,navLocked:false,failList:false,failBefore:false,failAfter:false,deny:false,holdList:false,holdWrite:false,omitConflict:false,
+    handled:[],cancelled:[],created:[],wrongReceipt:false,
+    offer(key,overrides){
+      composeRequest={key,schoolId:member.schoolId,memberId:member.id,basisDate:date,input:{title:'메시지에서 가져온 할 일',notes:'합성 메시지 메모',dueDate:date},...overrides};
+      render()
+    },
     mutate(id,changes){const index=rows.findIndex(row=>row.id===id);rows[index]={...rows[index],...changes,version:rows[index].version+1}},
     getRows(){return clone(rows)},refresh(){revision++;render()},switchSchool(){member=other;render()},releaseList(){listRelease?.();listRelease=undefined},releaseWrite(){writeRelease?.();writeRelease=undefined},unmount(){root.unmount()},
   };window.scenario=scenario;
@@ -31,7 +36,11 @@ const bundle = buildSync({ stdin: { contents: `
     if(scenario.deny)throw new TaskError('FORBIDDEN','SECRET-ERROR');
     if(scenario.failBefore){scenario.failBefore=false;throw new TaskError('SAVE_FAILED','SECRET-ERROR')}
     const receiptKey=memberId+':'+key,previous=receipts.get(receiptKey);
-    if(previous){if(JSON.stringify(previous.payload)!==JSON.stringify(payload))throw new TaskError('IDEMPOTENCY_CONFLICT','SECRET-ERROR');return clone(previous.result)}
+    if(previous){
+      if(JSON.stringify(previous.payload)!==JSON.stringify(payload))throw new TaskError('IDEMPOTENCY_CONFLICT','SECRET-ERROR');
+      if(scenario.wrongReceipt){scenario.wrongReceipt=false;return {...previous.result,notes:'SECRET-RECEIPT'}}
+      return clone(previous.result)
+    }
     let result;
     if(kind==='create'){
       const owner=fixtureData.memberships.find(item=>item.id===memberId);
@@ -53,7 +62,9 @@ const bundle = buildSync({ stdin: { contents: `
     setStatus:(memberId,id,status,version,key)=>change('status',memberId,id,status,version,key),
   };
   const lock=locked=>{scenario.navLocked=locked};
-  function render(){root.render(<TaskPanel adapter={adapter} member={member} date={date} revision={revision} compact={new URL(location.href).searchParams.has('compact')} onOpenTasks={()=>{scenario.more++}} onNavigationLockChange={lock}/>)}
+  function render(){root.render(<TaskPanel adapter={adapter} member={member} date={date} revision={revision} compact={new URL(location.href).searchParams.has('compact')} onOpenTasks={()=>{scenario.more++}} onNavigationLockChange={lock}
+    composeRequest={composeRequest} onComposeHandled={(key,ok)=>scenario.handled.push([key,ok])}
+    onComposeCancelled={key=>scenario.cancelled.push(key)} onTaskCreated={(task,key)=>scenario.created.push([clone(task),key])}/>)}
   render();
 `, resolveDir: fileURLToPath(new URL('../../', import.meta.url)), loader: 'tsx' }, bundle: true, write: false, format: 'iife', jsx: 'automatic', loader: { '.css': 'text' }, define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' })
 const browser = await launchBrowser()
@@ -79,6 +90,11 @@ async function add(titleValue, noteValue = '', dueValue = '') {
   await page.getByRole('button', { name: '할 일 등록', exact: true }).click()
   await title().fill(titleValue);await notes().fill(noteValue);await due().fill(dueValue)
   await page.getByRole('button', { name: '내 업무에 추가', exact: true }).click()
+}
+async function offer(key, accepted, overrides = {}) {
+  await page.evaluate(([id, changes]) => window.scenario.offer(id, changes), [key, overrides])
+  await page.waitForFunction(id => window.scenario.handled.at(-1)?.[0] === id, key)
+  assert.deepEqual(await page.evaluate(() => window.scenario.handled.at(-1)), [key, accepted])
 }
 async function frames() { await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))) }
 async function snapshot(name) { if(process.env.WORKHUB_QA_OUTPUT){mkdirSync(process.env.WORKHUB_QA_OUTPUT,{recursive:true});await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,name+'.png'),fullPage:true})} }
@@ -116,6 +132,7 @@ try {
   await page.getByLabel('기한 분류',{exact:true}).selectOption('today')
   assert.equal(await page.locator('.task-card').count(),1)
   assert.equal(await card('t2').count(),1)
+  assert.deepEqual(await page.evaluate(()=>window.scenario.created.map(([task,key])=>[task.id,task.version,key])),[['new-1',1,undefined]])
   console.log('  ✓ 다섯 상태 변경·완료 재개·기한 지남과 오늘 기한 분류')
 
   await boot()
@@ -141,6 +158,71 @@ try {
   assert.equal(await page.evaluate(()=>window.scenario.navLocked),false)
   assert.equal(await page.evaluate(()=>{const event=new Event('beforeunload',{cancelable:true});dispatchEvent(event);return event.defaultPrevented}),false)
   console.log('  ✓ 응답 유실 후 입력·이동 잠금·같은 payload/key 재시도·중복 생성 없음')
+
+  await boot()
+  await offer('학교 불일치',false,{schoolId:'other-school'})
+  await offer('소속 불일치',false,{memberId:'other-member'})
+  await offer('기준일 불일치',false,{basisDate:'2000-01-01'})
+  await offer('잘못된 초안',false,{input:null})
+  assert.equal(await form().count(),0)
+  await page.getByRole('button',{name:'할 일 등록',exact:true}).click()
+  await title().fill('직접 작성 중');await notes().fill('나의 메모');await due().fill('2026-12-10')
+  await offer('작성 중 충돌',false)
+  assert.deepEqual([await title().inputValue(),await notes().inputValue(),await due().inputValue()],['직접 작성 중','나의 메모','2026-12-10'])
+  await page.getByRole('button',{name:'편집 취소',exact:true}).click();await frames()
+  assert.equal(await form().count(),0)
+  assert.deepEqual(await page.evaluate(()=>[window.scenario.handled.length,window.scenario.cancelled,window.scenario.attempts]),[5,[],[]])
+  console.log('  ✓ 잘못된 소속·날짜·내용과 기존 입력 충돌은 거절하고 편집을 마쳐도 초안을 다시 열지 않음')
+
+  await boot()
+  await offer('검토 후 취소',true)
+  await page.waitForFunction(()=>document.activeElement?.name==='task-title')
+  assert.equal(await title().inputValue(),'메시지에서 가져온 할 일')
+  await title().fill('검토 중인 할 일')
+  await page.evaluate(()=>window.scenario.offer('검토 후 취소'));await frames()
+  assert.equal(await title().inputValue(),'검토 중인 할 일')
+  assert.deepEqual(await page.evaluate(()=>[window.scenario.handled,window.scenario.attempts,window.scenario.navLocked]),[[['검토 후 취소',true]],[],true])
+  await page.getByRole('button',{name:'편집 취소',exact:true}).click()
+  await add('검토 중인 할 일');await card('new-1').waitFor()
+  assert.deepEqual(await page.evaluate(()=>[window.scenario.cancelled,window.scenario.attempts.length,window.scenario.created.map(([task,key])=>[task.title,key])]),
+    [['검토 후 취소'],1,[['검토 중인 할 일',undefined]]])
+  console.log('  ✓ 같은 초안의 재전달은 편집을 유지하고 취소 뒤 같은 제목으로 직접 등록해도 메시지 출처를 남기지 않음')
+
+  await boot()
+  await offer('재확인할 초안',true)
+  assert.equal(await notes().inputValue(),'합성 메시지 메모')
+  await title().fill('직접 검토한 제목');await due().fill('2026-12-11')
+  await page.evaluate(()=>{window.scenario.failAfter=true})
+  await page.getByRole('button',{name:'내 업무에 추가',exact:true}).click()
+  await page.getByRole('button',{name:'입력창 접고 목록 보기',exact:true}).click()
+  await offer('미확정 중 충돌',false)
+  assert.equal(await form().count(),0)
+  assert.deepEqual(await page.evaluate(()=>window.scenario.created),[])
+  const retry = page.getByRole('button',{name:'이전 요청 그대로 다시 확인',exact:true})
+  await page.evaluate(()=>{window.scenario.wrongReceipt=true})
+  await retry.click()
+  await title().waitFor()
+  assert.equal(await title().isDisabled(),true)
+  assert.equal(await title().inputValue(),'직접 검토한 제목')
+  assert.equal(await notes().inputValue(),'합성 메시지 메모')
+  assert.deepEqual(await page.evaluate(()=>window.scenario.created),[])
+  assert(!/SECRET/.test(await page.locator('body').innerText()))
+  await page.evaluate(()=>{window.scenario.failList=true})
+  await retry.click()
+  const reloadSaved = page.getByRole('button',{name:'목록 다시 불러와서 보기',exact:true})
+  await reloadSaved.waitFor()
+  const attempts = await page.evaluate(()=>window.scenario.attempts)
+  assert.equal(attempts.length,3);assert.deepEqual(attempts[0],attempts[1]);assert.deepEqual(attempts[0],attempts[2])
+  assert.notEqual(attempts[0].key,'재확인할 초안')
+  assert.deepEqual(attempts[0].payload.data,{title:'직접 검토한 제목',notes:'합성 메시지 메모',dueDate:'2026-12-11'})
+  const savedRows = await page.evaluate(()=>window.scenario.getRows().filter(row=>row.title==='직접 검토한 제목'))
+  assert.equal(savedRows.length,1)
+  assert.deepEqual(await page.evaluate(()=>window.scenario.created),[[savedRows[0],'재확인할 초안']])
+  await reloadSaved.click()
+  await page.waitForFunction(()=>document.activeElement?.dataset.taskId==='new-1')
+  assert.equal(await page.locator('[data-task-id="new-1"].task-card-highlighted').count(),1)
+  assert.deepEqual(await page.evaluate(()=>[window.scenario.attempts.length,window.scenario.created.length]),[3,1])
+  console.log('  ✓ 유실·불일치한 접수는 같은 요청으로만 재확인하고 목록 조회가 실패해도 최초 저장 결과를 한 번만 전달')
 
   await boot()
   await page.getByRole('button',{name:'할 일 등록',exact:true}).click()
@@ -221,6 +303,7 @@ try {
   await page.evaluate(()=>window.scenario.switchSchool());await card('foreign').waitFor()
   await page.evaluate(()=>window.scenario.releaseWrite());await frames()
   assert.equal(await page.getByText('이전 학교 지연 저장',{exact:true}).count(),0)
+  assert.deepEqual(await page.evaluate(()=>window.scenario.created),[])
   assert.equal(await form().count(),0)
   assert.equal(await page.evaluate(()=>window.scenario.navLocked),false)
   console.log('  ✓ 중복 제출 차단·소속 변경은 잠금과 무관하게 이전 폼·늦은 저장 결과 폐기')

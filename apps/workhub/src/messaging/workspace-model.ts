@@ -1,7 +1,7 @@
 import type { Membership } from '../contracts'
 import type { SupabaseConnection } from '../connection/supabase-connection'
 import type { WorkflowResultListener } from '../app/workflow-results'
-import { MessagingError, type MessagingServer, type NotificationSource, type Recipient } from './contracts'
+import { MessagingError, type Message, type MessagingServer, type NotificationSource, type Recipient } from './contracts'
 import { type MessageAttempt, type MessageDraft } from './composer'
 import { type MessageFileServer } from './files'
 export interface MessageComposeRequest {
@@ -12,12 +12,16 @@ export interface MessageComposeRequest {
   body: string
   recipients?: Recipient[]
 }
+export type MessageWorkDestination = 'calendar' | 'tasks' | 'collections'
+export type MessageWorkSource = Pick<Message, 'id' | 'schoolId' | 'threadId' | 'body' | 'sequence' | 'createdAt'>
 export interface MessagingWorkspaceProps {
   /** 대화 안에서도 같은 작성·첨부·확인·복구 흐름을 사용한다. */
   presentation?: 'page' | 'assistant'
   initialTab?: 'messages' | 'inbox'
   showThreadList?: boolean
-  openRequest?: { key: string; id: string; fromInbox?: boolean }
+  openRequest?: { key: string; id: string; fromInbox?: boolean; messageId?: string }
+  workDestinations?: readonly MessageWorkDestination[]
+  onStartWork?: (destination: MessageWorkDestination, message: MessageWorkSource) => void
   onReturnToSource?: () => void
   composeRequest?: MessageComposeRequest
   onComposeRequestConsumed?: (id: string) => void

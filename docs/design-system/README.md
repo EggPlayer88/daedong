@@ -69,6 +69,15 @@
 
 ![수합과 미제출자 안내 초안](screens/assistant.png)
 
+## 업무를 다른 화면에서 이어갈 때
+
+- 메시지 한 건에서 **업무로 연결**을 누르면 사용할 수 있는 일정·내 할 일·자료 수합만 보여 준다. 첨부만 있는 글에는 이 메뉴를 두지 않는다. 다른 업무도 기존 작성기를 재사용하고 발신자·참여자·파일을 대상이나 첨부로 자동 지정하지 않는다.
+- 원문의 ‘내일’은 발송일의 한국 날짜를 기준으로 계산한다. 날짜가 여럿이거나 불분명하면 직접 입력하게 한다. 내 할 일은 제목을 메모에 반복하지 않는다.
+- 기존 입력과 미확정 요청을 덮어쓰지 않는다. 저장을 확인한 뒤에만 결과를 열 수 있게 하고, 같은 결과로 가는 버튼은 한 번만 표시한다. 원본 복귀는 해당 작업 중에만 제공한다. 계정·학교가 바뀌면 연결을 지운다.
+- **AI 비서**의 새 대화에는 현재 메뉴와 이용 가능한 기능을 기준으로 바로가기를 최대 두 개 제안한다. 검색어나 문장 예시는 바꿀 부분을 선택해 두고 교사가 직접 요청할 때까지 기다린다. 제안 표시만으로 화면 내용이나 대화 본문을 AI에 전송하지 않는다.
+
+합성 화면 검증은 `node tests/browser/run.mjs workhub-message-work workhub-assistant-connected`로 실행한다.
+
 ## 구현과 검증
 
 - [Primitives.tsx](../../apps/workhub/src/design/Primitives.tsx)의 `DesignSurface`를 바꿀 화면 경계에 한 번 둔다. 안에서 `Action`, `SectionHeading`, `StatusTag`, `Progress`, `FilterGroup`, `SearchField`, `.dd-panel`, `.dd-table`을 사용한다. 동작 기호는 [Glyph](../../apps/workhub/src/design/Symbol.tsx)에서 가져온다.
