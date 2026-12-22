@@ -22,6 +22,7 @@ import {
 } from './contracts'
 import { type StagedTemplate } from './template-staging'
 export interface CollectionComposeRequest {
+  origin?: 'message'
   id: string
   schoolId: string
   memberId: string

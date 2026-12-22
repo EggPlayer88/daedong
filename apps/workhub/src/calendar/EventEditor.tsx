@@ -29,7 +29,8 @@ function audienceLabel(event: EventDraft, members: Membership[], relationLabels:
   return `${event.audience.all ? '모든 교사' : groups || '직접 포함 교사만'} · 직접 포함: ${names(event.audience.includeMemberIds)} · 제외: ${names(event.audience.excludeMemberIds)}`
 }
 
-export function EventEditor({ original: providedOriginal, initialDraft, assistantAudienceQueries, draftSlot = 'calendar-editor', member, members, date, adapter, onClose, onSaved, onWorkflowResult, onDiscard, onSuspend, suspendLabel = '입력창 접고 목록 보기', onNavigationLockChange, relationLabels = noRelations, demo = false, storageLabel = '학교 서버에 저장' }: {
+export function EventEditor({ original: providedOriginal, initialDraft, clippedMessage, assistantAudienceQueries, draftSlot = 'calendar-editor', member, members, date, adapter, onClose, onSaved, onWorkflowResult, onDiscard, onSuspend, suspendLabel = '입력창 접고 목록 보기', onNavigationLockChange, relationLabels = noRelations, demo = false, storageLabel = '학교 서버에 저장' }: {
+  clippedMessage?: boolean
   original?: CalendarEvent; initialDraft?: EventDraft; assistantAudienceQueries?: string[]; draftSlot?: string; member: Membership; members: Membership[]; date: string; adapter: Adapter; onClose: () => void; onSaved: (event: CalendarEvent) => void; onWorkflowResult?: WorkflowResultListener; onDiscard?: () => void; onSuspend?: () => void; suspendLabel?: string; onNavigationLockChange?: (locked: boolean) => void; relationLabels?: RelationOptions; demo?: boolean; storageLabel?: string
 }) {
   const recovery = usePendingRequest(member, 'calendar')
@@ -173,6 +174,7 @@ export function EventEditor({ original: providedOriginal, initialDraft, assistan
       <header className="dialog-header"><div><p className="eyebrow">학교 일정 · {original ? `원본 v${version}` : '새 일정'}</p><h2 id={`${id}-title`}>{original ? '일정 수정' : '일정 등록'}</h2></div><button type="button" className="icon-button" aria-label="일정 편집 닫기" disabled={saving || Boolean(pending)} onClick={closeEditor}>✕</button></header>
       <div className="dialog-body">
         <p className="subtle-note">{demo ? '합성 자료로 등록 흐름을 확인합니다. 실제 학교나 학생의 개인정보는 입력하지 마세요.' : '현재 선택한 학교의 일정입니다. 저장된 변경은 같은 학교의 열람 대상에게 반영됩니다.'}</p>
+        {!original && clippedMessage && <p className="notice-box" role="status">긴 메시지의 앞부분만 옮겼어요.</p>}
         {error && <div ref={errorRef} id={`${id}-error`} className="error-box" role="alert" tabIndex={-1}>{error}</div>}
         {notice && <p className="notice-box" role="status">{notice}</p>}
         {pending && <section className="notice-box" aria-label="일정 저장 결과 확인 필요"><h3>먼저 이전 저장 결과를 확인해 주세요</h3><p>저장이 처리된 뒤 응답만 끊겼을 수 있습니다. 중복 등록을 막기 위해 입력과 요청 번호를 유지합니다.</p><button type="button" className="primary" disabled={saving} onClick={() => { void perform(pending) }}>같은 요청으로 저장 결과 확인</button>{onSuspend && <><p>현재 탭에서 요청을 보관하고 목록을 볼 수 있습니다. 같은 탭에서 새로고침한 뒤 입력 복구를 선택할 수 있습니다. 로그아웃하거나 탭을 닫기 전에는 결과를 확인해 주세요.</p><button type="button" className="secondary" disabled={saving} onClick={onSuspend}>{suspendLabel}</button></>}</section>}

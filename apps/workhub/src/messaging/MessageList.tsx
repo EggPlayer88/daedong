@@ -1,0 +1,75 @@
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Action, DesignSurface } from '../design/Primitives'
+import { Glyph } from '../design/Symbol'
+import type { Message } from './contracts'
+import type { useMessagingWorkspace } from './useMessagingWorkspace'
+import { timeLabel } from './workspace-model'
+
+type ListModel = Pick<ReturnType<typeof useMessagingWorkspace>,
+  'messages' | 'member' | 'highlightedMessageId' | 'originalMessage' | 'workChoices' |
+  'workBlocked' | 'startWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
+
+export function MessageList({ model }: { model: ListModel }) {
+  const { messages, member, highlightedMessageId, originalMessage, workChoices,
+    workBlocked, startWork, busy, readiness, downloadMessageFile } = model
+  const id = useId()
+  const [expanded, setExpanded] = useState<Message>()
+  const options = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    options.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [expanded])
+  // 조회로 원문이 교체되면 이전에 펼친 선택을 새 글에 이어 붙이지 않는다.
+  useEffect(() => {
+    if (expanded && (workBlocked || !workChoices.length || !messages.includes(expanded))) setExpanded(undefined)
+  }, [expanded, messages, workBlocked, workChoices.length])
+  const Surface = workChoices.length ? DesignSurface : Fragment
+  return <Surface>
+    <ol className="messaging-messages" aria-label="메시지 내용">
+      {messages.map(message => {
+        const original = highlightedMessageId === message.id
+        const canConnect = workChoices.length > 0 && Boolean(message.body.trim())
+        const open = canConnect && !workBlocked && expanded === message
+        const key = `${id}-${message.sequence}`
+        return <li key={message.id} data-own={message.senderMemberId === member.id}
+          aria-current={original || undefined} ref={original ? originalMessage : undefined} tabIndex={original ? -1 : undefined}>
+          {original && <strong className="messaging-original-label">원본 메시지</strong>}
+          <div className="messaging-message-meta" data-connect={canConnect}
+            onKeyDown={event => {
+              if (open && event.key === 'Escape') {
+                event.stopPropagation()
+                setExpanded(undefined)
+                event.currentTarget.querySelector('button')?.focus()
+              }
+            }}>
+            <strong id={`${key}-author`}>{message.senderName}</strong>
+            <time id={`${key}-time`} dateTime={message.createdAt}>{timeLabel(message.createdAt)}</time>
+            {canConnect && <Action kind="plain" className="messaging-work-toggle"
+              aria-describedby={`${key}-author ${key}-time`} aria-expanded={open}
+              aria-controls={open ? `${key}-choices` : undefined} disabled={workBlocked}
+              onClick={() => setExpanded(open ? undefined : message)}>
+              업무로 연결 <Glyph name="down" />
+            </Action>}
+            {open && <div ref={options} className="messaging-work-choices" role="group" aria-label="업무 초안 선택"
+              aria-describedby={`${key}-hint`} id={`${key}-choices`}>
+              {workChoices.map(({ destination, label }) => <Action key={destination}
+                onClick={() => {
+                  setExpanded(undefined)
+                  startWork(destination, message)
+                }}>
+                <Glyph name={destination} />{label}
+              </Action>)}
+              <p id={`${key}-hint`}>메시지 본문만 초안에 담습니다.</p>
+            </div>}
+          </div>
+          <p className="messaging-body">{message.body}</p>
+          {message.attachments.map(file => (
+            <button type="button" disabled={busy || readiness?.attachments !== 'hwpx_basic_v1'}
+              key={file.id} onClick={() => void downloadMessageFile(message, file)}>
+              {file.name} 내려받기
+            </button>
+          ))}
+        </li>
+      })}
+    </ol>
+  </Surface>
+}

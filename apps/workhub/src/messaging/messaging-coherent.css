@@ -31,6 +31,16 @@
 .messaging-workspace .messaging-read-range>p{margin:0 0 10px}
 .messaging-workspace .messaging-messages li{padding:14px 16px;border-radius:12px;gap:8px;background:var(--ui-surface-muted,#f0f2f5);border-color:transparent}
 .messaging-workspace .messaging-messages li[data-own=true]{background:var(--ui-accent-soft,#edf3ff);margin-left:24px}
+.messaging-workspace .messaging-messages li[aria-current=true]{outline:3px solid var(--dd-brand,var(--wh-accent));outline-offset:2px;scroll-margin-block:80px}
+.messaging-workspace .messaging-original-label{color:var(--dd-brand,var(--wh-accent));font-size:var(--dd-small,var(--ui-small-size,14px))}
+.messaging-workspace .dd-ui .messaging-messages{grid-template-columns:minmax(0,1fr);color:var(--dd-ink)}
+.messaging-workspace .dd-ui .messaging-messages li[data-own=true]{margin-inline-start:auto;width:94%}
+.messaging-workspace .messaging-message-meta[data-connect=true]{align-items:center;justify-content:flex-start;flex-direction:row;gap:0 10px;color:var(--dd-body);font-size:var(--dd-small)}
+.messaging-workspace .messaging-work-toggle[data-kind=plain]{color:var(--dd-brand);margin-inline-start:auto;font-weight:620}
+.messaging-workspace .messaging-work-toggle[aria-expanded=true] .dd-icon{transform:rotate(180deg)}
+.messaging-workspace .messaging-work-choices{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-basis:100%;padding-block:6px;scroll-margin-block:90px}
+.messaging-workspace .messaging-work-choices .dd-action{max-width:100%;padding-inline:12px}
+.messaging-workspace .messaging-work-choices p{flex-basis:100%;font-size:var(--dd-small)}
 .messaging-workspace .messaging-status[role=alert]{background:var(--ui-warning-soft,#fff6e5);border-color:var(--ui-warning,#865d19);color:var(--ui-text,#20252e)}
 .messaging-workspace .messaging-recovery{border:2px solid var(--ui-accent,#3264c8);background:var(--ui-accent-soft,#edf3ff)}
 .messaging-workspace .messaging-recovery h3{font-size:calc(var(--ui-body-size,15px) + 1px)}
@@ -122,6 +132,8 @@
 }
 @media(max-width:400px){
   .messaging-workspace .messaging-messages li[data-own=true]{margin-left:12px}
+  .messaging-workspace .dd-ui .messaging-messages li[data-own=true]{width:100%}
+  .messaging-workspace .messaging-work-choices .dd-action{flex:1 0 auto}
   .messaging-recipient-toggle{padding:7px 8px}
   .messaging-workspace .messaging-message-meta{flex-direction:column;gap:2px}
   .messaging-workspace .messaging-actions button{max-width:100%;overflow-wrap:anywhere}

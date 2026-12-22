@@ -20,6 +20,7 @@ import { useEditDraft } from '../app/edit-drafts'
 import type { WorkflowResultListener } from '../app/workflow-results'
 import { HomeWelcome, type OpenHomeAssistant } from '../home/HomeWelcome'
 interface CalendarSession { editor?: { original?: CalendarEvent; initialDraft?: EventDraft; audienceQueries?: string[] }; importing: boolean; importedCount: number }
+interface MessageEditor { composeId: string; clipped: boolean; pendingKey?: string }
 interface CalendarBrowseState { search: string; view: CalendarView; anchor: string; relation: CalendarRelation; allDates: boolean }
 const Icon = ({ name }: { name: 'arrow' | 'plus' }) => <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d={name === 'plus' ? 'M12 5v14M5 12h14' : 'M5 12h14m-5-5 5 5-5 5'} /></svg>
 
@@ -45,6 +46,7 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
   const editorMemory = useEditDraft<EventEditorSnapshot>(member, 'calendar-editor')
   const restoredEditor = useRef(editorMemory.initial)
   const handledMemory = useEditDraft<string[]>(member, 'calendar-assistant-handled')
+  const messageEditor = useRef<MessageEditor>()
   const handledAssistantRequests = useRef(new Set(handledMemory.initial ?? []))
   const [session, setSession] = useState<CalendarSession>(() => draft.initial ?? { importing: false, importedCount: 0 })
   const sessionRef = useRef(session)
@@ -56,9 +58,24 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
     if (next.editor || next.importing) draft.save(next, false)
     else draft.remove()
   }
-  const setEditor = (value: CalendarSession['editor']) => updateSession({ editor: value })
+  const setEditor = (value: CalendarSession['editor'], source?: MessageEditor) => {
+    messageEditor.current = source
+    updateSession({ editor: value })
+  }
+  // 접은 창의 메시지 출처는 같은 저장 요청을 이 화면에서 다시 열 때만 이어진다.
+  function suspendEditor() {
+    const source = messageEditor.current, pendingKey = recovery.request?.command.idempotencyKey
+    focusRecovery.current = true
+    setEditor(undefined, source && pendingKey ? { ...source, pendingKey } : undefined)
+  }
+  function resumeEditor() {
+    const source = messageEditor.current, request = recovery.request
+    if (!request) return
+    setEditor({ original: request.original }, source?.pendingKey === request.command.idempotencyKey ? source : undefined)
+  }
   function discardEditor() {
     // 거부 안내는 현재 창에 남기되 다음 연결에서 과거 원본을 다시 열지 않는다.
+    messageEditor.current = undefined
     sessionRef.current = { ...sessionRef.current, editor: undefined }
     restoredEditor.current = undefined
     draft.remove()
@@ -108,8 +125,14 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
       if (sessionRef.current.editor || sessionRef.current.importing || recovery.request || cancelRecovery.request || cancelling || restoredEditor.current || detail || (openRequest && openedRequest.current !== openRequest.key)) {
         setMessage('진행 중인 일정 입력을 유지했습니다. 마친 뒤 대화에서 일정 초안을 다시 열어 주세요.')
       } else {
-        setEditor({ initialDraft: request.draft, ...(request.audienceQueries ? { audienceQueries: request.audienceQueries } : {}) })
-        setMessage('대화에서 가져온 일정 초안입니다. 날짜·시간과 공유 범위를 확인한 뒤 저장해 주세요.')
+        const fromMessage = assistantDraftRequest.origin === 'message'
+        if (fromMessage && assistantDraftRequest.needsDate) {
+          request.draft.startDate = ''
+          request.draft.endDate = ''
+        }
+        setEditor({ initialDraft: request.draft, ...(request.audienceQueries ? { audienceQueries: request.audienceQueries } : {}) },
+          fromMessage ? { composeId: request.id, clipped: assistantDraftRequest.clipped === true } : undefined)
+        setMessage(fromMessage ? '' : '대화에서 가져온 일정 초안입니다. 날짜·시간과 공유 범위를 확인한 뒤 저장해 주세요.')
         accepted = true
       }
     } catch (failure) {
@@ -172,6 +195,7 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
     event.preventDefault(); setAnchor(next)
     requestAnimationFrame(() => monthRef.current?.querySelector<HTMLButtonElement>(`[data-calendar-day="${next}"]`)?.focus())
   }
+  const composeId = messageEditor.current?.composeId
   const registerAction = <button type="button" className={page === 'home' && onOpenAssistant ? 'secondary home-register-action' : 'primary'} disabled={!activeAt(member, date) || pendingWrite} onClick={() => { setEditor({}); setMessage('') }}><Icon name="plus" />일정 등록</button>
   return <><style>{calendarStyles}{homeStyles}</style><Frame id={presentation === 'page' ? 'main-content' : undefined} aria-label={presentation === 'assistant' ? '일정 작업' : undefined} className={page === 'home' ? 'main-content ui-home-main' : 'main-content'}>
     {page === 'home' && onOpenAssistant && activeAt(member, date)
@@ -180,7 +204,7 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
       <div className="button-row">{registerAction}{page === 'calendar' && <button type="button" className="secondary" disabled={!activeAt(member, date) || pendingWrite || loading || Boolean(error)} onClick={() => { if (onOpenBatchImport) onOpenBatchImport(); else { setImportedCount(0); setImporting(true); setMessage('') } }}>시트에서 가져오기</button>}</div>
     </header>}
     {page === 'calendar' && <div className="basis-strip"><span className="small-tag">{demo ? '합성 기준일' : '한국 시간'}</span><span><strong>{date}</strong> 기준입니다. 종일 일정의 종료일을 포함합니다.</span></div>}
-    {recovery.request && !editor && !importing && <section ref={recoveryMessage} tabIndex={-1} className="notice-box" aria-label="보관한 일정 저장 요청"><h2>확인이 필요한 일정 저장이 있습니다</h2><p>이전 요청은 현재 탭에 보관되어 있습니다. 새로 등록하기 전에 같은 요청으로 저장 결과를 확인하세요.</p><button type="button" className="secondary" onClick={() => setEditor({ original: recovery.request?.original })}>보관한 일정 확인</button></section>}
+    {recovery.request && !editor && !importing && <section ref={recoveryMessage} tabIndex={-1} className="notice-box" aria-label="보관한 일정 저장 요청"><h2>확인이 필요한 일정 저장이 있습니다</h2><p>이전 요청은 현재 탭에 보관되어 있습니다. 새로 등록하기 전에 같은 요청으로 저장 결과를 확인하세요.</p><button type="button" className="secondary" onClick={resumeEditor}>보관한 일정 확인</button></section>}
     {pendingCancelId && !cancelling && <section className="notice-box" aria-label="보관한 일정 취소 요청"><h2>일정 취소 결과를 확인해 주세요</h2><p>원래 요청을 보관했습니다.</p><button className="secondary" onClick={() => setCancelling(pendingCancelId)}>보관한 취소 요청 확인</button></section>}
     {message && <div ref={successMessage} className="success-box" role="status" tabIndex={-1}>{message}</div>}
     {page === 'calendar' && <section className="cv-controls" aria-label="일정 보기 설정">
@@ -215,7 +239,14 @@ function CalendarPanelScope({ member, members, schoolName, date, adapter, revisi
     </section>}
     {page === 'calendar' && <details className="home-display-help"><summary>일정 도움말</summary><p>{demo ? '합성 기준일' : '한국 시간'} {date} 기준으로 내 업무·학년·교과와 관련된 일정을 표시합니다. 종일 일정은 종료일까지 포함하며, 진행 중인 일정은 오늘에 표시합니다. 전체 일정에서는 현재 소속으로 열람 가능한 다른 일정도 확인할 수 있습니다.</p></details>}
     {demo && <footer className="workspace-footer">{storageLabel ?? '합성 자료 · 개발 저장소'}</footer>}
-  </Frame>{importing && activeAt(member, date) && <CalendarImport key={`${member.schoolId}:${member.id}:${member.userId}`} member={member} members={members} date={date} adapter={adapter} onNavigationLockChange={setImportLocked} relationOptions={relationOptions} demo={demo} storageLabel={storageLabel} onClose={() => { setImporting(false); if (importedCount) setMessage(`시트에서 확인한 일정 ${importedCount}개를 등록했습니다. 등록한 원본은 학교 일정에서 확인할 수 있습니다.`) }} onSaved={() => { setImportedCount(value => value + 1); setReload(value => value + 1) }} />}{detail && <EventDetail key={detail} id={detail} member={member} date={date} adapter={adapter} editingBlocked={pendingWrite} onCancelEvent={adapter.lifecycle ? event => { if(pendingWrite)return; setDetail(undefined); setCancelling(event.id) } : undefined} onClose={() => setDetail(undefined)} onEdit={event => { if (pendingWrite) return; setDetail(undefined); setEditor({ original: event }) }} />}{cancelling && <CalendarCancellation key={cancelling} eventId={cancelling} member={member} date={date} adapter={adapter} onWorkflowResult={onWorkflowResult} onNavigationLockChange={setCancelLocked} onClose={() => setCancelling(undefined)} onCancelled={event => { setCancelling(undefined); setMessage(`‘${event.title}’ 일정을 취소했습니다. 취소한 일정에서 원본과 사유를 확인할 수 있습니다.`); setReload(n => n + 1) }} />}{editor && <EventEditor onWorkflowResult={onWorkflowResult} relationLabels={relationOptions} demo={demo} storageLabel={storageLabel} original={editor.original} initialDraft={editor.initialDraft} assistantAudienceQueries={editor.audienceQueries} member={member} members={members} date={date} adapter={adapter} onNavigationLockChange={setEditorLocked} onDiscard={discardEditor} onSuspend={() => { focusRecovery.current = true; setEditor(undefined) }} onClose={() => { restoredEditor.current = undefined; setEditor(undefined) }} onSaved={event => { restoredEditor.current = undefined; setEditor(undefined); setMessage(`‘${event.title}’ ${event.version === 1 ? '등록' : '수정'} 완료 · 원본 v${event.version}. 관련 일정은 오늘 홈에도 반영됩니다.`); setReload(value => value + 1) }} />}</>
+  </Frame>{importing && activeAt(member, date) && <CalendarImport key={`${member.schoolId}:${member.id}:${member.userId}`} member={member} members={members} date={date} adapter={adapter} onNavigationLockChange={setImportLocked} relationOptions={relationOptions} demo={demo} storageLabel={storageLabel} onClose={() => { setImporting(false); if (importedCount) setMessage(`시트에서 확인한 일정 ${importedCount}개를 등록했습니다. 등록한 원본은 학교 일정에서 확인할 수 있습니다.`) }} onSaved={() => { setImportedCount(value => value + 1); setReload(value => value + 1) }} />}{detail && <EventDetail key={detail} id={detail} member={member} date={date} adapter={adapter} editingBlocked={pendingWrite} onCancelEvent={adapter.lifecycle ? event => { if(pendingWrite)return; setDetail(undefined); setCancelling(event.id) } : undefined} onClose={() => setDetail(undefined)} onEdit={event => { if (pendingWrite) return; setDetail(undefined); setEditor({ original: event }) }} />}{cancelling && <CalendarCancellation key={cancelling} eventId={cancelling} member={member} date={date} adapter={adapter} onWorkflowResult={onWorkflowResult} onNavigationLockChange={setCancelLocked} onClose={() => setCancelling(undefined)} onCancelled={event => { setCancelling(undefined); setMessage(`‘${event.title}’ 일정을 취소했습니다. 취소한 일정에서 원본과 사유를 확인할 수 있습니다.`); setReload(n => n + 1) }} />}
+  {editor && <EventEditor onWorkflowResult={composeId && onWorkflowResult
+    ? receipt => onWorkflowResult({ ...receipt, composeId }) : onWorkflowResult}
+    clippedMessage={messageEditor.current?.clipped} relationLabels={relationOptions} demo={demo} storageLabel={storageLabel}
+    original={editor.original} initialDraft={editor.initialDraft} assistantAudienceQueries={editor.audienceQueries}
+    member={member} members={members} date={date} adapter={adapter} onNavigationLockChange={setEditorLocked}
+    onDiscard={discardEditor} onSuspend={suspendEditor} onClose={() => { restoredEditor.current = undefined; setEditor(undefined) }}
+    onSaved={event => { restoredEditor.current = undefined; setEditor(undefined); setMessage(`‘${event.title}’ ${event.version === 1 ? '등록' : '수정'} 완료 · 원본 v${event.version}. 관련 일정은 오늘 홈에도 반영됩니다.`); setReload(value => value + 1) }} />}</>
 }
 function EventCard({ event, reason, onOpen, compact = false, summary = false, today = false, shownDate }: { event: CalendarEvent; reason?: string; onOpen: (id: string) => void; compact?: boolean; summary?: boolean; today?: boolean; shownDate?: string }) {
   const timeDescriptionId = useId()

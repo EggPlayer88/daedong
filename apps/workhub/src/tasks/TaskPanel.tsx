@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useId, useRef, useState, type FormEvent } f
 import type { Membership } from '../contracts'
 import { activeAt } from '../domain'
 import { TaskError, type PersonalTask, type TaskAdapter, type TaskCommand, type TaskFailureCode, type TaskInput, type TaskStatus } from './contracts'
-import { normalizeTaskInput, taskListResponse, taskResponse, TASK_STATUSES } from './validation'
+import { normalizeTaskInput, taskListResponse, taskRequestKey, taskResponse, TASK_STATUSES, verifyTaskCreationReceipt } from './validation'
 import taskStyles from './tasks.css?inline'
 import { compareTasks, isOpenTask, summarizeTasks, taskDueLabels, taskStatusLabels as labels, TASK_DUE_FILTERS, withSelectedTask, type TaskDueFilter } from './presentation'
 import { LIST_PAGE_SIZE, listWindow } from '../app/list-window'
@@ -16,7 +16,23 @@ import { changedTaskMessage, reviewAssistantTaskChange, verifyTaskChangeReceipt,
 import { TaskChangeConfirmation } from './TaskChangeConfirmation'
 
 export interface TaskOpenRequest { key: string; taskId?: string; dueFilter?: TaskDueFilter; change?: AssistantTaskChangeRequest }
-export interface TaskPanelProps { adapter: TaskAdapter; member: Membership; date: string; compact?: boolean; onOpenTasks?: (filter?: TaskDueFilter) => void; openRequest?: TaskOpenRequest; onAssistantTaskHandled?: (key: string) => void; revision?: number; onNavigationLockChange?: (locked: boolean) => void }
+export interface TaskComposeRequest { key: string; schoolId: string; memberId: string; basisDate: string; input: TaskInput }
+export interface TaskPanelProps {
+  adapter: TaskAdapter
+  member: Membership
+  date: string
+  compact?: boolean
+  onOpenTasks?: (filter?: TaskDueFilter) => void
+  openRequest?: TaskOpenRequest
+  onAssistantTaskHandled?: (key: string) => void
+  composeRequest?: TaskComposeRequest
+  onComposeHandled?: (key: string, accepted: boolean) => void
+  onComposeCancelled?: (key: string) => void
+  onTaskCreated?: (task: PersonalTask, composeKey?: string) => void
+  linkedTaskId?: string
+  revision?: number
+  onNavigationLockChange?: (locked: boolean) => void
+}
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 const blank = (): TaskInput => ({ title: '', notes: '', dueDate: '' })
 const inputOf = (task: PersonalTask): TaskInput => ({ title: task.title, notes: task.notes, dueDate: task.dueDate })
@@ -43,7 +59,10 @@ export function TaskPanel(props: TaskPanelProps) {
   return <TaskPanelScope key={recoveryScope(member)} {...props} />
 }
 
-function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, openRequest, onAssistantTaskHandled, revision = 0, onNavigationLockChange }: TaskPanelProps) {
+function TaskPanelScope({
+  adapter, member, date, compact = false, onOpenTasks, openRequest, onAssistantTaskHandled,
+  composeRequest, onComposeHandled, onComposeCancelled, onTaskCreated, linkedTaskId, revision = 0, onNavigationLockChange,
+}: TaskPanelProps) {
   const id = useId()
   const recovery = usePendingRequest(member, 'task')
   const [recovered] = useState(() => recovery.request)
@@ -61,6 +80,9 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
   const [editor, setEditor] = useState<{ original?: PersonalTask } | undefined>(() => recovered && !recovered.fromAssistant && recovered.command.kind !== 'status' ? { original: recovered.original } : savedDraft?.editor)
+  // 출처는 열려 있는 폼에서만 연결한다. 저장 요청 번호와 복원용 입력에는 넣지 않는다.
+  const [composeKey, setComposeKey] = useState<string>()
+  const handledCompose = useRef<string>()
   const [input, setInput] = useState<TaskInput>(() => recovered && !recovered.fromAssistant && recovered.command.kind !== 'status' ? structuredClone(recovered.command.input) : savedDraft ? structuredClone(savedDraft.input) : blank())
   const [filter, setFilter] = useState<'open' | 'all' | TaskStatus>('open')
   const [dueFilter, setDueFilter] = useState('all')
@@ -157,7 +179,8 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
     listGeneration.current++; operationGeneration.current++
     pendingRef.current = undefined; inFlight.current = false; recovery.remove()
     setTasks([]); setChangeReview(undefined); setSelectedTask(undefined); setUnavailableTaskId(undefined); focusTask.current = undefined; setOpenError('')
-    setEditor(undefined); setInput(blank()); setPending(undefined); setConflict(undefined)
+    setEditor(undefined); setComposeKey(undefined); setInput(blank()); setPending(undefined); setConflict(undefined)
+    setSavedTaskId(undefined)
     setError(''); setNotice(''); setBusy(''); setLoading(false); setDenied(message)
     nextFocus.current = 'denied'; editorTrigger.current = null
   }
@@ -178,6 +201,38 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
     return () => { listGeneration.current++ }
   }, [adapter, member.id, revision, reload, enabled])
 
+  function beginCreate(draft: TaskInput, key?: string) {
+    editorTrigger.current = registrationButton.current
+    nextFocus.current = 'title'
+    retiredDraft.current = false
+    setComposeKey(key); setEditor({}); setInput(draft)
+    setError(''); setNotice(''); setSavedTaskId(undefined)
+  }
+  function cancelEdit() {
+    nextFocus.current = 'return'
+    retiredDraft.current = true; editMemory.remove()
+    setEditor(undefined); setComposeKey(undefined); setInput(blank()); setError('')
+    if (composeKey) onComposeCancelled?.(composeKey)
+  }
+  // 등록 버튼과 같은 조건에서만 폼을 채운다. 거절한 요청은 기존 편집을 마친 뒤에도 다시 열지 않는다.
+  useEffect(() => {
+    if (!composeRequest || handledCompose.current === composeRequest.key) return
+    const { key, schoolId, memberId, basisDate } = composeRequest
+    const eligible = schoolId === member.schoolId && memberId === member.id && basisDate === date
+      && !compact && !openRequest && !locked && !editor && !inFlight.current && !pendingRef.current && !loadError
+    if (eligible && loading) return
+    handledCompose.current = key
+    let draft: TaskInput | undefined
+    if (eligible) {
+      try {
+        taskRequestKey(key)
+        draft = normalizeTaskInput(composeRequest.input)
+      } catch { /* 잘못된 입력은 표시하거나 저장하지 않는다. */ }
+    }
+    if (draft) beginCreate(draft, key)
+    onComposeHandled?.(key, !!draft)
+  }, [composeRequest, member.schoolId, member.id, date, compact, openRequest, locked, editor, loadError, loading, onComposeHandled])
+
   // 요청 번호가 바뀔 때만 이동 요청을 처리한다. 읽기 요청은 편집기를 자동으로 열지 않는다.
   useEffect(() => {
     if (compact || !openRequest?.key || !enabled) return
@@ -191,7 +246,7 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
     const { taskId, dueFilter: requestedFilter, change } = openRequest
     setSearch(''); setFilter(taskId ? 'all' : 'open'); setListPage(0)
     setDueFilter(!taskId && requestedFilter && TASK_DUE_FILTERS.includes(requestedFilter) ? requestedFilter : 'all')
-    setSelectedTask(undefined); focusTask.current = undefined; setOpenError(''); setNotice('')
+    setSelectedTask(undefined); focusTask.current = undefined; setOpenError(''); setNotice(''); setSavedTaskId(undefined)
     if (!taskId) return
     const operation = ++operationGeneration.current
     const current = () => alive.current && operation === operationGeneration.current
@@ -230,13 +285,17 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
   useBrowserLayoutEffect(() => {
     if (loading || loadError || !focusTask.current) return
     const card = Array.from(panel.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? []).find(node => node.dataset.taskId === focusTask.current)
-    if (card) { card.focus(); card.scrollIntoView({ block: 'nearest' }); focusTask.current = undefined }
+    if (card) {
+      if (focusTask.current === savedTaskId) setSelectedTask(tasks.find(task => task.id === savedTaskId))
+      card.focus(); card.scrollIntoView({ block: 'nearest' }); focusTask.current = undefined
+    }
     else {
       // 검색으로 찾은 원본이 뒤쪽에 있어도 그 원본이 포함된 쪽부터 연다.
       const index = filtered.findIndex(task => task.id === focusTask.current)
       if (index >= 0) setListPage(Math.floor(index / LIST_PAGE_SIZE))
+      else if (focusTask.current === savedTaskId) focusTask.current = undefined
     }
-  }, [selectedTask, loading, loadError, filter, dueFilter, search, unavailableTaskId, listPage, tasks])
+  }, [selectedTask, loading, loadError, filter, dueFilter, search, unavailableTaskId, listPage, tasks, savedTaskId])
 
   function merge(result: PersonalTask) {
     setTasks(current => {
@@ -254,21 +313,24 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
     inFlight.current = true; pendingRef.current = request; recovery.put(request)
     listGeneration.current++; setLoading(false)
     setBusy('saving'); setError(''); setNotice(''); setSavedTaskId(undefined); setPending(undefined); setConflict(undefined); setPendingFolded(false)
+    let created: PersonalTask | undefined
     try {
       const raw = command.kind === 'create' ? await adapter.create(member.id, command.input, requestKey)
         : command.kind === 'update' ? await adapter.update(member.id, command.taskId, command.input, command.expectedVersion, requestKey)
           : await adapter.setStatus(member.id, command.taskId, command.status, command.expectedVersion, requestKey)
       if (!current()) return
       const result = taskResponse(raw, scope, command.kind === 'create' ? undefined : command.taskId)
+      if (command.kind === 'create') verifyTaskCreationReceipt(command.input, result)
       if (fromAssistant) verifyTaskChangeReceipt(command, request.original, result)
       listGeneration.current++; merge(result)
       pendingRef.current = undefined; recovery.remove(requestKey); setPending(undefined); setError(''); setSavedTaskId(result.id)
-      if (command.kind !== 'status') { retiredDraft.current = true; editMemory.remove(); setEditor(undefined); setInput(blank()) }
+      if (command.kind !== 'status') { retiredDraft.current = true; editMemory.remove(); setEditor(undefined); setComposeKey(undefined); setInput(blank()) }
       else if (editor?.original?.id === result.id && command.expectedVersion === editor.original.version) setEditor({ original: result })
-      setNotice(command.kind === 'create' ? '내 업무에 추가했습니다.' : command.kind === 'update' ? '업무 내용을 수정했습니다.' : `업무를 ‘${labels[result.status]}’ 상태로 변경했습니다.`)
+      setNotice(command.kind === 'create' ? `‘${result.title}’ 항목을 내 업무에 추가했습니다.` : command.kind === 'update' ? '업무 내용을 수정했습니다.' : `업무를 ‘${labels[result.status]}’ 상태로 변경했습니다.`)
       nextFocus.current = 'notice'
       // 이전 접수 결과가 반환된 재시도도 현재 원본은 다시 조회한다.
       setReload(value => value + 1)
+      if (command.kind === 'create') created = result
     } catch (failure) {
       if (!current()) return
       const code = errorCode(failure)
@@ -294,6 +356,8 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
     } finally {
       if (current()) { inFlight.current = false; setBusy('') }
     }
+    // 목록 재조회와 별개로 확인된 접수만 알린다. 상위 화면의 오류를 미확정 저장으로 재처리하지 않는다.
+    if (created) onTaskCreated?.(created, composeKey)
   }
   function confirmAssistantChange() {
     if (!changeReview || inFlight.current || pendingRef.current || !enabled || denied || loading || loadError) return
@@ -318,7 +382,7 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
     if (locked || inFlight.current || editor) return
     editorTrigger.current = trigger
     const operation = ++operationGeneration.current
-    inFlight.current = true; setBusy('opening'); setError(''); setNotice('')
+    inFlight.current = true; setBusy('opening'); setError(''); setNotice(''); setSavedTaskId(undefined)
     try {
       const raw = await adapter.get(member.id, task.id)
       if (!alive.current || operation !== operationGeneration.current) return
@@ -372,11 +436,14 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
     if (!focusTask.current && taskWindow.page !== listPage) setListPage(taskWindow.page)
     if (focusList.current) { listHeading.current?.focus(); listHeading.current?.scrollIntoView({ block: 'nearest' }); focusList.current = false }
   }, [listPage, taskWindow.page, loading, loadError])
+  const savedTask = savedTaskId && currentTasks.find(task => task.id === savedTaskId)
   function showSavedTask() {
-    if (!savedTaskId || navigationLocked) return
+    if (!savedTaskId || navigationLocked || loading) return
     setSearch(''); setFilter('all'); setDueFilter('all')
     focusTask.current = savedTaskId
-    setSelectedTask(tasks.find(task => task.id === savedTaskId))
+    // 재조회가 실패해도 등록 요청은 반복하지 않고 목록만 다시 확인한다.
+    if (loadError) setReload(value => value + 1)
+    else if (savedTask) setSelectedTask({ ...savedTask })
   }
   function changeListPage(page: number) {
     if (navigationLocked) return
@@ -399,10 +466,15 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
       <div><p className="task-eyebrow">나만 보기</p><h2 id={`${id}-heading`} tabIndex={-1}>{compact ? '내 할 일' : '내 업무'}</h2>
         {compact && !loading && !loadError && !denied && enabled && <span className="dd-count" aria-label={`진행할 업무 ${summary.total}개`}>{summary.total}</span>}
       </div>
-      <button ref={registrationButton} type="button" className="task-primary" disabled={locked || !!editor || loading || !!loadError} onClick={event => { editorTrigger.current = event.currentTarget; nextFocus.current = 'title'; retiredDraft.current = false; setEditor({}); setInput(blank()); setError(''); setNotice('') }}>{compact && <Glyph name="add" />}할 일 등록</button>
+      <button ref={registrationButton} type="button" className="task-primary" disabled={locked || !!editor || loading || !!loadError} onClick={() => beginCreate(blank())}>{compact && <Glyph name="add" />}할 일 등록</button>
     </header>
     {denied || !enabled ? <div ref={deniedMessage} tabIndex={-1} className="task-error" role="alert"><p>{denied || failureText.INACTIVE_MEMBERSHIP}</p>{enabled && <button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>연결 다시 확인</button>}</div> : <>
-      {notice && <div ref={noticeMessage} className="task-notice" role="status" tabIndex={-1}>{notice}{savedTaskId && !compact && <button type="button" className="task-text-button" disabled={navigationLocked} onClick={showSavedTask}>저장한 업무 보기</button>}</div>}
+      {notice && <div ref={noticeMessage} className="task-notice" role="status" tabIndex={-1}>
+        <span>{notice}</span>
+        {savedTaskId && !compact && (loadError || savedTask && savedTaskId !== linkedTaskId) && <button type="button" className="task-text-button" disabled={navigationLocked || loading} onClick={showSavedTask}>
+          {loadError ? '목록 다시 불러와서 보기' : '저장한 업무 보기'}
+        </button>}
+      </div>}
       {error && <p ref={errorMessage} id={`${id}-error`} className="task-error" role="alert" tabIndex={-1}>{error}</p>}
       {openError && <div className="task-error" role="alert"><p>{openError}</p>{openRequest && <button type="button" className="task-secondary" disabled={locked || !!editor} onClick={() => setOpenAttempt(value => value + 1)}>업무 원본 다시 확인</button>}
         {openRequest?.change && <button type="button" className="task-secondary" disabled={locked} onClick={() => { onAssistantTaskHandled?.(openRequest.key); setOpenError(''); setNotice('변경을 취소했습니다.') }}>변경 취소</button>}</div>}
@@ -411,13 +483,13 @@ function TaskPanelScope({ adapter, member, date, compact = false, onOpenTasks, o
       {changeReview && <TaskChangeConfirmation review={changeReview} disabled={!!busy || !!pending || loading || !!loadError}
         onConfirm={confirmAssistantChange} onCancel={() => { setChangeReview(undefined); setNotice('변경을 취소했습니다.'); nextFocus.current = 'notice' }} />}
       {restoreState === 'ready' && conflict && <section className="task-conflict" aria-label="업무 변경 내용 비교"><h3>최신 업무와 내 변경을 비교해 주세요</h3>{conflict.current ? <><div className="task-comparison"><div><h4>최신 업무 · v{conflict.current.version}</h4><TaskContents task={conflict.current} /></div><div><h4>내가 적용하려던 변경</h4>{conflict.command.kind === 'update' ? <TaskContents task={{ ...conflict.current, ...conflict.command.input }} /> : <p>상태를 <strong>{labels[conflict.command.status]}</strong>로 변경</p>}</div></div><div className="task-actions"><button type="button" className="task-primary" disabled={!!busy} onClick={() => { const current = conflict.current; if (current) void perform({ ...conflict.command, expectedVersion: current.version }) }}>최신 내용 확인 · 내 변경 다시 적용</button><button type="button" className="task-secondary" disabled={!!busy} onClick={useLatest}>최신 내용 사용</button></div></> : <><p>최신 원본을 확인하기 전에는 덮어쓰지 않습니다. 내 입력은 아래에 남아 있습니다.</p><button type="button" className="task-secondary" disabled={!!busy} onClick={() => { void loadConflict() }}>최신 업무 불러오기</button></>}</section>}
-      {restoreState === 'ready' && editor && !pendingFolded && <TaskEditor id={id} original={editor.original} input={input} locked={locked} saving={busy === 'saving'}
+      {restoreState === 'ready' && editor && !pendingFolded && <TaskEditor id={id} original={editor.original} fromMessage={!!composeKey} input={input} locked={locked} saving={busy === 'saving'}
         errorId={error ? `${id}-error` : undefined} titleRef={titleInput}
         onTitleChange={value => { setInput({ ...input, title: value }); setError('') }}
         onDueDateChange={value => setInput({ ...input, dueDate: value })}
         onNotesChange={value => { setInput({ ...input, notes: value }); setError('') }}
         onSubmit={submit}
-        onCancel={() => { nextFocus.current = 'return'; retiredDraft.current = true; editMemory.remove(); setEditor(undefined); setInput(blank()); setError('') }} />}
+        onCancel={cancelEdit} />}
       {!compact && <div className="task-filters"><label htmlFor={`${id}-search`}>업무 검색<input id={`${id}-search`} aria-label="업무 검색" type="search" value={search} onChange={event => { setSearch(event.target.value); setListPage(0) }} placeholder="제목·나의 메모 검색" /></label><label htmlFor={`${id}-status`}>상태<select id={`${id}-status`} aria-label="상태" value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setListPage(0) }}><option value="open">진행할 업무</option><option value="all">모든 상태</option>{TASK_STATUSES.map(status => <option key={status} value={status}>{labels[status]}</option>)}</select></label><label htmlFor={`${id}-filter-due`}>기한 분류<select id={`${id}-filter-due`} aria-label="기한 분류" value={dueFilter} onChange={event => { setDueFilter(event.target.value); setListPage(0) }}><option value="all">모든 기한</option><option value="overdue">기한 지남</option><option value="today">오늘까지</option><option value="upcoming">앞으로</option><option value="none">기한 없음</option></select></label></div>}
       {!compact && listActions}
       {initialLoading ? <p className="task-loading" role="status">내 업무를 불러오는 중…</p> : loadError ? <div className="task-error" role="alert"><p>{loadError}</p><button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>다시 불러오기</button></div> : <div className="task-list">{shown.length ? shown.map(task => <TaskCard key={task.id} id={id} task={task} date={date} compact={compact}

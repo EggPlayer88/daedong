@@ -130,10 +130,10 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
   } = model
   useEffect(() => {
     // 대화에서 명시적으로 이어 온 초안만 연다. 저장·공개는 하지 않으며 작성 중 입력은 덮지 않는다.
-    if (!assistant || !offeredCompose || !canStartEditor || openedCompose.current === offeredCompose.id) return
+    if (!offeredCompose || (!assistant && offeredCompose.origin !== 'message') || !canStartEditor || openedCompose.current === offeredCompose.id) return
     openedCompose.current = offeredCompose.id
     startEditor(true)
-  }, [assistant, offeredCompose?.id, canStartEditor, startEditor])
+  }, [assistant, offeredCompose?.id, offeredCompose?.origin, canStartEditor, startEditor])
   useEffect(() => { if (!session.answer) setSubmitReview(undefined) }, [session.answer])
   function currentSubmitCommand(): Extract<CollectionCommand, { kind: 'submit' }> | undefined {
     const answer = session.answer
