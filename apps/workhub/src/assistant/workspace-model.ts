@@ -40,6 +40,7 @@ export interface AssistantWorkspaceSearchResult {
   hasMore: boolean
 }
 export interface AssistantWorkspaceActions {
+  currentPage?: PageId
   availablePages?: readonly PageId[]
   availableSearchKinds?: readonly SearchKind[]
   deliveryInConversation?: boolean

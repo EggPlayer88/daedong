@@ -3,6 +3,7 @@ import { parseWorkspacePlanControl } from './plan-control'
 import { captureTaskPlanOrigin, recordTaskPlanReceipt } from './plan-task-receipts'
 import { recordedCalendarPlanTarget } from './plan-workflow-results'
 import { unavailableWorkspaceCommand } from './workspace-availability'
+import { assistantPageActions } from './page-actions'
 import { searchCommand } from './workspace-search'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { recoveryScope, usePendingRequest } from '../app/pending-requests'
@@ -634,6 +635,50 @@ export function useAssistantWorkspace({
     setWorkspaceResult(undefined)
     setWorkspaceActionNotice(undefined)
   }
+  function openWorkspaceView(command: Extract<WorkspaceCommand, { kind: 'daily' | 'specialist' }>, prompt: string) {
+    const daily = command.kind === 'daily'
+    const opened = daily ? workspaceActions?.daily?.(command)
+      : workspaceActions?.specialist?.(command, workspacePlan.resultListener(prompt))
+    if (!opened) {
+      const reason = daily ? '조회 화면을 열지 못했습니다.' : '업무를 열지 못했습니다.'
+      setError(reason + ' 작성 중인 내용이나 결과 확인을 먼저 마쳐 주세요.' + (latest.current.prompt ? ' 요청은 유지했습니다.' : ''))
+      return
+    }
+    setWorkspaceActionNotice({ prompt, message: daily ? '학교 자료 조회 화면을 열었습니다. 조회만으로 업무를 변경하지 않습니다.'
+      : '대상과 현재 원본을 확인할 업무를 열었습니다. 변경은 검토 후 직접 확정합니다.' })
+    workspacePlan.mark(prompt, 'opened')
+    setWorkspaceResult(undefined); setNotice(''); setError('')
+    update({ ...latest.current, prompt: '' })
+  }
+  const pageContext = Boolean(workspaceActions?.currentPage && workspaceActions.currentPage !== 'assistant' &&
+    conversationFocus === 'auto' && (session.intent === 'school_advice' || session.intent === 'personal_assistant'))
+  // AI 대화 이력을 불러오지 못해도 직접 입력과 같은 무료 업무 범위는 유지한다.
+  const pageActions = pageContext && workspaceEditable && commandContext && !locked && !session.prompt &&
+    !session.thread && !session.calendarReviewDialogue && !contextRequest && !homeQuestion &&
+    !workspaceResult && !workspaceSearching && !loading && !reviewConfirm
+    ? assistantPageActions(workspaceActions, date) : []
+  function startPageAction(action: (typeof pageActions)[number]) {
+    if (latest.current !== session || operation.current || !pageActions.includes(action)) return
+    const command = parseWorkspaceCommand(action.prompt, date)
+    if (!command || unavailableWorkspaceCommand(command, workspaceActions)) return
+    // 지름길은 AI 요청·저장으로 이어지는 ask에 넘기지 않는다. 빈 초안에는 수신자 조회도 없다.
+    if (action.select) {
+      update({ ...session, prompt: action.prompt })
+    } else if (command.kind === 'daily' || command.kind === 'specialist') {
+      openWorkspaceView(command, action.prompt)
+    } else if ((command.kind === 'messageDraft' || command.kind === 'collectionDraft') &&
+        command.firstTurn?.names.length === 0) {
+      update({ ...session, prompt: action.prompt })
+      startDraftFollowup(command)
+    }
+  }
+  function newConversation() {
+    if (locked || operation.current || latest.current !== session) return
+    setWorkspaceResult(undefined)
+    setWorkspaceActionNotice(undefined)
+    setReviewConfirm(undefined)
+    update({ ...session, thread: undefined, contextId: undefined })
+  }
   function ask(calendarReply?: string) {
     // 빠른 답은 지금 화면의 빈 일정 대화에만 유효하다. 다른 대화나 유료 요청으로 넘기지 않는다.
     if (calendarReply !== undefined && (!calendarFollowup || !canSubmit || operation.current ||
@@ -690,26 +735,8 @@ export function useAssistantWorkspace({
         update({...latest.current,prompt:''})
         return
       }
-      if (command.kind === 'daily') {
-        if (!workspaceActions?.daily?.(command)) {
-          setError('조회 화면을 열지 못했습니다. 작성 중인 내용이나 결과 확인을 먼저 마쳐 주세요. 요청은 유지했습니다.')
-          return
-        }
-        setWorkspaceActionNotice({ prompt: latest.current.prompt, message: '학교 자료 조회 화면을 열었습니다. 조회만으로 업무를 변경하지 않습니다.' })
-        workspacePlan.mark(latest.current.prompt, 'opened')
-        setWorkspaceResult(undefined); setNotice(''); setError('')
-        update({ ...latest.current, prompt: '' })
-        return
-      }
-      if (command.kind === 'specialist') {
-        if (!workspaceActions?.specialist?.(command, workspacePlan.resultListener(latest.current.prompt))) {
-          setError('업무를 열지 못했습니다. 작성 중인 내용이나 결과 확인을 먼저 마쳐 주세요. 요청은 유지했습니다.')
-          return
-        }
-        setWorkspaceActionNotice({ prompt: latest.current.prompt, message: '대상과 현재 원본을 확인할 업무를 열었습니다. 변경은 검토 후 직접 확정합니다.' })
-        workspacePlan.mark(latest.current.prompt, 'opened')
-        setWorkspaceResult(undefined); setNotice(''); setError('')
-        update({ ...latest.current, prompt: '' })
+      if (command.kind === 'daily' || command.kind === 'specialist') {
+        openWorkspaceView(command, latest.current.prompt)
         return
       }
       if (command.kind === 'search' || command.kind === 'taskChange') {
@@ -1016,6 +1043,10 @@ export function useAssistantWorkspace({
     memoryLocked,
     memoryServer,
     memoryEnabled,
+    newConversation,
+    pageContext,
+    pageActions,
+    startPageAction,
     moreMessages,
     moreThreads,
     nextCursor,

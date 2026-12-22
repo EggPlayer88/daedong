@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import { loadBrowserModule } from './helpers/load-browser-module.mjs'
+
+const { assistantPageActions, parseWorkspaceCommand, render, teacherPilotPages } = await loadBrowserModule(`
+  import { renderToStaticMarkup } from 'react-dom/server'
+  import { AssistantPanel } from '../apps/workhub/src/assistant/AssistantPanel'
+  import { initial } from '../apps/workhub/src/assistant/workspace-model'
+  import { createEditDrafts, EditDraftsProvider } from '../apps/workhub/src/app/edit-drafts'
+  import { createPendingRequests, PendingRequestsProvider, recoveryScope } from '../apps/workhub/src/app/pending-requests'
+  export { assistantPageActions } from '../apps/workhub/src/assistant/page-actions'
+  export { parseWorkspaceCommand } from '../apps/workhub/src/assistant/workspace-commands'
+  export { teacherPilotPages } from '../apps/workhub/src/participation/teacher-pilot-access'
+
+  export function render(workspaceActions, patch = {}, pending, props = {}) {
+    const member = { id: 'test', schoolId: 'school', userId: 'user', active: true, role: 'teacher',
+      validFrom: '2026-03-01', validThrough: '2027-02-28', departmentIds: [], gradeIds: [], subjectIds: [] }
+    const drafts = createEditDrafts(), requests = createPendingRequests(), scope = recoveryScope(member)
+    drafts.bind(scope, 'assistant').save({ ...initial, ...patch })
+    if (pending) requests.put(scope, pending, { key: 'pending', command: {} })
+    return renderToStaticMarkup(<EditDraftsProvider store={drafts}><PendingRequestsProvider store={requests}>
+      <AssistantPanel member={member} date="2026-12-05" connection={{}} memoryEnabled={false} server={{}}
+        workspaceActions={workspaceActions} {...props}/>
+    </PendingRequestsProvider></EditDraftsProvider>)
+  }
+`, { env: { MODE: 'test', VITE_SUPABASE_URL: 'https://example.supabase.co', VITE_SUPABASE_ANON_KEY: 'synthetic' } })
+
+const date = '2026-12-05'
+const expected = {
+  home: ['overview', 'lessons'], tasks: ['overview', 'task'], calendar: ['calendar', 'calendar'],
+  messages: ['messageDraft', 'message'], collections: ['collectionDraft', 'collection'],
+  cooperation: ['messageDraft', 'cooperation'], knowledge: ['knowledge'], documents: ['handoverManual', 'document'],
+  timetable: ['lessons', 'timetableExchange'], students: ['teachingRecords', 'course'],
+  schoolAdmin: ['schoolTransition', 'handoverManual'], assistant: [],
+}
+const unexpected = () => assert.fail('추천을 그리는 동안 업무를 실행하면 안 됩니다.')
+const actions = {
+  currentPage: 'messages', availablePages: Object.keys(expected),
+  availableSearchKinds: ['calendar', 'task', 'message', 'collection', 'cooperation', 'knowledge', 'document', 'course'],
+  daily: unexpected, specialist: unexpected, search: unexpected, open: unexpected,
+  prepareDraft: unexpected, findDraftPeople: unexpected, calendar: unexpected,
+}
+const forPage = (currentPage, patch) => assistantPageActions({ ...actions, currentPage, ...patch }, date)
+for (const [page, wanted] of Object.entries(expected)) {
+  const list = forPage(page)
+  const types = list.map(({ prompt, select }) => {
+    const command = parseWorkspaceCommand(prompt, date)
+    if (select) assert.ok(prompt.includes(select))
+    else assert.ok(['daily', 'specialist'].includes(command.kind) || command.firstTurn?.names.length === 0)
+    if (command.kind === 'search') assert.equal(select, command.query)
+    return command.view ?? command.task ?? command.kinds?.[0] ?? command.kind
+  })
+  assert.deepEqual(types, wanted, page)
+  assert.deepEqual(forPage(page, { availablePages: [] }), [])
+}
+assert.deepEqual(assistantPageActions(undefined, date), [])
+for (const invalid of [undefined, null, 'messages', {}]) {
+  assert.deepEqual(forPage('messages', { availablePages: invalid }), [])
+  assert.deepEqual(forPage('knowledge', { availableSearchKinds: invalid }), [])
+}
+assert.deepEqual(forPage('tasks', { availablePages: teacherPilotPages, availableSearchKinds: [] }), [])
+assert.deepEqual(forPage('schoolAdmin', { availablePages: teacherPilotPages }).map(x => x.label), ['업무 인계 열기'])
+assert.deepEqual(forPage('cooperation', { availablePages: ['cooperation'], search: undefined }), [])
+assert.deepEqual(forPage('messages', { findDraftPeople: undefined, open: undefined }), [])
+assert.deepEqual(forPage('collections', { prepareDraft: undefined, availableSearchKinds: ['message'] }), [])
+assert.deepEqual(forPage('timetable', { specialist: undefined, daily: undefined }), [])
+assert.deepEqual(forPage('calendar', { calendar: undefined, availableSearchKinds: [] }), [])
+
+const group = 'aria-label="현재 화면에서 시작"'
+const empty = render(actions)
+assert.ok(empty.includes(group) && empty.includes('메시지 초안 시작') && empty.includes('메시지 검색어 입력'))
+assert.ok(!empty.includes('이렇게 시작해 보세요'))
+assert.ok(render({ ...actions, currentPage: 'assistant' }).includes('이렇게 시작해 보세요'))
+for (const invalid of [null, 'messages']) assert.ok(!render({ ...actions, availablePages: invalid }).includes(group))
+for (const patch of [{ prompt: '보관한 입력' }, { prompt: ' ' }, { references: [{ kind: 'task', id: 'task', version: 2 }] },
+  { contextId: 'source' }, { conversationFocus: 'teaching' }, { intent: 'document_draft' }]) {
+  assert.ok(!render(actions, patch).includes(group))
+}
+for (const slot of ['assistant', 'assistantOperation']) assert.ok(!render(actions, {}, slot).includes(group))
+for (const props of [{ workActive: true }, { contextRequest: { id: 'request' } }, { homeQuestion: { prompt: '첫 질문' } }])
+  assert.ok(!render(actions, {}, undefined, props).includes(group))
+console.log('  ✓ 비서 화면별 지름길과 문장 입력 · 허용 업무, 빈 대화, 선택 근거, 복구와 작업 중단 보호')
