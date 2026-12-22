@@ -3,14 +3,19 @@ import type { CalendarAdapter } from '../calendar/contracts'
 import type { TaskAdapter } from '../tasks/contracts'
 import { buildAssistantCalendarDraft } from '../calendar/assistant-draft'
 import type { AssistantWorkspaceActions } from './workspace-model'
-import { prepareCalendarOperation, prepareTaskOperation, executeWorkspaceOperation, WorkspaceOperationError } from './workspace-operations'
+import { prepareCalendarOperation, prepareTaskCreateOperation, prepareTaskOperation, executeWorkspaceOperation, WorkspaceOperationError, type WorkspaceOperationReview } from './workspace-operations'
 
 export interface OperationBinding { member: Membership; date: string; isCurrent: () => boolean }
 
 // 기존 업무 어댑터를 공유하므로 AI 대화에서도 동일한 서버 권한·판·접수증 검증을 거친다.
 export function createConnectedAssistantOperations(task: TaskAdapter, calendar: CalendarAdapter,
-  bind: (kind: 'taskChange' | 'calendarCreate', preparing: boolean) => OperationBinding): NonNullable<AssistantWorkspaceActions['operations']> {
+  bind: (kind: WorkspaceOperationReview['kind'], preparing: boolean) => OperationBinding): NonNullable<AssistantWorkspaceActions['operations']> {
   return {
+    async prepareTaskCreate(input) {
+      const current = bind('taskCreate', true)
+      if (!current.isCurrent()) throw new WorkspaceOperationError('CANCELLED', '학교 연결이 바뀌었습니다. 다시 확인해 주세요.', 'not_saved')
+      return prepareTaskCreateOperation(input, current.member, current.date, crypto.randomUUID())
+    },
     async prepareTask(command, item) {
       const current = bind('taskChange', true)
       if (item.kind !== 'task' || !Number.isSafeInteger(item.version) || (item.version ?? 0) < 1)

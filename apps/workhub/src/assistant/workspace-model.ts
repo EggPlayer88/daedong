@@ -5,6 +5,7 @@ import type { WorkflowResultListener } from '../app/workflow-results'
 import type { DailyCommand } from './daily-command'
 import type { MemoryService } from './memory-contracts'
 import type { Membership } from '../contracts'
+import type { TaskInput } from '../tasks/contracts'
 import type { SupabaseConnection } from '../connection/supabase-connection'
 import { canonical } from '../services/service-values'
 import {
@@ -55,6 +56,7 @@ export interface AssistantWorkspaceActions {
   prepareDraft?: (command: DirectDraftCommand, followup?: DraftFollowup, onResult?: WorkflowResultListener, composeId?: string) => boolean
   changeTask?: (command: TaskChangeCommand, selected: SearchItem) => boolean
   operations?: {
+    prepareTaskCreate?: (input: TaskInput) => Promise<WorkspaceOperationReview>
     prepareTask: (command: TaskChangeCommand, selected: SearchItem) => Promise<WorkspaceOperationReview>
     prepareCalendar: (command: CalendarWorkspaceCommand) => Promise<WorkspaceOperationReview>
     execute: (review: WorkspaceOperationReview, retry: boolean) => Promise<WorkspaceOperationReceipt>

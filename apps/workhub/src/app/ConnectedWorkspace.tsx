@@ -441,7 +441,9 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
           (activeDelivery && (deliveryLocked || deliveryDraftActive)) ||
           taskNavigationLocked || calendarNavigationLocked || collectionNavigationLocked || extensionNavigationLocked || batchNavigationLocked)
         throw new Error('먼저 작성 중인 업무나 결과 확인을 마쳐 주세요. 입력은 유지됩니다.')
-      if (kind === 'taskChange' && (assistantTask || editDrafts.bind(currentScope, 'task-editor').initial))
+      if (kind === 'taskCreate' && !connectedPages.includes('tasks'))
+        throw new Error('현재 계정에서는 내 할 일을 등록할 수 없습니다.')
+      if ((kind === 'taskChange' || kind === 'taskCreate') && (assistantTask || editDrafts.bind(currentScope, 'task-editor').initial))
         throw new Error('내 업무 화면에서 작성 중인 내용을 먼저 확인해 주세요.')
       if (kind === 'calendarCreate') {
         const prior = editDrafts.bind<{ editor?: unknown; importing?: boolean }>(currentScope, 'calendar-panel').initial
