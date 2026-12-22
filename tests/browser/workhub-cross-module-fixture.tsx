@@ -18,7 +18,12 @@ const sampleTeacher=data.memberships.find(person=>person.id==='gaon-seojin')!
 for(const id of ['gaon-peer-a-111111','gaon-peer-b-111111']){
  data.memberships.push({...copy(sampleTeacher),id,userId:'fixture-'+id,name:'이한결'})
 }
-const calendar=createMemoryAdapter(data,0),tasks=createWorkflowStore({members:data.memberships,date:data.basisDate})
+const calendar=createMemoryAdapter(data,0),tasks=createWorkflowStore({members:data.memberships,date:data.basisDate,files:{
+ check(refs){if(refs.length)throw Error('메시지 초안에 첨부가 포함됐습니다')},
+ async stage(){throw Error('합성 수합에 파일을 올릴 수 없습니다')},
+ async read(){throw Error('합성 수합에서 파일을 읽을 수 없습니다')},
+ discardStaged(){},reset(){},
+}})
 const ctx={...calendar.info(),schoolLabels:Object.fromEntries(data.schools.map(s=>[s.id,relationLabels])),relationLabels}
 const identity={userId:'fixture-soyeon',approved:true,profile:{id:'fixture-soyeon',name:'합성 교사',email:'test@example.invalid',role:'superadmin',extra_permissions:[],department_id:null,is_active:true}}
 const primary=ctx.memberships.find(m=>m.id==='gaon-soyeon')!
@@ -27,7 +32,7 @@ const envelope=(member:any,contract:string,value:any)=>({contract,schoolId:membe
 const messaging=(member:any,value:any)=>({contractVersion:1,schoolId:member.schoolId,memberId:member.id,userId:identity.userId,ok:true,data:copy(value)})
 const recipient=(member:any)=>({memberId:member.id==='gaon-soyeon'?'gaon-minjun':'nuri-doyun',schoolId:member.schoolId,name:member.id==='gaon-soyeon'?'이민준':'정도윤',department:'교무부',version:1})
 const thread=(member:any,id:string)=>({id,schoolId:member.schoolId,kind:'direct',title:id==='home-thread'?'홈에서 선택한 정확한 대화':id==='sent-thread'?'방금 보낸 정확한 대화':'목록의 다른 대화',participants:[{memberId:member.id,schoolId:member.schoolId,name:member.name,department:'',version:1},recipient(member)],version:1,latestSequence:2,readSequence:0,unreadCount:1,updatedAt:now(),canSend:true})
-const message=(member:any,id:string)=>({id:'message-'+id,schoolId:member.schoolId,threadId:id,senderMemberId:recipient(member).memberId,senderName:recipient(member).name,sequence:2,body:id==='home-thread'?'가온 홈 원본 내용':id==='sent-thread'?'검토 후 한 번 보낸 AI 초안':'목록의 다른 대화 내용',createdAt:now(),attachments:[]})
+const message=(member:any,id:string)=>({id:'message-'+id,schoolId:member.schoolId,threadId:id,senderMemberId:recipient(member).memberId,senderName:recipient(member).name,sequence:2,body:id==='home-thread'?(w.cross.workText??'가온 홈 원본 내용'):id==='sent-thread'?'검토 후 한 번 보낸 AI 초안':'목록의 다른 대화 내용',createdAt:id==='home-thread'&&w.cross.sentAt||now(),attachments:[]})
 const span=(day:string,hour:number)=>({startsAt:day+'T'+String(hour).padStart(2,'0')+':00:00.000Z',endsAt:day+'T'+String(hour).padStart(2,'0')+':45:00.000Z'})
 const lesson=(member:any,day:string)=>({id:member.id+'-'+day,version:1,label:day+' '+member.name+' 원본 수업',time:span(day,0),teachers:[{id:member.id,name:member.name}],groupNames:['1학년 1반'],roomNames:['1반 교실'],state:'scheduled',canRequest:true,allowedTargets:[span(day,0),span(day,1)]})
 const anchors=[0,1].map(n=>({id:`Contents/section0.xml:p00000${n}`,section:'Contents/section0.xml',paragraph:n,sourceText:'원문',sourceHash:'a'.repeat(64),cell:null}))
@@ -56,6 +61,8 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
  const member=actor(args.p_member_id)
  w.cross.calls.push(copy({name,args}))
  if(/_(mutate|execute|close|render|publish|commit|save|confirm_task)$/.test(name))w.cross.writes.push(copy({name,args}))
+ if(w.cross.workText && name==='workhub_calendar_save')return calendar.save(member.id,args.p_command)
+ if(w.cross.workText && name==='workhub_task_mutate' && args.p_command.kind==='create')return tasks.createTask(member.id,args.p_command.input,args.p_request_key)
  if(name==='workhub_calendar_list')return calendar.list(member.id)
  if(name==='workhub_calendar_get')return calendar.get(member.id,args.p_event_id)
  if(name==='workhub_task_list')return tasks.listTasks(member.id).filter(t=>t.id!==w.cross.createdTaskId)
@@ -65,7 +72,17 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   if(name==='workhub_collection_list' && w.cross.denyCollectionList)throw new ContractError('FORBIDDEN','합성 수합 목록 접근 거절')
   const policy={extensions:['hwpx'],maxFileBytes:1048576,maxFiles:3}
   const ready=w.cross.collectionUnavailable?{available:false,reason:'storage_missing',policy:null}:{available:true,reason:'ready',policy}
-  return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,data:name==='workhub_collection_list'?{items:[],nextCursor:null}:ready}
+  return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,data:name==='workhub_collection_list'?{items:tasks.listCollections(member.id),nextCursor:null}:ready}
+ }
+ if(w.cross.workText && name==='workhub_collection_mutate' && args.p_command.kind==='create'){
+  const r=tasks.createCollection(member.id,args.p_command.input,args.p_request_key)
+  return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,data:{
+   requestId:r.id,resourceId:r.id,resourceVersion:r.version,recordedAt:now(),requestKey:args.p_request_key}}
+ }
+ if(w.cross.workText && name==='workhub_collection_get'){
+  const request=tasks.getCollection(member.id,args.p_request_id)
+  return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,data:{
+   request,units:tasks.listUnits(member.id,request.id),submissions:[],reviews:[],supplements:[],withdrawals:[]}}
  }
  if(name==='workhub_messaging_readiness')return messaging(member,{available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:50},attachments:'not_configured'})
  if(name==='workhub_message_threads')return messaging(member,{items:[thread(member,'other-thread')],nextCursor:null})

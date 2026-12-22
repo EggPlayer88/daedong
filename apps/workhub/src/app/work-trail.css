@@ -1,0 +1,13 @@
+.ws-work-trail {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 4px var(--dd-pad);
+  font-size: var(--dd-small); color: var(--dd-muted); background: var(--dd-paper); border-bottom: 1px solid var(--dd-line);
+}
+.ws-work-trail button {
+  font: inherit; font-weight: 650; min-height: var(--dd-hit); border: none; background: none;
+  padding: 0 4px; color: var(--dd-brand); cursor: pointer;
+}
+.ws-work-trail button:disabled { color: var(--dd-muted); cursor: default }
+.ws-work-trail button:first-of-type::before { content: '‹'; margin-inline-end: 6px }
+.ws-work-trail button + button, .ws-work-trail button:last-child:not(:first-of-type) { margin-inline-start: auto }
+.ws-work-trail button:enabled:hover { text-decoration: underline }
+.ws-work-trail button:focus-visible { outline: 3px solid var(--dd-brand); outline-offset: 1px }
