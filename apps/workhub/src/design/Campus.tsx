@@ -1,4 +1,4 @@
-// 첫 화면의 방향을 보여 주는 학교 풍경. 실제 교사·학교 사진은 사용하지 않는다.
+// 홈과 디자인 미리보기에서 함께 쓰는 학교 풍경. 실제 교사·학교 사진은 사용하지 않는다.
 function Tree({ x, y, k = 1, mint = false }: { x: number; y: number; k?: number; mint?: boolean }) {
   return <g transform={'translate(' + x + ' ' + y + ') scale(' + k + ')'}>
     <path d="M-2 1 0-37 2 1" fill="#456682" />

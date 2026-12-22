@@ -8,7 +8,7 @@ const { addDays, monthRange, weekRange, shiftPeriod, monthGrid, daysInRange, dat
   import { renderToStaticMarkup } from 'react-dom/server'
   import { CalendarPanel } from '../apps/workhub/src/calendar/CalendarPanel.tsx'
   import { fixtureData } from '../apps/workhub/src/preview/fixtures.ts'
-  export const render = page => renderToStaticMarkup(<CalendarPanel member={fixtureData.memberships[0]} members={fixtureData.memberships} schoolName="합성 학교" date={fixtureData.basisDate} adapter={{list:async()=>[],get:async()=>{throw Error('unused')},save:async()=>{throw Error('unused')}}} revision={0} page={page} onPageChange={()=>{}} homeExtras={<p>독립 업무 카드</p>} />)
+  export const render = (page, onOpenAssistant, member=fixtureData.memberships[0]) => renderToStaticMarkup(<CalendarPanel member={member} onOpenAssistant={onOpenAssistant} members={fixtureData.memberships} schoolName="합성 학교" date={fixtureData.basisDate} adapter={{list:async()=>[],get:async()=>{throw Error('unused')},save:async()=>{throw Error('unused')}}} revision={0} page={page} onPageChange={()=>{}} homeExtras={<p>독립 업무 카드</p>} />)
 `)
 const member = fixtureData.memberships[0], today = fixtureData.basisDate
 const make = (id, startDate, endDate = startDate, changes = {}) => ({ ...fixtureData.events[0], id, title: id, startDate, endDate, ...changes })
@@ -90,6 +90,17 @@ await test('주·월 표제와 SSR 초기 화면은 기준·보기·로딩을 �
   for (const text of ['일정 보기 방식', '일정 검색', '표시할 일정', '오늘로', '현재 소속의 일정을 불러오는 중']) assert.ok(calendar.includes(text))
   assert.ok(!calendar.includes('아직 등록된 일정이 없어요'))
   assert.ok(home.includes('독립 업무 카드')); assert.ok(home.includes('현재 소속의 일정을 불러오는 중'))
+})
+await test('연결된 활성 소속의 홈에만 학교 기준일과 AI 질문 입력을 표시한다', () => {
+  const open = () => { throw Error('홈을 그릴 때 자동 실행하지 않는다') }
+  const home = render('home', open)
+  assert.match(home, /<time dateTime="2026-10-19">10월 19일 월요일<\/time>/i)
+  assert.ok(home.includes(member.name + ' 선생님, 안녕하세요'))
+  assert.ok(home.includes('aria-label="AI 비서에게 부탁하기"'))
+  assert.ok(render('home', open, { ...member, name: null }).includes('선생님, 안녕하세요'))
+  for (const html of [render('home'), render('calendar', open), render('home', open, { ...member, active: false })]) {
+    assert.ok(!html.includes('aria-label="AI 비서에게 부탁하기"'))
+  }
 })
 console.log(`\n일정 보기 ${passed}개 통과, ${failures}개 실패`)
 if (failures) process.exitCode = 1

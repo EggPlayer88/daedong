@@ -1,6 +1,8 @@
 import { clearTabCheckpoints } from '../../../workhub/src/app/tab-checkpoint'
 import { signOut } from '@daedong/shared'
 import { useAuth } from '../lib/AuthContext.jsx'
+import { Action } from '../../../workhub/src/design/Primitives'
+import { AccessSurface } from '../components/AccessSurface.jsx'
 
 /**
  * 승인 대기 화면 (D20).
@@ -12,8 +14,8 @@ export default function PendingPage() {
   const email = profile?.email || session?.user?.email
 
   return (
-    <div className="login">
-      <div className="login-card pending">
+    <AccessSurface>
+      <div className="login-card dd-panel pending">
         <div className="pending-icon" aria-hidden="true">⏳</div>
         <h1>승인 대기중입니다</h1>
         <p className="muted">
@@ -33,10 +35,10 @@ export default function PendingPage() {
           다른 계정으로 가입하시려면 로그아웃 후 다시 로그인해 주세요.
         </p>
 
-        <button className="btn-plain wide" onClick={() => { clearTabCheckpoints(); return signOut() }}>
+        <Action onClick={() => { clearTabCheckpoints(); return signOut() }}>
           로그아웃
-        </button>
+        </Action>
       </div>
-    </div>
+    </AccessSurface>
   )
 }

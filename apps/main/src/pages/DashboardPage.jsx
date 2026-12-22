@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { visibleModules } from '../lib/modules.js'
 import { useMessagingPilot } from '../lib/MessagingPilotContext.jsx'
 import { PageHeading } from '../components/PageFrame.jsx'
+import { Glyph } from '../../../workhub/src/design/Symbol'
 import { ExchangeLinkLabel, useConsentNotice } from '../site/site-navigation.jsx'
 
 // 바로가기도 상단 메뉴와 같은 목록을 사용한다. 별도 공개 규칙을 만들지 않는다.
@@ -21,7 +22,10 @@ export default function DashboardPage({ accountOnly = false }) {
 
   return (
     <div className="page site-page dashboard-page">
-      <PageHeading title={accountOnly ? "내 계정" : "오늘의 업무"} description="오늘 필요한 업무를 선택해 시작하세요." />
+      <PageHeading
+        title={accountOnly ? '내 계정' : '오늘의 업무'}
+        description={accountOnly ? '로그인한 계정의 정보와 이용할 수 있는 업무를 확인하세요.' : '오늘 필요한 업무를 선택해 시작하세요.'}
+      />
 
       {profileError && <p className="error" role="alert">{profileError.message}</p>}
 
@@ -31,14 +35,14 @@ export default function DashboardPage({ accountOnly = false }) {
           const exchange = item.key === 'timetable-exchange'
           return <Link key={item.key} to={item.to} state={exchange ? notice?.target : undefined}>
             {exchange ? <ExchangeLinkLabel label={item.label} notice={notice} /> : <span>{item.label}</span>}
-            <span aria-hidden="true">→</span>
+            <Glyph name="right" />
           </Link>
         })}
       </section>}
 
       {profile ? (
         <section className="card site-account" aria-label="내 계정 정보">
-          <h3>내 계정</h3>
+          <h3>{accountOnly ? '계정 정보' : '내 계정'}</h3>
           <div className="kv">
             <span className="k">이름</span>
             <span className="v">{profile.name}</span>

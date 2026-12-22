@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { can } from '@daedong/shared'
 import { useAuth } from '../lib/AuthContext.jsx'
+import { Glyph } from '../../../workhub/src/design/Symbol'
 import {
   EVENT_TYPES,
   iso,
@@ -147,7 +148,7 @@ export default function CalendarPage() {
   const canEdit = (ev) => (ev.scope === 'official' ? isAdmin : true)
 
   return (
-    <div className="page calendar">
+    <div className="page site-page calendar">
       <h2>학사일정 · 캘린더</h2>
       <p className="muted small">
         {SCOPE_ICON.official} <b>학사일정</b>은 학교 공식 일정입니다 (관리자만 편집).{' '}
@@ -157,14 +158,14 @@ export default function CalendarPage() {
 
       <div className="cal-bar">
         <div className="cal-move">
-          <button type="button" className="btn-plain" onClick={() => move(-1)}>
-            ‹
+          <button type="button" className="btn-plain" aria-label="이전 달" onClick={() => move(-1)}>
+            <Glyph name="back" />
           </button>
           <b>
             {year}년 {month}월
           </b>
-          <button type="button" className="btn-plain" onClick={() => move(1)}>
-            ›
+          <button type="button" className="btn-plain" aria-label="다음 달" onClick={() => move(1)}>
+            <Glyph name="right" />
           </button>
         </div>
         <div className="cal-views">
@@ -178,6 +179,7 @@ export default function CalendarPage() {
               key={v}
               type="button"
               className={view === v ? 'btn-plain on' : 'btn-plain'}
+              aria-pressed={view === v}
               onClick={() => setView(v)}
             >
               {label}
@@ -196,11 +198,11 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="notice">{notice}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
 
       {view === 'month' && (
-        <div className="scroll-x">
+        <div className="scroll-x" role="region" aria-label={`${year}년 ${month}월 일정`} tabIndex={0}>
           <table className="table cal-grid">
             <thead>
               <tr>
@@ -236,7 +238,7 @@ export default function CalendarPage() {
       )}
 
       {view === 'list' && (
-        <div className="scroll-x">
+        <div className="scroll-x" role="region" aria-label="일정 목록" tabIndex={0}>
           <table className="table">
             <thead>
               <tr>
@@ -302,7 +304,7 @@ export default function CalendarPage() {
               </p>
 
               <h3>월별 수업일수</h3>
-              <div className="scroll-x">
+              <div className="scroll-x" role="region" aria-label="월별 수업일수" tabIndex={0}>
                 <table className="table">
                   <thead>
                     <tr>
@@ -339,7 +341,7 @@ export default function CalendarPage() {
               </p>
 
               <h3>주당 시수별 월 시수 / 누계</h3>
-              <div className="scroll-x">
+              <div className="scroll-x" role="region" aria-label="주당 시수별 월 시수와 누계" tabIndex={0}>
                 <table className="table">
                   <thead>
                     <tr>
@@ -385,7 +387,7 @@ export default function CalendarPage() {
                 되는 날이 있으면 <b>목록</b> 뷰에서 해당 일정의 &lsquo;수업 없음&rsquo; 을 고치면
                 이 표가 따라 바뀝니다.
               </p>
-              <div className="scroll-x">
+              <div className="scroll-x" role="region" aria-label="수업이 빠진 날" tabIndex={0}>
                 <table className="table">
                   <thead>
                     <tr>
@@ -434,7 +436,7 @@ export default function CalendarPage() {
       )}
 
       {view === 'trash' && isAdmin && (
-        <div className="scroll-x">
+        <div className="scroll-x" role="region" aria-label="삭제된 일정 목록" tabIndex={0}>
           <table className="table">
             <thead>
               <tr>

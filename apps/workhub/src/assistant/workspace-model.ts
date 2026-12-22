@@ -66,7 +66,12 @@ export interface AssistantDraftReady {
   threadId: string
   studentContext: StudentContext | null
 }
+export interface HomeQuestion {
+  prompt: string
+  onHandled: (accepted: boolean) => void
+}
 export interface AssistantPanelProps {
+  homeQuestion?: HomeQuestion
   memoryEnabled?: boolean
   workActive?: boolean
   connection: SupabaseConnection

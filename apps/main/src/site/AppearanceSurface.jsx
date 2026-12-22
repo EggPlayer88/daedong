@@ -21,7 +21,7 @@ export function AppearanceSurface({ children }) {
           <>
             <style>
               {`@scope (.site-frame-surface) to (.site-legacy-surface) { ${workStyles.replaceAll(':root', '.site-frame-surface')} }`}
-              {`@scope (.site-legacy-surface) { ${legacyStyles.replaceAll(':root', '.site-legacy-surface').replace(/(^|[}\s,])body(?=\s*[{,])/g, '$1.site-legacy-surface')} } .site-legacy-surface{min-width:0}.site-legacy-surface .site-page{padding:0;max-width:1100px}.site-legacy-surface .site-page>h2{margin-top:0}`}
+              {`@scope (.site-legacy-surface) { ${legacyStyles.replaceAll(':root', ':scope').replace(/(^|[}\s,])body(?=\s*[{,])/g, '$1:scope')} }`}
               {experienceStyles}
             </style>
             <div className="site-frame-surface">{children}</div>

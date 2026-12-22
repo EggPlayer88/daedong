@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { signInWithGoogle, signInWithEmailPassword } from '@daedong/shared'
+import { Action } from '../../../workhub/src/design/Primitives'
+import { SchoolMark } from '../../../workhub/src/design/SchoolMark'
+import { AccessSurface } from '../components/AccessSurface.jsx'
 
 function emailLoginError(error) {
   if (error?.code === 'email_not_confirmed') return '이메일 인증이 완료되지 않았습니다. 계정 생성 상태를 관리자에게 확인해 주세요.'
@@ -56,9 +59,9 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="login">
-      <div className="login-card">
-        <p className="site-kicker">학교 업무를 한곳에서</p>
+    <AccessSurface>
+      <div className="login-card dd-panel">
+        <p className="site-kicker"><SchoolMark />학교 업무를 한곳에서</p>
         <h1>대동여중 업무혁신시스템</h1>
         {emailMode ? <>
           <h2>이메일 계정 로그인</h2>
@@ -66,14 +69,14 @@ export default function LoginPage() {
           <form className="email-login-form" onSubmit={handleEmailLogin}>
             <label htmlFor="login-email">이메일<input id="login-email" name="email" type="email" autoComplete="username" required disabled={busy} /></label>
             <label htmlFor="login-password">비밀번호<input id="login-password" name="password" type="password" autoComplete="current-password" ref={passwordInput} required disabled={busy} /></label>
-            <button className="btn-google" type="submit" disabled={busy}>{busy ? '로그인 확인 중…' : '이메일로 로그인'}</button>
+            <Action kind="solid" type="submit" disabled={busy}>{busy ? '로그인 확인 중…' : '이메일로 로그인'}</Action>
           </form>
           <p className="muted small email-login-note">로그인 요청 후 비밀번호 입력란은 비워집니다.</p>
         </> : <>
           <p className="muted">학교 계정(Google)으로 로그인하세요.</p>
-          <button className="btn-google" onClick={handleLogin} disabled={busy}>
+          <Action kind="solid" onClick={handleLogin} disabled={busy}>
             {busy ? '이동 중…' : 'Google 로 로그인'}
-          </button>
+          </Action>
         </>}
 
         {error && (
@@ -81,6 +84,6 @@ export default function LoginPage() {
         )}
         <p className="site-login-footnote">처음 로그인한 계정은 관리자 승인 후 이용할 수 있습니다.</p>
       </div>
-    </div>
+    </AccessSurface>
   )
 }

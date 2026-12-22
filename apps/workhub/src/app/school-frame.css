@@ -1,0 +1,178 @@
+/* 검색·이동·입력 화면이 기존 설정과 같은 기준으로 표시된다. */
+.ws-shell.dd-ui {
+  --ui-bg: var(--dd-canvas);
+  --ui-surface: var(--dd-paper);
+  --ui-surface-muted: var(--dd-quiet);
+  --ui-accent: var(--dd-brand);
+  --ui-accent-soft: var(--dd-sky);
+  --ui-on-accent: var(--dd-on-brand);
+  --ui-text: var(--dd-ink);
+  --ui-muted: var(--dd-muted);
+  --ui-line: var(--dd-line);
+  --ui-body-size: var(--dd-size);
+  --ui-small-size: var(--dd-small);
+  --ui-radius: var(--dd-radius);
+  --ui-card-radius: var(--dd-radius);
+  --ui-dialog-radius: var(--dd-radius);
+  --ui-control-radius: var(--dd-control);
+  --ui-card-shadow: var(--dd-shadow);
+  --ui-workspace-gap: var(--dd-gap);
+  --ui-focus: var(--dd-brand);
+  --ui-success: var(--dd-success);
+  --ui-success-soft: var(--dd-mint);
+  --ui-warning: var(--dd-warning);
+  --ui-warning-soft: var(--dd-sand);
+  --ui-danger: var(--dd-danger);
+  --ui-danger-soft: var(--dd-rose);
+  --frame-pad: clamp(22px, 3.2vw, 48px);
+}
+/* 학교 이름은 한 번만 표시하고 현재 위치는 메뉴 선택과 페이지 제목으로 안내한다. */
+.ws-shell.dd-ui .ws-brand.ws-school {
+  flex: none; padding: 0 9px; min-height: 72px; gap: 10px; margin-bottom: 24px;
+  color: var(--dd-ink); background: transparent; border: 0;
+}
+.ws-shell.dd-ui .ws-brand svg { flex: none }
+.ws-shell.dd-ui .ws-school strong { font-size: calc(var(--dd-size) + 3px); font-weight: 760; letter-spacing: -.045em; line-height: 1.35 }
+.ws-shell.dd-ui .ws-school-context { margin: -10px 4px 16px }
+.ws-shell.dd-ui .ws-school-context label { font-size: var(--dd-label) }
+.ws-shell.dd-ui .ws-school-context select { font-size: var(--dd-small); min-height: 44px }
+.ws-shell.dd-ui .ws-breadcrumb {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.ws-shell.dd-ui .ws-context:not([hidden]) {
+  display: flex; align-items: center; padding: 10px var(--frame-pad); min-height: 72px;
+  gap: 8px; border-bottom: 1px solid var(--dd-line); justify-content: space-between;
+}
+.ws-shell.dd-ui .ws-header-actions {
+  display: flex; flex: 1; max-width: none; min-width: 0; gap: 4px; align-items: center;
+}
+.ws-shell.dd-ui .ws-header-actions > .ws-search { margin-inline-end: auto; flex: 0 1 380px; min-width: 100px }
+.ws-shell.dd-ui .ws-header-actions > .ws-search .ws-search-trigger {
+  width: 100%; height: 44px; min-width: 0; gap: 9px; color: var(--dd-muted);
+  background: var(--dd-quiet); font-weight: 520; font-size: var(--dd-small); white-space: nowrap;
+}
+.ws-shell.dd-ui .ws-search-trigger kbd {
+  order: 1; margin-left: auto; font: 540 12px/1.4 var(--dd-font);
+  border: 1px solid var(--dd-line); padding: 2px 7px; border-radius: 6px; background: var(--dd-paper);
+}
+.ws-shell.dd-ui .ws-header-actions > :is(.ws-header-messages,.ws-header-inbox,.appearance-trigger,.ws-mobile-ai),
+.ws-shell.dd-ui .ws-mobile-brand button, .ws-shell.dd-ui .ws-account .btn-plain {
+  position: relative; background: transparent; border: none; color: var(--dd-body); margin: 0; padding: 0 10px;
+  justify-content: center; align-items: center; min-height: 44px; min-width: 44px; border-radius: 12px;
+  font-family: inherit; font-size: var(--dd-small); font-weight: 590; gap: 7px; line-height: 1.4;
+}
+.ws-shell.dd-ui :is(.ws-header-inbox,.ws-mobile-brand button) { display: inline-flex }
+.ws-shell.dd-ui .ws-header-actions :is(.ws-header-messages, .ws-header-inbox, .ws-mobile-brand button) svg,
+.ws-shell.dd-ui .ws-mobile-brand svg { width: 22px; height: 22px }
+.ws-shell.dd-ui .ws-header-actions .ws-header-messages[aria-current=page] { background: var(--dd-sky); color: var(--dd-brand) }
+.ws-shell.dd-ui .ws-header-actions > button:hover:enabled,
+.ws-shell.dd-ui .ws-account .btn-plain:hover { background: var(--dd-quiet); color: var(--dd-brand) }
+.ws-shell.dd-ui .ws-account { --text: var(--dd-ink); min-width: 0 }
+.ws-shell.dd-ui .ws-account.ws-member {
+  display: flex; flex: 0 1 auto; align-items: center; margin: 0 0 0 8px; padding: 0 0 0 16px;
+  border: 0; border-left: 1px solid var(--dd-line); gap: 10px; min-width: 0;
+}
+.ws-shell.dd-ui .ws-account .me { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0 }
+.ws-shell.dd-ui .ws-account .me > span { display: inline-block; margin: 0; font-size: var(--dd-small); color: var(--dd-ink); font-weight: 650 }
+.ws-shell.dd-ui .ws-account .me > .me-name, .ws-shell.dd-ui .ws-member > strong {
+  max-width: 11em; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+}
+.ws-shell.dd-ui .ws-account .me > .badge { padding: 3px 7px; border-radius: 8px; font-size: var(--dd-label); line-height: 1.5 }
+.ws-shell.dd-ui .ws-account .me button { font-size: var(--dd-label); color: var(--dd-muted); white-space: nowrap }
+.ws-shell.dd-ui .ws-account .ws-avatar { width: 36px; height: 36px }
+.ws-shell.dd-ui .ws-sheet-settings .ws-account { margin: 10px 0; padding: 6px 12px; border-radius: 12px; background: var(--dd-quiet) }
+.ws-shell.dd-ui .ws-sheet-settings .me button { margin-left: auto }
+
+@media(min-width:721px) {
+  .ws-shell.dd-ui .ws-frame { grid-template-columns: 232px minmax(0,1fr) }
+  .ws-shell.dd-ui .ws-sidebar { padding: 0 16px 18px; scrollbar-width: thin }
+  .ws-shell.dd-ui .ws-navigation, .ws-shell.dd-ui .ws-primary-menus { gap: 4px }
+  .ws-shell.dd-ui .ws-navigation :is(.ws-menu-button,.ws-more-button) {
+    margin: 0; padding: 10px 15px; min-height: 50px; font-size: var(--dd-size); font-weight: 550;
+    gap: 12px; border: none; color: var(--dd-body); background: transparent;
+  }
+  .ws-shell.dd-ui .ws-navigation button:is(.ws-more-button,.ws-menu-button):hover:enabled,
+  .ws-shell.dd-ui .ws-navigation a.ws-menu-button:hover { background: var(--dd-quiet) }
+  .ws-shell.dd-ui .ws-navigation .ws-menu-button:is([aria-current=page],[aria-expanded=true]),
+  .ws-shell.dd-ui .ws-navigation .ws-more-current { color: var(--dd-brand); background: var(--dd-sky); font-weight: 720 }
+  .ws-shell.dd-ui .ws-primary-menus[data-direct=true] .ws-assistant-trigger { position: relative; margin-bottom: 16px }
+  .ws-shell.dd-ui .ws-primary-menus[data-direct=true] .ws-assistant-trigger::after {
+    content: ''; position: absolute; inset: auto 12px -11px; border-bottom: 1px solid var(--dd-line);
+  }
+  .ws-shell.dd-ui .ws-utilities { display: flex; flex-direction: column; gap: 2px; padding-top: 18px; margin-top: auto }
+  .ws-shell.dd-ui .ws-utilities > button {
+    display: flex; justify-content: flex-start; align-items: center; gap: 12px;
+    padding-left: 14px; min-height: 44px; color: var(--dd-muted); font-size: var(--dd-small);
+  }
+  .ws-shell.dd-ui .ws-content > .main-content { padding: 24px var(--frame-pad) 40px }
+  .ws-shell.dd-ui .ws-related { padding-inline: var(--frame-pad) }
+  .ws-shell.dd-ui .main-content > .messaging-workspace > .messaging-header > button { top: 24px; right: var(--frame-pad) }
+  .ws-shell.dd-ui[data-density=compact] .ws-navigation :is(.ws-menu-button,.ws-more-button) { min-height: 44px; padding-block: 7px }
+}
+@media(min-width:721px) and (max-width:1100px) {
+  .ws-shell.dd-ui .ws-frame { grid-template-columns: 184px minmax(0,1fr) }
+  .ws-shell.dd-ui .ws-sidebar { padding-inline: 10px }
+  .ws-shell.dd-ui .ws-school strong { font-size: var(--dd-size) }
+  .ws-shell.dd-ui .ws-brand.ws-school { gap: 6px; padding-inline: 4px }
+  .ws-shell.dd-ui .ws-brand svg { width: 28px }
+  .ws-shell.dd-ui .ws-context:not([hidden]) { padding-inline: 16px }
+  .ws-shell.dd-ui .ws-account.ws-member { margin-left: 2px; padding-left: 8px }
+  .ws-shell.dd-ui .ws-account .ws-avatar { display: none }
+  .ws-shell.dd-ui .ws-search-trigger kbd { display: none }
+  .ws-shell.dd-ui .ws-header-actions > .ws-search { flex-basis: 180px }
+}
+@media(max-width:920px) {
+  .ws-shell.dd-ui .ws-header-messages-label, .ws-shell.dd-ui .ws-search-trigger kbd { display: none }
+  .ws-shell.dd-ui .ws-header-actions > .appearance-trigger { width: 44px; overflow: hidden; padding: 8px; font-size: 0; gap: 0 }
+  .ws-shell.dd-ui .ws-header-actions > .ws-search { flex: none; min-width: 44px; width: 44px }
+  .ws-shell.dd-ui .ws-header-actions > .ws-search .ws-search-trigger { padding: 0; justify-content: center; font-size: 0 !important; gap: 0; background: transparent }
+  .ws-shell.dd-ui .ws-header-actions .ws-search-trigger svg { width: 21px; height: 21px; color: var(--dd-body) }
+}
+@media(max-width:720px) {
+  .ws-shell.dd-ui { --frame-pad: 16px }
+  .ws-shell.dd-ui .ws-sidebar { display: contents }
+  .ws-shell.dd-ui .ws-sidebar .ws-brand.ws-school { display: none }
+  .ws-shell.dd-ui .ws-context:not([hidden]) { padding: 7px 10px; min-height: 60px; gap: 0 }
+  .ws-shell.dd-ui .ws-mobile-brand { display: flex; align-items: center; gap: 3px; min-width: 0 }
+  .ws-shell.dd-ui .ws-mobile-brand strong { font-weight: 740; font-size: var(--dd-size); letter-spacing: -.04em; line-height: 1.3 }
+  .ws-shell.dd-ui .ws-header-actions { flex: none; width: auto; gap: 0; flex-wrap: nowrap }
+  .ws-shell.dd-ui .ws-header-actions > .ws-search { margin-right: 0 }
+  .ws-shell.dd-ui .ws-header-actions .ws-header-messages .wh-live-count { position: absolute; inset: 0 -1px auto auto }
+  .ws-shell.dd-ui .ws-content > .main-content { padding: 16px 16px 32px }
+  .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-menu-button { font-size: var(--dd-label); padding-inline: 0; gap: 3px }
+  .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-desktop-menu { display: none }
+  .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-menu-button[aria-current=page],
+  .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-assistant-trigger[aria-expanded=true] {
+    background: var(--dd-sky); color: var(--dd-brand); font-weight: 700;
+  }
+  .ws-shell.dd-ui .ws-navigation > .ws-more-button { font-size: var(--dd-label) }
+}
+
+/* 업무 종류가 달라도 제목·보조 정보·입력란을 같은 기준으로 구별한다.
+   문서 미리보기와 출력용 서식은 업무용 입력 스타일에서 제외한다. */
+.ws-shell.dd-ui :is(.page-header h1,.wf-page-heading h2,.students-header h1,.ws-page-intro h1) {
+  font-size: var(--dd-title); line-height: 1.32; letter-spacing: -.044em;
+}
+.ws-shell.dd-ui :is(.ws-related,.wf-tabs,.students-tabs,.documents-tabs,.knowledge-tabs,.teaching-tabs,.school-admin-tabs) > button {
+  min-height: var(--dd-hit); font-size: var(--dd-small); letter-spacing: -.018em; line-height: 1.45;
+}
+.ws-shell.dd-ui .ws-related button[aria-current=page] { border-color: var(--dd-brand); color: var(--dd-brand); font-weight: 720 }
+.ws-shell.dd-ui :is(.task-panel,.wf-panel,.messaging-workspace,.students-panel,.knowledge-editor,.documents-editor,.teaching-card,.school-admin-card,.ws-search-dialog,.ttops-tabs)
+  :is(input:not([type]),input:is([type=text],[type=search],[type=date]),textarea,select):not(:disabled):not([aria-invalid=true]):not(:focus) {
+  border-color: color-mix(in srgb, var(--dd-field) 62%, var(--dd-line));
+}
+.ws-shell.dd-ui :is(.main-content,.ws-search-dialog,.ws-mobile-sheet) :is(input,textarea)::placeholder {
+  color: var(--dd-muted); opacity: 1;
+}
+.ws-shell.dd-ui :is(.ws-related,.ws-utilities,.ws-header-actions,.ws-navigation) button,
+.ws-shell.dd-ui :is(.main-content,.ws-mobile-sheet) :is(button,summary,select) { text-wrap: pretty }
+.ws-shell.dd-ui .ws-header-actions .ws-search-trigger { text-wrap: nowrap }
+@media(max-width:720px) {
+  .ws-shell.dd-ui .ws-related { gap: 4px 16px }
+  .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-header { padding: 16px 18px }
+  .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-body { padding-inline: 18px }
+  .ws-shell.dd-ui :is(.main-content,.ws-mobile-sheet,.ws-search-dialog) :is(input[type=text],input[type=search],textarea,select) {
+    font-size: var(--dd-size);
+  }
+}
