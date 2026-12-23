@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { WorkHints } from './WorkHints'
+import { WorkProgress } from './WorkProgress'
 import { WorkspacePlanCard } from './WorkspacePlanCard'
 import { Glyph } from '../design/Symbol'
 import { AiMemoryPanel } from './AiMemoryPanel'
@@ -213,6 +215,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           {locked && <p>현재 입력과 미확정 요청을 먼저 마무리해 주세요.</p>}
         </div>
       )}
+      {enabled && <WorkProgress model={model} drafts={workspaceActions?.workDrafts} reveal={model.progressReveal} />}
       <div className="assistant-thread-heading">
         <h3 className={!readError && !session.thread ? 'assistant-greeting' : undefined}>
           {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? '무엇을 도와드릴까요?')}
@@ -226,6 +229,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           새 대화
         </button>
       </div>
+      {model.workHints.length > 0 && <WorkHints items={model.workHints} onOpen={model.openHint} />}
       {recovery.request && busy && (
         <div className="assistant-status" role="status" aria-label="요청 처리 중">
           {recovery.request.closeState === 'closing'

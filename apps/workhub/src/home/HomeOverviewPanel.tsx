@@ -9,12 +9,12 @@ import styles from './home-overview.css?inline'
 import { recoveryScope } from '../app/pending-requests'
 import { homeCountRows, homeOverviewEmpty } from './counts'
 
-interface Props { connection: SupabaseConnection; member: Membership; revision: number; onOpen: (item: HomeAction) => void; onOpenList?: (kind: HomeKind) => void; locked?: boolean }
+interface Props { onOverview?: (data?: HomeOverview) => void; connection: SupabaseConnection; member: Membership; revision: number; onOpen: (item: HomeAction) => void; onOpenList?: (kind: HomeKind) => void; locked?: boolean }
 const iconNames = { collection: 'collections', supplement: 'collections', message: 'messages', student_followup: 'students', cooperation: 'cooperation' } as const
 const iconTones = { collection: 'info', supplement: 'warning', message: 'success', student_followup: 'warning', cooperation: 'assistant' } as const
 
 export function HomeOverviewPanel(props: Props) { return <HomeOverviewScope key={recoveryScope(props.member)} {...props} /> }
-function HomeOverviewScope({ connection, member, revision, onOpen, onOpenList, locked = false }: Props) {
+function HomeOverviewScope({ onOverview, connection, member, revision, onOpen, onOpenList, locked = false }: Props) {
   const service = useMemo(() => createHomeService(connection), [connection])
   const presentation=useMemo(()=>createCollectionPresentation(connection),[connection])
   const [statuses,setStatuses]=useState<CollectionStatuses>()
@@ -26,10 +26,11 @@ function HomeOverviewScope({ connection, member, revision, onOpen, onOpenList, l
   const listId = useId()
   useEffect(() => {
     let live = true
+    onOverview?.()
     setLoading(true); setFailed(false); setStatuses(undefined)
-    void service.load(member.id).then(async value => { if (!live)return;setData(value);setLoading(false);const ids=[...new Set(value.items.filter(i=>i.kind==='collection'||i.kind==='supplement').map(i=>i.sourceId))];if(ids.length)try{const result=await presentation.statuses(member.id,ids);if(live)setStatuses(result)}catch{if(live)setStatuses(undefined)} }).catch(() => { if (live) { setData(undefined); setFailed(true) } }).finally(() => { if (live) setLoading(false) })
-    return () => { live = false }
-  }, [service, presentation, member.id, revision, reload])
+    void service.load(member.id).then(async value => { if (!live)return;setData(value);setLoading(false);onOverview?.(value);const ids=[...new Set(value.items.filter(i=>i.kind==='collection'||i.kind==='supplement').map(i=>i.sourceId))];if(ids.length)try{const result=await presentation.statuses(member.id,ids);if(live)setStatuses(result)}catch{if(live)setStatuses(undefined)} }).catch(() => { if (live) { setData(undefined); setFailed(true) } }).finally(() => { if (live) setLoading(false) })
+    return () => { live = false; onOverview?.() }
+  }, [service, presentation, member.id, revision, reload, onOverview])
 
   const empty = Boolean(data && homeOverviewEmpty(data))
   const counts = data ? homeCountRows(data) : []
