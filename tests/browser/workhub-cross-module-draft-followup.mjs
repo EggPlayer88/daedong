@@ -173,15 +173,23 @@ export async function checkDraftFollowup({ page, test, request, noSideEffects, o
     await request(collectionPrompt, '기한·대상 이어서 입력')
     await reply('이한결 선생님')
     const [other,selected]=['gaon-peer-a-111111','gaon-peer-b-111111']
-    const label = id => '이한결 · 연구부 · 소속 번호 ' + id
+    const label = id => '이한결 · 연구부 · 3학년 · 과학 · 동명이인 ' + (id === other ? '1' : '2')
     for (const id of [other,selected]) {
       await results().getByRole('button',{name:label(id)+' 선택',exact:true}).waitFor()
+      const row = results().getByRole('listitem').filter({hasText:label(id)})
+      assert.doesNotMatch(await row.innerText(), /gaon-peer-/)
+      await row.locator('summary').click()
+      assert.equal(await row.locator('small').innerText(), id)
+      await row.locator('summary').click()
     }
     assert.match(await collectionCard().innerText(),/제출 대상 · 0명/)
     await results().getByRole('button',{name:label(selected)+' 선택',exact:true}).click()
     const chosen=collectionCard().getByRole('list',{name:'제출 대상 선택 목록',exact:true})
     await chosen.getByRole('button',{name:label(selected)+' 선택 해제',exact:true}).waitFor()
-    assert.equal((await chosen.innerText()).includes(other),false)
+    assert.equal((await chosen.textContent()).includes(other),false)
+    assert.doesNotMatch(await chosen.innerText(), /gaon-peer-/)
+    await chosen.locator('summary').click()
+    assert.equal(await chosen.locator('small').innerText(), selected)
     await reply('내일')
     await button('첨부·최종 검토로 계속').click()
     const form=collections()

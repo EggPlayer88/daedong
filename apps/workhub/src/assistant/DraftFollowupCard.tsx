@@ -25,6 +25,14 @@ function personLabel(person: DraftPerson) {
   return [person.displayName, person.detail].filter(Boolean).join(' · ')
 }
 
+function PersonIdentity({ person }: { person: DraftPerson }) {
+  if (!person.showIdentity) return null
+  return <details className="assistant-draft-identity">
+    <summary aria-label={personLabel(person) + ' 소속 번호 보기'}>소속 번호 보기</summary>
+    <small>{person.memberId}</small>
+  </details>
+}
+
 export function DraftFollowupCard({
   inConversation = false, onEdit, promptInput,
   draft, result, disabled, searching, pendingInput, onSelect, onRemove, onDismiss, onRetry, canRetry, onDueDate, onOpen, onCancel,
@@ -67,7 +75,7 @@ export function DraftFollowupCard({
         const isSelected = !draft.replaceSelection && selected.some(item => item.memberId === person.memberId)
         return <li key={person.memberId}><button type="button" disabled={disabled || isSelected} onClick={() => pick(person)}>
           <strong>{personLabel(person)}</strong><span className="assistant-resource-open">{isSelected ? '선택됨' : '선택'}</span>
-        </button></li>
+        </button><PersonIdentity person={person} /></li>
       })}
     </ul> : <p role="status">일치하는 교사가 없습니다. 다른 이름으로 찾아보세요.</p>}
     {result.hasMore && <p className="assistant-hint">일부 결과를 표시했습니다. 이름을 더 자세히 적어 주세요.</p>}
@@ -90,7 +98,8 @@ export function DraftFollowupCard({
     {selected.length > 0 && <ul className="assistant-draft-people" aria-label={role + ' 선택 목록'}>
       {selected.map(person => <li key={person.memberId}><span>{personLabel(person)}</span>
         <button type="button" className="assistant-quiet" disabled={disabled} onClick={() => onRemove(person.memberId)}
-          aria-label={personLabel(person) + ' 선택 해제'}>선택 해제</button></li>)}
+          aria-label={personLabel(person) + ' 선택 해제'}>선택 해제</button>
+        <PersonIdentity person={person} /></li>)}
     </ul>}
     {searching && <p role="status">교사를 찾고 있습니다.</p>}
     {result?.additional && <details className="assistant-draft-additional">

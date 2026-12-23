@@ -5,7 +5,8 @@
   margin: 8px 0 12px;
 }
 .assistant-workspace .assistant-draft-edits button,
-.assistant-draft-additional summary {
+.assistant-draft-additional > summary,
+.assistant-draft-identity > summary {
   min-height: 44px;
   padding: 10px 12px;
   font-size: var(--ui-small-size, 14px);
@@ -19,14 +20,25 @@
   border: 1px solid var(--ui-line, #e3e7ed);
   border-radius: 12px;
 }
-.assistant-draft-additional summary {
+.assistant-draft-additional > summary,
+.assistant-draft-identity > summary {
   padding-inline: 0;
   cursor: pointer;
 }
-.assistant-draft-additional summary:focus-visible {
+.assistant-draft-additional > summary:focus-visible,
+.assistant-draft-identity > summary:focus-visible {
   outline: 3px solid var(--ui-focus, #3264c8);
   outline-offset: 2px;
 }
+.assistant-draft-identity {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--ui-muted, #52617a);
+}
+.assistant-draft-identity > summary { color: inherit; font-weight: 500; }
+.assistant-draft-identity > small { display: block; padding-bottom: 8px; }
+.assistant-draft-followup .assistant-draft-people li { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 540px) {
   .assistant-draft-followup .assistant-draft-edits { gap: 4px; }
   .assistant-workspace .assistant-draft-edits button { padding-inline: 6px; }

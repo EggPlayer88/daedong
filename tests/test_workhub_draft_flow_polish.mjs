@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { draftEditChoices, reviseDraftFollowup, selectDraftCandidate, renderCard } = await loadBrowserModule(`
+const { draftEditChoices, reviseDraftFollowup, selectDraftCandidate, renderCard, findDraftPeople } = await loadBrowserModule(`
+  export { findDraftPeople } from '../apps/workhub/src/app/draft-people.ts'
   export * from '../apps/workhub/src/assistant/draft-followup.ts'
   import { DraftFollowupCard } from '../apps/workhub/src/assistant/DraftFollowupCard.tsx'
   import { renderToStaticMarkup } from 'react-dom/server'
@@ -72,3 +73,31 @@ for (const label of ['제목 수정', '안내 수정', '기한 수정', '작성 
 for (const wrong of [null, '손상된 목록'])
   assert.match(renderCard({ ...message, selected: wrong }, { ...people, items: wrong }), /일치하는 교사가 없습니다/)
 console.log('  ✓ 선택 후 바로 검토할 수 있고 입력 중 덮어쓰기와 손상된 목록의 렌더링 오류를 막는다')
+
+const staff = { id: 'staff', schoolId: 'school', name: '김지수', active: true, validFrom: '2026-03-01',
+  validThrough: '2027-02-28', departmentIds: ['research'], gradeIds: ['3'], subjectIds: ['science'] }
+const context = { basisDate: '2026-12-25', memberships: [
+  staff, { ...staff, name: '이새봄', id: 'ab-123456' }, { ...staff, name: '이새봄', id: 'ac-123456' },
+  { ...staff, name: '이새봄', id: 'math-123456', subjectIds: ['math'] },
+  { ...staff, name: '이새봄', id: 'other', schoolId: 'other' },
+  { ...staff, name: '이새봄', id: 'expired', validThrough: '2026-12-20' },
+], schoolLabels: { school: { departmentIds: [{ id: 'research', name: '연구부' }],
+  gradeIds: [{ id: '3', name: '3학년' }], subjectIds: [{ id: 'science', name: '과학' }, { id: 'math', name: '수학' }] } } }
+const server = { readiness: async () => ({ available: true, policy: { extensions:['hwpx'], maxFileBytes:5, maxFiles:1 } }),
+  list: async () => [] }
+const find = name => findDraftPeople('collectionDraft', name, new AbortController().signal, {}, server, staff, context)
+const peopleByName = await find('이새봄')
+const [firstTeacher, secondTeacher, thirdTeacher] = peopleByName.items
+assert.deepEqual(peopleByName.items.map(item => item.memberId), ['ab-123456','ac-123456','math-123456'])
+assert.ok(peopleByName.items.every(item => item.showIdentity && !item.detail.includes(item.memberId)))
+assert.match(firstTeacher.detail, /과학.*동명이인 1/)
+assert.match(secondTeacher.detail, /과학.*동명이인 2/)
+assert.match(thirdTeacher.detail, /수학$/)
+assert.deepEqual((await find('이새봄 · 동명이인 2')).items, [secondTeacher])
+const unique = (await find('김지수')).items[0]
+assert.equal(unique.detail, '연구부')
+assert.ok(!unique.showIdentity)
+const labels = renderCard({ ...collection, selected: [secondTeacher] }, undefined).split('</style>').pop()
+assert.match(labels, /<details class="assistant-draft-identity">.*<small>ac-123456<\/small><\/details>/)
+assert.doesNotMatch(labels.replace(/<details.*?<\/details>/g, ''), /ac-123456/)
+console.log('  ✓ 수합 대상은 현재 학교의 활성 교사만 표시하고 동명이인 부서·과목 및 접힌 소속 번호로 구별한다')

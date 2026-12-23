@@ -10,6 +10,7 @@ export interface DraftPerson {
   memberId: string
   displayName: string
   detail?: string
+  showIdentity?: boolean
   recipient?: Recipient
 }
 
