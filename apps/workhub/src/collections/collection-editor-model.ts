@@ -56,6 +56,7 @@ export interface CollectionServerPanelProps {
   presentation?: 'page' | 'assistant'
   server: CollectionServer
   operations?: CollectionOperationsServer
+  reminder?: import('./missing-reminder').ReminderBridge
   composeRequest?: CollectionComposeRequest
   onComposeRequestConsumed?: (id: string) => void
   incomingFile?: GeneratedDocument

@@ -7,6 +7,7 @@ import type { CollectionRequest } from '../workflows/types'
 import formStyles from './quick-form.css?inline'
 import { collectionStateLabel } from './presentation'
 import { CollectionOperations } from './CollectionOperations'
+import { CollectionReminder } from './CollectionReminder'
 import { type FilePolicy, type FileReference } from '../files/contracts'
 import { formatFileBytes } from '../files/FileControls'
 import { collectionDocumentPolicy, collectionFileAccept, collectionFileLabel, COLLECTION_XLSX_MAX_BYTES } from '../files/collection-document-policy'
@@ -1099,6 +1100,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   문서함에서 만든 {incomingFile.fileName} 파일이 있습니다. 내 제출 파일 작성을 열고
                   첨부한 뒤 최종 제출을 확인하세요.
                 </p>
+              )}
+              {model.reminder && operations && detail.request.status === 'published' && (
+                <CollectionReminder bridge={model.reminder} server={operations} request={detail.request}
+                  member={member} date={date} state={operationState} disabled={locked || blocked}
+                  onRefresh={() => setReload(value => value + 1)} />
               )}
               {operations && detail.request.status === 'published' && (
                 <ConversationDetails enabled={assistant} summary="접수 상태·마감 관리">

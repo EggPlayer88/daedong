@@ -66,3 +66,9 @@
   .collection-coherent .cs-publish-review dl{grid-template-columns:minmax(0,1fr);gap:4px}
   .collection-coherent .cs-publish-review dd:not(:last-child){margin-bottom:6px}
 }
+.collection-coherent .cs-missing-reminder{min-width:0;overflow-wrap:anywhere}
+.collection-coherent .cs-missing-reminder fieldset{min-width:0;display:grid;gap:10px;padding:12px;border:1px solid var(--ui-line,#dfe5ef);border-radius:12px}
+.collection-coherent .cs-missing-reminder legend{font-weight:700}
+.collection-coherent .cs-missing-reminder label{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer}
+.collection-coherent .cs-missing-people{overflow:auto;max-height:16rem}
+.collection-coherent .cs-missing-body{white-space:pre-line;line-height:1.5;margin:0;padding:12px;border-radius:12px;background:var(--ui-accent-soft,#edf3ff)}

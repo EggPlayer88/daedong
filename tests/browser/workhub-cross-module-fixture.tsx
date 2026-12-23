@@ -41,6 +41,12 @@ const template={id:'guided-template',schoolId:primary.schoolId,ownerMemberId:'ga
 let response={id:'guided-response',templateId:template.id,templateVersion:2,schoolId:primary.schoolId,ownerMemberId:primary.id,version:3,answers:{q0:'저장된 계획',q1:'3'},preview:false,artifact:null}
 const receipts=new Map<string,any>(),aiThreads=new Map<string,any>()
 w.cross={calls:[],writes:[],aiCalls:[],storageCalls:[],collectionUnavailable:false,unknownMessage:false,unknownGuided:false,unknownTask:false,appliedTasks:0,createdTaskId:null,holdMessage:false,releaseMessage:null,heldSettled:false,appliedMessages:0,appliedGuided:0,basisDate:data.basisDate}
+w.cross.seedReminder=()=>{
+ w.cross.reminder=true
+ w.cross.workText='합성 안내 시험'
+ const request=tasks.createCollection(primary.id,{title:'행사 자료',instructions:'학년 행사 자료 제출',dueDate:offset(data.basisDate,2),reviewMode:'none',reviewerMemberId:'',textLabel:'제출 내용',textRequired:true,numberLabel:'수량',numberRequired:true,units:['gaon-minjun','gaon-seojin','gaon-soyeon'].map((id,i)=>({label:'학급 '+(i+1),responsibleMemberId:id,contributorMemberIds:[]}))},'reminder-create')
+ w.cross.reminderRequest=tasks.publishCollection(primary.id,request.id,request.version,'reminder-publish')
+}
 w.cross.assistantHttp=async(payload:any)=>{
  const member=actor(payload.memberId)
  if(payload.action==='readiness')return envelope(member,'assistant.v1',w.cross.budgetExhausted?{available:false,reason:'budget_exhausted'}:{available:true})
@@ -90,12 +96,19 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,data:{
    request,units:tasks.listUnits(member.id,request.id),submissions:[],reviews:[],supplements:[],withdrawals:[]}}
  }
+ if(w.cross.reminder && name==='workhub_collection_operations_get'){
+  const r=w.cross.reminderRequest
+  const units=tasks.listUnits(member.id,r.id).map(u=>({id:u.id,label:u.label,responsibleMemberId:u.responsibleMemberId,version:u.version,state:w.cross.justSubmitted&&u.responsibleMemberId==='gaon-seojin'?'submitted':'missing'}))
+  const submitted=units.filter(u=>u.state==='submitted').length
+  return envelope(member,'collection-operations.v1',{requestId:r.id,version:1,phase:'open',dueDate:r.dueDate,canManage:true,units,totals:{total:units.length,missing:units.length-submitted,submitted,accepted:0,changesRequested:0}})
+ }
  if(name==='workhub_messaging_readiness')return messaging(member,{available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:50},attachments:'not_configured'})
  if(name==='workhub_message_threads')return messaging(member,{items:[thread(member,'other-thread')],nextCursor:null})
  if(name==='workhub_message_recipients'){
   const search=(args.p_query??'').trim()
   if(w.cross.denyRecipientSearch && search)throw new ContractError('FORBIDDEN','합성 명부 조회 거절')
   const people=[recipient(member)]
+  if(w.cross.reminder && !w.cross.removedRecipient)people.push({...recipient(member),memberId:'gaon-seojin',name:'김서진',department:'연구부'})
   if(w.cross.namesake && member.schoolId===primary.schoolId)people.push({...recipient(member),memberId:'gaon-minjun-alt',department:'연구부',version:w.cross.namesakeVersion??1})
   return messaging(member,{items:people.filter(person=>(person.name+' '+person.department).includes(search)),nextCursor:null})
  }
@@ -111,6 +124,7 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   if(receipts.has(key))return messaging(member,receipts.get(key))
   if(args.p_replay_only)return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,userId:identity.userId,ok:false,error:{code:'NOT_FOUND'}}
   const result={requestKey:args.p_request_key,kind:c.kind,recordedAt:now(),deliveries:c.kind==='start'?[{threadId:'sent-thread',messageId:'sent-message',recipientMemberIds:c.recipients.map((r:any)=>r.memberId),sequence:1}]:[],threadId:c.kind==='read_thread'?c.threadId:null,throughSequence:c.kind==='read_thread'?c.throughSequence:null,noticeId:null,version:null}
+  if(w.cross.reminder && c.kind==='start' && c.mode==='individual')result.deliveries=c.recipients.map((person:any,i:number)=>({threadId:'reminder-'+i,messageId:'sent-'+i,recipientMemberIds:[person.memberId],sequence:1}))
   receipts.set(key,result);w.cross.appliedMessages++
   if(w.cross.workText&&c.kind==='start')w.cross.sentBody=c.body
   w.cross.messageReceipt={key,result:copy(result)}
