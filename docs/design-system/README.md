@@ -78,6 +78,22 @@
 
 합성 화면 검증은 `node tests/browser/run.mjs workhub-message-work workhub-assistant-connected`로 실행한다.
 
+## 요청에서 최종 확인까지
+
+| 교사가 하는 일 | 화면에서 지킬 동작 |
+|---|---|
+| “자료 수합 좀 도와줘” | 열 수 있는 새 초안과 기존 목록을 함께 보여 준다. 업무를 고르기 전에 저장하거나 AI에 보내지 않는다. |
+| “내일까지 자료 확인을 할 일로 추가해줘” | 제목과 기한이 분명하면 무료 검토와 AI 요청을 구분한다. 바로 검토를 취소하면 요청 원문으로 돌아온다. |
+| “내일 오후 세 시 반부터 네 시까지 학년 협의회 잡아줘” | 시각을 숫자로 표시하고 날짜·제목·공개 범위를 최종 확인한다. 모호한 시각은 다시 묻는다. |
+| 수신자와 제출 대상 선택 | 한 번 검색한 후보에서 직접 고른 사람만 표시한다. 나머지 후보는 접고, 교체 시 새 대상을 고를 때까지 기존 선택을 유지한다. |
+| 제목·안내·기한·본문 수정 | 원래 값만 선택해 바꾸게 한다. 쓰던 답이 있으면 항목 수정으로 덮지 않는다. |
+
+Enter는 줄바꿈을 유지한다. Ctrl 또는 ⌘와 Enter를 함께 누르면 사용 가능한 무료 업무의 조회·초안 준비까지만 진행한다. 한글 조합, 반복 입력, 유료 요청, 최종 저장·전송·공개에는 단축키를 적용하지 않는다.
+
+작은 화면에서는 학교명보다 현재 메뉴와 동작이 먼저 보이게 한다. 학교명 전체를 전체 메뉴에 남기고, 긴 제목은 줄을 바꾸되 날짜와 상태는 각각 한 덩어리로 읽혀야 한다. 가로 화면에서 하단 메뉴가 검색 버튼을 가리지 않는지 확인한다.
+
+합성 화면 검증은 `node tests/browser/run.mjs workhub-assistant-polish workhub-draft-flow-polish workhub-density-polish`로 실행한다.
+
 ## 구현과 검증
 
 - [Primitives.tsx](../../apps/workhub/src/design/Primitives.tsx)의 `DesignSurface`를 바꿀 화면 경계에 한 번 둔다. 안에서 `Action`, `SectionHeading`, `StatusTag`, `Progress`, `FilterGroup`, `SearchField`, `.dd-panel`, `.dd-table`을 사용한다. 동작 기호는 [Glyph](../../apps/workhub/src/design/Symbol.tsx)에서 가져온다.
