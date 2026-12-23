@@ -75,6 +75,22 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   if(w.cross.dropCreateReceipt){w.cross.dropCreateReceipt=false;throw Error('합성 할 일 저장 응답 유실')}
   return task
  }
+ if(w.cross.eventKit && name.startsWith('workhub_knowledge_')){
+  const current={id:'event-guide',version:3,title:'현장체험학습 운영 지침',kind:'regulation',status:'published',locator:'학교 안내서 3쪽',
+    body:'필수 제출 서류: 학부모 동의서, 안전교육 확인서\n준비물: 필기구, 물',effectiveFrom:'2026-03-01',effectiveThrough:'2027-02-28',
+    updatedAt:'2026-10-19T00:00:00Z',schoolId:member.schoolId,authorMemberId:member.id}
+  const other={...current,version:1,id:'event-rain',title:'현장체험학습 준비 안내',kind:'school_guide',body:'우천 시 준비물: 우산'}
+  const sources=[current,other]
+  const prior={...current,version:2,body:'필수 제출 서류: 활동 보고서'}
+  if(name==='workhub_knowledge_list')return envelope(member,'knowledge.v1',{items:sources,nextCursor:null,canManage:true})
+  if(name==='workhub_knowledge_history')return envelope(member,'knowledge.v1',{sourceId:current.id,authorMemberId:member.id,items:[{version:2,status:'published',title:prior.title,isCurrent:false,recordedAt:prior.updatedAt}],nextBeforeVersion:null,canManage:true})
+  if(name==='workhub_knowledge_get'){
+   if(w.cross.eventKit==='denied' && args.p_source_id===other.id)throw Error('합성 자료 확인 실패')
+   const found=[...sources,prior].find(item=>item.id===args.p_source_id && item.version===args.p_source_version)
+   if(!found)throw Error('원본 확인')
+   return envelope(member,'knowledge.v1',{source:found,isCurrent:found!==prior && !(w.cross.eventKit==='changed' && found.id===current.id),canManage:true})
+  }
+ }
  if(w.cross.goalLookup && name==='workhub_knowledge_list'){
   const source={id:'goal-source',schoolId:member.schoolId,authorMemberId:member.id,version:2,status:'published',
     title:'현장체험학습 운영 지침',body:'현장체험학습 합성 자료',kind:'school_guide',locator:'학교 안내서 3쪽',
@@ -96,8 +112,9 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   const ready=w.cross.collectionUnavailable?{available:false,reason:'storage_missing',policy:null}:{available:true,reason:'ready',policy}
   return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,data:name==='workhub_collection_list'?{items:tasks.listCollections(member.id),nextCursor:null}:ready}
  }
- if(w.cross.workText && name==='workhub_collection_mutate' && args.p_command.kind==='create'){
-  const r=tasks.createCollection(member.id,args.p_command.input,args.p_request_key)
+ if(w.cross.workText && name==='workhub_collection_mutate' && ['create','publish'].includes(args.p_command.kind)){
+  const r=args.p_command.kind==='publish' ? tasks.publishCollection(member.id,args.p_command.requestId,args.p_command.expectedVersion,args.p_request_key)
+   : tasks.createCollection(member.id,args.p_command.input,args.p_request_key)
   return {contractVersion:1,schoolId:member.schoolId,memberId:member.id,data:{
    requestId:r.id,resourceId:r.id,resourceVersion:r.version,recordedAt:now(),requestKey:args.p_request_key}}
  }

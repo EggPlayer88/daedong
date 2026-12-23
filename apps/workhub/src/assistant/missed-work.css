@@ -1,0 +1,38 @@
+.missed-work-shell { container: missed-work / inline-size; }
+.assistant-daily .missed-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  color: inherit;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container missed-work (min-width: 720px) {
+  .assistant-daily .missed-work { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+.missed-work > header,
+.missed-work .assistant-daily-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.missed-work > header {
+  grid-column: 1 / -1;
+  color: var(--daily-muted);
+  font-size: var(--ui-small-size, .875rem);
+}
+.missed-work .assistant-daily-card {
+  padding: 16px;
+  border-radius: var(--dd-radius, 16px);
+  border: 1px solid var(--daily-line);
+  background: var(--daily-surface);
+}
+.missed-work .assistant-daily-card h3 { margin: 0; font-size: var(--ui-body-size, 1rem); }
+.missed-work .assistant-daily-link { margin: 0; font: inherit; cursor: pointer; }
+.missed-work li button > span { color: var(--daily-accent); font-size: .9rem; font-weight: 600; }
+.missed-work .assistant-daily-card li:last-child > button { padding-bottom: 4px; }
+.missed-work .assistant-daily-card p { margin: 8px 0 0; line-height: 1.6; }
+.missed-work .assistant-daily-card small b,
+.missed-work .assistant-daily-card [role=alert] { color: var(--ui-danger, var(--daily-accent)); }

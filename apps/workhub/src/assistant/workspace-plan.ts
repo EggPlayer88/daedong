@@ -15,6 +15,7 @@ export interface WorkspacePlanStep {
   label: string
   command: PlannedWorkspaceCommand
   fromPrevious?: true
+  addedDraft?: true
 }
 export interface WorkspacePlan {
   kind: 'plan'
@@ -30,13 +31,23 @@ const badRequest = (message: string): Exclude<WorkspacePlanResult, WorkspacePlan
 const oneByOne = '각 업무에 1., 2.처럼 번호를 붙이고 줄을 나누어 완전한 요청으로 적어 주세요. 함께 검토한 뒤 하나씩 진행할게요.'
 const explicitRequest = /(?:줘|주세요|주십시오|줄래요?)[.!?。！？]*$/
 
+// 학교 자료를 본 뒤 사용자가 추가한 초안도 같은 준비안에서 접수증을 확인할 수 있다.
+export function appendGoalDraft(plan: WorkspacePlan, kind: 'collectionDraft' | 'messageDraft'): WorkspacePlan | undefined {
+  if (!plan.goal || plan.steps.length >= WORKSPACE_PLAN_MAX_STEPS ||
+      plan.steps.some(step => step.command.kind === kind)) return
+  const prompt = kind === 'messageDraft' ? '메시지 초안 작성해줘' : '수합 초안: 제목: ' + plan.goal + ' 자료'
+  const command = parseWorkspaceCommand(prompt, plan.basisDate)
+  if (!command || command.kind !== kind) return
+  return { ...plan, steps: [...plan.steps, { id: 'step-' + (plan.steps.length + 1), prompt, label: stepLabel(command), command, addedDraft: true }] }
+}
+
 function stepLabel(command: PlannedWorkspaceCommand): string {
   switch (command.kind) {
     case 'evaluation': return command.target === 'authoring' ? '평가계획서 작성 연결' : '평가계획서 제출 연결'
     case 'daily':
       if (command.view === 'lessons') return command.date + ' 내 수업'
       if (command.view === 'meals') return command.date + ' 급식'
-      return command.view === 'notifications' ? '업무 알림' : '오늘 업무 요약'
+      return command.view === 'notifications' ? '업무 알림' : command.view === 'followups' ? '후속 업무' : '오늘 업무 요약'
     case 'navigate': return (workhubModules.find(module => module.id === command.page)?.title ?? '업무') + ' 열기'
     case 'specialist': return specialistWorkflow(command.task)?.title ?? '업무 검토'
     case 'search': return '자료 찾기 · ' + command.query

@@ -15,7 +15,7 @@ const datePrefix = new RegExp('^(' + draftDateWords.source + '|(?:이번|다음)
 const deadline = /[.,，。!！](?:수합|제출)(?:기한|마감일?)(?:은|는|[:：])(.+?)(?:까지)?(?:야|이야|예요|이에요|입니다)?[.!。！]*$/
 const day = new RegExp('^(?:' + draftDateWords.source + ')$', 'u')
 const ending = new RegExp('(?:알아서|한꺼번에|한번에|같이|함께)?(?:좀)?' +
-  '(?:(?:정리해|도와|챙겨|계획해|나눠|준비(?:좀)?해|뽑아|만들어|작성해)' + assistantRequestEnding +
+  '(?:(?:정리해|도와|챙겨|계획해|나눠|준비(?:좀)?해|뽑아|만들어|작성해|찾아|확인해|알려|분석해|보여|써)' + assistantRequestEnding +
   '|(?:정리|준비)?' + favorEnding + ')[.!?。！？]*$')
 const ready = /^(?:사전)?(?:준비|준비할일|준비해야할일|준비사항|준비과정|준비업무|관련업무|할일|해야할일|챙길일|체크리스트|준비체크리스트|업무목록|준비목록|준비할것|준비할서류|준비할자료|필요한서류|필요한자료)(?:들)?(?:을|를|도)?$/
 const materials = '(?:자료|서류|문서|양식|제출물|제출서류|제출자료|것|거)(?:들)?'
@@ -26,11 +26,19 @@ const gather = new RegExp('^(?:(?:관련|담당|다른)?(?:선생님|쌤|교사|
   '(?:제출)?(?:받아야(?:하는|할)|받을|수합할|수합해야(?:하는|할)|모을|모아야(?:하는|할)|걷을)' +
   materials + '(?:목록)?(?:을|를|도|까지)?$')
 
+// 문서 내용을 명령으로 실행하지 않는다. 교사가 열어 달라고 한 단계만 만든다.
+const earlierSource = /(?:(?:작년|지난해|지난|과거|이전|전년도)(?:자료|사례|문서)|이전(?:판|게시본))/
+const currentSource = '(?:학교)?(?:규정|자료|지침|매뉴얼)'
+const sourcePair = currentSource + '(?:(?:과|와|및|·)' + earlierSource.source + ')?'
+const evidenceRequest = new RegExp('^(?:(?:' + sourcePair + '|' + earlierSource.source + ')' +
+  '(?:에서|을보고|를보고|을참고해|를참고해|기준으로)?)?(?:필요한|필수)?(?:제출서류|준비서류|제출자료|서류|준비물|제출물)' +
+  '(?:(?:과|와|및|·|이랑|랑)(?:필요한|필수)?(?:준비물|제출서류|서류|제출자료|제출물))?(?:을|를|도)?')
+const draftParts = /^(?:(?:규정|학교자료|자료|서류)(?:을|를)?)?(?:확인하고|확인해서|분석해서|찾아서|찾고|정리해서|정리하고|검색해서|보고|기준으로)?[,，]?(?:그걸로|이걸로)?(안내(?:문|메시지|메세지|쪽지)|메시지|메세지|수합|자료수합)(?:초안)?(?:(?:과|와|및|도|이랑|랑|하고|·)(안내(?:문|메시지|메세지|쪽지)|메시지|메세지|수합|자료수합)(?:초안)?)?(?:을|를|도|까지)?$/
 type GoalCandidate = { goal: string; parts: string[]; hasCheck: boolean } | { message: string }
 
 // 「현장체험학습 서류 확인하고 받을 자료 정리해 줘」처럼 목적이 분명한 한 문장만 받는다.
 // 전체 문장이 맞아야 한다. 예시·인용·부정·조건·별도 지시가 섞이면 일부만 떼어 쓰지 않는다.
-export function goalPlanCandidate(text: string, basisDate: string): GoalCandidate | undefined {
+function goalRequest(text: string) {
   if (typeof text !== 'string' || text.length > 240 || /[\r\n]/.test(text)) return
   const compact = text.replace(/[ \t]/g, '').replace(/^혹시[,，]?/, '')
   const due = deadline.exec(compact)
@@ -46,11 +54,31 @@ export function goalPlanCandidate(text: string, basisDate: string): GoalCandidat
   rest = rest.slice(topic.replace(/ /g, '').length)
     .replace(/^(?:(?:이|가)?(?:있는데요?|있어서|예정인데요?|예정이라)|가는데요?|인데요?|이라서|이라|관련해서|관련|을위해|를위해|에서|에|전(?:에)?|을|를)?[,，]?(?:그전에|미리)?/, '')
     .replace(/^준비(?:하려고하는데요?|에)[,，]?/, '')
-  const hasCheck = check.test(rest)
+  const material = evidenceRequest.exec(rest)
+  const drafts = draftParts.exec(rest.slice(material?.[0].length ?? 0))
+  const outputs = drafts?.slice(1).filter(Boolean) ?? []
+  const announce = outputs.some(part => !part.endsWith('수합'))
+  const requestFiles = outputs.some(part => part.endsWith('수합'))
+  if (outputs.length === 2 && !(announce && requestFiles)) return
+  const combined = Boolean(drafts && (material || check.test(rest) || outputs.length === 2))
+  const onlyList = Boolean(material && rest === material[0])
+  const hasCheck = check.test(rest) || combined || onlyList
   const body = rest.replace(check, '').replace(/^[,，]?(?:그리고)?/, '')
-  const collect = gather.test(body) || hasCheck && /^(?:자료|서류|문서)?수합(?:초안)?(?:을|도)?$/.test(body)
+  const collect = combined && requestFiles || gather.test(body) || hasCheck && /^(?:자료|서류|문서)?수합(?:초안)?(?:을|도)?$/.test(body)
   const prepare = !rest && action[0].startsWith('준비')
-  if (!collect && !prepare && !ready.test(body)) return
+  if (!collect && !prepare && !onlyList && !combined && !ready.test(body)) return
+  return { topic, grade, when, due, hasCheck, collect, combined, announce, earlier: Boolean(material && earlierSource.test(material[0])) }
+}
+
+// 준비안을 만들 때 인식한 근거 요청만 사용한다. 업무 본문이나 날짜에서 과거 판 조회를 추정하지 않는다.
+export function wantsEarlierEvidence(request: string): boolean {
+  return goalRequest(request)?.earlier === true
+}
+
+export function goalPlanCandidate(text: string, basisDate: string): GoalCandidate | undefined {
+  const request = goalRequest(text)
+  if (!request) return
+  const { topic, grade, when, due, hasCheck, collect, combined, announce } = request
 
   // 행사일은 수합·개인 할 일의 마감일이 아니다. 날짜가 잘못됐다면 계획을 만들지 않는다.
   if (!resolveDraftDate('오늘', basisDate) ||
@@ -67,5 +95,6 @@ export function goalPlanCandidate(text: string, basisDate: string): GoalCandidat
     '할 일 추가: ' + goal + (collect ? ' 제출 자료와 담당자 확인' : ' 준비 사항 확인'),
   ]
   if (collect) parts.push('수합 초안: 제목: ' + goal + ' 자료' + (dueDate ? ', 기한: ' + dueDate : ''))
+  if (combined && announce) parts.push('메시지 초안 작성해줘')
   return { goal, parts, hasCheck }
 }

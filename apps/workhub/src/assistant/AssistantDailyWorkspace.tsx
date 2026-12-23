@@ -16,6 +16,8 @@ import type { HomeAction, HomeKind, HomeOverview } from '../home/overview'
 import { NeisMeals } from '../neis/NeisMeals'
 import { TimetableAgendaWorkspace, type AgendaState } from '../timetable/TimetableAgendaPanel'
 import { DailyBriefing } from './DailyBriefing'
+import { MissedWork } from './MissedWork'
+import type { FollowupSources } from './missed-work'
 import { PersonalRosterAgenda } from '../teacher-roster/PersonalRosterAgenda'
 import { iso } from '../neis/contracts'
 import styles from './daily-workspace.css?inline'
@@ -28,7 +30,8 @@ export interface AssistantDailyWorkspaceProps {
   revision: number
   calendarAdapter: CalendarAdapter
   taskAdapter: TaskAdapter
-  view: 'overview' | 'meals' | 'lessons'
+  view: 'overview' | 'meals' | 'lessons' | 'followups'
+  followupSources?: FollowupSources
   mealDate?: string
   lessonDate?: string
   locked?: boolean
@@ -52,6 +55,11 @@ export function AssistantDailyWorkspace(props: AssistantDailyWorkspaceProps) {
 
 function DailyWorkspaceScope(props: AssistantDailyWorkspaceProps & { mealDate: string }) {
   const { connection, member, date, revision, view, mealDate, locked } = props
+  if (view === 'followups') return <section className="assistant-daily missed-work-shell" aria-label="미제출과 지연 업무">
+    <style>{styles}</style>
+    {props.followupSources ? <MissedWork key={revision} {...props} sources={props.followupSources} />
+      : <p role="alert">수합과 할 일의 이용 범위를 확인해 주세요.</p>}
+  </section>
   return <section className="assistant-daily" aria-label={view === 'meals' ? '대화에서 급식 확인' : view === 'lessons' ? '대화에서 내 수업 확인' : '대화에서 오늘 업무 확인'}>
     <style>{styles}</style>
     <header className="assistant-daily-heading"><h2>{view === 'meals' ? '급식' : view === 'lessons' ? '내 수업 시간표' : '오늘의 업무'}</h2>{view === 'overview' && <span>{dayLabel(date)}</span>}</header>

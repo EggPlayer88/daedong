@@ -360,7 +360,10 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)))
   function startDelivery(kind: DeliveryKind, request?: DeliveryWorkspace['request'], resume = false, task?: SpecialistTask, options?: { daily?: DailyCommand; inbox?: boolean; list?: boolean; evaluation?: EvaluationTarget; onResult?: WorkflowResultListener; timetableHint?: DeliveryWorkspace['timetableHint'] }) {
     if (!member || !context || connectionUnavailable || navigationLocked || pendingRequests.count() ||
-        !activeAt(member, context.basisDate) || !connectedPages.includes(kind === 'daily' ? options?.daily?.view === 'lessons' ? 'timetable' : 'home' : kind === 'evaluation' ? 'documents' : kind)) return false
+        !activeAt(member, context.basisDate) || !connectedPages.includes(kind === 'daily' ? options?.daily?.view === 'lessons' ? 'timetable' :
+          options?.daily?.view === 'followups' ? 'collections' : 'home' : kind === 'evaluation' ? 'documents' : kind)) return false
+    if (kind === 'daily' && options?.daily?.view === 'followups' &&
+        (!connectedPages.includes('assistant') || !connectedPages.includes('tasks'))) return false
     if (teacherPilot && kind === 'schoolAdmin' && task !== 'schoolTransition') return false
     if (!resume && hasDeliveryDraft(kind, editDrafts.dirtySlots(currentScope))) return false
     if (deliverySwitchBlocked(kind)) return false
@@ -814,7 +817,10 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     const daily = activeDelivery?.daily
     return <AssistantDailyWorkspace key={`${resetKey}:${activeDelivery?.key}`} connection={connection} member={member}
       members={context.memberships} date={context.basisDate} revision={refreshEpoch} calendarAdapter={adapter} taskAdapter={taskAdapter}
-      view={daily?.view === 'lessons' ? 'lessons' : daily?.view === 'meals' ? 'meals' : 'overview'} mealDate={daily?.view === 'meals' ? daily.date : undefined} lessonDate={daily?.view === 'lessons' ? daily.date : undefined}
+      followupSources={daily?.view === 'followups' && connectedPages.includes('collections') && connectedPages.includes('tasks') ?
+        { server: collectionServer, operations: collectionOperations, canMessage: connectedPages.includes('messages'),
+          open: id => startDelivery('collections', { key: crypto.randomUUID(), id }) } : undefined}
+      view={daily?.view === 'followups' ? 'followups' : daily?.view === 'lessons' ? 'lessons' : daily?.view === 'meals' ? 'meals' : 'overview'} mealDate={daily?.view === 'meals' ? daily.date : undefined} lessonDate={daily?.view === 'lessons' ? daily.date : undefined}
       locked={navigationLocked || pendingCount > 0}
       onOpen={item => {
         if (item.kind === 'student_followup') {

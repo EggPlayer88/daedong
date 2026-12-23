@@ -116,3 +116,57 @@ check('복구한 목록·단계·결과가 깨져도 잘못된 완료나 동작�
   }
   assert.equal(renderProgress(model), '')
 })
+check('저장한 초안은 남은 일에, 처리 확인된 등록만 완료에 표시한다', model => {
+  const saved = model.workspacePlan.saved
+  saved.outcomes['step-1'] = { kind: 'confirmed', receipt }
+  saved.outcomes['step-4'] = { kind: 'recorded', results: [result] }
+  const done = renderProgress({ ...model, progressView: 'done' }, [], 1)
+  assert.match(done, /교무회의/)
+  assert.doesNotMatch(done, /초안 저장|시작 전|자료 수합/)
+  const left = renderProgress({ ...model, progressView: 'remaining' }, [], 1)
+  assert.match(left, /초안 저장/)
+  assert.doesNotMatch(left, /교무회의|처리 완료/)
+  model.recovery.request = { key: '미확정-요청' }
+  const blocked = renderProgress({ ...model, progressView: 'done' }, [], 1)
+  assert.match(blocked, /결과 미확정/)
+  assert.doesNotMatch(blocked, /업무 상태로 보기|미확정-요청/)
+})
+check('해당 업무의 이전 처리 내역을 표시하고 다른 원본·계정·중복 접수의 혼입을 막는다', model => {
+  const entries = [result, { ...result, action: 'publish', key: 'public', resourceVersion: 2 }]
+  model.workspacePlan.saved.outcomes['step-4'] = { kind: 'recorded', results: entries }
+  const html = renderProgress(model, [], 1)
+  assert.match(html, /이전 처리 1건/)
+  assert.match(html, /수합 공개/)
+  assert.doesNotMatch(html, /draft-request|receipt/)
+  for (const change of [{ key: 'receipt' }, { scope: '다른 계정' }, { requestId: '다른 수합' }]) {
+    entries[1] = { ...result, action: 'publish', key: 'public', ...change }
+    assert.equal(workProgress(model).length, 3)
+  }
+})
+check('행사 준비는 선택된 단계만 검토하며 학교 자료 조회와 업무 처리를 구분한다', model => {
+  const saved = model.workspacePlan.saved
+  saved.plan = parseWorkspacePlan('현장체험학습 서류 확인하고 받을 자료 정리해줘', date)
+  assert.equal(saved.plan.kind, 'plan')
+  model.sequence = { canStartGoal: () => true, startGoal: onUnexpected }
+  model.workspaceActions.availablePages.push('knowledge')
+  model.workspaceActions.availableSearchKinds = ['knowledge']
+  assert.ok(workProgress(model).every(row => row.prepare && !row.choose))
+  const [search] = saved.plan.steps
+  saved.selectedId = search.id
+  model.workspaceResult = { prompt: search.prompt, result: { items: [{ title: '학교 자료 원문' }] } }
+  const first = workProgress(model)[0]
+  assert.equal(first.jump, 'results')
+  assert.equal(first.detail, '검색 결과 1건')
+  assert.equal(first.state, 'check')
+  assert.doesNotMatch(renderProgress(model, [], 1), /학교 자료 원문/)
+  model.workspaceActions.availableSearchKinds = {}
+  assert.ok(workProgress(model).every(row => row.title !== '1. 자료 찾기'))
+})
+check('별개로 저장한 할 일은 현재 계획의 제목이 같아도 유지하고, 같은 접수만 한 번으로 센다', model => {
+  model.workspaceOperation.state = { status: 'saved', review: { kind: receipt.kind, key: receipt.key,
+    schoolId: member.schoolId, memberId: member.id, userId: member.userId, basisDate: date }, receipt }
+  model.workspacePlan.saved.outcomes['step-1'] = { kind: 'confirmed', receipt: { ...receipt, key: '다른 요청' } }
+  assert.equal(workProgress(model).filter(row => row.state === 'done').length, 2)
+  model.workspacePlan.saved.outcomes['step-1'] = { kind: 'confirmed', receipt }
+  assert.equal(workProgress(model).filter(row => row.state === 'done').length, 1)
+})

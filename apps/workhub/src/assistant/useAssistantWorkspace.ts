@@ -1,4 +1,6 @@
 import { helpTopic, quickTask, startChoices, startCommand } from './quick-work'
+import { useEventPreparation } from './useEventPreparation'
+import { eventFollowup } from './event-completion'
 import { usePlanSequence } from './usePlanSequence'
 import { parseWorkspacePlan } from './workspace-plan'
 import { useWorkspacePlan } from './useWorkspacePlan'
@@ -6,7 +8,7 @@ import { parseWorkspacePlanControl } from './plan-control'
 import { captureTaskPlanOrigin, recordTaskPlanReceipt } from './plan-task-receipts'
 import { recordedWorkspacePlanTarget } from './plan-workflow-results'
 import { unavailableWorkspaceCommand } from './workspace-availability'
-import { followupIntent, type WorkHint } from './next-actions'
+import { followupIntent, progressFilter, type WorkHint } from './next-actions'
 import { assistantPageActions } from './page-actions'
 import { searchCommand } from './workspace-search'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -249,7 +251,24 @@ export function useAssistantWorkspace({
     selected: () => { setWorkspaceResult(undefined); setWorkspaceActionNotice(undefined) },
   })
   const handledHomeQuestion = useRef<AssistantPanelProps['homeQuestion']>()
+  // 다른 단계의 저장으로 목록이 갱신돼도 같은 준비안에서 고른 서류는 유지하고, 사용 직전에 원본을 재조회한다.
+  const eventScope = useMemo(() => ({}), [dialogueScope, date, enabled, server, connection])
+  const eventKit = useEventPreparation({ session, latest, member, date, scope: eventScope, dialogueScope, connection,
+    actions: workspaceActions, active: commandContext && enabled,
+    editable: workspacePlan.manageable && !reviewConfirm && !contextRequest && !homeQuestion && !session.calendarReviewDialogue,
+    start: value => {
+      if (operation.current || latest.current !== session) return
+      sequence.stop()
+      setWorkspaceResult(undefined); setWorkspaceActionNotice(undefined)
+      update(value)
+      setError(''); setNotice('')
+    },
+    feedback: message => { setError(message); setNotice('') },
+  })
   const sequence = usePlanSequence({ session, latest, workspacePlan, date, scope: dialogueScope,
+    evidence: !eventKit.batch ? undefined : eventKit.batch.loading || !eventKit.batch.data ||
+      eventKit.batch.data.incomplete ? 'pending' : 'ready',
+    fromEvidence: eventKit.fromEvidence,
     actions: workspaceActions, prepareWorkspaceCommand, prepareTask: (prompt, input) => {
       const create = workspaceActions?.operations?.prepareTaskCreate
       if (!create) return
@@ -266,8 +285,10 @@ export function useAssistantWorkspace({
     feedback: (error) => { setError(error); setNotice('') },
   })
   const [progressReveal, setProgressReveal] = useState(0)
+  const [progressView, setProgressView] = useState<ReturnType<typeof progressFilter>>('all')
   const ordinaryRequest = commandContext && !session.proposal && !session.draftDialogue && !session.calendarDialogue &&
     !session.calendarReviewDialogue && (session.intent === 'school_advice' || session.intent === 'personal_assistant')
+  const eventRequest = ordinaryRequest && workspacePlan.saved?.plan.goal ? eventFollowup(session.prompt) : undefined
   const followup = ordinaryRequest ? followupIntent(session.prompt) : undefined
   const origin = workspaceActions?.currentAction
   const sourceLabel = origin && ordinaryRequest && workspaceEditable && !workspacePlan.saved &&
@@ -285,10 +306,11 @@ export function useAssistantWorkspace({
     !workspacePlan.control && !homeQuestion && !contextRequest && !workspaceSearching && !reviewConfirm &&
     !workspaceResult && !workspaceOperation.locked && !loading
     ? quickTask(workspaceCommand, date, workspaceActions) : undefined
-  const freeCommand = Boolean(topic || followup || session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
+  const freeCommand = Boolean(eventRequest || topic || followup || session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
   const promptLimit = freeCommand ? ASSISTANT_LIMITS.promptChars : conversationPromptLimit(conversationProfile.id, session.prompt)
   const canSubmit = session.proposal ? editable && !session.taskReview : !workspacePlan.blockedSelection && (freeCommand ? workspaceEditable : editable)
-  const submitLabel = followup && sourceLabel ? sourceLabel :
+  const submitLabel = eventRequest ? eventRequest === 'collectionDraft' ? '선택한 서류로 수합 준비' : '선택한 항목으로 안내 준비' :
+    followup && sourceLabel ? sourceLabel :
     workspacePlan.candidate?.kind === 'plan' && workspacePlan.candidate.goal ? '준비안 보기' :
     followup === 'progress' ? '업무 현황 보기' : followup === 'priorities' ? '우선순위 보기' :
     followup === 'meeting' ? '회의 일정 선택' : followup === 'remind' ? '안내할 수합 선택' : session.proposal ? '할 일 초안 수정' : workspacePlan.runRequested ? '순서대로 준비' : workspacePlan.control ? '업무 목록 확인' : workspacePlan.candidate ? (workspacePlan.candidate.kind === 'plan' ? '업무 나누기' : '요청 확인') : continuation.draftFollowup ? '초안 정보 이어 입력' : calendarFollowup ? '일정 정보 이어 입력' :
@@ -655,6 +677,7 @@ export function useAssistantWorkspace({
         latest.current.prompt === prompt && plan.plan.steps.some(step => step.id === plan.selectedId &&
           step.prompt === prompt && step.command.kind === 'search')
       // 행사 준비에서 만든 검색어는 카드에 남는다. 빈 결과도 다음 제안을 막지 않되 원본 열기로 기록하지 않는다.
+      if (generated && plan) eventKit.load(plan, result.items, result.hasMore)
       if (result.items.length || generated) update({ ...latest.current, prompt: '' })
       else setNotice('일치하는 항목이 없습니다. 입력을 유지했으니 제목을 조금 바꾸어 다시 찾아보세요.')
     } catch (failure) {
@@ -779,6 +802,7 @@ export function useAssistantWorkspace({
     if (!workspaceEditable || !workspaceActions || operation.current || latest.current !== session) return
     if (followup === 'progress' || (followup === 'priorities' && (workspacePlan.saved || workspaceActions.workDrafts?.length))) {
       update({ ...session, prompt: '' })
+      setProgressView(progressFilter(session.prompt))
       setError(''); setNotice(''); setProgressReveal(value => value + 1)
       return
     }
@@ -977,10 +1001,11 @@ export function useAssistantWorkspace({
       return
     }
     if (latest.current.draftDialogue) { void continuation.reply(); return }
+    if (eventRequest) { if (workspaceEditable && !operation.current) eventKit.propose(eventRequest); return }
     if (followup) { showFollowup(); return }
     if (topic) return
     if (workspacePlan.runRequested) { sequence.prepare(); return }
-    if (workspacePlan.handleControl()) return
+    if (workspacePlan.handleControl(eventKit.fromEvidence)) return
     if (workspacePlan.blockedSelection) { setError('계획의 기준 날짜가 바뀌었습니다. 입력을 유지했으니 현재 날짜로 다시 검토해 주세요.'); return }
     if (workspacePlan.build()) return
     let command = workspaceCommand
@@ -1129,7 +1154,7 @@ export function useAssistantWorkspace({
       : recordedWorkspacePlanTarget(plan, stepId, dialogueScope)
     if (!target) return
     try {
-      if (!workspaceActions.open(target))
+      if (!workspaceActions.open(target, workspacePlan.reopenedResultListener(stepId, target)))
         setError('처리된 업무를 열지 못했습니다. 작성 중인 입력을 먼저 확인해 주세요.')
     } catch { setError('처리된 업무를 열지 못했습니다. 저장 결과는 유지했습니다.') }
   }
@@ -1240,7 +1265,7 @@ export function useAssistantWorkspace({
     localCommand: Boolean(freeCommand && !topic),
     workHints,
     openHint,
-    progressReveal,
+    progressReveal, progressView, eventKit,
     pageActions,
     startPageAction,
     moreMessages,

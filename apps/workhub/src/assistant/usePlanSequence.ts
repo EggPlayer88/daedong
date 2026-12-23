@@ -13,18 +13,28 @@ interface Options {
   date: string
   actions?: AssistantWorkspaceActions
   blocked: boolean
+  evidence?: 'pending' | 'ready'
+  fromEvidence?: (kind: 'messageDraft' | 'collectionDraft') => boolean
   prepareWorkspaceCommand(command: Exclude<WorkspaceCommand, { kind: 'task' }>): void
   prepareTask(prompt: string, input: TaskInput): void
   feedback(error: string): void
 }
 
 export function usePlanSequence({ session, latest, workspacePlan, scope, date, actions, blocked,
-  prepareWorkspaceCommand, prepareTask, feedback }: Options) {
+  prepareWorkspaceCommand, prepareTask, feedback, fromEvidence, evidence }: Options) {
   const { saved, selectable, manageable, runRequested, chooseSequenceStep } = workspacePlan
   // 자동 준비 동의는 이 대화의 현재 목록에만 유효하다. 새로고침·재접속으로 재개하지 않는다.
   const token = useRef<SequenceCursor>()
   const [cursor, setCursor] = useState<SequenceCursor>()
-  const next = useMemo(() => prepareSequenceStep(saved, scope, date, actions), [saved, scope, date, actions])
+  const next = useMemo(() => {
+    // 원문을 분석한 뒤에는 다시 검색해 선택을 지우지 않는다. 검색은 처리 완료로 기록하지 않는다.
+    if (saved?.plan.goal && evidence) {
+      if (evidence !== 'ready') return
+      const step = saved.plan.steps.find(row => row.command.kind !== 'search' && !saved.outcomes?.[row.id])
+      return step && prepareSequenceStep(saved, scope, date, actions, step.id)
+    }
+    return prepareSequenceStep(saved, scope, date, actions)
+  }, [saved, scope, date, actions, evidence])
   function stop() {
     token.current = undefined
     setCursor(undefined)
@@ -42,6 +52,8 @@ export function usePlanSequence({ session, latest, workspacePlan, scope, date, a
       return
     }
     const { step, task } = target
+    if (saved.plan.goal && (step.command.kind === 'messageDraft' || step.command.kind === 'collectionDraft') &&
+        fromEvidence?.(step.command.kind)) { stop(); return }
     if (!chooseSequenceStep(step.id) || latest.current.prompt !== step.prompt) return
     feedback('')
     const follow = { instanceId: saved.instanceId, stepId: step.id, scope, date }

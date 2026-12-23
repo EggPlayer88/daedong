@@ -52,7 +52,7 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
   useEffect(() => { if (workspace && !talking) heading.current?.focus() }, [workspace?.key, talking])
   return <div className="assistant-delivery"><style>{styles}</style>
     {workspace && <header className="assistant-delivery-header">
-      <div><span>대화에서 이어서</span><h2 tabIndex={-1} ref={heading}>{workspace.inbox ? '업무 알림' : workspace.daily?.view === 'meals' ? '학교 급식' : workflow?.title ?? deliveryLabels[workspace.kind]}</h2></div>
+      <div><span>대화에서 이어서</span><h2 tabIndex={-1} ref={heading}>{workspace.inbox ? '업무 알림' : workspace.daily?.view === 'meals' ? '학교 급식' : workspace.daily?.view === 'followups' ? '놓친 업무 확인' : workflow?.title ?? deliveryLabels[workspace.kind]}</h2></div>
       <div className="assistant-delivery-controls">
         {talking ? <button type="button" disabled={locked} onClick={onResume}>작성하던 업무 보기</button>
           : <button type="button" disabled={locked} onClick={onTalk}>대화 보기</button>}
