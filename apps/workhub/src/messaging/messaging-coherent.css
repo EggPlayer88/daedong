@@ -115,6 +115,38 @@
 .messaging-workspace :is(.messaging-preview,.wh-compose-footer) button{scroll-margin-block:80px}
 .messaging-workspace :is(.messaging-preview,.wh-compose-heading)>h3:focus{outline:none}
 .messaging-workspace .messaging-tabs button{min-height:44px}
+/* 본문 대화 목록은 검색·필터의 폭을 먼저 확보하고, 제목과 미읽음 표시는 한 행 안에 모은다. */
+.dd-ui .main-content > .messaging-workspace { gap: var(--dd-gap) }
+.dd-ui .main-content > .messaging-workspace > .messaging-header { margin: 0 }
+.dd-ui .main-content > .messaging-workspace .messaging-list-tools { gap: 4px; padding-bottom: 6px }
+.dd-ui .main-content > .messaging-workspace .messaging-list-controls > button { font-size: var(--dd-small) }
+.dd-ui .main-content > .messaging-workspace .messaging-grid > .messaging-panel:has(.messaging-list) {
+  gap: 0; padding: calc(var(--dd-pad) - 6px);
+}
+.dd-ui .main-content > .messaging-workspace .messaging-list { gap: 0; grid-template-columns: minmax(0,1fr) }
+.dd-ui .main-content > .messaging-workspace .messaging-list li > button {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 4px 10px; margin: 0; padding: calc(var(--dd-row) / 2 - 16px) 8px; min-height: var(--dd-hit);
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.dd-ui .main-content > .messaging-workspace .messaging-list strong {
+  flex: 1 0 100%; min-width: 0; font-weight: 650; line-height: 1.45;
+}
+.dd-ui .main-content > .messaging-workspace .messaging-list .messaging-badge {
+  max-width: 100%; font-size: var(--dd-label); font-weight: 650; line-height: 1.5;
+}
+@media (min-width: 801px) {
+  .dd-ui .main-content > .messaging-workspace .messaging-grid {
+    grid-template-columns: minmax(min(17.5em, 50%), 1fr) minmax(0,1.65fr);
+  }
+}
+/* 가로로 짧고 낮은 창에서도 검색 버튼이 하단 메뉴 위에 보이도록 제목 행을 함께 쓴다. */
+@media (min-width: 540px) and (max-width: 720px) {
+  .dd-ui .main-content:has(> .messaging-workspace > .messaging-header > button) > .page-header { padding-right: 130px }
+  .dd-ui .main-content > .messaging-workspace > .messaging-header > button {
+    position: absolute; top: var(--frame-pad); right: var(--frame-pad);
+  }
+}
 @media(min-width:801px){
   .messaging-workspace:not([data-presentation=assistant]) .messaging-delivery-list>li{grid-template-columns:minmax(0,1fr) auto;align-items:center}
   .messaging-workspace:not([data-presentation=assistant]) .messaging-delivery-list>li>:not(button){grid-column:1}

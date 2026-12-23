@@ -89,6 +89,7 @@
 .dd-ui .ui-home-main .home-overview .home-overview-icon .ws-tossface { font-size: 24px }
 .dd-ui .ui-home-main .home-overview .is-urgent .home-overview-content { grid-template-columns: minmax(0,1fr) auto; column-gap: 10px }
 .dd-ui .ui-home-main .home-overview .is-urgent .home-overview-title { display: contents }
+.dd-ui .ui-home-main .home-overview .home-overview-content time { display: inline-block }
 .dd-ui .ui-home-main .home-overview .home-overview-title strong span { display: none }
 .dd-ui .ui-home-main .home-overview .home-overview-title strong {
   grid-area: 1/2/3; align-self: center; font-size: var(--dd-label); padding: 4px 9px;
@@ -198,6 +199,9 @@
   .dd-ui .ui-home-main .daily-overview-card>section { --home-space: 9px }
   .dd-ui .ui-home-main .home-overview .home-overview-icon { width: 34px; height: 34px; border-radius: 10px }
   .dd-ui .ui-home-main .home-overview .home-overview-icon .ws-tossface { font-size: 20px }
+  /* 좁은 카드에서는 확인 표시 아래까지 기한을 쓸 수 있게 한다. */
+  .dd-ui .ui-home-main .home-overview .is-urgent .home-overview-title strong { grid-row: 1 }
+  .dd-ui .ui-home-main .home-overview .is-urgent small { grid-column: 1/-1 }
   .dd-ui .ui-home-main .daily-overview .task-compact .task-card-content { grid-template-columns: minmax(0,1fr) }
   .dd-ui .ui-home-main .daily-overview .task-compact .task-meta { justify-content: flex-start }
   .dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile { flex-basis: 44% }
@@ -208,5 +212,6 @@
 }
 @container home-card (max-width: 300px) {
   .dd-ui .ui-home-main .home-overview .home-overview-icon { display: none }
+  .dd-ui .ui-home-main .daily-overview .home-overview-counts :is(button,div>span) { padding-inline: 4px; column-gap: 2px }
   .dd-ui .ui-home-main .daily-overview .home-calendar-heading .home-calendar-actions:has(.home-register-action) { justify-content: space-between; flex: 1 0 100% }
 }
