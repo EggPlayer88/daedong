@@ -9,18 +9,29 @@ export type SequenceStep = { step: WorkspacePlanStep; task?: TaskInput; automati
 
 // 복구된 명령 객체를 실행하지 않고 요청문을 다시 해석한다. 화면만 연 단계는 건너뛰되 완료로 표시하지 않는다.
 export function prepareSequenceStep(saved: SavedWorkspacePlan | undefined, scope: string, date: string,
-  actions?: AssistantWorkspaceActions): SequenceStep | undefined {
+  actions?: AssistantWorkspaceActions, goalId?: string): SequenceStep | undefined {
   if (!actions || !saved?.instanceId || saved.scope !== scope || saved.plan.basisDate !== date) return
+  if ((actions.availablePages != null && !Array.isArray(actions.availablePages)) ||
+      (actions.availableSearchKinds != null && !Array.isArray(actions.availableSearchKinds))) return
   const plan = replayWorkspacePlan(saved)
   if (plan?.kind !== 'plan' || plan.steps.length !== saved.plan.steps.length ||
       plan.steps.some(({ id, prompt, command }, index) => {
         const stored = saved.plan.steps[index]
         return stored?.id !== id || stored.prompt !== prompt || stored.command?.kind !== command.kind
       })) return
-  const step = plan.steps.find(item => !saved.outcomes?.[item.id])
+  if (goalId && (!plan.goal || plan.goal !== saved.plan.goal || saved.outcomes?.[goalId])) return
+  const step = plan.steps.find(item => !saved.outcomes?.[item.id] && (!goalId || item.id === goalId))
   if (!step || unavailableWorkspaceCommand(step.command, actions)) return
   if (step.fromPrevious && saved.outcomes?.[plan.steps[plan.steps.indexOf(step) - 1].id]?.kind !== 'confirmed') return
   const { command } = step
+  if (plan.goal) {
+    if (!actions.availablePages?.includes('assistant')) return
+    if (command.kind === 'search') {
+      if (command.kinds.length !== 1 || command.kinds[0] !== 'knowledge' ||
+          !actions.availablePages.includes('knowledge') || !actions.availableSearchKinds?.includes('knowledge') ||
+          typeof actions.search !== 'function') return
+    } else if (command.kind !== 'task' && command.kind !== 'collectionDraft') return
+  }
   const page = command.kind === 'task' || command.kind === 'taskChange' ? 'tasks'
     : command.kind === 'calendar' ? 'calendar' : command.kind === 'messageDraft' ? 'messages'
     : command.kind === 'collectionDraft' ? 'collections' : undefined

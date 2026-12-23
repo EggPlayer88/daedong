@@ -57,6 +57,9 @@ const esc = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').repl
 const askEnd = assistantRequestEnding
 const moveEnd = `${requestSoftener}(?:열어|보여|이동해|가|띄워)\\s*${askEnd}`
 const findEnd = `${requestSoftener}(?:(?:찾아(?:봐)?|검색해|조회해)\\s*${askEnd}|(?:검색|조회)\\s*${favorEnding})`
+// 학교 규정·편람은 학교 자료 검색으로만 연다. 해당 문서가 존재한다거나 규정의 내용이 맞다고 판단하지 않는다.
+const schoolSearch = new RegExp('^(?:(?:우리\\s*)?학교\\s*(?:규정|[메매]뉴얼|업무\\s*편람|지침)|우리\\s*학교\\s*자료(?:실)?)' +
+  '\\s*에서\\s*(.*?)\\s*(?:' + findEnd + '|' + requestSoftener + '보여\\s*' + askEnd + ')$')
 const spokenHours = ['한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열', '열한', '열두']
 const spokenTime = new RegExp('(^|\\s|오전|오후|부터|[~～])(' + spokenHours.join('|') + ')\\s*시(?=$|[\\s~～\\d]|반|부터|까지|에|쯤|경|전후|무렵)', 'g')
 const clarification = (message: string): Extract<WorkspaceCommand, { kind: 'clarify' }> => ({ kind: 'clarify', message })
@@ -249,6 +252,14 @@ function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | 
   }
   const specialist = parseSpecialistCommand(text, basisDate)
   if (specialist) return specialist
+  const schoolQuery = schoolSearch.exec(text)
+  if (schoolQuery) {
+    if (ambiguousWritingRequest(text) || /(?:\d{5,}|0\d{1,2}[-. ]\d{3,4}[-. ]\d{4}|@|학생명|학번|주민등록|비밀번호|건강기록)/.test(schoolQuery[1]))
+      return clarification('개인 정보나 조건을 빼고 학교 자료에서 찾을 업무명을 적어 주세요.')
+    const raw = schoolQuery[1].replace(/\s+(?:관련\s*(?:자료|내용|문서)(?:가|이)?\s*있는지|관련\s*자료(?:를)?)$/, '')
+    if (!raw || raw === '좀') return clarification('학교 자료에서 찾을 업무명을 적어 주세요.')
+    return queryCommand(raw.replace(/(?<=["'”’])(?:을|를)$/, ''), ['knowledge'], true)
+  }
   for (const [label, kinds] of searchScopes) {
     const pattern = esc(label)
     if (new RegExp(`^${pattern}\\s*(?:을|를)?\\s*${findEnd}$`).test(text))

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react'
-import type { Session } from './workspace-model'
+import type { AssistantWorkspaceActions, Session } from './workspace-model'
+import { prepareSequenceStep } from './plan-sequence'
 import { parseWorkspacePlan } from './workspace-plan'
 import { hasWorkspacePlanResult, nextWorkspacePlanStep, parseWorkspacePlanControl, recordWorkspacePlanOutcome } from './plan-control'
 import { captureWorkflowPlanOrigin, recordWorkflowPlanResult, type WorkflowPlanOrigin } from './plan-workflow-results'
@@ -7,7 +8,8 @@ import type { WorkflowResultListener } from '../app/workflow-results'
 import type { WorkspaceOperationReceipt } from './workspace-operations'
 
 // 계획은 탭 메모리다. 화면 연결과 검증된 접수 결과를 구분하며 자동 실행을 만들지 않는다.
-export function useWorkspacePlan({ session, latest, scope, date, active, editable, update, feedback, selected }: {
+export function useWorkspacePlan({ session, latest, scope, date, active, editable, update, feedback, selected, actions }: {
+  actions?: AssistantWorkspaceActions
   session: Session; latest: MutableRefObject<Session>; scope: string; date: string
   active: boolean; editable: boolean; update: (session: Session) => void
   feedback: (error: string, notice?: string) => void; selected: () => void
@@ -33,6 +35,10 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
     if (hasWorkspacePlanResult(current.outcomes?.[id])) {
       const resultNotice = current.outcomes?.[id]?.kind === 'recorded' ? '이미 처리 내역을 확인한 단계입니다.' : '이미 서버 처리를 확인한 단계입니다.'
       feedback(resultNotice + ' 처리 결과를 확인하고, 같은 업무가 다시 필요하면 새 요청으로 작성해 주세요.'); return
+    }
+    if (current.plan.goal && !current.outcomes?.[id] && !prepareSequenceStep(current, scope, date, actions, id)) {
+      feedback('현재 열 수 없는 단계입니다. 준비안에서 다른 업무를 선택해 주세요.')
+      return
     }
     update({ ...latest.current, prompt: step.prompt, workspacePlan: { ...current, selectedId: id } })
     selected(); feedback('', '선택한 요청을 입력칸에 준비했습니다.')
