@@ -243,7 +243,7 @@ export function useAssistantWorkspace({
   const workspaceCommand = commandContext && !session.proposal
     ? continuation.draftFollowup?.command ?? calendarFollowup ?? parseWorkspaceCommand(session.prompt, date)
     : null
-  const workspacePlan = useWorkspacePlan({ session, latest, scope: dialogueScope, date, active: commandContext && enabled,
+  const workspacePlan = useWorkspacePlan({ session, latest, scope: dialogueScope, date, actions: workspaceActions, active: commandContext && enabled,
     editable: workspaceEditable && !operation.current, update,
     feedback: (error, notice = '') => { setError(error); setNotice(notice) },
     selected: () => { setWorkspaceResult(undefined); setWorkspaceActionNotice(undefined) },
@@ -269,16 +269,28 @@ export function useAssistantWorkspace({
   const ordinaryRequest = commandContext && !session.proposal && !session.draftDialogue && !session.calendarDialogue &&
     !session.calendarReviewDialogue && (session.intent === 'school_advice' || session.intent === 'personal_assistant')
   const followup = ordinaryRequest ? followupIntent(session.prompt) : undefined
+  const origin = workspaceActions?.currentAction
+  const sourceLabel = origin && ordinaryRequest && workspaceEditable && !workspacePlan.saved &&
+    !contextRequest && !homeQuestion && !reviewConfirm && !workspaceResult && !workspaceSearching &&
+    !loading && (session.prompt ? origin.kind === followup : !session.thread && conversationFocus === 'auto')
+    ? origin.kind === 'meeting' ? `방금 본 일정 · ${origin.day.slice(5).replace('-', '/')} 후속 업무 준비`
+      : `이 수합 · 미제출 ${origin.count}명 안내 준비` : undefined
   const topic = ordinaryRequest && !followup && !workspaceCommand ? helpTopic(session.prompt) : undefined
   const choices = topic ? startChoices(topic, workspaceActions) : []
-  const quickInput = ordinaryRequest && !followup && !session.workspacePlan && !workspacePlan.candidate &&
+  // 번호로 고른 행사 준비 단계도 원래 할 일 문장과 일치할 때만 무료 검토를 제공한다.
+  const chosenId = workspacePlan.saved?.selectedId
+  const chosenGoalTask = workspacePlan.saved?.plan.goal && chosenId && sequence.canStartGoal(chosenId) &&
+    workspacePlan.saved.plan.steps.some(step => step.id === chosenId && step.command.kind === 'task' && step.prompt === session.prompt)
+  const quickInput = ordinaryRequest && !followup && (!session.workspacePlan || chosenGoalTask) && !workspacePlan.candidate &&
     !workspacePlan.control && !homeQuestion && !contextRequest && !workspaceSearching && !reviewConfirm &&
     !workspaceResult && !workspaceOperation.locked && !loading
     ? quickTask(workspaceCommand, date, workspaceActions) : undefined
   const freeCommand = Boolean(topic || followup || session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
   const promptLimit = freeCommand ? ASSISTANT_LIMITS.promptChars : conversationPromptLimit(conversationProfile.id, session.prompt)
   const canSubmit = session.proposal ? editable && !session.taskReview : !workspacePlan.blockedSelection && (freeCommand ? workspaceEditable : editable)
-  const submitLabel = followup === 'progress' ? '업무 현황 보기' : followup === 'priorities' ? '우선순위 보기' :
+  const submitLabel = followup && sourceLabel ? sourceLabel :
+    workspacePlan.candidate?.kind === 'plan' && workspacePlan.candidate.goal ? '준비안 보기' :
+    followup === 'progress' ? '업무 현황 보기' : followup === 'priorities' ? '우선순위 보기' :
     followup === 'meeting' ? '회의 일정 선택' : followup === 'remind' ? '안내할 수합 선택' : session.proposal ? '할 일 초안 수정' : workspacePlan.runRequested ? '순서대로 준비' : workspacePlan.control ? '업무 목록 확인' : workspacePlan.candidate ? (workspacePlan.candidate.kind === 'plan' ? '업무 나누기' : '요청 확인') : continuation.draftFollowup ? '초안 정보 이어 입력' : calendarFollowup ? '일정 정보 이어 입력' :
     workspaceCommand?.kind === 'evaluation' ? '평가계획서 연결 확인' :
     workspaceCommand?.kind === 'daily' ? '확인하기' :
@@ -638,7 +650,12 @@ export function useAssistantWorkspace({
       if (controller.signal.aborted || searchEpoch.current !== epoch || life.current !== lifecycle) return
       setWorkspaceResult({ prompt, query, scope, result,
         ...(command.kind === 'taskChange' ? { taskChange: command } : {}) })
-      if (result.items.length) update({ ...latest.current, prompt: '' })
+      const plan = latest.current.workspacePlan
+      const generated = plan?.plan.goal && plan.scope === dialogueScope && plan.plan.basisDate === date &&
+        latest.current.prompt === prompt && plan.plan.steps.some(step => step.id === plan.selectedId &&
+          step.prompt === prompt && step.command.kind === 'search')
+      // 행사 준비에서 만든 검색어는 카드에 남는다. 빈 결과도 다음 제안을 막지 않되 원본 열기로 기록하지 않는다.
+      if (result.items.length || generated) update({ ...latest.current, prompt: '' })
       else setNotice('일치하는 항목이 없습니다. 입력을 유지했으니 제목을 조금 바꾸어 다시 찾아보세요.')
     } catch (failure) {
       if (!controller.signal.aborted && searchEpoch.current === epoch && life.current === lifecycle)
@@ -724,6 +741,40 @@ export function useAssistantWorkspace({
     if (!hint.open()) { setError('작성 중인 업무나 현재 연결을 확인해 주세요.'); return }
     setNotice(''); setError('')
   }
+  function useOriginal() {
+    if (!origin || !sourceLabel || operation.current || latest.current !== session || !workspaceEditable) return
+    setNotice(''); setError('')
+    if (origin.kind === 'remind') {
+      if (!origin.open()) { setError('수합 현황을 다시 확인해 주세요. 입력은 유지했습니다.'); return }
+      update({ ...session, prompt: '' })
+      return
+    }
+    void prepareViewedEvent(origin)
+  }
+  async function prepareViewedEvent(item: Extract<NonNullable<typeof origin>, { kind: 'meeting' }>) {
+    // 원래 화면에서 읽은 일정과 현재 판이 일치해야 한다. 조회 중에는 중복 실행을 막는다.
+    operation.current = true
+    const epoch = life.current
+    setBusy(true); setNotice('일정 확인 중…')
+    try {
+      const input = await item.prepare()
+      if (life.current !== epoch || latest.current !== session) return
+      const plan = input && item.current() ? parseWorkspacePlan(input, date) : undefined
+      if (plan?.kind !== 'plan' || plan.steps.length !== 2 || plan.steps[0].command.kind !== 'task' ||
+          plan.steps[1].command.kind !== 'collectionDraft' || plan.steps[1].command.firstTurn?.names.length !== 0) {
+        setError('일정이 달라졌거나 연결을 확인하지 못했습니다. 일정 원본을 다시 열어 주세요.')
+        return
+      }
+      update({ ...session, prompt: '', workspacePlan: { plan, scope: dialogueScope, instanceId: crypto.randomUUID() } })
+      setWorkspaceResult(undefined); setWorkspaceActionNotice(undefined)
+    } catch {
+      if (life.current === epoch && latest.current === session) setError('일정을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    } finally {
+      if (life.current === epoch) {
+        operation.current = false; setBusy(false); setNotice('')
+      }
+    }
+  }
   function showFollowup() {
     if (!workspaceEditable || !workspaceActions || operation.current || latest.current !== session) return
     if (followup === 'progress' || (followup === 'priorities' && (workspacePlan.saved || workspaceActions.workDrafts?.length))) {
@@ -745,7 +796,9 @@ export function useAssistantWorkspace({
       setError('현재 계정에서 이 업무에 필요한 메뉴를 열 수 없습니다.')
       return
     }
-    // 수합·일정은 이름으로 추측하지 않는다. 본인이 직접 원본을 고른 뒤 해당 화면에서 다시 조회한다.
+    if (sourceLabel) { useOriginal(); return }
+    if (origin?.kind === followup) { setError('진행 중인 업무를 먼저 확인해 주세요. 요청은 유지했습니다.'); return }
+    // 화면에 확인된 원본이 없으면 이름으로 추측하지 않고 직접 고르게 한다.
     if (!workspaceActions.navigate(page)) {
       setError('작성 중인 업무를 먼저 확인해 주세요. 요청은 유지했습니다.')
       return
@@ -1183,6 +1236,7 @@ export function useAssistantWorkspace({
     pageContext,
     quickInput, reviewQuickTask,
     topic, choices, chooseStart,
+    followup, sourceLabel, useOriginal,
     localCommand: Boolean(freeCommand && !topic),
     workHints,
     openHint,

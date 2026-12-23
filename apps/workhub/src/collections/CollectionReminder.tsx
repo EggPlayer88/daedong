@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useReminderLink } from '../app/current-work'
 import type { Membership } from '../contracts'
 import type { CollectionRequest } from '../workflows/types'
 import type { CollectionOperationsServer, CollectionOperationsState } from './operations'
@@ -66,8 +67,21 @@ function ReminderSelection({ source, bridge, member, date, request, state, serve
       if (alive.current) setBusy(false)
     }
   }
+  const section = useRef<HTMLElement>(null)
+  useReminderLink(stale ? 0 : count, () => {
+    if (disabled || busy || stale || running.current || !alive.current) return false
+    // 이미 선택한 명단이 있으면 그대로 복귀한다. 여기서 초안·전송 단계로 넘어가지 않는다.
+    if (!people) void check()
+    requestAnimationFrame(() => {
+      const node = section.current
+      if (!node?.isConnected || !node.getClientRects().length) return
+      node.focus({ preventScroll: true })
+      node.scrollIntoView({ block: 'nearest' })
+    })
+    return true
+  })
   const locked = disabled || busy
-  return <section aria-label="미제출 안내" className="cs-missing-reminder">
+  return <section ref={section} tabIndex={-1} aria-label="미제출 안내" className="cs-missing-reminder">
     {error && <p role="alert">{error}</p>}
     {stale ? <><p role="status">제출 현황이 바뀌었습니다.</p>
       <button type="button" onClick={onRefresh} disabled={locked}>다시 확인</button></> :

@@ -94,6 +94,20 @@ Enter는 줄바꿈을 유지한다. Ctrl 또는 ⌘와 Enter를 함께 누르면
 
 합성 화면 검증은 `node tests/browser/run.mjs workhub-assistant-polish workhub-draft-flow-polish workhub-density-polish`로 실행한다.
 
+## AI 비서에서 업무를 이어갈 때
+
+| 교사의 부탁 | 제안과 확인 기준 |
+|---|---|
+| “오늘 업무 브리핑해줘” | 확인할 일·할 일·일정·확정 수업에서 먼저 볼 일 최대 세 건과 이유를 보여 준다. 시간이 겹치면 두 원본을 함께 제시한다. 미확인과 0건은 구분한다. |
+| “다음 주 현장체험학습 서류 확인하고 받을 자료 정리해줘” | 학교 자료 찾기와 할 일 검토를 제안한다. 받을 자료가 있으면 수합 초안을 추가한다. 행사일은 제출 기한으로 사용하지 않는다. |
+| “이 수합 미제출자에게 안내해줘” | 열어 둔 수합 상태를 다시 읽고 수신자 선택으로 이어 준다. 이미 선택한 사람은 유지한다. 인원이나 상태가 바뀌면 기존 제안을 거둔다. |
+| “방금 본 일정 후속 업무 준비해줘” | 같은 화면에서 마지막으로 확인하고 닫은 일정만 다시 읽는다. 원본 판이 다르면 멈춘다. 메뉴·학교·기준일이 바뀌면 이전 원본을 사용하지 않는다. |
+| “내일 오후 세 시 반까지 연수 자료 확인 할 일로 추가해줘” | 명확한 기한과 메모를 무료로 검토한다. 날짜 전용 할 일에서 시각은 메모에 남기고 알림이 없음을 표시한다. |
+
+동명이인은 부서·학년·과목 등 이미 볼 수 있는 정보로 구분하고 소속 번호는 펼쳐서 확인한다. 교사를 임의로 선택하지 않는다. 준비안의 검색 결과를 외부 모델에 자동 전달하지 않으며, 기한·수신자·최종 처리 확인은 기존 작성기가 맡는다.
+
+합성 화면 검증은 `node tests/browser/run.mjs workhub-work-goals workhub-assistant-daily-lessons workhub-meeting-followup workhub-followup-reminder workhub-assistant-polish workhub-draft-flow-polish`로 실행한다.
+
 ## 구현과 검증
 
 - [Primitives.tsx](../../apps/workhub/src/design/Primitives.tsx)의 `DesignSurface`를 바꿀 화면 경계에 한 번 둔다. 안에서 `Action`, `SectionHeading`, `StatusTag`, `Progress`, `FilterGroup`, `SearchField`, `.dd-panel`, `.dd-table`을 사용한다. 동작 기호는 [Glyph](../../apps/workhub/src/design/Symbol.tsx)에서 가져온다.

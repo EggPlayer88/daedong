@@ -37,6 +37,37 @@ async function createMeeting(title, days) {
   return start
 }
 try {
+  await test('방금 닫은 일정의 원본을 다시 검증한 뒤 비서가 준비하고, 메뉴를 바꾸면 연결을 해제한다', async () => {
+    await createMeeting('과학과 협의회', 3)
+    await button('일정 상세 닫기').click()
+    await go('AI 비서')
+    await page.getByLabel('질문 또는 부탁할 일', { exact: true }).fill('방금 본 일정 후속 업무 준비해줘')
+    await page.getByRole('button', {name: /방금 본 일정 .*후속 업무 준비/}).click()
+    await plan().getByText(/과학과 협의회 자료 준비/).first().waitFor()
+    const ids = await page.evaluate(() => window.cross.calls.filter(c => c.name === 'workhub_calendar_get').map(c => c.args.p_event_id))
+    assert.ok(ids.length >= 2)
+    assert.equal(ids.at(-1), ids.at(-2))
+    await button('목록 닫기').click()
+    await button('AI 비서 닫기').click()
+    await go('자료 수합')
+    await go('AI 비서')
+    assert.equal(await page.getByRole('button', {name: /방금 본 일정/}).count(), 0)
+    await check('workhub_calendar_save')
+  })
+  await test('일정 판이 달라지면 비서의 제안을 거두고 원래 부탁을 남긴다', async () => {
+    await createMeeting('영어과 협의회', 4)
+    await button('일정 상세 닫기').click()
+    await page.evaluate(() => {window.cross.revisedMeeting = true})
+    await go('AI 비서')
+    const input = page.getByLabel('질문 또는 부탁할 일', {exact:true})
+    await input.fill('이 회의 후속 업무 정리해줘')
+    await page.getByRole('button',{name:/방금 본 일정 .*후속 업무 준비/}).click()
+    await page.getByText(/일정 원본을 다시 열어 주세요/).waitFor()
+    assert.equal(await page.getByRole('button',{name:/방금 본 일정/}).count(),0)
+    assert.equal(await input.inputValue(),'이 회의 후속 업무 정리해줘')
+    assert.equal(await plan().count(),0)
+    await check('workhub_calendar_save')
+  })
   await test('미래 일정에서 개인 업무를 확인한 후 수합 제목·기한만 채우고 제출 대상을 묻는다', async () => {
     const start = await createMeeting('교육과정 회의', 2)
     await prepare().click()
