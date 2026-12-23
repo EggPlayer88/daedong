@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import { buildSync } from 'esbuild'
 import { fileURLToPath } from 'node:url'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { launchBrowser } from './launch-browser.mjs'
 const bundle=buildSync({entryPoints:[fileURLToPath(new URL('./fixtures/assistant-daily-lessons.tsx',import.meta.url))],bundle:true,write:false,format:'iife',jsx:'automatic',loader:{'.css':'text'},define:{'import.meta.env':'{}','process.env.NODE_ENV':'"production"'},logLevel:'silent'})
 const browser=await launchBrowser(),context=await browser.newContext({viewport:{width:1280,height:1000}}),page=await context.newPage(),errors=[],external=[]
@@ -133,6 +135,48 @@ try{
   const basic=page.getByRole('region',{name:'내 기본 시간표 참고',exact:true});await basic.locator('li').first().waitFor()
   await page.evaluate(()=>window.qa.resolve())
   assert.match(await basic.innerText(),/2026-11-17/);assert.doesNotMatch(await basic.innerText(),/2026-11-16/)
+ })
+ const brief = () => page.getByRole('region', { name:'먼저 볼 일', exact:true })
+ async function briefReady() { await page.locator('.daily-briefing[aria-busy="false"]').waitFor() }
+ await test('브리핑은 수업과 일정의 겹침·긴급 원본을 한 번의 조회로 모으고 정확한 대상만 연다',async()=>{
+  await page.clock.setFixedTime(new Date('2026-11-16T09:10:00+09:00'))
+  await start({label:'학년 협의'}); await briefReady()
+  const buttons = brief().getByRole('button')
+  assert.equal(await buttons.count(),3)
+  assert.equal(await brief().getByText('시간 겹침',{exact:true}).count(),2)
+  assert.doesNotMatch(await brief().innerText(),/실시 완료|휴업 수업|9:40|10:25|다른 교사|관련 없는|원본 메모/)
+  for (const target of ['일정','수업','메시지']) await brief().getByRole('button',{name:new RegExp('^'+target+' · ')}).click()
+  const opened=await page.evaluate(()=>window.qa.opened)
+  assert.equal(opened[0].item.id,'event-0');assert.equal(opened[0].item.version,4)
+  assert.deepEqual(opened[1],{source:'lesson',lessonId:'lesson-exchanged',date:'2026-11-16'})
+  assert.equal(opened[2].item.sourceId,'thread-7')
+  const calls=await page.evaluate(()=>window.qa.calls.map(c=>c.name??c.source))
+  for(const read of ['calendar','tasks','workhub_home_overview','workhub_timetable_operations_get'])
+   assert.equal(calls.filter(c=>c===read).length,1,read)
+  if(process.env.WORKHUB_QA_OUTPUT){
+   mkdirSync(process.env.WORKHUB_QA_OUTPUT,{recursive:true})
+   await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'daily-briefing.png')})
+  }
+  await update({locked:true});await briefReady()
+  for(const button of await buttons.all())assert.equal(await button.isDisabled(),true)
+ })
+ await test('누락 자료를 알리고 기존 추천은 제거하며 현재 소속의 검증된 할 일만 연결한다',async()=>{
+  await start({failed:['home','calendar','lessons']});await briefReady()
+  assert.match(await brief().innerText(),/확인할 일 · 일정 · 확정 수업 미확인/)
+  assert.doesNotMatch(await brief().innerText(),/시간 겹침|메시지|추천할 항목이 없습니다/)
+  await brief().getByRole('button',{name:/오늘 마감 · 원본 할 일 0/}).click()
+  assert.deepEqual((await page.evaluate(()=>window.qa.opened[0])).item,{id:'task-0',version:2,title:'원본 할 일 0'})
+  await update({failed:[],label:'지연 응답',defer:['home','tasks','calendar','lessons']})
+  await page.waitForFunction(()=>window.qa.waits.length>=4)
+  assert.equal(await brief().getByRole('button').count(),0)
+  await page.evaluate(()=>{window.qa.defer=[];window.qa.label='현재 소속';window.qa.switchMember()})
+  await briefReady();await page.evaluate(()=>window.qa.resolve())
+  assert.match(await brief().innerText(),/현재 소속/);assert.doesNotMatch(await brief().innerText(),/지연 응답|원본 할 일/)
+  await update({lessonBadScope:true,invalid:'task',homeUnavailable:true,failed:['calendar']});await briefReady()
+  assert.equal(await brief().getByRole('button').count(),0)
+  assert.match(await brief().innerText(),/확인할 일 일부 · 할 일 · 일정 · 확정 수업 미확인/)
+  await update({lessonBadScope:false,invalid:'',homeUnavailable:false,failed:[],empty:true,lessonEmpty:true,publication:true});await briefReady()
+  assert.match(await brief().innerText(),/추천할 항목이 없습니다/)
  })
  assert.deepEqual(external,[]);console.log(`AI 오늘 수업 실제 어댑터 브라우저 ${passed}건 통과 · 쓰기·유료 호출 0`)
 }finally{await browser.close()}

@@ -42,6 +42,7 @@ export interface AssistantWorkspaceSearchResult {
 }
 export interface AssistantWorkspaceActions {
   currentPage?: PageId
+  currentAction?: import('../app/current-work').CurrentAction
   workHints?: readonly import('./next-actions').WorkHint[]
   workDrafts?: readonly { page: PageId; label: string; resume: () => boolean }[]
   availablePages?: readonly PageId[]

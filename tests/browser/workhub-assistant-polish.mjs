@@ -37,6 +37,19 @@ try {
     await noPaid()
     await noWrites()
   })
+  await test('기한의 시각은 알림 없는 메모에 남기고 사용자가 쓴 메모와 날짜를 검토한 뒤 원문으로 복귀한다', async () => {
+    const text = '할 일 추가: 연수 자료 확인, 기한: 내일 오후 세 시 반, 메모: 교무실에 문의'
+    await open(text)
+    await button('할 일 바로 검토').click()
+    const tomorrow = await page.evaluate(() => new Date(Date.parse(window.cross.basisDate + 'T00:00:00Z') + 86400000).toISOString().slice(0,10))
+    await task().getByText('연수 자료 확인', { exact:true }).waitFor()
+    await task().getByText(tomorrow, { exact:true }).waitFor()
+    await task().getByText('요청 시각 · 오후 세 시 반까지 (알림 없음) 교무실에 문의', { exact:true }).waitFor()
+    await task().getByRole('button', { name:'취소', exact:true }).click()
+    assert.equal(await field().inputValue(), text)
+    await noPaid()
+    await noWrites()
+  })
   await test('AI 한도 소진 상태에서 개인 할 일 검토 후 한 번만 저장하고 원번호로 복구한다', async () => {
     await open('내 할 일에 내일까지 자료 확인을 추가 부탁드려요', { dropCreateReceipt:true, budgetExhausted:true })
     await page.getByText('승인된 이용 한도에 도달했습니다.').waitFor()

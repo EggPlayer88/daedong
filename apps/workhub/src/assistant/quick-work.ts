@@ -3,6 +3,7 @@ import type { AssistantWorkspaceActions } from './workspace-model'
 import { parseWorkspaceCommand, type WorkspaceCommand } from './workspace-commands'
 import { draftDateWords } from './draft-date'
 import { sequenceTaskInput } from './plan-task-input'
+import { taskWithDetails, taskDetailSignal } from './quick-task-details'
 
 type Topic = 'tasks' | 'calendar' | 'messages' | 'collections' | 'timetable'
 interface StartChoice {
@@ -79,12 +80,13 @@ export function startCommand(item: StartChoice, date: string) {
     return command
 }
 
-// 복합 업무와 같은 제목·기한 해석을 쓴다. 시간과 메모, 모호한 기한은 기존 대화에 남긴다.
+// 명시적인 시각·메모만 추가 검토한다. 모호한 기한은 기존 대화에 남긴다.
 export function quickTask(command: WorkspaceCommand | null, date: string, actions?: AssistantWorkspaceActions) {
   if (command?.kind !== 'task' || !canOpen(actions, 'tasks') ||
       typeof actions?.operations?.prepareTaskCreate !== 'function') return
   const prompt = command.prompt
-  if (!prompt || /[\r\n]|메모|기한\s*[:：]|마감일\s*[:：]|\d+\s*(?:시|분|:|교시)|오전|오후|아침|저녁|점심|이번\s*주말/.test(prompt)) return
+  if (!prompt || typeof prompt !== 'string') return
+  if (taskDetailSignal.test(prompt)) return taskWithDetails(prompt, date)
   const input = sequenceTaskInput(prompt, date)
   if (!input || !input.dueDate && (prompt.match(draftDateWords) || /이번\s*주|다음\s*주|월말|다음\s*달|주말/.test(prompt))) return
   return input

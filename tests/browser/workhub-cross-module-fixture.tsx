@@ -75,7 +75,17 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
   if(w.cross.dropCreateReceipt){w.cross.dropCreateReceipt=false;throw Error('합성 할 일 저장 응답 유실')}
   return task
  }
+ if(w.cross.goalLookup && name==='workhub_knowledge_list'){
+  const source={id:'goal-source',schoolId:member.schoolId,authorMemberId:member.id,version:2,status:'published',
+    title:'현장체험학습 운영 지침',body:'현장체험학습 합성 자료',kind:'school_guide',locator:'학교 안내서 3쪽',
+    effectiveFrom:'2026-03-01',effectiveThrough:'2027-02-28',updatedAt:'2026-10-19T00:00:00Z'}
+  return envelope(member,'knowledge.v1',{items:w.cross.goalLookup==='found'&&args.p_query==='현장체험학습'?[source]:[],nextCursor:null,canManage:true})
+ }
  if(name==='workhub_calendar_list')return calendar.list(member.id)
+ if(name==='workhub_calendar_get' && w.cross.revisedMeeting){
+  const item=await calendar.get(member.id,args.p_event_id)
+  return {...item,version:item.version+1}
+ }
  if(name==='workhub_calendar_get')return calendar.get(member.id,args.p_event_id)
  if(name==='workhub_task_list')return tasks.listTasks(member.id).filter(t=>t.id!==w.cross.createdTaskId)
  if(name==='workhub_task_get'){const task=tasks.listTasks(member.id).find(t=>t.id===args.p_task_id);if(!task)throw new ContractError('FORBIDDEN','합성 원본을 읽을 수 없습니다');return task}

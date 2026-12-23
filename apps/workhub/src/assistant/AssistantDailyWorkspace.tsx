@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CalendarEvent, Membership } from '../contracts'
 import type { SupabaseConnection } from '../connection/supabase-connection'
 import type { CalendarAdapter } from '../calendar/contracts'
@@ -12,9 +12,10 @@ import { summarizeTasks, taskStatusLabels } from '../tasks/presentation'
 import { recoveryScope } from '../app/pending-requests'
 import { HomeOverviewPanel } from '../home/HomeOverviewPanel'
 import { DailyOverviewLayout } from '../home/DailyOverviewLayout'
-import type { HomeAction, HomeKind } from '../home/overview'
+import type { HomeAction, HomeKind, HomeOverview } from '../home/overview'
 import { NeisMeals } from '../neis/NeisMeals'
-import { TimetableAgendaWorkspace } from '../timetable/TimetableAgendaPanel'
+import { TimetableAgendaWorkspace, type AgendaState } from '../timetable/TimetableAgendaPanel'
+import { DailyBriefing } from './DailyBriefing'
 import { PersonalRosterAgenda } from '../teacher-roster/PersonalRosterAgenda'
 import { iso } from '../neis/contracts'
 import styles from './daily-workspace.css?inline'
@@ -50,37 +51,60 @@ export function AssistantDailyWorkspace(props: AssistantDailyWorkspaceProps) {
 }
 
 function DailyWorkspaceScope(props: AssistantDailyWorkspaceProps & { mealDate: string }) {
-  const { connection, member, date, revision, view, mealDate, locked, onOpen, onOpenList } = props
+  const { connection, member, date, revision, view, mealDate, locked } = props
   return <section className="assistant-daily" aria-label={view === 'meals' ? '대화에서 급식 확인' : view === 'lessons' ? '대화에서 내 수업 확인' : '대화에서 오늘 업무 확인'}>
     <style>{styles}</style>
     <header className="assistant-daily-heading"><h2>{view === 'meals' ? '급식' : view === 'lessons' ? '내 수업 시간표' : '오늘의 업무'}</h2>{view === 'overview' && <span>{dayLabel(date)}</span>}</header>
-    {view === 'meals' ? <NeisMeals key={mealDate} connection={connection} member={member} date={mealDate} heading="급식" /> : view === 'lessons' ? <fieldset disabled={locked} aria-label="선택 날짜 내 수업 조회"><TimetableAgendaWorkspace connection={connection} member={member} date={props.lessonDate ?? date} revision={revision} title="날짜별 내 수업" showBasicFallback onOpen={(lessonId, lessonDate) => { if (!locked) props.onOpenLesson?.(lessonId, lessonDate) }} /></fieldset> : <DailyOverviewLayout presentation="assistant"
-      attention={<HomeOverviewPanel connection={connection} member={member} revision={revision} locked={locked} onOpen={onOpen} onOpenList={onOpenList} />}
+    {view === 'meals' ? <NeisMeals key={mealDate} connection={connection} member={member} date={mealDate} heading="급식" /> : view === 'lessons' ? <fieldset disabled={locked} aria-label="선택 날짜 내 수업 조회"><TimetableAgendaWorkspace connection={connection} member={member} date={props.lessonDate ?? date} revision={revision} title="날짜별 내 수업" showBasicFallback onOpen={(lessonId, lessonDate) => { if (!locked) props.onOpenLesson?.(lessonId, lessonDate) }} /></fieldset> : <DailyOverview {...props} />}
+  </section>
+}
+
+// 같은 원본의 조회를 반복하지 않는다. 새 판에서는 이전 결과를 첫 렌더부터 제외한다.
+function useDailyFeed<T>(source: object) {
+  const [loaded, setLoaded] = useState<{ source: object; value?: T | null }>()
+  const report = useCallback((value?: T | null) => setLoaded({ source, value }), [source])
+  return [loaded?.source === source ? loaded.value : undefined, report] as const
+}
+
+function DailyOverview(props: AssistantDailyWorkspaceProps & { mealDate: string }) {
+  const { connection, member, date, revision, mealDate, locked, onOpen, onOpenList } = props
+  const source = useMemo(() => ({}), [connection, revision])
+  const [home, onOverview] = useDailyFeed<HomeOverview>(source)
+  const onOverviewError = useCallback(() => onOverview(null), [onOverview])
+  const [agenda, onAgenda] = useDailyFeed<AgendaState>(useMemo(() => ({}), [source, Boolean(props.onOpenLesson)]))
+  const [tasks, onTasks] = useDailyFeed<PersonalTask[]>(useMemo(() => ({}), [source, member, props.taskAdapter]))
+  const [calendar, onCalendar] = useDailyFeed<CalendarEvent[]>(useMemo(() => ({}), [source, member, props.members, props.calendarAdapter]))
+  return <>
+    <DailyBriefing actions={props} home={home} agenda={agenda} tasks={tasks} calendar={calendar} />
+    <DailyOverviewLayout presentation="assistant"
+      attention={<HomeOverviewPanel connection={connection} member={member} revision={revision} locked={locked} onOpen={onOpen} onOpenList={onOpenList}
+        onOverview={onOverview} onOverviewError={onOverviewError} />}
       lessons={props.onOpenLesson && <section className="assistant-daily-lessons" aria-label="대화에서 오늘 수업">
         <fieldset disabled={locked} aria-label="오늘 수업 조회">
-          <TimetableAgendaWorkspace connection={connection} member={member} date={date} revision={revision} title="오늘 수업"
+          <TimetableAgendaWorkspace connection={connection} member={member} date={date} revision={revision} title="오늘 수업" onAgenda={onAgenda}
             onOpen={(lessonId, lessonDate) => { if (!locked) props.onOpenLesson?.(lessonId, lessonDate) }} />
           <PersonalRosterAgenda connection={connection} member={member} date={date} revision={revision} />
         </fieldset>
       </section>}
-      calendar={<DailyCalendar {...props} />}
-      tasks={<DailyTasks {...props} />}
+      calendar={<DailyCalendar {...props} data={calendar} report={onCalendar} />}
+      tasks={<DailyTasks {...props} data={tasks} report={onTasks} />}
       supplementary={<NeisMeals key={mealDate} connection={connection} member={member} date={mealDate} heading="급식" />}
-    />}
-  </section>
+    />
+  </>
 }
 
-function DailyTasks({ taskAdapter, member, date, revision, locked, onOpenTask, onOpenTaskList }: AssistantDailyWorkspaceProps) {
-  const [data, setData] = useState<PersonalTask[]>(), [failed, setFailed] = useState(false), [reload, setReload] = useState(0)
+type CardProps<T> = AssistantDailyWorkspaceProps & { data?: T[] | null; report: (data?: T[] | null) => void }
+function DailyTasks({ taskAdapter, member, date, revision, locked, onOpenTask, onOpenTaskList, data, report }: CardProps<PersonalTask>) {
+  const [reload, setReload] = useState(0), failed = data === null
   useEffect(() => {
     let live = true
-    setData(undefined); setFailed(false)
+    report()
     void taskAdapter.list(member.id).then(raw => {
       const result = taskListResponse(raw, { schoolId: member.schoolId, memberId: member.id })
-      if (live) setData(result)
-    }).catch(() => { if (live) setFailed(true) })
+      if (live) report(result)
+    }).catch(() => { if (live) report(null) })
     return () => { live = false }
-  }, [taskAdapter, member, date, revision, reload])
+  }, [taskAdapter, member, date, revision, reload, report])
   const summary = data ? summarizeTasks(data, date) : undefined
   return <section className="assistant-daily-card" aria-label="대화에서 내 할 일" aria-busy={!data && !failed}>
     <header><h3>내 업무</h3>{summary && <span>{summary.total}개</span>}</header>
@@ -93,19 +117,19 @@ function DailyTasks({ taskAdapter, member, date, revision, locked, onOpenTask, o
   </section>
 }
 
-function DailyCalendar({ calendarAdapter, member, members, date, revision, locked, onOpenCalendar, onOpenCalendarList }: AssistantDailyWorkspaceProps) {
-  const [data, setData] = useState<CalendarEvent[]>(), [failed, setFailed] = useState(false), [reload, setReload] = useState(0)
+function DailyCalendar({ calendarAdapter, member, members, date, revision, locked, onOpenCalendar, onOpenCalendarList, data, report }: CardProps<CalendarEvent>) {
+  const [reload, setReload] = useState(0), failed = data === null
   useEffect(() => {
     let live = true
-    setData(undefined); setFailed(false)
+    report()
     void calendarAdapter.list(member.id).then(raw => {
       if (!Array.isArray(raw)) throw new Error('일정 응답을 확인하지 못했습니다.')
       const result = raw.map(item => eventResponse(item, member.schoolId, members))
       if (new Set(result.map(item => item.id)).size !== result.length) throw new Error('일정 응답을 확인하지 못했습니다.')
-      if (live) setData(result)
-    }).catch(() => { if (live) setFailed(true) })
+      if (live) report(result)
+    }).catch(() => { if (live) report(null) })
     return () => { live = false }
-  }, [calendarAdapter, member, members, date, revision, reload])
+  }, [calendarAdapter, member, members, date, revision, reload, report])
   const today = data ? homeItems(data, member, date).today : undefined
   const next = data ? upcomingPreview(data, member, date, 3) : undefined
   return <section className="assistant-daily-card" aria-label="대화에서 내 일정" aria-busy={!data && !failed}>

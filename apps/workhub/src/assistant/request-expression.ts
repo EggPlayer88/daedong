@@ -42,6 +42,7 @@ export function ambiguousWritingRequest(text: string): boolean {
   const outside = outsideLiterals(text)
   // 질문 뒤의 ‘기한은 …’ 등은 초안 파서에서 중복·유효성을 따로 확인한다.
   return chained.test(outside.split(draftSupplement, 1)[0].split(/[.!。！]\s*(?=(?:참석자|참여자)(?:은|는|[:：]))/, 1)[0]) ||
+    /(?:취소|철회|삭제|승인)(?:하고|한\s*뒤|해\s*주고)(?=[\s,，])/.test(outside) ||
     /(?:지는?|진)\s*(?:않고|않은\s*채|말고|마세요)|(?:^|\s)안\s*(?:보내|전하|전달하|만들|받|잡|넣|등록하|추가하|수합하)/.test(outside) ||
     /만약|(?:[가-힣]면(?<!서면|화면|도면|대면|장면)|[일한된될할날는]\s*경우|(?:취소|승인|확정|변경|우천|불참|완료|필요)\s*시|또는|혹은)(?=$|[\s,，.。!?！？;；:：])/.test(outside)
 }

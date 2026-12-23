@@ -3,6 +3,7 @@ import { specialistWorkflow } from './specialist-workflows'
 import { workhubModules } from '../modules'
 import { draftNoun } from './request-expression'
 import { linkedRequests, outsideRequestLiterals, resolveLinkedRequest } from './linked-requests'
+import { goalPlanCandidate } from './goal-plan'
 
 // UI에서 한 번에 검토하는 업무 수다. 서버 일괄 실행이나 유료 호출 한도가 아니다.
 export const WORKSPACE_PLAN_MAX_STEPS = 4
@@ -19,6 +20,7 @@ export interface WorkspacePlan {
   kind: 'plan'
   prompt: string
   basisDate: string
+  goal?: string
   steps: WorkspacePlanStep[]
 }
 export type WorkspacePlanResult = WorkspacePlan | { kind: 'clarify'; message: string } | null
@@ -87,7 +89,7 @@ function numberedRequests(text: string): { parts: string[]; valid: boolean } | n
 }
 
 /**
- * 사용자가 직접 쓴 명시적 복합 요청의 검토 목록만 만든다. 실행·요청 번호·성공 판정은 만들지 않는다.
+ * 명시적 복합 요청 또는 행사 준비 요청의 검토 목록만 만든다. 실행·요청 번호·성공 판정은 만들지 않는다.
  * 좁은 접속 문법의 후보는 선택용 어미만 바꾸고 전체 원문을 plan.prompt에 남긴다.
  * 각 단계는 기존 단일 명령 경로에서 명시 선택하고, 원래 기준일/소속이 달라지면 다시 검토한다.
  * null이면 단일 요청/일반 대화 경로로 넘긴다. clarify이면 어느 단계도 실행하지 않는다.
@@ -101,8 +103,15 @@ export function parseWorkspacePlan(prompt: string, basisDate: string,
   // 콜론 뒤는 본문/검색어다. 안에 완전한 명령이 들어 있어도 별개 업무로 승격하지 않는다.
   if (dataPrefix.test(text)) return null
   const numbered = numberedRequests(text)
-  const linked = numbered ? null : linkedRequests(text)
-  const parts = numbered?.parts ?? linked ?? splitExplicitRequests(text)
+  const goal = numbered ? undefined : goalPlanCandidate(text, basisDate)
+  if (goal && 'message' in goal) return badRequest(goal.message)
+  // '서류 확인하고 수합 준비해 줘'와 달리 '준비 할 일 만들어 줘'는 한 건만 요청한 원래 경로에 둔다.
+  if (goal && !goal.hasCheck) {
+    const single = parseWorkspaceCommand(prompt, basisDate)
+    if (single && single.kind !== 'clarify') return null
+  }
+  const linked = numbered || goal ? null : linkedRequests(text)
+  const parts = numbered?.parts ?? goal?.parts ?? linked ?? splitExplicitRequests(text)
   if (!parts || parts.length < 2) return null
   const linkedSteps = new Set<number>()
   const commands: (WorkspaceCommand | null)[] = []
@@ -129,7 +138,7 @@ export function parseWorkspacePlan(prompt: string, basisDate: string,
     return badRequest(`한 번에 ${WORKSPACE_PLAN_MAX_STEPS}개 업무까지 검토할 수 있어요. 나머지는 다음 요청으로 나눠 주세요.`)
   if (commands.some(command => !command || command.kind === 'clarify')) return badRequest(oneByOne)
   return {
-    kind: 'plan', prompt, basisDate,
+    kind: 'plan', prompt, basisDate, ...(goal && { goal: goal.goal }),
     steps: commands.map((command, index) => ({
       id: `step-${index + 1}`, prompt: parts[index], label: stepLabel(command as PlannedWorkspaceCommand),
       command: command as PlannedWorkspaceCommand,

@@ -70,7 +70,15 @@ const empty = render(actions)
 assert.ok(empty.includes(group) && empty.includes('메시지 초안 시작') && empty.includes('메시지 검색어 입력'))
 assert.ok(!empty.includes('이렇게 시작해 보세요'))
 assert.ok(render({ ...actions, currentPage: 'assistant' }).includes('이렇게 시작해 보세요'))
-for (const invalid of [null, 'messages']) assert.ok(!render({ ...actions, availablePages: invalid }).includes(group))
+const withPlan = { ...actions, operations: { prepareTaskCreate: unexpected } }
+const example = '현장체험학습 서류 확인하고 받을 자료 정리해줘'
+assert.ok(render(withPlan).includes(example))
+assert.ok(!empty.includes(example))
+for (const invalid of [null, 'messages', {}, 1]) {
+  const result = render({ ...withPlan, availablePages: invalid })
+  assert.ok(!result.includes(group) && !result.includes(example))
+  assert.ok(!render({ ...withPlan, availableSearchKinds: invalid }).includes(example))
+}
 for (const patch of [{ prompt: '보관한 입력' }, { prompt: ' ' }, { references: [{ kind: 'task', id: 'task', version: 2 }] },
   { contextId: 'source' }, { conversationFocus: 'teaching' }, { intent: 'document_draft' }]) {
   assert.ok(!render(actions, patch).includes(group))

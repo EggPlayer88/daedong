@@ -14,6 +14,8 @@ type Clarification = { kind: 'clarify'; message: string }
 // 학교 원본을 조회하는 입구만 정한다. 일반 조언이나 조회 문장 속 실행 요청을 처리하지 않는다.
 export function parseDailyCommand(text: string, basisDate: string): DailyCommand | Clarification | null {
   const overview = new RegExp(`^(?:오늘(?:의)?\\s*)?(?:내(?:가)?\\s*)?(?:(?:해야\\s*)?할\\s*일(?:과\\s*일정)?|일정과\\s*할\\s*일|업무|확인할\\s*일|홈)(?:\\s*(?:요약|현황))?\\s*(?:을|를)?\\s*${end}$`)
+  const briefing = new RegExp('^(?:오늘(?:의|은)?|아침)?(?:내|개인)?(?:업무|일정|할일)?(?:브리핑|업무우선순위)(?:을|를|부터)?(?:좀)?(?:(?:해|정리해|보여|알려|시작해)' + assistantRequestEnding + '|부탁해요?)?$')
+  if (briefing.test(text.replace(/[ \t]/g, ''))) return { kind: 'daily', view: 'overview', date: basisDate }
   const notification = new RegExp(`^(?:내\\s*)?(?:업무\\s*)?알림(?:\\s*(?:목록|현황))?\\s*(?:을|를)?\\s*${end}$`)
   if (notification.test(text)) return { kind: 'daily', view: 'notifications', date: basisDate }
   // '할 일 보여줘'는 기존 전체 할 일 메뉴로 남기고 '오늘/요약/현황'이 있을 때 요약으로 구별한다.

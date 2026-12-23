@@ -17,6 +17,7 @@ import '../typography.css'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { HomeOverviewPanel } from '../home/HomeOverviewPanel'
+import { CurrentWork, useCurrentWork, type CurrentAction } from './current-work'
 import { useWorkHints } from './useWorkHints'
 import { homeCountLabels } from '../home/counts'
 import type { HomeKind } from '../home/overview'
@@ -286,6 +287,8 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const resetKey = `${memberId}:${attempt}:${scopeEpoch}:${restoreEpoch}`
   const hints = useWorkHints({ scope: currentScope, date: context?.basisDate, page, pages: connectedPages,
     session: resetKey, revision: refreshEpoch, available: !connectionUnavailable && !awaitingRestore, delivery: activeDelivery?.key })
+  const original = useCurrentWork(currentScope, page, context?.basisDate, resetKey, refreshEpoch, activeDelivery?.key,
+    !connectionUnavailable && !awaitingRestore && connectedPages.includes('assistant'))
   const resource = useResourceNavigation(`${expectedUserId}:${resetKey}`, page, navigation.requestNavigate)
   // 다른 화면에서 종을 눌러 이동할 때만 알림으로 시작한다. 대화·작성·복구 요청이 우선이다.
   const [inboxScope, setInboxScope] = useState<string>()
@@ -462,7 +465,35 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     },
   } : undefined
   const currentSlots = currentScope && !connectionUnavailable && !awaitingRestore ? editDrafts.dirtySlots(currentScope) : []
+  function currentAction(): CurrentAction | undefined {
+    const item = original.selection
+    if (!member || !context || !item || !connectedPages.includes('assistant') || !connectedPages.includes('collections')) return
+    const screen = activeDelivery?.kind ?? page
+    if (item.kind === 'remind' && screen === 'collections' && reminder) return {
+      kind: 'remind', count: item.count,
+      open() {
+        if (!original.current() || !canFollowUp() || !item.show()) return false
+        if (activeDelivery) setDeliveryTalking(false)
+        else setAssistantOpen(false)
+        return true
+      },
+    }
+    if (item.kind === 'meeting' && (screen === 'calendar' || screen === 'home') && meetingFollowup) return {
+      kind: 'meeting', day: item.event.startDate, current: original.current,
+      async prepare() {
+        if (!original.current() || !canFollowUp() || homeQuestion || assistantContext || deliveryDraftActive) return
+        const [value, helper] = await Promise.all([
+          adapter.get(member.id, item.event.id), import('../assistant/meeting-followup'),
+        ])
+        if (!original.current()) return
+        const prompt = helper.meetingFollowup(item.event, value, member, context.memberships, context.basisDate)
+        if (!prompt) original.forget()
+        return prompt
+      },
+    }
+  }
   const assistantActions: AssistantWorkspaceActions = {
+    currentAction: currentAction(),
     currentPage: page,
     workHints: hints.links(target => {
       if (!canFollowUp() || deliveryDraftActive || !connectedPages.includes(target.page)) return false
@@ -853,6 +884,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     </main> :
       <MessageLiveProvider connection={connection} member={connectedPages.includes('messages') ? member : undefined}
         locked={navigationLocked || pendingCount > 0} open={id => resource.openMessage(id)}>
+      <CurrentWork.Provider value={original.provider}>
       <WorkspaceShell navigationModules={teacherPilot ? displayModules : undefined} onOpenAssistant={openAssistant} assistantOpen={assistantOpen || page === 'assistant'} sidePanel={assistantPanel} mode="connected" page={page} onNavigate={navigate} schoolName={school.name} memberName={member.name}
         onOpenInbox={() => { if (!navigationLocked && navigate('messages')) setInboxScope(resetKey) }}
         serviceTools={!teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
@@ -906,7 +938,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
               homeExtras={<ModuleBoundary moduleName="내 업무" resetKey={resetKey}><TaskPanel key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} compact onNavigationLockChange={setTaskNavigationLocked} onOpenTasks={resource.openTasks} /></ModuleBoundary>}
               homeSupplementary={<ModuleBoundary moduleName="학교 급식" resetKey={resetKey}><Suspense fallback={null}><NeisMeals connection={connection} member={member} date={context.basisDate}/></Suspense></ModuleBoundary>} />}
         </ModuleBoundary>
-      </WorkspaceShell></MessageLiveProvider>}
+      </WorkspaceShell></CurrentWork.Provider></MessageLiveProvider>}
     {connectionUnavailable && !teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
   </StyleBoundary></PendingRequestsProvider></EditDraftsProvider>
 }

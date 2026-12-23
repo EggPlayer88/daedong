@@ -28,6 +28,8 @@ import { specialistStarters } from './specialist-workflows'
 import { unavailableWorkspaceCommand } from './workspace-availability'
 import { parseWorkspaceCommand } from './workspace-commands'
 import { assistantEntryActions } from './entry-actions'
+const goalExample = '현장체험학습 서류 확인하고 받을 자료 정리해줘'
+
 export function AssistantView({ model }: { model: ReturnType<typeof useAssistantWorkspace> }) {
   const {
     addTask,
@@ -144,11 +146,20 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
   const draftPlaceholder = draftFollowup?.command.kind === 'messageDraft'
     ? draftFollowup.command.body ? '예: 김민지 선생님 · 본문: 변경할 내용' : '예: 회의 자료를 확인해 주세요.'
     : draftFollowup?.command.title ? '예: 다음 주 금요일, 김민지 선생님 · 기한만 내일로' : '예: 현장체험학습 계획서'
-  const supportedPrompt = (prompt: string) => !unavailableWorkspaceCommand(parseWorkspaceCommand(prompt, date), workspaceActions)
-  const visibleProfiles = CONVERSATION_PROFILES.filter(profile => !workspaceActions?.availablePages ||
+  const pages = workspaceActions?.availablePages, kinds = workspaceActions?.availableSearchKinds
+  const supportedPrompt = (prompt: string) => {
+    if ((pages != null && !Array.isArray(pages)) || (kinds != null && !Array.isArray(kinds))) return false
+    if (prompt === goalExample) {
+      return Array.isArray(pages) && Array.isArray(kinds) && kinds.includes('knowledge') &&
+        ['assistant', 'knowledge', 'tasks', 'collections'].every(page => pages.includes(page)) &&
+        Boolean(workspaceActions?.search && workspaceActions.prepareDraft && workspaceActions.operations?.prepareTaskCreate && model.enabled)
+    }
+    return !unavailableWorkspaceCommand(parseWorkspaceCommand(prompt, date), workspaceActions)
+  }
+  const visibleProfiles = CONVERSATION_PROFILES.filter(profile => !pages ||
     !['administration', 'documents'].includes(profile.id) ||
-    workspaceActions.availablePages.includes(profile.id === 'administration' ? 'home' : 'documents'))
-  const canContinueDraft = !continuing && workspaceActions?.findDraftPeople && (
+    (Array.isArray(pages) && pages.includes(profile.id === 'administration' ? 'home' : 'documents')))
+  const canContinueDraft = !continuing && !model.workspacePlan.candidate && !model.followup && workspaceActions?.findDraftPeople && (
     workspaceCommand?.kind === 'messageDraft' || workspaceCommand?.kind === 'collectionDraft') && !workspaceCommand.firstTurn
   // 대화 이력·계획 제목은 유지하고, 작성 카드와 겹치는 첫 인사만 생략한다.
   const hasWorkHeading = !readError && !plan && !session.thread && !model.workspaceOperation.state?.receipt &&
@@ -603,7 +614,13 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               {Array.from(session.prompt).length} / {model.promptLimit}자 · 상담·건강 정보 입력 금지
 
             </span>
-            {model.pageActions.length > 0 && (
+            {model.sourceLabel && !session.prompt && (
+              <div className="assistant-page-actions">
+                <button type="button" disabled={starterBlocked || !workspaceEditable}
+                  onClick={model.useOriginal}>{model.sourceLabel}<Glyph name="right" /></button>
+              </div>
+            )}
+            {model.pageActions.length > 0 && !model.sourceLabel && (
               <div key={workspaceActions?.currentPage} className="assistant-page-actions" role="group" aria-label="현재 화면에서 시작">
                 {model.pageActions.map(action => (
                   <button type="button" key={action.prompt} disabled={starterBlocked}
@@ -831,7 +848,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               <summary>대화로 할 수 있는 일</summary>
               <p className="assistant-hint">업무 조회나 초안 검토는 Ctrl 또는 ⌘ + Enter로 시작하세요. Enter는 줄바꿈입니다.</p>
               <div className="assistant-command-examples">
-              {['오늘 업무 요약해줘', '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
+              {['오늘 업무 요약해줘', goalExample, '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
                 <button type="button" key={text} disabled={!workspaceEditable || starterBlocked}
                   onClick={() => update({ ...latest.current, prompt: text })}>{text}</button>
               ))}
