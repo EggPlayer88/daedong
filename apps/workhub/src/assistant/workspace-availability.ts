@@ -4,6 +4,12 @@ import { specialistWorkflow } from './specialist-workflows'
 
 // 화면의 기존 허용 범위만 설명한다. 서버 권한을 대신하거나 넓히지 않는다.
 export function unavailableWorkspaceCommand(command: WorkspaceCommand | null, actions?: AssistantWorkspaceActions): string | undefined {
+  if (command?.kind === 'daily' && command.view === 'followups') {
+    const allowed = actions?.availablePages
+    return Array.isArray(allowed) && allowed.includes('assistant') && allowed.includes('collections') &&
+      allowed.includes('tasks') && typeof actions?.daily === 'function'
+      ? undefined : '현재 계정에서 수합과 할 일을 함께 확인할 수 없습니다. 입력은 유지했습니다.'
+  }
   if (!command || !actions) return
   const pages = actions.availablePages, kinds = actions.availableSearchKinds
   if (command.kind === 'search' && kinds && !command.kinds.some(kind => kinds.includes(kind)))

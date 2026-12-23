@@ -1,0 +1,93 @@
+import { useEffect, useState } from 'react'
+import type { AssistantDailyWorkspaceProps } from './AssistantDailyWorkspace'
+import { checkCollections, taskFollowups, type FollowupSources } from './missed-work'
+import styles from './missed-work.css?inline'
+
+type Props = Pick<AssistantDailyWorkspaceProps, 'member' | 'taskAdapter' | 'date' | 'onOpenTask' | 'locked'> &
+  { sources: FollowupSources }
+type Batch = Awaited<ReturnType<typeof checkCollections>>
+const dateTag = (day: string) => day.slice(5).replace('-', '/')
+
+// 소속·날짜·판이 바뀌면 상위 화면에서 이 패널도 새로 연다. 조회 결과는 브라우저 저장소와 대화에 남기지 않는다.
+export function MissedWork({ sources, member, date, locked, taskAdapter, onOpenTask }: Props) {
+  const { server, operations, canMessage } = sources
+  const [tasks, setTasks] = useState<ReturnType<typeof taskFollowups> | null>()
+  const [batch, setBatch] = useState<Batch>()
+  const [prior, setPrior] = useState<Batch>()
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'failed'>('loading')
+  const [blocked, setBlocked] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  const [taskLimit, setTaskLimit] = useState(5)
+
+  useEffect(() => {
+    let live = true
+    setTasks(undefined)
+    void taskAdapter.list(member.id).then(raw => {
+      if (live) setTasks(taskFollowups(raw, member, date))
+    }).catch(() => { if (live) setTasks(null) })
+    return () => { live = false }
+  }, [member, date, taskAdapter, refresh])
+  useEffect(() => {
+    let live = true
+    setStatus('loading')
+    void checkCollections({ server, operations, canMessage }, member, date, () => live, prior).then(result => {
+      if (live && result) { setBatch(result); setStatus('loaded') }
+    }).catch(() => {
+      if (live) { setBatch(undefined); setStatus('failed') }
+    })
+    return () => { live = false }
+  }, [server, operations, canMessage, member, date, prior, refresh])
+
+  const busy = status === 'loading', more = Boolean(batch?.queue.length || batch?.cursor)
+  function retry() {
+    if (locked) return
+    setBatch(undefined); setPrior(undefined); setStatus('loading'); setBlocked(false)
+    setTasks(undefined); setTaskLimit(5); setRefresh(x => x + 1)
+  }
+  return <div className="missed-work">
+    <style>{styles}</style>
+    <header><span>{date} 기준</span>
+      <button type="button" className="assistant-daily-link" disabled={locked} onClick={retry}>다시 확인</button>
+    </header>
+    <section className="assistant-daily-card" aria-label="수합 후속 조치" aria-busy={busy}>
+      <header><h3>자료 수합</h3>{batch && batch.items.length > 0 && <span>{batch.items.length}개{(more || !!batch.failed) && ' 확인됨'}</span>}</header>
+      {status === 'failed' && <p role="alert">수합 목록을 확인하지 못했습니다. 다시 확인해 주세요.</p>}
+      {batch && <>
+        {batch.items.length > 0 && <ul>{batch.items.map(item => <li key={item.id}>
+          <button type="button" disabled={locked || busy} onClick={() => {
+            // 원본에서 현황과 안내 대상을 다시 읽는다. 이 화면은 수신자를 선택하거나 안내를 보내지 않는다.
+            if (!locked && !busy) setBlocked(!sources.open(item.id))
+          }}>
+            <small>{item.role} · 수합 기한 {dateTag(item.dueDate)}{item.late && <b> · 기한 지남</b>}</small>
+            <strong>{item.title}</strong>
+            <small>{item.status}</small>
+            <span>{item.next} ›</span>
+          </button>
+        </li>)}</ul>}
+        {blocked && <p role="alert">진행 중인 입력을 확인한 뒤 다시 열어 주세요.</p>}
+        {batch.failed > 0 && <p role="status">수합 {batch.failed}건은 상태를 확인하지 못했습니다.</p>}
+        {!busy && !batch.failed && !batch.items.length &&
+          <p className="assistant-daily-empty">{more ? '지금까지 확인한 수합에는 후속 조치가 없습니다.' : '확인할 미제출·보완·검토 대기가 없습니다.'}</p>}
+        {more && !busy && <button type="button" className="assistant-daily-link" disabled={locked}
+          onClick={() => { setStatus('loading'); setPrior(batch) }}>남은 수합 확인</button>}
+      </>}
+      {busy && <p role="status">수합 현황 확인 중…</p>}
+    </section>
+    <section className="assistant-daily-card" aria-label="할 일 후속 조치" aria-busy={tasks === undefined}>
+      <header><h3>내 할 일</h3>{tasks && tasks.length > 0 && <span>{tasks.length}개</span>}</header>
+      {tasks === undefined ? <p role="status">내 할 일 확인 중…</p> :
+        tasks === null ? <p role="alert">내 할 일을 확인하지 못했습니다. 다시 확인해 주세요.</p> :
+          !tasks.length ? <p className="assistant-daily-empty">지연·오늘 마감·대기·기한 미정인 할 일이 없습니다.</p> :
+          <ul>{tasks.slice(0, taskLimit).map(item => <li key={item.id}>
+            <button type="button" disabled={locked} onClick={() => {
+              if (!locked) onOpenTask({ id: item.id, title: item.title, version: item.version })
+            }}>
+              <small>{item.reason}{item.dueDate && ' · ' + dateTag(item.dueDate)}</small>
+              <strong>{item.title}</strong><span>{item.next} ›</span>
+            </button>
+          </li>)}</ul>}
+      {tasks && tasks.length > taskLimit && <button type="button" className="assistant-daily-link" disabled={locked}
+        onClick={() => setTaskLimit(limit => limit + 5)}>할 일 더 보기 · {taskLimit}/{tasks.length}</button>}
+    </section>
+  </div>
+}
