@@ -85,3 +85,25 @@
  .assistant-workspace .assistant-scope-current{word-break:keep-all}
  .assistant-workspace .assistant-entry-actions>button{word-break:keep-all}
 }
+
+/* 좁은 옆자리에서 첫 동작과 비용 구분이 떨어지지 않도록 한 행 단위로 묶는다. */
+.assistant-workspace .assistant-work-choices{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+.assistant-workspace .assistant-work-choices>strong{flex-basis:100%;font-size:var(--ui-small-size,14px);color:var(--ui-text)}
+.assistant-workspace .assistant-work-choices>button{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:8px 12px;color:var(--ui-accent);background:var(--ui-accent-soft);font-size:var(--ui-small-size,14px);font-weight:600;border:1px solid transparent}
+.assistant-workspace .assistant-work-choices>button:enabled:hover{border-color:currentColor}
+.assistant-workspace .assistant-work-choices .dd-icon{width:1em;height:1em}
+.assistant-workspace .assistant-compose>.assistant-actions{gap:6px 8px;align-items:center}
+.assistant-workspace .assistant-compose>.assistant-actions .assistant-local-note{flex-basis:100%;order:2;word-break:keep-all;overflow-wrap:anywhere}
+@container assistant (max-width:540px){
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-main{gap:12px}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-compose{padding:12px;gap:5px}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea{min-height:74px;padding:6px 2px}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-compose-options{padding-top:2px}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-compose>.assistant-actions>button{flex:1 1 auto;min-height:44px;padding-inline:10px;word-break:keep-all;overflow-wrap:anywhere}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading h3{flex:1 1 0;min-width:0;word-break:keep-all;overflow-wrap:anywhere;font-size:clamp(18px,6cqi,23px)}
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading>button{flex:none;padding-inline:4px;min-height:44px}
+}
+@container assistant (max-width:320px){
+ .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading .assistant-greeting{font-size:var(--ui-body-size,16px)}
+ .assistant-workspace .assistant-work-choices>button{flex:1 1 auto;justify-content:center}
+}

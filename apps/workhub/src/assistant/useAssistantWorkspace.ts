@@ -1,3 +1,4 @@
+import { helpTopic, quickTask, startChoices, startCommand } from './quick-work'
 import { usePlanSequence } from './usePlanSequence'
 import { parseWorkspacePlan } from './workspace-plan'
 import { useWorkspacePlan } from './useWorkspacePlan'
@@ -214,6 +215,12 @@ export function useAssistantWorkspace({
     const original = latest.current.calendarReviewDialogue
     if (!workspaceOperation.cancel()) return
     if (original) update({ ...latest.current, prompt: original.command.prompt, calendarReviewDialogue: undefined })
+    const state = workspaceOperation.state
+    if (!original && state?.review.kind === 'taskCreate' && !latest.current.workspacePlan &&
+        !latest.current.prompt && (state.status === 'review' || state.status === 'error') &&
+        state.review.request.memberId === member.id && state.review.request.userId === member.userId &&
+        state.review.request.schoolId === member.schoolId && state.review.request.basisDate === date)
+      update({ ...latest.current, prompt: state.prompt })
   }
   function draftOpened(command: DirectDraftCommand) {
     workspacePlan.mark(command.prompt, 'opened')
@@ -259,9 +266,16 @@ export function useAssistantWorkspace({
     feedback: (error) => { setError(error); setNotice('') },
   })
   const [progressReveal, setProgressReveal] = useState(0)
-  const followup = commandContext && !session.proposal && !session.draftDialogue && !session.calendarDialogue &&
-    (session.intent === 'school_advice' || session.intent === 'personal_assistant') ? followupIntent(session.prompt) : undefined
-  const freeCommand = Boolean(followup || session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
+  const ordinaryRequest = commandContext && !session.proposal && !session.draftDialogue && !session.calendarDialogue &&
+    !session.calendarReviewDialogue && (session.intent === 'school_advice' || session.intent === 'personal_assistant')
+  const followup = ordinaryRequest ? followupIntent(session.prompt) : undefined
+  const topic = ordinaryRequest && !followup && !workspaceCommand ? helpTopic(session.prompt) : undefined
+  const choices = topic ? startChoices(topic, workspaceActions) : []
+  const quickInput = ordinaryRequest && !followup && !session.workspacePlan && !workspacePlan.candidate &&
+    !workspacePlan.control && !homeQuestion && !contextRequest && !workspaceSearching && !reviewConfirm &&
+    !workspaceResult && !workspaceOperation.locked && !loading
+    ? quickTask(workspaceCommand, date, workspaceActions) : undefined
+  const freeCommand = Boolean(topic || followup || session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
   const promptLimit = freeCommand ? ASSISTANT_LIMITS.promptChars : conversationPromptLimit(conversationProfile.id, session.prompt)
   const canSubmit = session.proposal ? editable && !session.taskReview : !workspacePlan.blockedSelection && (freeCommand ? workspaceEditable : editable)
   const submitLabel = followup === 'progress' ? '업무 현황 보기' : followup === 'priorities' ? '우선순위 보기' :
@@ -740,6 +754,38 @@ export function useAssistantWorkspace({
     setError(''); setNotice('')
     setWorkspaceResult(undefined)
   }
+  function chooseStart(choice: (typeof choices)[number]) {
+    if (!topic || !workspaceEditable || operation.current || latest.current !== session || !choices.includes(choice) ||
+        !startChoices(topic, workspaceActions).includes(choice)) return
+    if (choice.example) {
+      setError(''); setNotice(''); setWorkspaceResult(undefined); setWorkspaceActionNotice(undefined)
+      update({ ...session, prompt: choice.example.prompt })
+      return
+    }
+    const command = startCommand(choice, date)
+    if (!command) { setError('요청을 확인한 뒤 다시 시도해 주세요.'); return }
+    if (command.kind === 'messageDraft' || command.kind === 'collectionDraft') {
+      startDraftFollowup({ ...command, prompt: session.prompt })
+      return
+    }
+    prepareWorkspaceCommand(command)
+  }
+  function reviewQuickTask() {
+    const create = workspaceActions?.operations?.prepareTaskCreate
+    if (!create || !quickInput || !workspaceEditable || operation.current || latest.current !== session ||
+        !quickTask(workspaceCommand, date, workspaceActions)) return
+    const epoch = life.current
+    setError(''); setNotice(''); setWorkspaceActionNotice(undefined)
+    void workspaceOperation.prepare(session.prompt, async () => {
+      const review = await create(quickInput)
+      if (life.current !== epoch || latest.current !== session || review.kind !== 'taskCreate' ||
+          review.request.basisDate !== date || review.request.memberId !== member.id ||
+          review.request.schoolId !== member.schoolId || review.request.userId !== member.userId)
+        throw new Error('업무가 바뀌었습니다. 입력을 다시 확인해 주세요.')
+      update({ ...session, prompt: '' })
+      return review
+    })
+  }
   function startPageAction(action: (typeof pageActions)[number]) {
     if (latest.current !== session || operation.current || !pageActions.includes(action)) return
     const command = parseWorkspaceCommand(action.prompt, date)
@@ -873,12 +919,13 @@ export function useAssistantWorkspace({
     }
     // 누락 정보를 받는 중에는 목록 명령을 제목이나 수신자 이름으로 채우지 않는다.
     if (commandContext && (latest.current.calendarDialogue || latest.current.draftDialogue) &&
-        (parseWorkspacePlanControl(latest.current.prompt) || followupIntent(latest.current.prompt))) {
+        (parseWorkspacePlanControl(latest.current.prompt) || followupIntent(latest.current.prompt) || helpTopic(latest.current.prompt))) {
       if (workspaceEditable && !operation.current) setError('작성 중인 업무의 빠진 정보를 먼저 채우거나 취소해 주세요. 업무 목록과 입력은 유지했습니다.')
       return
     }
     if (latest.current.draftDialogue) { void continuation.reply(); return }
     if (followup) { showFollowup(); return }
+    if (topic) return
     if (workspacePlan.runRequested) { sequence.prepare(); return }
     if (workspacePlan.handleControl()) return
     if (workspacePlan.blockedSelection) { setError('계획의 기준 날짜가 바뀌었습니다. 입력을 유지했으니 현재 날짜로 다시 검토해 주세요.'); return }
@@ -1134,6 +1181,9 @@ export function useAssistantWorkspace({
     memoryEnabled,
     newConversation,
     pageContext,
+    quickInput, reviewQuickTask,
+    topic, choices, chooseStart,
+    localCommand: Boolean(freeCommand && !topic),
     workHints,
     openHint,
     progressReveal,

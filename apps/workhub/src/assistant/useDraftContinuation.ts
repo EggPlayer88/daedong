@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { isDeadlineReplyWhileNaming, parseDraftReply, reviseDraftFollowup, type DraftFollowup, type DraftPeople, type DraftPerson } from './draft-followup'
+import {
+  draftEditChoices, isDeadlineReplyWhileNaming, parseDraftReply, reviseDraftFollowup, selectDraftCandidate,
+  type DraftEditField, type DraftFollowup, type DraftPeople, type DraftPerson,
+} from './draft-followup'
 import { validCollectionComposeText } from '../collections/compose-text'
 import { validWorkspaceText } from './workspace-commands'
 import type { DirectDraftCommand } from './draft-commands'
@@ -23,6 +26,7 @@ interface Options {
 interface Matches {
   prompt: string
   people: DraftPeople & { limit: number }
+  additional?: boolean
   revision: number
 }
 
@@ -34,7 +38,9 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
   const flight = useRef<AbortController>()
   const followup = active && session.draftDialogue?.scope === scope && session.draftDialogue.basisDate === basisDate
     ? session.draftDialogue : undefined
-  const visibleMatches = followup && matches?.revision === revision && matches.prompt === session.prompt ? matches : undefined
+  const currentMatches = followup && matches?.revision === revision ? matches : undefined
+  const visibleMatches = currentMatches?.prompt === session.prompt ? currentMatches : undefined
+  const picking = visibleMatches && !visibleMatches.additional
   useEffect(() => {
     setMatches(undefined)
     setSearching(false)
@@ -57,41 +63,58 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
   }
   function cancelDraftFollowup() {
     const current = latest.current
-    if (!editable || !current || !followup) return
+    if (!editable || !current || !followup || current.draftDialogue !== followup) return
     clearMatches()
     update({ ...current, prompt: followup.command.prompt, draftDialogue: undefined })
     feedback('', '이어서 입력을 닫았습니다. 원래 초안은 입력란에 남아 있습니다.')
   }
+  function startDraftEdit(field: DraftEditField) {
+    const current = latest.current
+    if (!editable || !followup || !current || current.draftDialogue !== followup || current.prompt !== session.prompt ||
+        !actions?.findDraftPeople || flight.current || (current.prompt && !picking)) return
+    const edit = draftEditChoices(followup).find(item => item.field === field)
+    if (!edit || !validWorkspaceText(edit.prompt)) {
+      feedback('이 항목은 작성 화면에서 수정해 주세요.')
+      return
+    }
+    update({ ...current, prompt: edit.prompt })
+    feedback('')
+    return edit
+  }
   function chooseDueDate(answer: string) {
     const current = latest.current
     if (!editable || !current || !followup || current.draftDialogue !== followup || current.prompt.trim() ||
-        !actions?.findDraftPeople || flight.current || visibleMatches || followup.pendingNames?.length ||
+        !actions?.findDraftPeople || flight.current || picking || followup.pendingNames?.length ||
         followup.command.kind !== 'collectionDraft' || !followup.command.title || followup.dueDate) return
     const fields = parseDraftReply(followup, answer)
     if (fields.kind !== 'fields' || fields.query || !fields.dueDate) return
-    clearMatches()
+    if (!visibleMatches?.additional) clearMatches()
     update({ ...current, draftDialogue: { ...followup, dueDate: fields.dueDate } })
     feedback('')
   }
+  // 항목 수정 중 잠시 가린 후보를 다시 보여 준다. 기한이 함께 있던 옛 답은 되풀이하지 않는다.
+  function applyFields(current: Session, draftDialogue: DraftFollowup, notice?: string) {
+    const prompt = currentMatches && !currentMatches.additional ? currentMatches.people.query : ''
+    if (currentMatches) setMatches({ ...currentMatches, prompt })
+    update({ ...current, prompt, draftDialogue })
+    feedback('', notice)
+  }
   async function reply() {
     const current = latest.current
-    if (!editable || !current || !followup || !actions?.findDraftPeople || flight.current) return
+    if (!editable || !current || !followup || current.draftDialogue !== followup || !actions?.findDraftPeople || flight.current) return
     const revised = reviseDraftFollowup(followup, current.prompt)
     if (revised) {
       if (revised.kind === 'clarify') { feedback(revised.message); return }
-      clearMatches()
-      if (revised.query) showNextCandidate(current, revised.draft)
-      else {
-        update({ ...current, prompt: '', draftDialogue: revised.draft })
-        feedback('', '초안에 반영했습니다. 다른 입력과 선택한 교사는 유지했습니다.')
-      }
+      if (revised.query) {
+        clearMatches()
+        showNextCandidate(current, revised.draft)
+      } else applyFields(current, revised.draft, '초안에 반영했습니다. 다른 입력과 선택한 교사는 유지했습니다.')
       return
     }
     const requestedName = followup.pendingNames?.[0]
     const result = requestedName && requestedName === current.prompt
       ? { kind: 'fields' as const, query: requestedName, dueDate: undefined } : parseDraftReply(followup, current.prompt)
     if (result.kind === 'cancel') { cancelDraftFollowup(); return }
-    clearMatches()
     const command = followup.command
     const needsContent = command.kind === 'messageDraft' ? !command.body : !command.title
     const deadlineBeforeTitle = command.kind === 'collectionDraft' && !command.title &&
@@ -104,12 +127,16 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
         return
       }
       const filled = command.kind === 'messageDraft' ? { ...command, body: content } : { ...command, title: content }
-      update({ ...current, prompt: '', draftDialogue: { ...followup, command: filled } })
-      feedback('')
+      applyFields(current, { ...followup, command: filled })
       return
     }
     if (result.kind === 'clarify') { feedback(result.message); return }
     const next: DraftFollowup = result.dueDate ? { ...followup, dueDate: result.dueDate } : followup
+    if (!result.query && currentMatches) {
+      applyFields(current, next)
+      return
+    }
+    clearMatches()
     const query = result.query ?? next.pendingNames?.[0]
     const prompt = result.query ? current.prompt : query ?? ''
     update({ ...current, draftDialogue: next, prompt })
@@ -132,7 +159,8 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
       if (!controller.signal.aborted && latest.current?.draftDialogue === next && latest.current.prompt === prompt)
         setMatches({ prompt, people, revision })
     } catch {
-      if (!controller.signal.aborted) feedback('교사 목록을 확인하지 못했습니다. 입력을 유지했으니 다시 검색해 주세요.')
+      if (!controller.signal.aborted && latest.current?.draftDialogue === next && latest.current.prompt === prompt)
+        feedback('교사 목록을 확인하지 못했습니다. 입력을 유지했으니 다시 검색해 주세요.')
     } finally {
       if (flight.current === controller) {
         flight.current = undefined
@@ -141,45 +169,46 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
     }
   }
   function selectDraftPerson(person: DraftPerson) {
-    const current = latest.current, match = visibleMatches?.people
-    if (!editable || !followup || !current || !match?.items.includes(person) || flight.current) return
-    if (!followup.replaceSelection && followup.selected.some(item => item.memberId === person.memberId)) {
-      feedback('이미 선택한 교사입니다.'); return
-    }
-    if (!followup.replaceSelection && followup.selected.length >= match.limit) {
-      feedback(`교사는 최대 ${match.limit}명까지 선택할 수 있습니다.`); return
-    }
-    clearMatches()
-    showNextCandidate(current, { ...followup, selected: followup.replaceSelection ? [person] : [...followup.selected, person],
-      pendingNames: followup.pendingNames?.slice(1), replaceSelection: undefined })
+    const current = latest.current
+    if (!editable || !followup || !current || current.draftDialogue !== followup || !visibleMatches ||
+        current.prompt !== visibleMatches.prompt || !actions?.findDraftPeople || flight.current) return
+    const choice = selectDraftCandidate(followup, visibleMatches.people, person)
+    if (choice.error) { feedback(choice.error); return }
+    setMatches(choice.canAdd ? { ...visibleMatches, prompt: '', additional: true } : undefined)
+    showNextCandidate(current, choice.next)
   }
   function removeDraftPerson(id: string) {
-    if (!editable || !latest.current || !followup || flight.current) return
+    if (!editable || !latest.current || !followup || latest.current.draftDialogue !== followup || flight.current) return
     update({ ...latest.current, draftDialogue: { ...followup, selected: followup.selected.filter(person => person.memberId !== id) } })
     feedback('')
   }
   function retryDraftName() {
     const current = latest.current, name = followup?.pendingNames?.[0]
-    if (!editable || !current || !followup || !name || flight.current ||
-        (current.prompt.trim() && current.prompt !== name)) return
+    if (!editable || !current || !followup || current.draftDialogue !== followup || !name || flight.current ||
+        (current.prompt && current.prompt !== name)) return
     clearMatches()
     showNextCandidate(current, followup)
   }
   function dismissDraftPeople() {
-    if (!editable || !latest.current || !followup) return
+    const current = latest.current
+    if (!editable || !current || !followup || current.draftDialogue !== followup || flight.current ||
+        (current.prompt && !picking && current.prompt !== followup.pendingNames?.[0])) return
     clearMatches()
-    showNextCandidate(latest.current, { ...followup, pendingNames: followup.pendingNames?.slice(1), replaceSelection: undefined })
+    showNextCandidate(current, { ...followup, pendingNames: followup.pendingNames?.slice(1), replaceSelection: undefined })
   }
   function openDraftForm() {
-    if (!editable || !latest.current || !followup || latest.current.prompt.trim() || flight.current || visibleMatches || followup.pendingNames?.length) return
+    if (!editable || !latest.current || !followup || latest.current.draftDialogue !== followup ||
+        latest.current.prompt.trim() || flight.current || picking || followup.pendingNames?.length) return
     if (!(followup.command.kind === 'messageDraft' ? followup.command.body : followup.command.title)) return
     const composeId = crypto.randomUUID()
     if (!actions?.prepareDraft?.(followup.command, followup, resultListener?.(followup.command.prompt, {kind: 'compose', id: composeId}), composeId)) {
       feedback('작성 화면을 열 수 없습니다. 작성 중인 입력이나 확인할 요청을 마친 뒤 다시 시도해 주세요. 초안은 유지했습니다.')
       return
     }
+    clearMatches()
     opened(followup.command)
   }
-  return { draftFollowup: followup, draftPeople: visibleMatches?.people, draftSearching: searching,
-    startDraftFollowup, selectDraftPerson, removeDraftPerson, cancelDraftFollowup, dismissDraftPeople, retryDraftName, openDraftForm, chooseDueDate, reply }
+  return { draftFollowup: followup, draftPeople: visibleMatches && { ...visibleMatches.people, additional: visibleMatches.additional },
+    draftSearching: searching, startDraftFollowup, startDraftEdit, selectDraftPerson, removeDraftPerson, cancelDraftFollowup,
+    dismissDraftPeople, retryDraftName, openDraftForm, chooseDueDate, reply }
 }

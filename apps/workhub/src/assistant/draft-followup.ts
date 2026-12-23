@@ -29,6 +29,34 @@ export interface DraftPeople {
   hasMore?: boolean
 }
 
+export type DraftEditField = 'body' | 'title' | 'instructions' | 'dueDate'
+
+// 기존 대화의 콜론 문법으로 원문을 불러온다. 본문 안의 명령이나 날짜는 값으로만 취급한다.
+export function draftEditChoices({ command, dueDate }: DraftFollowup) {
+  function choice(field: DraftEditField, label: string, value: string) {
+    const prefix = label + ': '
+    return { field, label: label + (value ? ' 수정' : ' 입력'), prompt: prefix + value, start: prefix.length }
+  }
+  if (command.kind === 'messageDraft') return [choice('body', '본문', command.body)]
+  const items = [choice('title', '제목', command.title)]
+  if (command.title) items.push(choice('instructions', '안내', command.instructions))
+  if (dueDate) items.push(choice('dueDate', '기한', dueDate))
+  return items
+}
+
+// 조회한 후보 한 명만 추가한다. 다음 이름이나 교체 요청이 있으면 이전 후보는 다시 쓰지 않는다.
+export function selectDraftCandidate(draft: DraftFollowup, people: DraftPeople & { limit: number }, person: DraftPerson) {
+  if (!Array.isArray(people.items) || !people.items.includes(person) || !Number.isSafeInteger(people.limit) || people.limit < 1)
+    return { error: '교사 목록을 다시 확인해 주세요.' } as const
+  const selected = draft.replaceSelection ? [] : draft.selected
+  if (selected.some(item => item.memberId === person.memberId)) return { error: '이미 선택한 교사입니다.' } as const
+  if (selected.length >= people.limit) return { error: `교사는 최대 ${people.limit}명까지 선택할 수 있습니다.` } as const
+  const next = { ...draft, selected: [...selected, person], pendingNames: draft.pendingNames?.slice(1), replaceSelection: undefined }
+  const canAdd = !draft.replaceSelection && !next.pendingNames?.length && next.selected.length < people.limit &&
+    people.items.some(item => !next.selected.some(chosen => chosen.memberId === item.memberId))
+  return { next, canAdd } as const
+}
+
 type DraftReply =
   | { kind: 'fields'; query?: string; dueDate?: string }
   | { kind: 'clarify'; message: string }
