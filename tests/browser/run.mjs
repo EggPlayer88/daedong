@@ -17,6 +17,7 @@ const scripts = [
   'workhub-calendar-result-events', 'workhub-teaching-result-events', 'workhub-cooperation-result-connected',
   'workhub-approval-result-events', 'workhub-document-result-events', 'workhub-plan-approval-connected',
   'workhub-workflow-result-events', 'workhub-plan-workflow-connected', 'workhub-plan-sequence',
+  'workhub-followup-reminder', 'workhub-meeting-followup', 'workhub-work-progress', 'workhub-next-actions',
   'workhub-assistant-plan-continuation', 'workhub-assistant-plan-receipts',
   'workhub-assistant-daily-lessons', 'workhub-assistant-lessons-connected', 'workhub-assistant-evaluation', 'site-ai-evaluation-bridge',
   'workhub-assistant-daily', 'workhub-assistant-daily-actions', 'workhub-assistant-daily-connected',

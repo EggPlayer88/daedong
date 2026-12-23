@@ -1,0 +1,7 @@
+.assistant-work-hints{display:grid;min-width:0;gap:6px;margin-block:8px 16px}
+.assistant-work-hints button{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;width:100%;gap:9px;min-height:48px;padding:10px 12px;background:var(--ui-accent-soft,#edf3ff);color:inherit;border:1px solid transparent;border-radius:14px;text-align:left;font-size:var(--ui-small-size,.9rem);font-weight:650;overflow-wrap:anywhere}
+.assistant-work-hints button:hover,.assistant-work-hints button:focus-visible{border-color:var(--ui-accent,#2563eb)}
+.assistant-work-hints small{color:var(--ui-muted,#64748b);font-weight:600;font-size:.82em}
+.assistant-work-hints small[data-urgent=true]{color:var(--ui-danger,#ba2737)}
+.assistant-work-hints svg{width:16px;height:16px}
+@media(max-width:480px){.assistant-work-hints button{grid-template-columns:auto minmax(0,1fr) auto;gap:2px 8px}.assistant-work-hints small{grid-column:2;grid-row:2}.assistant-work-hints button>:last-child{grid-column:3;grid-row:1/3}}

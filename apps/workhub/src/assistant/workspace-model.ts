@@ -42,6 +42,8 @@ export interface AssistantWorkspaceSearchResult {
 }
 export interface AssistantWorkspaceActions {
   currentPage?: PageId
+  workHints?: readonly import('./next-actions').WorkHint[]
+  workDrafts?: readonly { page: PageId; label: string; resume: () => boolean }[]
   availablePages?: readonly PageId[]
   availableSearchKinds?: readonly SearchKind[]
   deliveryInConversation?: boolean
@@ -70,6 +72,7 @@ export interface AssistantDraftReady {
   studentContext: StudentContext | null
 }
 export interface HomeQuestion {
+  meeting?: { page: PageId; basisDate: string }
   prompt: string
   onHandled: (accepted: boolean) => void
 }

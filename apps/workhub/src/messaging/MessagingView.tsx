@@ -173,6 +173,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   <p>
                     {draft.thread
                       ? '답장을 보낼 수 있는지 참여자를 다시 확인해 주세요. 작성한 내용은 보관됩니다.'
+                      : draft.reminder ? '받는 사람 정보가 바뀌었습니다. 수합에서 미제출 대상을 다시 선택해 주세요.'
                       : '받는 사람 정보를 다시 확인해 주세요. 교사 명단을 다시 조회하고 받는 사람을 다시 선택하면 최신 정보를 사용합니다. 메시지 내용은 유지됩니다.'}
                   </p>
                   {draft.thread && (
@@ -192,7 +193,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   <MessageRecipientPicker key={draft.thread?.id ?? draft.composeId ?? 'new'}
                     people={selectedPeople} peers={recipientPeers} disabled={locked}
                     mode={draft.thread ? draft.thread.kind === 'group' ? 'group' : 'reply' : draft.mode}
-                    forceOpen={conflict} readOnly={Boolean(draft.thread)} onSelected={focusBody}>
+                    forceOpen={conflict} readOnly={Boolean(draft.thread || draft.reminder)} onSelected={focusBody}>
                   {finish => !draft.thread && (
                     <>
                       <label htmlFor={`${id}-mode`}>

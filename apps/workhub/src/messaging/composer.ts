@@ -2,7 +2,7 @@ import { MessagingError, type MessageAttachment, type MessageCommand, type NewMe
 import { command } from './validation'
 import type { DeliveryPerson } from './deliveries'
 
-export interface MessageDraft { mode: NewMessageMode; recipients: Recipient[]; title: string; body: string; thread: ThreadSummary | null; attachments: MessageAttachment[]; composeId?: string }
+export interface MessageDraft { mode: NewMessageMode; recipients: Recipient[]; title: string; body: string; thread: ThreadSummary | null; attachments: MessageAttachment[]; composeId?: string; reminder?: import('../collections/missing-reminder').MissingReminder }
 export interface MessageAttempt { key: string; command: MessageCommand; recipientNames: string[]; recipientSnapshots?: DeliveryPerson[]; attachments?: MessageAttachment[]; composeId?: string }
 export const blankMessageDraft = (): MessageDraft => ({ mode: 'direct', recipients: [], title: '', body: '', thread: null, attachments: [] })
 export function messageAttempt(draft: MessageDraft, memberId: string, key: string): MessageAttempt {

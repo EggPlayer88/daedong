@@ -17,6 +17,7 @@ import '../typography.css'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { HomeOverviewPanel } from '../home/HomeOverviewPanel'
+import { useWorkHints } from './useWorkHints'
 import { homeCountLabels } from '../home/counts'
 import type { HomeKind } from '../home/overview'
 import type { NotificationSource } from '../messaging/contracts'
@@ -56,6 +57,8 @@ import { watchSchoolDay } from './school-day'
 import { ConnectionRecoveryActions } from './ConnectionRecoveryActions'
 import { createEditDrafts, EditDraftsProvider } from './edit-drafts'
 import { createTabCheckpoint } from './tab-checkpoint'
+import { createSupabaseMessagingServer } from '../messaging/supabase-messaging'
+import type { ReminderBridge } from '../collections/missing-reminder'
 import { createSupabaseCollectionServer } from '../collections/supabase-collections'
 
 const AssistantPanel = lazy(() => import('../assistant/AssistantPanel').then(module => ({ default: module.AssistantPanel })))
@@ -104,6 +107,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       return legacyAssistantHttp.send(...args)
     },
   }, { policyReads: true }))
+  const [reminderMessaging] = useState(() => createSupabaseMessagingServer(connection))
   const [collectionServer] = useState(() => createSupabaseCollectionServer(connection))
   const [collectionOperations] = useState(() => createCollectionOperations(connection))
   const tabCheckpoint = useMemo(() => createTabCheckpoint(expectedUserId), [connection, expectedUserId])
@@ -251,14 +255,15 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const restoreDrafts = !connectionUnavailable && currentScope ? editDrafts.restoreCount(currentScope) : 0
   const restorePending = !connectionUnavailable && currentScope ? pendingRequests.restoreCount(currentScope) : 0
   const restoreSlots = !connectionUnavailable && currentScope ? editDrafts.restoreSlots(currentScope) : []
-  const restoreGroups = [
+  const inputGroups = [
     {page:'assistant' as const,label:'AI 질문·업무 초안',slots:['assistant','assistant-operation']},
     {page:'messages' as const,label:'메시지 초안',slots:['messaging-composer']},
     {page:'collections' as const,label:'수합 초안',slots:['collection-editor']},
     {page:'calendar' as const,label:'일정 입력',slots:['calendar-editor','calendar-cancel','calendar-panel','calendar-browse','calendar-assistant-view']},
     {page:'timetable' as const,label:'기본표 운영 연결',slots:['timetable-roster-bridge']},
     {page:'tasks' as const,label:'할 일 입력',slots:['task-editor','task-panel']},
-  ].filter(group => group.slots.some(slot => restoreSlots.includes(slot)))
+  ]
+  const restoreGroups = inputGroups.filter(group => group.slots.some(slot => restoreSlots.includes(slot)))
   const awaitingRestore = restoreDrafts + restorePending > 0
   const exitLocked = draftCount > 0 || pendingCount > 0 || awaitingRestore
   const hasStudioRoute = !teacherPilot && connectedPages.includes('timetable')
@@ -279,6 +284,8 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const deliveryResultContext = useRef({ key: activeDelivery?.key, scope: currentScope, date: context?.basisDate, available: !connectionUnavailable })
   deliveryResultContext.current = { key: activeDelivery?.key, scope: currentScope, date: context?.basisDate, available: !connectionUnavailable }
   const resetKey = `${memberId}:${attempt}:${scopeEpoch}:${restoreEpoch}`
+  const hints = useWorkHints({ scope: currentScope, date: context?.basisDate, page, pages: connectedPages,
+    session: resetKey, revision: refreshEpoch, available: !connectionUnavailable && !awaitingRestore, delivery: activeDelivery?.key })
   const resource = useResourceNavigation(`${expectedUserId}:${resetKey}`, page, navigation.requestNavigate)
   // 다른 화면에서 종을 눌러 이동할 때만 알림으로 시작한다. 대화·작성·복구 요청이 우선이다.
   const [inboxScope, setInboxScope] = useState<string>()
@@ -326,8 +333,9 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   useEffect(() => { if (page !== 'tasks') setAssistantTask(undefined) }, [page])
   // 비서가 로딩되기 전에 닫거나 다른 화면으로 이동하면 늦게 도착한 초안을 옮기지 않는다.
   useEffect(() => {
-    if (!assistantOpen || page !== 'home' || connectionUnavailable) setHomeQuestion(undefined)
-  }, [assistantOpen, page, connectionUnavailable])
+    if (!assistantOpen || page !== (homeQuestion?.meeting?.page ?? 'home') || connectionUnavailable ||
+        (homeQuestion?.meeting && homeQuestion.meeting.basisDate !== context?.basisDate)) setHomeQuestion(undefined)
+  }, [assistantOpen, page, connectionUnavailable, homeQuestion, context?.basisDate])
   useEffect(() => {
     // 일시적으로 신원을 다시 읽을 때는 초안을 보관하고, 확인된 다음 날짜로만 비교한다.
     if (connectionUnavailable || !context) return
@@ -361,11 +369,12 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     setTimetableOpen(undefined); setTeachingOpen(undefined); setTransitionOpen(undefined); setKnowledgeOpen(undefined)
     const key = crypto.randomUUID(), sourceScope = currentScope, sourceDate = context.basisDate
     const report = options?.onResult
-    const onResult: WorkflowResultListener | undefined = report ? result => {
+    const onResult: WorkflowResultListener = result => {
       const current = deliveryResultContext.current
       if (!current.available || current.key !== key || current.scope !== sourceScope || current.date !== sourceDate || result.scope !== sourceScope) return
-      try { report(result) } catch { /* 결과 표시가 원래 처리의 성공·복구를 바꾸지 않는다. */ }
-    } : undefined
+      try { report?.(result) } catch { /* 결과 표시가 원래 처리의 성공·복구를 바꾸지 않는다. */ }
+      try { hints.recorded(key, kind, result) } catch { /* 추천을 만들지 못해도 원래 접수는 유지한다. */ }
+    }
     setDelivery({ scope: currentScope, kind, key, request, task, ...options, onResult })
     setHandoffError('')
     setDeliveryTalking(false); setDeliveryLocked(false); openAssistant()
@@ -416,8 +425,66 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     if (!resource.openSearchItem(item)) return false
     setHandoff(undefined);setWorkReturn(undefined);return true
   }
+  // 이전 화면의 비동기 응답이 새 학교·날짜·업무의 작성기를 열지 않게 한다.
+  const followupIdentity = useMemo(() => ({}), [currentScope, resetKey, context?.basisDate, page, activeDelivery?.key,
+    connectionUnavailable, awaitingRestore, navigationLocked, pendingCount, handoff, deliveryTransfer, messageDraft, homeQuestion])
+  const currentFollowup = useRef(followupIdentity)
+  currentFollowup.current = followupIdentity
+  function canFollowUp() {
+    return currentFollowup.current === followupIdentity && Boolean(member && context && activeAt(member, context.basisDate)) &&
+      !connectionUnavailable && !awaitingRestore && !navigationLocked && !pendingRequests.count() && !handoff && !deliveryTransfer
+  }
+  const meetingFollowup = connectedPages.includes('assistant') && connectedPages.includes('tasks') &&
+    connectedPages.includes('calendar') && connectedPages.includes('collections') ? (prompt: string) => {
+      if (!context || !canFollowUp() || homeQuestion || !prompt.trim() || assistantContext ||
+          (page !== 'home' && page !== 'calendar' && !(page === 'assistant' && activeDelivery?.kind === 'calendar')) ||
+          editDrafts.bind(currentScope, 'assistant').dirty || editDrafts.bind(currentScope, 'assistant-operation').dirty) return false
+      const request: HomeQuestion & { scope: string } = {
+        prompt, scope: currentScope, meeting: { page, basisDate: context.basisDate },
+        onHandled() { setHomeQuestion(previous => previous === request ? undefined : previous) },
+      }
+      setHomeQuestion(request)
+      if (activeDelivery) setDeliveryTalking(true)
+      openAssistant()
+      return true
+    } : undefined
+  const reminder: ReminderBridge | undefined = connectedPages.includes('collections') && connectedPages.includes('messages') ? {
+    messaging: reminderMessaging,
+    open(draft) {
+      if (!context || !member || !canFollowUp() || messageDraft || !draft.reminder ||
+          draft.reminder.managerId !== member.id || draft.reminder.schoolId !== member.schoolId ||
+          editDrafts.bind(currentScope, 'messaging-composer').dirty || deliveryDraftActive ||
+          !(page === 'collections' || page === 'assistant' && activeDelivery?.kind === 'collections')) return false
+      if (connectedPages.includes('assistant') ? !startDelivery('messages') : !navigate('messages')) return false
+      setMessageDraft({ scope: currentScope, draft: { ...draft, id: crypto.randomUUID(),
+        schoolId: member.schoolId, memberId: member.id, basisDate: context.basisDate } })
+      return true
+    },
+  } : undefined
+  const currentSlots = currentScope && !connectionUnavailable && !awaitingRestore ? editDrafts.dirtySlots(currentScope) : []
   const assistantActions: AssistantWorkspaceActions = {
     currentPage: page,
+    workHints: hints.links(target => {
+      if (!canFollowUp() || deliveryDraftActive || !connectedPages.includes(target.page)) return false
+      if (target.page === 'students') {
+        if (!startDelivery('students')) return false
+        setTeachingOpen({ scope: currentScope, courseId: target.id, token: crypto.randomUUID(), source: 'home' })
+        return true
+      }
+      return startDelivery(target.page, { key: crypto.randomUUID(), id: target.id, version: target.version })
+    }),
+    workDrafts: inputGroups.filter(group => group.page !== 'assistant' && group.page !== 'timetable' &&
+      connectedPages.includes(group.page) && group.slots.some(slot => currentSlots.includes(slot))).map(group => ({
+        page: group.page, label: group.label,
+        resume: () => {
+          if (!canFollowUp() || !group.slots.some(slot => editDrafts.dirtySlots(currentScope).includes(slot))) return false
+          if (page === group.page) { setAssistantOpen(false); return true }
+          if (activeDelivery?.kind === group.page) { setDeliveryTalking(false); return true }
+          if (deliveryDraftActive || !navigate(group.page)) return false
+          setAssistantOpen(false)
+          return true
+        },
+      })),
     deliveryInConversation: true,
     availablePages: connectedPages,
     availableSearchKinds: searchSources.map(source => source.kind),
@@ -618,7 +685,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   }
   function renderCollections(inDelivery: boolean) {
     if (!member || !context) return null
-    return <CollectionServerPanel ai={teacherPilot ? undefined : collectionAI} onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'} key={resetKey} composeRequest={collectionDraft?.scope === currentScope ? collectionDraft.draft : undefined} onComposeRequestConsumed={id => setCollectionDraft(current => current?.draft.id === id ? undefined : current)} {...(!inDelivery ? messageWork.collectionProps : {})} server={collectionServer} operations={collectionOperations} incomingFile={generatedFile?.scope === currentScope ? generatedFile.value : undefined} onIncomingFileConsumed={() => setGeneratedFile(undefined)} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={inDelivery ? setDeliveryLocked : setCollectionNavigationLocked} openRequest={inDelivery ? activeDelivery?.request : requested?.kind === 'collection' && requested.id ? { key: requested.key, id: requested.id } : undefined} />
+    return <CollectionServerPanel reminder={reminder} ai={teacherPilot ? undefined : collectionAI} onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'} key={resetKey} composeRequest={collectionDraft?.scope === currentScope ? collectionDraft.draft : undefined} onComposeRequestConsumed={id => setCollectionDraft(current => current?.draft.id === id ? undefined : current)} {...(!inDelivery ? messageWork.collectionProps : {})} server={collectionServer} operations={collectionOperations} incomingFile={generatedFile?.scope === currentScope ? generatedFile.value : undefined} onIncomingFileConsumed={() => setGeneratedFile(undefined)} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={inDelivery ? setDeliveryLocked : setCollectionNavigationLocked} openRequest={inDelivery ? activeDelivery?.request : requested?.kind === 'collection' && requested.id ? { key: requested.key, id: requested.id } : undefined} />
   }
   function renderSchoolAdmin(inDelivery: boolean) {
     if (!member || !context) return null
@@ -695,7 +762,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   }
   function renderAssistantCalendar() {
     if (!member || !context || !school) return null
-    return <AssistantCalendarWorkspace onWorkflowResult={activeDelivery?.onResult} key={`${resetKey}:${activeDelivery?.key}`} connection={connection} adapter={adapter}
+    return <AssistantCalendarWorkspace onMeetingFollowup={meetingFollowup} onWorkflowResult={activeDelivery?.onResult} key={`${resetKey}:${activeDelivery?.key}`} connection={connection} adapter={adapter}
       member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} revision={refreshEpoch}
       relationOptions={context.schoolLabels[school.id] ?? context.relationLabels} openRequest={activeDelivery?.request}
       onNavigationLockChange={setDeliveryLocked} onPageChange={next => { if (next === 'home') navigate('home') }}
@@ -730,7 +797,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       onOpenCalendarList={() => startDelivery('calendar')} onOpenTaskList={() => startDelivery('tasks')} />
   }
   const assistantPanel = member && !connectionUnavailable && !awaitingRestore && (assistantVisited || page === 'assistant') ? <AssistantDock open={assistantOpen} fullPage={page === 'assistant'} contextLabel={displayModules.find(item => item.id === page)?.title ?? '업무실'} closeDisabled={page === 'assistant' && (navigationLocked || Boolean(activeDelivery && pendingCount))} onClose={() => { if (page !== 'assistant' || navigate(assistantReturn.current?.scope === currentScope ? assistantReturn.current.page : teacherPilot ? 'tasks' : 'home')) setAssistantOpen(false) }}><ModuleBoundary moduleName="AI 비서" resetKey={resetKey}><Suspense fallback={<p role="status">AI 비서를 준비하고 있습니다…</p>}><AssistantDeliveryFrame error={handoffError} workspace={activeDelivery} finishDisabled={Boolean(activeDelivery && (hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)) || (activeDelivery.kind === 'messages' ? messageDraft : activeDelivery.kind === 'collections' ? collectionDraft || generatedFile : false)))} talking={deliveryTalking} locked={deliveryLocked || assistantNavigationLocked || pendingCount > 0 || Boolean(deliveryTransfer)} onTalk={() => setDeliveryTalking(true)} onResume={() => setDeliveryTalking(false)} onClose={() => {if(!deliveryLocked && !pendingCount){setDelivery(undefined);setDeliveryTalking(false);setDeliveryLocked(false);setHandoffError('')}}} chat={<AssistantPanel
-               homeQuestion={assistantOpen && page === 'home' && homeQuestion?.scope === currentScope ? homeQuestion : undefined}
+               homeQuestion={assistantOpen && page === (homeQuestion?.meeting?.page ?? 'home') && homeQuestion?.scope === currentScope ? homeQuestion : undefined}
                memoryEnabled={!teacherPilot} workActive={Boolean(activeDelivery && !deliveryTalking)} workspaceActions={assistantActions} onOpenTask={id => setHandoff({scope:currentScope,fromPage:page,viaAssistant:true,page:'tasks',taskId:id})} onOpenKnowledgeCitation={teacherPilot ? undefined : value => {
                const request = {...value,key:crypto.randomUUID()}
                if (!validKnowledgeOpenRequest(request,member)) throw new Error('현재 학교의 인용인지 확인하지 못했습니다.')
@@ -823,7 +890,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
 
           </Suspense></main> : page === 'collections' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>자료 수합</h1></div></header><Suspense fallback={<p role="status">자료 수합 화면을 준비하고 있습니다…</p>}>{renderCollections(false)}</Suspense></main> : page === 'tasks' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>내 업무</h1></div></header><TaskPanel {...messageWork.taskProps} key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setTaskNavigationLocked} openRequest={assistantTask?.scope === currentScope ? {key:assistantTask.request.key, taskId:assistantTask.request.taskId, change:assistantTask.request} : requested?.kind === 'task' ? { key: requested.key, taskId: requested.id, dueFilter: requested.dueFilter } : undefined} onAssistantTaskHandled={key => setAssistantTask(current => current?.request.key === key ? undefined : current)} /></main> :
             page === 'calendar' && batchOpen ? <main id="main-content" className="main-content"><header className="page-header"><h1 tabIndex={-1}>시트에서 일정 가져오기</h1></header><Suspense fallback={<p role="status">일괄 가져오기를 준비하고 있습니다…</p>}><CalendarBatchImport connection={connection} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setBatchNavigationLocked} onClose={() => setBatchOpen(false)} onSaved={() => setRefreshEpoch(value => value + 1)} /></Suspense></main> :
-            <CalendarPanel onOpenAssistant={connectedPages.includes('assistant') ? openHomeAssistant : undefined} key={resetKey} member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} adapter={adapter} revision={refreshEpoch}
+            <CalendarPanel onMeetingFollowup={meetingFollowup} onOpenAssistant={connectedPages.includes('assistant') ? openHomeAssistant : undefined} key={resetKey} member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} adapter={adapter} revision={refreshEpoch}
               page={page === 'calendar' ? 'calendar' : 'home'} onPageChange={navigate} onNavigationLockChange={setCalendarNavigationLocked} onOpenBatchImport={() => setBatchOpen(true)}
               assistantDraftRequest={assistantCalendar?.scope === currentScope ? assistantCalendar.request : undefined}
               onAssistantDraftHandled={(id,accepted) => {
@@ -835,7 +902,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
               relationOptions={context.schoolLabels[school.id] ?? context.relationLabels} storageLabel="현재 학교 서버에 저장"
               openRequest={requested?.kind === 'calendar' && requested.id ? { key: requested.key, id: requested.id } : undefined}
               renderLessonAgenda={lessonDate => <ModuleBoundary moduleName="내 수업" resetKey={`${resetKey}:${lessonDate}`}><Suspense fallback={<p role="status">내 수업을 확인하는 중…</p>}><TimetableAgendaWorkspace connection={connection} member={member} date={lessonDate} revision={refreshEpoch} home={page === 'home'} onOpen={(lessonId, date) => {if(resource.navigate('timetable'))setTimetableOpen({scope:currentScope,lessonId,date,key:crypto.randomUUID(),fromPage:page === 'calendar' ? 'calendar' : 'home'})}} /><PersonalRosterAgenda connection={connection} member={member} date={lessonDate} revision={refreshEpoch} /></Suspense></ModuleBoundary>}
-              homePriority={<><ModuleBoundary moduleName="확인할 일" resetKey={resetKey}><HomeOverviewPanel connection={connection} member={member} revision={refreshEpoch} locked={navigationLocked} onOpenList={kind => { const target = homeCountLabels[kind].page; if (navigate(target)) setHomeListOpen({ scope: currentScope, kind, page: target }) }} onOpen={item => { if (item.kind === 'collection' || item.kind === 'supplement') resource.openCollection(item.sourceId); else if (item.kind === 'cooperation') resource.openCooperation(item.sourceId); else if (item.kind === 'message') resource.openMessage(item.sourceId); else if(navigate('students'))setTeachingOpen({scope:currentScope,courseId:item.sourceId,token:crypto.randomUUID(),source:'home'}) }} /></ModuleBoundary><ModuleBoundary moduleName="시간표 확인할 일" resetKey={resetKey}><Suspense fallback={null}><TimetableActionSummary connection={connection} member={member} date={context.basisDate} revision={refreshEpoch} onOpen={item => { if (navigate('timetable')) { const key = crypto.randomUUID(); setTimetableOpen({ scope: currentScope, notificationId: item.requestId ?? undefined, lessonId: item.lessonId ?? undefined, date: item.date, key, fromPage: 'home', ...(item.kind === 'makeup' && item.lessonId ? { intent: { kind: 'makeup', lessonId: item.lessonId, token: key } as const } : {}) }) } }} /></Suspense></ModuleBoundary></>}
+              homePriority={<><ModuleBoundary moduleName="확인할 일" resetKey={resetKey}><HomeOverviewPanel onOverview={hints.onOverview} connection={connection} member={member} revision={refreshEpoch} locked={navigationLocked} onOpenList={kind => { const target = homeCountLabels[kind].page; if (navigate(target)) setHomeListOpen({ scope: currentScope, kind, page: target }) }} onOpen={item => { if (item.kind === 'collection' || item.kind === 'supplement') resource.openCollection(item.sourceId); else if (item.kind === 'cooperation') resource.openCooperation(item.sourceId); else if (item.kind === 'message') resource.openMessage(item.sourceId); else if(navigate('students'))setTeachingOpen({scope:currentScope,courseId:item.sourceId,token:crypto.randomUUID(),source:'home'}) }} /></ModuleBoundary><ModuleBoundary moduleName="시간표 확인할 일" resetKey={resetKey}><Suspense fallback={null}><TimetableActionSummary connection={connection} member={member} date={context.basisDate} revision={refreshEpoch} onOpen={item => { if (navigate('timetable')) { const key = crypto.randomUUID(); setTimetableOpen({ scope: currentScope, notificationId: item.requestId ?? undefined, lessonId: item.lessonId ?? undefined, date: item.date, key, fromPage: 'home', ...(item.kind === 'makeup' && item.lessonId ? { intent: { kind: 'makeup', lessonId: item.lessonId, token: key } as const } : {}) }) } }} /></Suspense></ModuleBoundary></>}
               homeExtras={<ModuleBoundary moduleName="내 업무" resetKey={resetKey}><TaskPanel key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} compact onNavigationLockChange={setTaskNavigationLocked} onOpenTasks={resource.openTasks} /></ModuleBoundary>}
               homeSupplementary={<ModuleBoundary moduleName="학교 급식" resetKey={resetKey}><Suspense fallback={null}><NeisMeals connection={connection} member={member} date={context.basisDate}/></Suspense></ModuleBoundary>} />}
         </ModuleBoundary>

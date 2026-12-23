@@ -1,0 +1,34 @@
+/* 같은 대화의 입력으로 돌아가기 위한 작은 접이식 목록이다. */
+.assistant-workspace .work-progress {
+  margin-block: 0 12px; min-width: 0;
+  border-bottom: 1px solid var(--dd-line, #e7ebf2);
+  color: var(--dd-ink, #172439);
+}
+.assistant-workspace .work-progress .work-progress-toggle {
+  display: flex; width: 100%; flex-wrap: wrap; align-items: center;
+  min-height: var(--dd-hit, 44px); gap: 4px 10px; padding: 6px 4px;
+  background: transparent; color: inherit; border: 0;
+  font-size: var(--dd-small, 14px); font-weight: 650;
+}
+.work-progress-toggle b { color: var(--dd-brand, #195ad6); margin-inline-start: 4px }
+.work-progress-attention { font-weight: 600; color: var(--dd-warning, #994600) }
+.work-progress-toggle svg { margin-left: auto }
+.work-progress-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
+.work-progress ol { list-style: none; padding: 0; margin: 0 }
+.work-progress p { margin: 0 4px 12px; font-size: var(--dd-small, 14px) }
+.work-progress li {
+  display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 10px 4px;
+  align-items: center; border-top: 1px solid var(--dd-line, #e7ebf2);
+}
+.work-progress li > div {
+  min-width: 0; flex: 1 1 145px; display: flex;
+  flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  overflow-wrap: anywhere; font-size: var(--dd-small, 14px);
+}
+.work-progress li small { flex-basis: 100%; color: var(--dd-muted, #627087); font-size: inherit; line-height: 1.5 }
+.assistant-workspace .work-progress li .dd-action {
+  width: auto; max-width: 100%; padding: 0; margin-inline-start: auto;
+  color: var(--dd-brand, #195ad6); font-size: var(--dd-small, 14px);
+}
+.work-progress .dd-icon { width: 1em; height: 1em; flex: 0 0 auto }
+.work-progress button:focus-visible { outline: 3px solid var(--dd-brand, #195ad6); outline-offset: 1px }

@@ -13,6 +13,8 @@ import {
   type ThreadSummary,
 } from './contracts'
 import { createSupabaseMessagingServer } from './supabase-messaging'
+import { createCollectionOperations } from '../collections/operations'
+import { matchesReminder } from '../collections/missing-reminder'
 import {
   blankMessageDraft,
   isMessageDraftDirty,
@@ -574,8 +576,16 @@ export function useMessagingWorkspace({
         await currentDraftRecipients(server, member.id, chosenRecipients, current))
       if (!current()) return
       const recipients = matches ? chosenRecipients : []
+      if (offeredDraft.reminder && !recipients.length) {
+        // 명부가 바뀐 추천을 대기 초안으로 남겨 두면 수합에서 다시 선택할 수 없다.
+        handledDraft.current = offeredDraft.id
+        onComposeRequestConsumed?.(offeredDraft.id)
+        setError('미제출 안내 대상이 바뀌었습니다. 수합에서 다시 선택해 주세요.')
+        return
+      }
       handledDraft.current = offeredDraft.id
       setDraft({ ...blankMessageDraft(), body: offeredDraft.body, recipients, composeId: offeredDraft.id,
+        ...(offeredDraft.reminder ? { reminder: offeredDraft.reminder } : {}),
         mode: recipients.length > 1 ? 'individual' : 'direct' })
       setComposing(true)
       setFolded(false)
@@ -669,6 +679,24 @@ export function useMessagingWorkspace({
     const saved = retryMessageAttempt(attempt)
     const generation = serverGeneration.current
     const reportResult = onWorkflowResult
+    // 미제출 안내는 최종 전송 직전에만 다시 대조한다. 접수 조회는 원래 번호·본문을 그대로 보낸다.
+    if (!lookup && draft.reminder && (saved.command.kind === 'start' || saved.command.kind === 'reply')) {
+      let verified = false
+      try {
+        const status = await createCollectionOperations(connection).get(member.id, draft.reminder.requestId)
+        verified = saved.command.kind === 'start' && saved.command.mode !== 'group' &&
+          matchesReminder(draft.reminder, member, date, saved.command.recipients.map(item => item.memberId), status)
+      } catch { /* 수합 상태 확인 실패 시 전송 요청을 만들지 않는다. */ }
+      if (!alive.current || generation !== serverGeneration.current || !verified) {
+        inFlight.current = false
+        if (alive.current) {
+          setBusy(false)
+          editPreview()
+          setError('현재 미제출 대상과 기한을 확인하지 못해 전송하지 않았습니다. 수합에서 다시 확인해 주세요.')
+        }
+        return
+      }
+    }
     setPending(saved)
     recovery.put({ key: saved.key, command: saved.command,
       ...(saved.command.kind === 'start' && saved.composeId ? { composeId: saved.composeId } : {}) })

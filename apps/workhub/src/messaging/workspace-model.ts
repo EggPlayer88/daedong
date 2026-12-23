@@ -11,6 +11,7 @@ export interface MessageComposeRequest {
   basisDate?: string
   body: string
   recipients?: Recipient[]
+  reminder?: import('../collections/missing-reminder').MissingReminder
 }
 export type MessageWorkDestination = 'calendar' | 'tasks' | 'collections'
 export type MessageWorkSource = Pick<Message, 'id' | 'schoolId' | 'threadId' | 'body' | 'sequence' | 'createdAt'>
