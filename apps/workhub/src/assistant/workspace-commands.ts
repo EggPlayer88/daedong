@@ -1,6 +1,9 @@
 import { draftDateWords, resolveDraftDate } from './draft-date'
 import { calendarDuration, endAfter } from './calendar-duration'
-import { ambiguousWritingRequest, assistantRequestEnding, favorEnding, hasMultipleAssistantRequests, requestSoftener } from './request-expression'
+import {
+  addEnd, ambiguousWritingRequest, assistantRequestEnding, calendarTarget, favorEnding, hasMultipleAssistantRequests,
+  makeEnd, meetingEnd, outsideLiterals, requestSoftener, taskTarget,
+} from './request-expression'
 import type { EvaluationTarget } from './evaluation-workspace'
 import { parseDraftCommand, type DirectDraftCommand } from './draft-commands'
 import { parseTaskChangeCommand, type TaskChangeCommand } from './task-change-command'
@@ -54,7 +57,8 @@ const esc = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').repl
 const askEnd = assistantRequestEnding
 const moveEnd = `${requestSoftener}(?:열어|보여|이동해|가|띄워)\\s*${askEnd}`
 const findEnd = `${requestSoftener}(?:(?:찾아(?:봐)?|검색해|조회해)\\s*${askEnd}|(?:검색|조회)\\s*${favorEnding})`
-const makeEnd = `${requestSoftener}(?:(?:만들어|작성해|추가해|등록해|잡아|넣어)\\s*${askEnd}|(?:만들고|작성하고|추가하고|등록하고|잡고|넣고)\\s*싶(?:어|어요|습니다))`
+const spokenHours = ['한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열', '열한', '열두']
+const spokenTime = new RegExp('(^|\\s|오전|오후|부터|[~～])(' + spokenHours.join('|') + ')\\s*시(?=$|[\\s~～\\d]|반|부터|까지|에|쯤|경|전후|무렵)', 'g')
 const clarification = (message: string): Extract<WorkspaceCommand, { kind: 'clarify' }> => ({ kind: 'clarify', message })
 
 function validDate(value: string): boolean {
@@ -91,16 +95,16 @@ function queryCommand(raw: string, kinds: SearchKind[], natural = false): Worksp
 
 export function parseCalendarFields(prompt: string, raw: string, basisDate: string): Extract<WorkspaceCommand, { kind: 'calendar' | 'clarify' }> {
   if (!validDate(basisDate)) return clarification('학교 기준 날짜를 다시 확인한 뒤 일정 초안을 만들어 주세요.')
-  if (/(?:매일|매주|매월|반복|마다|다음\s*달|다음\s*학기|주말|오늘밤|내일모레|글피|자정|정오)/.test(raw))
-    return clarification('일정의 날짜와 시작·종료 시각을 적어 주세요. 반복 일정은 일정 화면에서 확인해 주세요.')
-  if (/(?:전교사|모든\s*교사|학교\s*전체|전원|공개|비공개|대상자)/.test(raw))
-    return clarification('일정 제목·날짜·시각으로 초안을 만든 뒤, 일정 화면에서 공개 범위와 대상을 선택해 주세요.')
   // 시험 표식과 인용한 제목의 숫자·날짜를 일정 정보로 소비하지 않는다.
   const literals: string[] = []
   let text = raw.trim().replace(/\[[^\]\r\n]*\]|“[^”]*”|‘[^’]*’|"[^"\r\n]*"|'[^'\r\n]*'/g, literal => {
     literals.push(literal); return '\x01' + (literals.length - 1) + '\x02'
   })
   const restore = (value: string) => value.replace(/\x01(\d+)\x02/g, (_match, index) => literals[Number(index)])
+  if (/(?:매일|매주|매월|반복|마다|다다음\s*주|다음\s*달|다음\s*학기|주말|오늘밤|내일모레|글피|자정|정오)/.test(text))
+    return clarification('일정의 날짜와 시작·종료 시각을 적어 주세요. 반복 일정은 일정 화면에서 확인해 주세요.')
+  if (/(?:전교사|모든\s*교사|학교\s*전체|전원|공개|비공개|대상자)/.test(text))
+    return clarification('일정 제목·날짜·시각으로 초안을 만든 뒤, 일정 화면에서 공개 범위와 대상을 선택해 주세요.')
   let date: string | null = null
   const dates = [...text.matchAll(draftDateWords)]
   if (dates.length > 1) return clarification('한 번에 한 날짜의 일정 초안을 만들 수 있어요. 사용할 날짜를 하나만 적어 주세요.')
@@ -113,6 +117,8 @@ export function parseCalendarFields(prompt: string, raw: string, basisDate: stri
     text = text.replace(token, ' ').trim()
   }
   text = text.replace(/(\d{1,2}:\d{2})\s*[-–]\s*(?=\d{1,2}:\d{2})/g, '$1~')
+  if (/(?:다음|이번)\s*주(?=\s|$)/.test(text))
+    return clarification('일정 날짜를 한 날로 정해 주세요. 예: 다음 주 월요일')
   // 인식하지 못한 날짜를 제목으로 옮기지 않는다. 기준일·다음 해를 임의로 선택하지 않는다.
   if (/\d{1,4}\s*(?:년|월|일)|\d+[-/.]\d+|[월화수목금토일]요일|내후년|내년|올해|작년|금년|익년|[~～-]\s*\d{1,2}(?:일)?(?=\s|$)/.test(text))
     return clarification('날짜를 하나만 적어 주세요. 예: 11월 18일 수요일, 11/18, 18일, 내일.')
@@ -121,6 +127,10 @@ export function parseCalendarFields(prompt: string, raw: string, basisDate: stri
   text = text.replace(/(?:하루\s*)?종일/g, ' ')
   if (/\d+:\d+:|\d+\s*초/.test(text))
     return clarification('일정 시각은 분 단위로 적어 주세요. 예: 15:00~16:00')
+  // '오후 세 시부터 한 시간'에서 시각만 숫자로 바꿔 기존 오전·오후와 소요 시간 검사를 거친다.
+  text = text.replace(spokenTime, (_, before, hour) => before + (spokenHours.indexOf(hour) + 1) + '시')
+  if (/(?:시|반|분|\d:\d\d)\s*(?:쯤|경|정도|전후|무렵)(?:에|로)?(?=\s|$)/.test(text))
+    return clarification('정확한 시각을 알려 주세요. 예: 오후 3시부터 4시까지')
   const times = [...text.matchAll(/(?<!\d)(?:(오전|오후)\s*)?(\d{1,2})(?::(\d{2})(?!\d)|시(?!간)(?:\s*(반|\d{1,2}\s*분))?)/g)]
   if (times.length > 2 || (allDay && times.length)) return clarification('종일 일정 또는 시작·종료 시각 중 한 가지 방식으로 적어 주세요.')
   const onlyEnd = times.length === 1 && /^\s*까지/.test(text.slice(times[0].index + times[0][0].length))
@@ -190,16 +200,24 @@ export function parseWorkspaceCommand(prompt: string, basisDate: string): Worksp
   return command
 }
 
-function taskMatch(text: string) {
-  return text.match(new RegExp(`^(.*?)\\s*(?:개인\\s*)?할\\s*일(?:로|에)?\\s*${makeEnd}$`))
-    ?? text.match(new RegExp(`^할\\s*일\\s*(?:추가|등록|작성)\\s*[:：]\\s*(.+)$`))
+// '내일까지 할 일에 … 추가해 줘'와 '내일 캘린더에 … 넣어 줘'는 날짜를 제목 앞에 돌려놓는다.
+// '할 일에 대한 글을 작성해 줘'와 구분하기 위해 명시적인 추가 부탁만 받는다.
+const taskFirst = new RegExp(`^(?:(${draftDateWords.source})까지\\s+)?${taskTarget}에\\s+(.+?)\\s+${addEnd}$`, 'u')
+const calendarFirst = new RegExp(`^(?:(${draftDateWords.source})(?:에)?\\s+)?(?:내\\s*)?(?:일정|캘린더)에\\s+(.+?)\\s+${addEnd}$`, 'u')
+function taskText(text: string) {
+  const task = text.match(/^할\s*일\s*(?:추가|등록|작성)\s*[:：]\s*(.+)$/)
+    ?? text.match(new RegExp(`^(.*?)\\s*${taskTarget}(?:로|에)?\\s*${makeEnd}$`))
+  if (task) return task[1].trim()
+  const first = taskFirst.exec(text)
+  if (!first || /^(?:대한|관한|메모|내용|기한)(?:을|를)?(?:\s|$)/.test(first[2])) return
+  return (first[1] ? first[1] + '까지 ' : '') + first[2]
 }
 
 // 업무 나누기에서 이미 분류를 통과한 요청만 개인 할 일의 제목 후보로 쓴다.
 export function planTaskText(prompt: string): string | undefined {
   const text = prompt.trim().replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '').trim()
     .replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
-  return taskMatch(text)?.[1].trim()
+  return taskText(text)
 }
 
 function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | null {
@@ -208,12 +226,13 @@ function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | 
   let text = prompt.trim().replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '').trim()
   if (!text) return null
   // 인용·가정·부정·설명 요청을 실행 의사로 취급하지 않는다.
-  if (/^(?:["'“‘`]|예시\s*[:：]|예를\s*들어)/.test(text) || /(?:라고|라는|말하면|입력하면|명령어|사용법|어떻게|가능한지|않(?!은\s)|지\s*마(?!감)|지\s*말|아니라)/.test(text))
+  const outside = outsideLiterals(text)
+  if (/^(?:["'“‘`]|예시\s*[:：]|예를\s*들어)/.test(outside) || /(?:라고|라는|말하면|입력하면|명령어|사용법|어떻게|가능한지|않(?!은\s)|지\s*마(?!감)|지\s*말|아니라)/.test(outside))
     return null
   text = text.replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
   if (hasMultipleAssistantRequests(text))
     return clarification('업무를 구분해 주세요. 여러 업무는 1., 2.처럼 번호를 붙여 줄을 나누면 함께 검토할 수 있어요.')
-  if (/(?:열어|보여|찾아|검색해|등록해|추가해|만들어|이동해|수정해|완료해|변경해|바꿔|전송해|잡아)\s*(?:주고|줘서)|(?:열고|찾고|등록하고(?!\s*싶)|추가하고(?!\s*싶)|만들고(?!\s*싶)|이동하고|수정하고|완료하고|변경하고|바꾸고(?!\s*싶)|전송하고|잡고(?!\s*싶))|[;；]/.test(text))
+  if (/(?:열어|보여|찾아|검색해|등록해|추가해|만들어|이동해|수정해|완료해|변경해|바꿔|전송해|잡아)\s*(?:주고|줘서)|(?:열고|찾고|등록하고(?!\s*싶)|추가하고(?!\s*싶)|만들고(?!\s*싶)|이동하고|수정하고|완료하고|변경하고|바꾸고(?!\s*싶)|전송하고|잡고(?!\s*싶))|[;；]/.test(outside))
     return clarification('업무를 구분해 주세요. 여러 업무는 1., 2.처럼 번호를 붙여 줄을 나누면 함께 검토할 수 있어요.')
   const evaluation = text.match(new RegExp(`^평가\\s*계획서\\s*(작성|제출)(?:\\s*(?:메뉴|화면))?\\s*(?:을|를|으로|로)?\\s*${moveEnd}$`))
   if (evaluation) return {kind:'evaluation',target:evaluation[1] === '작성' ? 'authoring' : 'submissions'}
@@ -246,28 +265,29 @@ function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | 
   if (anySearch) return queryCommand(anySearch[1], searchScopes.find(([label]) => label === '전체')![1])
   const taskChange = parseTaskChangeCommand(text, basisDate)
   if (taskChange) return taskChange.kind === 'taskChange' ? { ...taskChange, prompt } : taskChange
-  const task = taskMatch(text)
-  if (task) {
-    if (!task[1].trim()) return clarification('추가할 할 일 내용을 적어 주세요. 예: 안내장 작성 할 일로 추가해줘')
+  const task = taskText(text)
+  if (task !== undefined) {
+    if (!task) return clarification('추가할 할 일 내용을 적어 주세요. 예: 안내장 작성 할 일로 추가해줘')
     return { kind: 'task', prompt }
   }
   // 두 번째 문장의 대상은 검색 힌트일 뿐이다. 교사는 후보에서 직접 선택한다.
   const audience = /[.!。！]\s*(?:대상(?:자)?|참석자|참여자)(?:은|는|[:：])?\s*(.+)$/.exec(text)
   const calendarText = audience ? text.slice(0, audience.index).trim() : text
-  const calendar = calendarText.match(new RegExp(`^(.*?)\\s*일정(?:\\s*초안)?(?:을|를|에|으로)?\\s*${makeEnd}$`))
-    ?? calendarText.match(new RegExp(`^일정\\s*초안\\s*[:：]\\s*(.+)$`))
+  const calendar = calendarText.match(/^일정\s*초안\s*[:：]\s*(.+)$/)
+    ?? calendarText.match(new RegExp(`^(.*?)\\s*${calendarTarget}\\s*${makeEnd}$`))
+  const first = calendarFirst.exec(calendarText)
   // 일정 뒤에는 날짜 하나와 조사만 허용한다. 다른 조건을 제목에 몰래 합치지 않는다.
   const datedCalendar = calendar ? null : calendarText.match(new RegExp(`^(.*?)\\s*일정(?:\\s*초안)?(?:을|를)?\\s+(${draftDateWords.source})\\s*(?:으?로|에)?\\s*${makeEnd}$`, 'u'))
-  if (calendar || datedCalendar) {
-    const raw = calendar ? calendar[1] : datedCalendar![1] + ' ' + datedCalendar![2]
+  // '잡아줘'만으로는 일정인지 확실하지 않으므로 회의·연수처럼 일정 이름이 명시된 경우만 연다.
+  const meeting = calendarText.match(new RegExp(`${meetingEnd}$`))
+  const raw = calendar?.[1] ?? (first || datedCalendar)?.slice(1).join(' ') ??
+    (meeting ? calendarText.slice(0, meeting.index) + meeting[1] : undefined)
+  if (raw !== undefined) {
     const parsed = parseCalendarFields(prompt, raw, basisDate)
     if (parsed.kind === 'clarify' || !audience) return parsed
     const names = parseCalendarAudience(audience[1])
     return names ? { ...parsed, audienceQueries: names } : clarification('일정 대상의 교사 이름을 적어 주세요. 전체 공개는 일정 화면에서 확인합니다.')
   }
-  // '잡아줘'만으로는 일정인지 확실하지 않으므로 회의·연수처럼 일정 이름이 명시된 경우만 연다.
-  const meeting = text.match(new RegExp(`^(.*?(?:회의|연수|면담|모임|상담))(?:을|를)?\\s+${requestSoftener}잡아\\s*${askEnd}$`))
-  if (meeting) return parseCalendarFields(prompt, meeting[1], basisDate)
   if (/(?:삭제|수정|취소|승인|공개|전송|제출|확정)(?:해|해줘|해 주세요|해주세?요|해 주십시오)$/.test(text))
     return clarification('해당 업무 화면에서 대상과 내용을 확인한 뒤 처리해 주세요. 메뉴 이동이나 새 할 일·일정 초안은 여기서 도와드릴 수 있어요.')
   return null
