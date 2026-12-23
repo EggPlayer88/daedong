@@ -1,5 +1,5 @@
 import { validWorkspaceText } from './workspace-commands'
-import { parseWorkspacePlan, type WorkspacePlan } from './workspace-plan'
+import { appendGoalDraft, parseWorkspacePlan, type WorkspacePlan } from './workspace-plan'
 import type { WorkspaceOperationReceipt } from './workspace-operations'
 import type { WorkflowResult } from '../app/workflow-results'
 
@@ -28,7 +28,16 @@ export function replayWorkspacePlan(saved: SavedWorkspacePlan) {
     if (outcome?.kind === 'confirmed')
       confirmed.set(id, { title: outcome.receipt.title, date: outcome.sourceDate })
   }
-  return parseWorkspacePlan(saved.plan.prompt, saved.plan.basisDate, confirmed)
+  let plan = parseWorkspacePlan(saved.plan.prompt, saved.plan.basisDate, confirmed)
+  if (plan?.kind !== 'plan' || !plan.goal) return plan
+  // 보관한 본문을 명령으로 신뢰하지 않고 직접 추가했던 업무 종류와 표준 초안만 복원한다.
+  for (const added of saved.plan.steps.filter(item => item?.addedDraft)) {
+    const kind = added.command?.kind
+    if (kind !== 'collectionDraft' && kind !== 'messageDraft') return null
+    plan = appendGoalDraft(plan, kind) ?? null
+    if (!plan) return null
+  }
+  return plan
 }
 
 export function hasWorkspacePlanResult(outcome?: WorkspacePlanOutcome): boolean {

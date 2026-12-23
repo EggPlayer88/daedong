@@ -30,7 +30,7 @@ export function prepareSequenceStep(saved: SavedWorkspacePlan | undefined, scope
       if (command.kinds.length !== 1 || command.kinds[0] !== 'knowledge' ||
           !actions.availablePages.includes('knowledge') || !actions.availableSearchKinds?.includes('knowledge') ||
           typeof actions.search !== 'function') return
-    } else if (command.kind !== 'task' && command.kind !== 'collectionDraft') return
+    } else if (command.kind !== 'task' && command.kind !== 'collectionDraft' && command.kind !== 'messageDraft') return
   }
   const page = command.kind === 'task' || command.kind === 'taskChange' ? 'tasks'
     : command.kind === 'calendar' ? 'calendar' : command.kind === 'messageDraft' ? 'messages'
