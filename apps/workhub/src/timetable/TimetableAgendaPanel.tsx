@@ -13,19 +13,20 @@ import themeStyles from './timetable-theme.css?inline'
 import { BasicTimetableDay } from './BasicTimetableDay'
 import type { ReactNode } from 'react'
 
-interface SharedProps { member: Membership; date: string; revision?: number; title?: string; home?: boolean; onOpen: (lessonId: string, date: string) => void }
+interface SharedProps { member: Membership; date: string; revision?: number; title?: string; home?: boolean; onOpen: (lessonId: string, date: string) => void; onAgenda?: (state: AgendaState) => void }
 interface Props extends SharedProps { server: TimetableOperationsServer; emptyFallback?: ReactNode }
 export function TimetableAgendaWorkspace({ connection, showBasicFallback = false, ...props }: SharedProps & { connection: SupabaseConnection; showBasicFallback?: boolean }) {
   const server = useMemo(() => createTimetableOperationsServer(connection), [connection])
   return <TimetableAgendaPanel key={recoveryScope(props.member)} {...props} server={server} emptyFallback={showBasicFallback ? <BasicTimetableDay connection={connection} member={props.member} date={props.date} revision={props.revision} /> : undefined} />
 }
-type AgendaState = { status: 'ready'; items: TimetableCalendarItem[]; noPublication?: boolean } | { status: 'loading' | 'unavailable' | 'error'; message: string }
-export function TimetableAgendaPanel({ server, member, date, revision = 0, title = '내 수업', home, onOpen, emptyFallback }: Props) {
+export type AgendaState = { status: 'ready'; items: TimetableCalendarItem[]; noPublication?: boolean } | { status: 'loading' | 'unavailable' | 'error'; message: string }
+export function TimetableAgendaPanel({ server, member, date, revision = 0, title = '내 수업', home, onOpen, emptyFallback, onAgenda }: Props) {
   const [loaded, setLoaded] = useState<{ key: string; state: AgendaState }>(), [retry, setRetry] = useState(0)
   const key = JSON.stringify([recoveryScope(member), date]), state = loaded?.key === key ? loaded.state : { status: 'loading' as const, message: '확정된 내 수업을 확인하고 있습니다.' }
   useEffect(() => {
     let cancelled = false
-    const save = (state: AgendaState) => { if (!cancelled) setLoaded({ key, state }) }
+    onAgenda?.({ status: 'loading', message: '확정된 내 수업을 확인하고 있습니다.' })
+    const save = (state: AgendaState) => { if (!cancelled) { setLoaded({ key, state }); onAgenda?.(state) } }
     void (async () => {
       try {
         const until = timetableDateOffset(date, 1), readiness = await server.readiness(member.id)
@@ -37,7 +38,7 @@ export function TimetableAgendaPanel({ server, member, date, revision = 0, title
       } catch (failure) { save({ status: failure instanceof ServiceError && failure.code === 'NOT_READY' ? 'unavailable' : 'error', message: failure instanceof ServiceError && failure.code === 'NOT_READY' ? '확정 시간표 연결을 준비 중입니다.' : '내 수업을 확인하지 못했습니다. 수업이 없는 것으로 처리하지 않습니다.' }) }
     })()
     return () => { cancelled = true }
-  }, [server, member.id, key, date, revision, retry])
+  }, [server, member.id, key, date, revision, retry, onAgenda])
   return <TimetableAgendaContent key={key} home={home} title={title} date={date} state={state}
     onRetry={() => setRetry(value => value + 1)} onOpen={onOpen} emptyFallback={emptyFallback} />
 }

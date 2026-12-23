@@ -6,3 +6,64 @@
 .assistant-daily-card>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.assistant-daily-card h3{margin:0;font-size:calc(var(--ui-body-size,1rem) + 4px);letter-spacing:-.035em}.assistant-daily-card>header>span{font-weight:700;color:var(--daily-accent)}
 .assistant-daily-card ul{list-style:none;padding:0;margin:0;display:grid;gap:0}.assistant-daily-card li{min-width:0;border-bottom:1px solid var(--daily-line)}.assistant-daily-card li:last-child{border-bottom:0}.assistant-daily-card button{font:inherit;cursor:pointer;line-height:1.5}.assistant-daily-card button:disabled{cursor:default;opacity:.55}.assistant-daily-card li>button{display:grid;gap:5px;text-align:left;width:100%;padding:14px 0;border:0;background:transparent;border-radius:0;color:inherit;min-height:48px}.assistant-daily-card strong,.assistant-daily-card small{overflow-wrap:anywhere}.assistant-daily-card li>button:hover:not(:disabled){background:var(--daily-soft)}.assistant-daily-card small,.assistant-daily-count,.assistant-daily-empty{color:var(--daily-muted);font-size:.85rem}.assistant-daily-card details{margin-top:14px}.assistant-daily-card summary{padding:10px 0;cursor:pointer;font-size:.9rem}.assistant-daily-link{margin-top:8px;min-height:44px;padding:6px 0;border:0;background:transparent;color:var(--daily-accent);font-weight:600!important;text-align:left}.assistant-daily-card [role=alert]>button{min-height:44px;padding:8px 12px;border:1px solid var(--daily-line);border-radius:10px;color:inherit;background:var(--daily-surface)}.assistant-daily-card button:focus-visible{outline:2px solid var(--daily-accent);outline-offset:3px}.assistant-daily .neis-meals header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.assistant-daily .neis-meals h3{margin:0}.assistant-daily .neis-meals input{max-width:100%;min-width:0}.assistant-daily .neis-meals article{margin-top:16px}.assistant-daily .neis-pre{white-space:pre-line;line-height:1.65}.assistant-daily .neis-meals details{margin-top:12px}.assistant-daily .neis-updated{font-size:.8rem;color:var(--daily-muted)}.assistant-daily p{overflow-wrap:anywhere}
 @media(max-width:700px){.assistant-daily>.neis-meals{padding:16px}.assistant-daily-heading h2{font-size:1.2rem}}
+
+/* 좁은 비서 창과 넓은 업무실에서 같은 우선순위와 클릭 영역을 제공한다. */
+.assistant-daily .daily-briefing {
+  container: daily-briefing / inline-size;
+  margin: 0 0 var(--ui-workspace-gap,18px);
+  padding: 14px 16px;
+  border-radius: var(--ui-radius,16px);
+  background: var(--daily-soft);
+  background: color-mix(in srgb, var(--daily-accent) 6%, var(--daily-surface));
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.daily-briefing header, .daily-briefing h3, .daily-briefing small {
+  display:flex;
+  align-items:center;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+}
+.daily-briefing header { justify-content: space-between; color: var(--daily-muted); font-size: .85rem; }
+.daily-briefing h3 { font-size: var(--ui-body-size,1rem); color: var(--daily-accent); margin: 0; }
+.daily-briefing .dd-icon { flex: none; width: 1em; height: 1em; color: var(--daily-accent); }
+.daily-briefing ol {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem),1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.daily-briefing li { min-width: 0; }
+.daily-briefing li > button {
+  background: var(--daily-surface);
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  line-height: 1.45;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.daily-briefing button:hover:enabled { border-color: var(--daily-accent); }
+.daily-briefing button:disabled { opacity: .55; cursor: default; }
+.daily-briefing button:focus-visible { outline: 3px solid var(--daily-accent); outline-offset: 2px; }
+.daily-briefing-info { min-width: 0; flex: 1; }
+.daily-briefing-info small { color: var(--daily-muted); font-size: .875rem; margin-bottom: 3px; }
+.daily-briefing-info small span { color: var(--daily-accent); font-weight: 600; }
+.daily-briefing-info small [data-conflict="true"] { color: var(--ui-danger, var(--daily-accent)); }
+.daily-briefing-info strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@container daily-briefing (max-width: 38rem) {
+  .daily-briefing ol { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .daily-briefing li > button { padding-block: 8px; }
+}
