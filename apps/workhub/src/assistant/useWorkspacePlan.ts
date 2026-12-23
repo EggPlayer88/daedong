@@ -3,8 +3,9 @@ import type { AssistantWorkspaceActions, Session } from './workspace-model'
 import { prepareSequenceStep } from './plan-sequence'
 import { parseWorkspacePlan } from './workspace-plan'
 import { hasWorkspacePlanResult, nextWorkspacePlanStep, parseWorkspacePlanControl, recordWorkspacePlanOutcome } from './plan-control'
-import { captureWorkflowPlanOrigin, recordWorkflowPlanResult, type WorkflowPlanOrigin } from './plan-workflow-results'
+import { captureReopenedPlanOrigin, captureWorkflowPlanOrigin, recordWorkflowPlanResult, type WorkflowPlanOrigin } from './plan-workflow-results'
 import type { WorkflowResultListener } from '../app/workflow-results'
+import type { SearchItem } from '../search/contracts'
 import type { WorkspaceOperationReceipt } from './workspace-operations'
 
 // 계획은 탭 메모리다. 화면 연결과 검증된 접수 결과를 구분하며 자동 실행을 만들지 않는다.
@@ -14,8 +15,8 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
   active: boolean; editable: boolean; update: (session: Session) => void
   feedback: (error: string, notice?: string) => void; selected: () => void
 }) {
-  const present = useRef({ scope, date, active }), mounted = useRef(true)
-  present.current = { scope, date, active }
+  const present = useRef({ scope, date, active, actions }), mounted = useRef(true)
+  present.current = { scope, date, active, actions }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const continuing = Boolean(session.calendarDialogue || session.draftDialogue)
   const candidate = active && !continuing ? parseWorkspacePlan(session.prompt, date) : null
@@ -80,7 +81,7 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
     update({ ...latest.current, prompt: saved.plan.prompt, workspacePlan: undefined })
     selected(); feedback('', '원문을 입력칸에 복원했습니다. 현재 날짜로 다시 검토해 주세요.')
   }
-  function handleControl(): boolean {
+  function handleControl(fromEvidence?: (kind: 'messageDraft' | 'collectionDraft') => boolean): boolean {
     if (!control || continuing || !active) return false
     // 잠금 또는 렌더 이후 입력 변경은 목록 명령으로 우회하지 않는다.
     if (!manageable || latest.current.prompt !== session.prompt) return true
@@ -113,6 +114,9 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
       else feedback(`이 목록은 ${current.plan.steps.length}단계까지 있습니다. 단계 번호를 확인해 주세요.`)
       return true
     }
+    if (current.plan.goal && !current.outcomes?.[step.id] &&
+        (step.command.kind === 'messageDraft' || step.command.kind === 'collectionDraft') &&
+        fromEvidence?.(step.command.kind)) return true
     prepareStep(step.id)
     return true
   }
@@ -128,11 +132,22 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
   }
   function resultListener(prompt: string, target?: WorkflowPlanOrigin['target']): WorkflowResultListener | undefined {
     if (!active) return
-    const origin = captureWorkflowPlanOrigin(latest.current.workspacePlan, prompt, scope, date, target)
+    return listener(captureWorkflowPlanOrigin(latest.current.workspacePlan, prompt, scope, date, target))
+  }
+  function reopenedResultListener(stepId: string, target: SearchItem): WorkflowResultListener | undefined {
+    if (!selectable || latest.current !== session || latest.current.workspacePlan !== saved) return
+    return listener(captureReopenedPlanOrigin(saved, stepId, target, scope, date))
+  }
+  function listener(origin: WorkflowPlanOrigin | undefined): WorkflowResultListener | undefined {
     if (!origin) return
     return result => {
       const current = present.current
       if (!mounted.current || !current.active) return
+      if (origin.reopened) {
+        const pages = current.actions?.availablePages
+        const page = origin.target?.kind === 'collection' ? 'collections' : origin.target?.kind === 'message' ? 'messages' : 'calendar'
+        if (!pages?.includes('assistant') || !pages.includes(page)) return
+      }
       try {
         const before = latest.current.workspacePlan
         const next = recordWorkflowPlanResult(before, origin, result, current.scope, current.date)
@@ -143,5 +158,5 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
     }
   }
   const nextStep = saved ? nextWorkspacePlanStep(saved) : undefined
-  return { candidate, control, runRequested, chooseSequenceStep, saved, stale, blockedSelection, selectable, manageable, nextStep, build, choose, dismiss, restoreOriginal, handleControl, mark, resultListener }
+  return { candidate, control, runRequested, chooseSequenceStep, saved, stale, blockedSelection, selectable, manageable, nextStep, build, choose, dismiss, restoreOriginal, handleControl, mark, resultListener, reopenedResultListener }
 }

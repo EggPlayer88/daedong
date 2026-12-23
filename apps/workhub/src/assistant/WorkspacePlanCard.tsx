@@ -21,7 +21,7 @@ export function WorkspacePlanCard({ model, sequence, hasInput, onOpenResult }: {
       const direct = goal && !outcome && !model.stale
       const unavailable = direct && !sequence?.canStartGoal(step.id)
       const name = step.command.kind === 'search' ? '학교 자료 찾기' :
-        step.command.kind === 'task' ? '할 일 검토' : '수합 초안 준비'
+        step.command.kind === 'task' ? '할 일 검토' : step.command.kind === 'messageDraft' ? '안내 메시지 준비' : '수합 초안 준비'
       return <li key={step.id} data-current={saved.selectedId === step.id && !outcome}>
       <button type="button" disabled={!model.selectable || hasWorkspacePlanResult(outcome) || Boolean(unavailable)}
         onClick={() => direct ? sequence?.startGoal(step.id) : model.choose(step.id)}
