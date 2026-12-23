@@ -1901,17 +1901,19 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       }}
                     >
                       <strong>{request.title}</strong>
-                      <span>
-                        {request.dueDate}까지 ·{' '}
-                        {collectionStateLabel(
-                          request.status,
-                          request.dueDate,
-                          statuses?.today ?? date,
-                          statuses?.items.find(
-                            (row) =>
-                              row.requestId === request.id && row.version === request.version,
-                          )?.phase,
-                        )}
+                      <span className="cs-list-meta">
+                        <time dateTime={request.dueDate}>{request.dueDate}까지</time>{' '}
+                        <span>
+                          {collectionStateLabel(
+                            request.status,
+                            request.dueDate,
+                            statuses?.today ?? date,
+                            statuses?.items.find(
+                              (row) =>
+                                row.requestId === request.id && row.version === request.version,
+                            )?.phase,
+                          )}
+                        </span>
                       </span>
                     </button>
                   ))

@@ -63,7 +63,7 @@ function HomeOverviewScope({ onOverview, connection, member, revision, onOpen, o
             <span className="home-overview-icon" data-tone={iconTones[item.kind]} aria-hidden="true"><Glyph name={iconNames[item.kind]} /></span>
             <span className="home-overview-content">
               <span className="home-overview-title">{urgent && <strong>확인 필요<span> · </span></strong>}<span>{item.title}</span></span>
-              <small>{item.label}{status && ` · ${status}`}{item.dueDate && ` · ${item.dueDate}까지`}</small>
+              <small>{item.label}{status && ` · ${status}`}{item.dueDate && <> · <time dateTime={item.dueDate}>{item.dueDate}까지</time></>}</small>
             </span>
             {!urgent && <Glyph name="right" />}
           </button>

@@ -134,14 +134,24 @@
   .ws-shell.dd-ui .ws-sidebar { display: contents }
   .ws-shell.dd-ui .ws-sidebar .ws-brand.ws-school { display: none }
   .ws-shell.dd-ui .ws-context:not([hidden]) { padding: 7px 10px; min-height: 60px; gap: 0 }
-  .ws-shell.dd-ui .ws-mobile-brand { display: flex; align-items: center; gap: 3px; min-width: 0 }
-  .ws-shell.dd-ui .ws-mobile-brand strong { font-weight: 740; font-size: var(--dd-size); letter-spacing: -.04em; line-height: 1.3 }
+  .ws-shell.dd-ui .ws-mobile-brand { display: flex; align-items: center; gap: 7px; min-width: 0 }
+  /* 긴 학교명은 상단 두 줄까지만 표시한다. 전체 이름은 바로 옆 전체 메뉴에서 확인한다. */
+  .ws-shell.dd-ui .ws-mobile-brand strong {
+    font-weight: 740; font-size: var(--dd-size); letter-spacing: -.04em; line-height: 1.3;
+    min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
   .ws-shell.dd-ui .ws-header-actions { flex: none; width: auto; gap: 0; flex-wrap: nowrap }
   /* 화면을 줄이면 계정이 전체 메뉴로 옮겨지기 전에도 PC용 상단 영역이 너비를 차지하지 않게 한다. */
   .ws-shell.dd-ui .ws-header-actions > .ws-account.ws-member { display: none }
   .ws-shell.dd-ui .ws-header-actions > .ws-search { margin-right: 0 }
   .ws-shell.dd-ui .ws-header-actions .ws-header-messages .wh-live-count { position: absolute; inset: 0 -1px auto auto }
   .ws-shell.dd-ui .ws-content > .main-content { padding: 16px 16px 32px }
+  .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent)) > .page-header {
+    align-items: flex-start; margin-bottom: 14px;
+  }
+  .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent)) > .page-header .eyebrow {
+    font-size: var(--dd-small); line-height: 1.45;
+  }
   .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-menu-button { font-size: var(--dd-label); padding-inline: 0; gap: 3px }
   .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-desktop-menu { display: none }
   .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-menu-button[aria-current=page],
@@ -174,6 +184,10 @@
   .ws-shell.dd-ui .ws-related { gap: 4px 16px }
   .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-header { padding: 16px 18px }
   .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-body { padding-inline: 18px }
+  .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-menus { gap: var(--dd-gap) }
+  .ws-shell.dd-ui .ws-mobile-sheet .ws-menu-button {
+    font-size: var(--dd-size); line-height: 1.4; padding-block: 9px;
+  }
   .ws-shell.dd-ui :is(.main-content,.ws-mobile-sheet,.ws-search-dialog) :is(input[type=text],input[type=search],textarea,select) {
     font-size: var(--dd-size);
   }

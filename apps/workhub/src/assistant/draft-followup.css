@@ -1,0 +1,33 @@
+.assistant-draft-followup .assistant-draft-edits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.assistant-workspace .assistant-draft-edits button,
+.assistant-draft-additional summary {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: var(--ui-small-size, 14px);
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--ui-accent, #2855af);
+  overflow-wrap: anywhere;
+}
+.assistant-workspace .assistant-draft-edits button {
+  background: var(--ui-surface, #fff);
+  border: 1px solid var(--ui-line, #e3e7ed);
+  border-radius: 12px;
+}
+.assistant-draft-additional summary {
+  padding-inline: 0;
+  cursor: pointer;
+}
+.assistant-draft-additional summary:focus-visible {
+  outline: 3px solid var(--ui-focus, #3264c8);
+  outline-offset: 2px;
+}
+@media (max-width: 540px) {
+  .assistant-draft-followup .assistant-draft-edits { gap: 4px; }
+  .assistant-workspace .assistant-draft-edits button { padding-inline: 6px; }
+}

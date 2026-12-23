@@ -150,6 +150,29 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
     workspaceActions.availablePages.includes(profile.id === 'administration' ? 'home' : 'documents'))
   const canContinueDraft = !continuing && workspaceActions?.findDraftPeople && (
     workspaceCommand?.kind === 'messageDraft' || workspaceCommand?.kind === 'collectionDraft') && !workspaceCommand.firstTurn
+  // 대화 이력·계획 제목은 유지하고, 작성 카드와 겹치는 첫 인사만 생략한다.
+  const hasWorkHeading = !readError && !plan && !session.thread && !model.workspaceOperation.state?.receipt &&
+    (continuing || model.workspaceOperation.state?.status === 'review')
+  const quickButton = useRef<HTMLButtonElement>(null)
+  const submitButton = useRef<HTMLButtonElement>(null)
+  function chooseWork(item: (typeof model.choices)[number]) {
+    const input = promptInput.current
+    if (!input || input.disabled || input.value !== session.prompt || composing || latest.current !== session) return
+    model.chooseStart(item)
+    if (latest.current === session) return
+    if (item.example) pendingSelection.current = { session: latest.current, text: item.example.select }
+    if (item.example || latest.current.draftDialogue) input.focus()
+  }
+  // 한글 조합과 줄바꿈을 보존한다. 단축키는 로컬 검토·조회에만 연결하고 AI 요청과 최종 저장은 제외한다.
+  const shortcut = Boolean(!model.topic && !canContinueDraft && (model.quickInput || model.localCommand))
+  function onPromptKey(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+        event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing) return
+    event.preventDefault()
+    if (!shortcut || event.repeat || event.currentTarget.value !== session.prompt || latest.current !== session) return
+    const target = model.quickInput ? quickButton.current : submitButton.current
+    if (target && !target.disabled) target.click()
+  }
   return (
     <section className="assistant-workspace" aria-labelledby={`${uid}-title`}>
       <style>{styles}{coherentStyles}</style>
@@ -216,7 +239,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         </div>
       )}
       {enabled && <WorkProgress model={model} drafts={workspaceActions?.workDrafts} reveal={model.progressReveal} />}
-      <div className="assistant-thread-heading">
+      {!hasWorkHeading && <div className="assistant-thread-heading">
         <h3 className={!readError && !session.thread ? 'assistant-greeting' : undefined}>
           {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? '무엇을 도와드릴까요?')}
         </h3>
@@ -228,7 +251,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         >
           새 대화
         </button>
-      </div>
+      </div>}
       {model.workHints.length > 0 && <WorkHints items={model.workHints} onOpen={model.openHint} />}
       {recovery.request && busy && (
         <div className="assistant-status" role="status" aria-label="요청 처리 중">
@@ -509,7 +532,8 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             disabled={!canSubmit} pendingInput={Boolean(session.prompt)} onAnswer={ask} onCancel={cancelCalendar} />}
           {draftFollowup && <DraftFollowupCard inConversation={workspaceActions?.deliveryInConversation} draft={draftFollowup} result={draftPeople}
             disabled={!workspaceEditable || draftSearching} searching={draftSearching}
-            pendingInput={Boolean(session.prompt.trim())} onDueDate={model.chooseDueDate} onSelect={selectDraftPerson}
+            onEdit={model.startDraftEdit} promptInput={promptInput}
+            pendingInput={composing || Boolean(session.prompt)} onDueDate={model.chooseDueDate} onSelect={selectDraftPerson}
             onRemove={removeDraftPerson} onDismiss={dismissDraftPeople} onRetry={retryDraftName} canRetry={!session.prompt.trim() || draftFollowup.pendingNames?.[0] === session.prompt} onCancel={cancelDraftFollowup}
             onOpen={openDraftForm} />}
           <form
@@ -562,6 +586,8 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             <label htmlFor={`${uid}-prompt`}>질문 또는 부탁할 일</label>
             <textarea
               ref={promptInput}
+              onKeyDown={onPromptKey}
+              aria-keyshortcuts={shortcut ? 'Control+Enter Meta+Enter' : undefined}
               id={`${uid}-prompt`}
               rows={3}
               aria-describedby={`${uid}-prompt-hint`}
@@ -575,6 +601,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             />
             <span id={`${uid}-prompt-hint`} className="assistant-hint">
               {Array.from(session.prompt).length} / {model.promptLimit}자 · 상담·건강 정보 입력 금지
+
             </span>
             {model.pageActions.length > 0 && (
               <div key={workspaceActions?.currentPage} className="assistant-page-actions" role="group" aria-label="현재 화면에서 시작">
@@ -634,13 +661,23 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 <p className="assistant-hint">분야는 답변의 관점, 자료 범위는 참고할 내용을 정합니다.</p>
               </details>
             </div>
+            {model.topic && <div className="assistant-work-choices" role="group" aria-label="업무 선택">
+              <strong>{model.choices.length ? '어떤 일을 할까요?' : '현재 열 수 있는 업무가 없습니다.'}</strong>
+              {model.choices.map(item => <button key={item.label} type="button" disabled={!workspaceEditable || composing}
+                onClick={() => chooseWork(item)}>{item.label}<Glyph name={item.example ? 'add' : 'right'} /></button>)}
+            </div>}
             <div className="assistant-actions">
+              {model.quickInput && <button ref={quickButton} type="button" className="assistant-primary"
+                disabled={!workspaceEditable || composing || draftSearching}
+                aria-keyshortcuts="Control+Enter Meta+Enter" title="바로 검토 (Ctrl 또는 ⌘ + Enter)" onClick={model.reviewQuickTask}>할 일 바로 검토</button>}
               {canContinueDraft && <button type="button" className="assistant-primary" disabled={!workspaceEditable} onClick={startDraftFollowup}>
                 {workspaceCommand?.kind === 'messageDraft' ? '수신자 이어서 선택' : '기한·대상 이어서 입력'}
               </button>}
-              <button
+              {!model.topic && <button
                 type="submit"
-                className={canContinueDraft ? 'assistant-quiet' : 'assistant-primary'}
+                ref={submitButton}
+                aria-keyshortcuts={shortcut && !model.quickInput ? 'Control+Enter Meta+Enter' : undefined}
+                className={canContinueDraft || model.quickInput ? 'assistant-quiet' : 'assistant-primary'}
                 disabled={
                   !canSubmit || draftSearching ||
                   Boolean(draft && session.taskReview) ||
@@ -650,8 +687,9 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 }
               >
                 {submitLabel}
-              </button>
-              {(draft || workspaceCommand && workspaceCommand.kind !== 'task') && <span className="assistant-hint">AI 사용료 없이 처리</span>}
+              </button>}
+              {model.quickInput ? <span className="assistant-hint assistant-local-note">바로 검토는 무료 · AI 요청은 학교 예산 사용</span>
+                : (model.localCommand || model.topic) && <span className="assistant-hint assistant-local-note">AI 사용료 없이 처리</span>}
               <button
                 type="button"
                 className="assistant-quiet"
@@ -791,6 +829,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           {workspaceActions && !continuing && !session.contextId && !session.references.length && !session.studentContext && (
             <details className="assistant-command-help">
               <summary>대화로 할 수 있는 일</summary>
+              <p className="assistant-hint">업무 조회나 초안 검토는 Ctrl 또는 ⌘ + Enter로 시작하세요. Enter는 줄바꿈입니다.</p>
               <div className="assistant-command-examples">
               {['오늘 업무 요약해줘', '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
                 <button type="button" key={text} disabled={!workspaceEditable || starterBlocked}

@@ -41,6 +41,35 @@
 .collection-coherent .cs-record-info p{margin:6px 0}
 .collection-coherent .cs-actions{gap:8px}
 .collection-coherent .cs-list-item{border-radius:14px}
+/* 업무실 목록은 제목·기한·상태 순서를 유지하고 실제 목록 너비에 맞춰 줄을 바꾼다. */
+.dd-ui .main-content > .collection-coherent > .cs-heading .cs-primary {
+  color: var(--dd-on-brand); background: var(--dd-brand);
+}
+.dd-ui .main-content > .collection-coherent .cs-list:has(.cs-list-item) {
+  container: cs-list / inline-size; grid-template-columns: minmax(0,1fr); gap: 0;
+  border: 1px solid var(--dd-line); background: var(--dd-paper); border-radius: var(--dd-radius);
+}
+.dd-ui .main-content > .collection-coherent .cs-list-item {
+  grid-template-columns: minmax(0,1fr) auto 12em; align-items: center;
+  min-height: var(--dd-row); padding: 12px var(--dd-pad); gap: 6px 20px;
+  border: 0; border-radius: 0; font-size: var(--dd-size); line-height: 1.5;
+  background: transparent; color: var(--dd-ink); word-break: keep-all; overflow-wrap: anywhere;
+}
+.dd-ui .main-content > .collection-coherent .cs-list-item:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit }
+.dd-ui .main-content > .collection-coherent .cs-list-item:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit }
+.dd-ui .main-content > .collection-coherent .cs-list-item + .cs-list-item { border-top: 1px solid var(--dd-line) }
+.dd-ui .main-content > .collection-coherent .cs-list-item:hover:enabled { background: var(--dd-quiet) }
+.dd-ui .main-content > .collection-coherent .cs-list-item:focus-visible { outline: 3px solid var(--dd-brand); outline-offset: -3px }
+.dd-ui .main-content > .collection-coherent .cs-list-item strong { font-weight: 650 }
+.dd-ui .main-content > .collection-coherent .cs-list-meta { display: contents; color: var(--dd-muted); font-size: var(--dd-small) }
+.dd-ui .main-content > .collection-coherent .cs-list-meta span {
+  justify-self: end; padding: 4px 9px; border-radius: 8px; background: var(--dd-quiet);
+  color: var(--dd-body); font-size: var(--dd-label); font-weight: 650;
+}
+@container cs-list (max-width: 720px) {
+  .dd-ui .main-content > .collection-coherent .cs-list-item { grid-template-columns: minmax(0,1fr) }
+  .dd-ui .main-content > .collection-coherent .cs-list-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px }
+}
 .collection-coherent .cs-publish-review{overflow-wrap:anywhere}
 .collection-coherent .cs-publish-review h3{margin:0 0 6px;font-size:1.15rem}
 .collection-coherent .cs-publish-review p{margin:0 0 14px;line-height:1.55}
