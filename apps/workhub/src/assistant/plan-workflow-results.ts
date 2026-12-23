@@ -1,4 +1,6 @@
 import { copyWorkflowResult, workflowResultLabel, type WorkflowResult } from '../app/workflow-results'
+import { collectionIdentifier } from '../collections/validation'
+import { identifier as messageIdentifier } from '../messaging/validation'
 import type { SearchItem } from '../search/contracts'
 import type { SavedWorkspacePlan } from './plan-control'
 import type { WorkspacePlan, WorkspacePlanStep } from './workspace-plan'
@@ -39,10 +41,13 @@ function matchesStep(step: WorkspacePlanStep, result: WorkflowResult): boolean {
     : (result.kind === 'message' || result.kind === 'collection' || result.kind === 'document' || result.kind === 'cooperation' || result.kind === 'calendar' || result.kind === 'knowledge') && command.kinds.includes(result.kind)
   return false
 }
+function isComposeReceipt(result: WorkflowResult): boolean {
+  return result.kind === 'message' ? result.action === 'start' :
+    result.kind === 'collection' && (result.action === 'create' || result.action === 'update')
+}
 function matchesTarget(result: WorkflowResult, target: WorkflowPlanOrigin['target']): boolean {
   if (!target) return true
-  if (target.kind === 'compose') return result.composeId === target.id &&
-    (result.kind === 'message' ? result.action === 'start' : result.kind === 'collection' && (result.action === 'create' || result.action === 'update'))
+  if (target.kind === 'compose') return result.composeId === target.id && isComposeReceipt(result)
   return result.kind === 'message' ? target.kind === 'message' && result.deliveries.every(row => row.threadId === target.id)
     : result.kind === 'collection' ? target.kind === 'collection' && result.requestId === target.id
       : result.kind === 'document' ? target.kind === 'document' && result.documentId === target.id
@@ -99,15 +104,52 @@ export function recordWorkflowPlanResult(saved: SavedWorkspacePlan | undefined, 
   return { ...saved, outcomes: { ...saved.outcomes, [step.id]: { kind: 'recorded', results: [...results, result] } } }
 }
 
-// 취소한 일정도 서버가 확인한 원본 번호와 판으로 다시 조회한다. 재열기는 새 저장 요청을 만들지 않는다.
+// 선택한 단계 전체가 하나의 원본을 가리킬 때만 재조회한다. 개별 발송 후 한 대화에 답장해도 대화를 임의로 고르지 않는다.
+export function recordedWorkspacePlanTarget(saved: SavedWorkspacePlan | undefined, stepId: string, scope: string): SearchItem | undefined {
+  if (!scope || !stepId || saved?.scope !== scope || !Array.isArray(saved.plan?.steps)) return
+  const step = saved.plan.steps.find(row => row?.id === stepId), outcome = saved.outcomes?.[stepId]
+  if (!step?.command || outcome?.kind !== 'recorded' || !Array.isArray(outcome.results)) return
+  if (step.command.kind === 'search' && !Array.isArray(step.command.kinds)) return
+  let target: SearchItem | undefined
+  const keys = new Set<string>()
+  for (const raw of outcome.results) {
+    if (raw?.kind !== 'calendar' && raw?.kind !== 'message' && raw?.kind !== 'collection') return
+    const result = copyWorkflowResult(raw)
+    if (!result || result.scope !== scope || keys.has(result.key) || !matchesStep(step, result)) return
+    keys.add(result.key)
+    if (!target && (step.command.kind === 'messageDraft' || step.command.kind === 'collectionDraft')) {
+      if (!result.composeId || !isComposeReceipt(result)) return
+    }
+    const item = recordedItem(result)
+    if (!item || (target && (item.kind !== target.kind || item.id !== target.id))) return
+    target = item
+  }
+  return target
+}
+
+function recordedItem(result: WorkflowResult): SearchItem | undefined {
+  const summary = { title: workflowResultLabel(result), description: '', meta: '' }
+  // 취소한 일정도 서버가 확인한 원본 번호와 판으로 조회한다.
+  if (result.kind === 'calendar') return { ...summary, kind: 'calendar', id: result.eventId, version: result.eventVersion }
+  try {
+    if (result.kind === 'message' && result.deliveries.length === 1) {
+      const delivery = result.deliveries[0]
+      messageIdentifier(delivery.messageId)
+      return { ...summary, kind: 'message', id: messageIdentifier(delivery.threadId) }
+    }
+    if (result.kind === 'collection') {
+      // 제출본 번호와 판은 수합 자체의 번호·판이 아니다. 해당 수합의 최신 접근 가능 상태를 다시 조회한다.
+      collectionIdentifier(result.resourceId)
+      if (['create', 'update', 'publish'].includes(result.action) && result.resourceId !== result.requestId) return
+      return { ...summary, kind: 'collection', id: collectionIdentifier(result.requestId) }
+    }
+  } catch {
+    // 손상된 기록으로 원본 요청을 만들지 않는다.
+    return
+  }
+}
+
 export function recordedCalendarPlanTarget(saved: SavedWorkspacePlan | undefined, stepId: string, scope: string): SearchItem | undefined {
-  if (!saved || saved.scope !== scope) return
-  const step = saved.plan.steps.find(row => row.id === stepId), outcome = saved.outcomes?.[stepId]
-  if (!step || outcome?.kind !== 'recorded') return
-  const latest = outcome.results.at(-1)
-  if (!latest) return
-  const result = copyWorkflowResult(latest)
-  if (!result || result.scope !== scope || result.kind !== 'calendar' || !matchesStep(step, result)) return
-  return { kind: 'calendar', id: result.eventId, version: result.eventVersion,
-    title: workflowResultLabel(result), description: '', meta: '' }
+  const item = recordedWorkspacePlanTarget(saved, stepId, scope)
+  return item?.kind === 'calendar' ? item : undefined
 }

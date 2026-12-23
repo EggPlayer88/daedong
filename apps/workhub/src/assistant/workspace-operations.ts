@@ -4,8 +4,8 @@ import type { CalendarAdapter } from '../calendar/contracts'
 import { validateAssistantCalendarDraftRequest, type AssistantCalendarDraftRequest } from '../calendar/assistant-draft'
 import { eventResponse } from '../connection/validation'
 import { canonical, isoDate, object } from '../services/service-values'
-import { TaskError, type PersonalTask, type TaskAdapter } from '../tasks/contracts'
-import { taskIdentifier, taskRequestKey, taskResponse, taskStatus, taskVersion } from '../tasks/validation'
+import { TaskError, type PersonalTask, type TaskAdapter, type TaskInput } from '../tasks/contracts'
+import { normalizeTaskInput, taskIdentifier, taskRequestKey, taskResponse, taskStatus, taskVersion, verifyTaskCreationReceipt } from '../tasks/validation'
 import { changedTaskMessage, reviewAssistantTaskChange, verifyTaskChangeReceipt, type AssistantTaskChangeRequest, type TaskChangeReview } from '../tasks/assistant-change'
 
 interface OperationContext {
@@ -17,11 +17,13 @@ interface OperationContext {
   authorName: string
   title: string
 }
+type TaskCreateRequest = Pick<OperationContext, 'key' | 'basisDate' | 'schoolId' | 'memberId' | 'userId'> & { input: TaskInput }
 export type WorkspaceOperationReview =
+  | OperationContext & { kind: 'taskCreate'; request: TaskCreateRequest; command: { kind: 'create'; input: TaskInput } }
   | OperationContext & { kind: 'taskChange'; request: AssistantTaskChangeRequest; task: TaskChangeReview }
   | OperationContext & { kind: 'calendarCreate'; request: AssistantCalendarDraftRequest; command: SaveCommand }
 export type WorkspaceOperationReceipt =
-  | { kind: 'taskChange'; key: string; id: string; title: string; version: number; result: PersonalTask }
+  | { kind: 'taskCreate' | 'taskChange'; key: string; id: string; title: string; version: number; result: PersonalTask }
   | { kind: 'calendarCreate'; key: string; id: string; title: string; version: number; result: CalendarEvent }
 export type WorkspaceOperationStatus = 'review' | 'saving' | 'pending' | 'saved' | 'error'
 export interface WorkspaceOperationAdapters { task: TaskAdapter; calendar: CalendarAdapter }
@@ -67,6 +69,17 @@ function taskReview(request: AssistantTaskChangeRequest, raw: unknown, member: M
   return { ...context(request.key, original.title, member, date), kind: 'taskChange', request: structuredClone(request), task }
 }
 
+// 복합 업무에서 직접 입력한 개인 할 일은 요청 원문과 검토용 사본을 분리해 보관한다.
+export function prepareTaskCreateOperation(raw: TaskInput, member: Membership, date: string, key: string): WorkspaceOperationReview {
+  try {
+    activeMember(member, date)
+    taskRequestKey(key)
+    const input = normalizeTaskInput(raw)
+    const request = { key, basisDate: date, schoolId: member.schoolId, memberId: member.id, userId: member.userId, input }
+    return { ...context(key, input.title, member, date), kind: 'taskCreate', request, command: { kind: 'create', input: { ...input } } }
+  } catch (error) { throw mappedFailure(error, 'not_saved') }
+}
+
 export async function prepareTaskOperation(adapter: TaskAdapter, raw: AssistantTaskChangeRequest, member: Membership, date: string): Promise<WorkspaceOperationReview> {
   try {
     activeMember(member, date)
@@ -97,7 +110,10 @@ export function validateWorkspaceOperation(raw: unknown, member: Membership, dat
   isoDate(raw.basisDate)
   if (!retry && raw.basisDate !== date) invalid('기준일이 바뀌었습니다. 현재 날짜로 작업을 다시 검토해 주세요.')
   let rebuilt: WorkspaceOperationReview
-  if (raw.kind === 'taskChange') {
+  if (raw.kind === 'taskCreate') {
+    if (!object(raw.request)) invalid()
+    rebuilt = prepareTaskCreateOperation(raw.request.input as TaskInput, member, raw.basisDate as string, taskRequestKey(raw.request.key))
+  } else if (raw.kind === 'taskChange') {
     const request = taskRequest(raw.request)
     if (!object(raw.task)) invalid()
     rebuilt = taskReview(request, raw.task.original, member, raw.basisDate as string)
@@ -129,7 +145,8 @@ export async function executeWorkspaceOperation(review: WorkspaceOperationReview
   } catch (error) { throw mappedFailure(error, retry ? 'unknown' : 'not_saved') }
   let raw: unknown
   try {
-    if (checked.kind === 'calendarCreate') raw = await adapters.calendar.save(member.id, structuredClone(checked.command))
+    if (checked.kind === 'taskCreate') raw = await adapters.task.create(member.id, structuredClone(checked.command.input), checked.key)
+    else if (checked.kind === 'calendarCreate') raw = await adapters.calendar.save(member.id, structuredClone(checked.command))
     else {
       const command = checked.task.command
       raw = command.kind === 'update'
@@ -142,9 +159,10 @@ export async function executeWorkspaceOperation(review: WorkspaceOperationReview
   }
   try {
     checkCurrent()
-    if (checked.kind === 'taskChange') {
-      const result = taskResponse(raw, { memberId: member.id, schoolId: member.schoolId }, checked.task.original.id)
-      verifyTaskChangeReceipt(checked.task.command, checked.task.original, result)
+    if (checked.kind !== 'calendarCreate') {
+      const result = taskResponse(raw, { memberId: member.id, schoolId: member.schoolId }, checked.kind === 'taskChange' ? checked.task.original.id : undefined)
+      if (checked.kind === 'taskCreate') verifyTaskCreationReceipt(checked.command.input, result)
+      else verifyTaskChangeReceipt(checked.task.command, checked.task.original, result)
       return { kind: checked.kind, key: checked.key, id: result.id, title: result.title, version: result.version, result }
     }
     const result = eventResponse(raw, member.schoolId, [member])

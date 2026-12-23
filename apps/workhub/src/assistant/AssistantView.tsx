@@ -131,6 +131,14 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
   }
   const starterBlocked = composing || Boolean(session.prompt)
   const continuing = Boolean(calendarFollowup || draftFollowup)
+  const plan = model.workspacePlan.saved
+  const stage = plan?.plan.steps.findIndex(step => step.id === plan.selectedId) ?? -1
+  const planHeading = plan && (model.sequence.active && stage >= 0
+    ? `${stage + 1}단계 · ${plan.plan.steps[stage].label}` : '함께 요청한 업무')
+  const planCard = enabled && <WorkspacePlanCard model={model.workspacePlan} sequence={model.sequence} hasInput={Boolean(session.prompt.trim())} onOpenResult={model.openPlanResult} />
+  const receiptKey = model.workspaceOperation.state?.receipt?.key
+  const inPlan = receiptKey && Object.values(plan?.outcomes ?? {}).some(row =>
+    row.kind === 'confirmed' && row.receipt.key === receiptKey)
   const draftPlaceholder = draftFollowup?.command.kind === 'messageDraft'
     ? draftFollowup.command.body ? '예: 김민지 선생님 · 본문: 변경할 내용' : '예: 회의 자료를 확인해 주세요.'
     : draftFollowup?.command.title ? '예: 다음 주 금요일, 김민지 선생님 · 기한만 내일로' : '예: 현장체험학습 계획서'
@@ -207,7 +215,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
       )}
       <div className="assistant-thread-heading">
         <h3 className={!readError && !session.thread ? 'assistant-greeting' : undefined}>
-          {readError ? '대화 연결을 다시 확인해 주세요' : (session.thread?.title ?? '무엇을 도와드릴까요?')}
+          {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? '무엇을 도와드릴까요?')}
         </h3>
         <button
           type="button"
@@ -475,16 +483,16 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           </div>
           {model.workspaceOperation.preparing && <p role="status">저장 전에 현재 내용을 확인하고 있습니다…</p>}
           {(model.workspaceOperation.error || model.workspaceOperation.unreadable) && <p role="alert">{model.workspaceOperation.error || '보관한 저장 요청을 읽지 못했습니다. 원래 요청을 유지하며 새 저장을 막았습니다.'}</p>}
-          {model.workspaceOperation.state && enabled && <WorkspaceOperationCard {...model.workspaceOperation.state}
+          {model.workspaceOperation.state && enabled && !(continuing && inPlan) && <WorkspaceOperationCard {...model.workspaceOperation.state}
             onConfirm={model.workspaceOperation.confirm} onRetry={model.workspaceOperation.retry} onCancel={model.cancelWorkspaceOperation}
             onResumeCalendar={model.canResumeCalendar ? model.resumeCalendarAudience : undefined}
             onReviseCalendar={model.canResumeCalendar ? model.resumeCalendarDraft : undefined}
             onOpenResult={model.workspaceOperation.state.receipt ? () => {
               const receipt = model.workspaceOperation.state?.receipt
-              if (receipt) workspaceActions?.open({ kind: receipt.kind === 'taskChange' ? 'task' : 'calendar', id: receipt.id,
+              if (receipt) workspaceActions?.open({ kind: receipt.kind === 'calendarCreate' ? 'calendar' : 'task', id: receipt.id,
                 title: receipt.title, description: '', meta: '', version: receipt.version })
             } : undefined} />}
-          {enabled && <WorkspacePlanCard model={model.workspacePlan} hasInput={Boolean(session.prompt.trim())} onOpenResult={model.openPlanResult} />}
+          {!continuing && planCard}
           {workspaceSearching && <p role="status" className="assistant-workspace-searching">열람 가능한 자료를 찾고 있습니다.</p>}
           {workspaceActionNotice && enabled && <section className="assistant-workspace-result" aria-label="대화 업무 처리 안내">
             <p className="assistant-command-question">{workspaceActionNotice.prompt}</p>
@@ -650,6 +658,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               </button>
             </div>
           </form>
+          {continuing && planCard}
           {!model.pageContext && !readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
             <div className="assistant-welcome">
               <h3>이렇게 시작해 보세요</h3>

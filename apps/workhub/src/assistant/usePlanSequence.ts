@@ -1,0 +1,70 @@
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import type { TaskInput } from '../tasks/contracts'
+import type { AssistantWorkspaceActions, Session } from './workspace-model'
+import type { WorkspaceCommand } from './workspace-commands'
+import type { useWorkspacePlan } from './useWorkspacePlan'
+import { prepareSequenceStep, sequenceState, type SequenceCursor } from './plan-sequence'
+
+interface Options {
+  session: Session
+  latest: MutableRefObject<Session>
+  workspacePlan: ReturnType<typeof useWorkspacePlan>
+  scope: string
+  date: string
+  actions?: AssistantWorkspaceActions
+  blocked: boolean
+  prepareWorkspaceCommand(command: Exclude<WorkspaceCommand, { kind: 'task' }>): void
+  prepareTask(prompt: string, input: TaskInput): void
+  feedback(error: string): void
+}
+
+export function usePlanSequence({ session, latest, workspacePlan, scope, date, actions, blocked,
+  prepareWorkspaceCommand, prepareTask, feedback }: Options) {
+  const { saved, selectable, manageable, runRequested, chooseSequenceStep } = workspacePlan
+  // 자동 준비 동의는 이 대화의 현재 목록에만 유효하다. 새로고침·재접속으로 재개하지 않는다.
+  const token = useRef<SequenceCursor>()
+  const [cursor, setCursor] = useState<SequenceCursor>()
+  const next = useMemo(() => prepareSequenceStep(saved, scope, date, actions), [saved, scope, date, actions])
+  function stop() {
+    token.current = undefined
+    setCursor(undefined)
+  }
+  function start(automatic: boolean) {
+    if (!manageable || blocked || latest.current !== session ||
+        (!selectable && (!runRequested || automatic))) return
+    if (!saved?.instanceId || !next || (automatic && !next.automatic)) {
+      if (!automatic) feedback('준비할 수 있는 다음 초안이 없습니다. 목록에서 개별 단계를 확인해 주세요.')
+      return
+    }
+    const { step, task } = next
+    if (!chooseSequenceStep(step.id) || latest.current.prompt !== step.prompt) return
+    feedback('')
+    const follow = { instanceId: saved.instanceId, stepId: step.id, scope, date }
+    token.current = follow
+    setCursor(follow)
+    if (step.command.kind !== 'task') prepareWorkspaceCommand(step.command)
+    else if (task) prepareTask(step.prompt, task)
+  }
+
+  useEffect(() => {
+    if (!cursor || token.current !== cursor) return
+    const state = sequenceState(cursor, saved, scope, date)
+    if (state === 'stop' || session.contextId || session.studentContext || session.references.length) { stop(); return }
+    if (blocked || !manageable || latest.current !== session) return
+    // 취소·오류·미확정·단순 화면 열기는 다음 단계로 넘기지 않는다.
+    if (state === 'wait') {
+      const kind = saved?.plan.steps.find(row => row.id === cursor.stepId)?.command.kind
+      if (!saved?.outcomes?.[cursor.stepId] || session.prompt.trim() ||
+          (kind !== 'messageDraft' && kind !== 'collectionDraft')) stop()
+      return
+    }
+    stop()
+    if (selectable && !session.calendarReviewDialogue) start(true)
+  })
+  return {
+    prepare: () => start(false), stop,
+    active: Boolean(cursor && sequenceState(cursor, saved, scope, date) !== 'stop'),
+    available: Boolean(next && selectable && !blocked),
+    verifyLink: Boolean(!next && selectable && !blocked && saved?.plan.steps.find(step => !saved.outcomes?.[step.id])?.fromPrevious),
+  }
+}

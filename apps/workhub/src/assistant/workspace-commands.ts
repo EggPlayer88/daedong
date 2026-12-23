@@ -190,6 +190,18 @@ export function parseWorkspaceCommand(prompt: string, basisDate: string): Worksp
   return command
 }
 
+function taskMatch(text: string) {
+  return text.match(new RegExp(`^(.*?)\\s*(?:개인\\s*)?할\\s*일(?:로|에)?\\s*${makeEnd}$`))
+    ?? text.match(new RegExp(`^할\\s*일\\s*(?:추가|등록|작성)\\s*[:：]\\s*(.+)$`))
+}
+
+// 업무 나누기에서 이미 분류를 통과한 요청만 개인 할 일의 제목 후보로 쓴다.
+export function planTaskText(prompt: string): string | undefined {
+  const text = prompt.trim().replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '').trim()
+    .replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
+  return taskMatch(text)?.[1].trim()
+}
+
 function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | null {
   const draft = parseDraftCommand(prompt, basisDate)
   if (draft) return draft
@@ -234,8 +246,7 @@ function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | 
   if (anySearch) return queryCommand(anySearch[1], searchScopes.find(([label]) => label === '전체')![1])
   const taskChange = parseTaskChangeCommand(text, basisDate)
   if (taskChange) return taskChange.kind === 'taskChange' ? { ...taskChange, prompt } : taskChange
-  const task = text.match(new RegExp(`^(.*?)\\s*(?:개인\\s*)?할\\s*일(?:로|에)?\\s*${makeEnd}$`))
-    ?? text.match(new RegExp(`^할\\s*일\\s*(?:추가|등록|작성)\\s*[:：]\\s*(.+)$`))
+  const task = taskMatch(text)
   if (task) {
     if (!task[1].trim()) return clarification('추가할 할 일 내용을 적어 주세요. 예: 안내장 작성 할 일로 추가해줘')
     return { kind: 'task', prompt }
