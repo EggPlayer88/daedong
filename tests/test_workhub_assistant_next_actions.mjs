@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { homeTargets, resultTarget, followupIntent } = await loadBrowserModule("export * from '../apps/workhub/src/assistant/next-actions.ts'")
+const { homeTargets, resultTarget, followupIntent, progressFilter } = await loadBrowserModule("export * from '../apps/workhub/src/assistant/next-actions.ts'")
 const date = '2026-12-24'
 const pages = ['assistant', 'home', 'messages', 'collections', 'cooperation']
 const data = {
@@ -50,3 +50,17 @@ for (const [phrase, expected] of [
   ['미제출자에게 보내지 마'], ['오늘 업무 요약해줘'], ['“지금 뭐부터 할까?” 메모 남겨줘'],
 ]) assert.equal(followupIntent(phrase), expected, phrase)
 console.log('  ✓ 짧은 후속 요청만 분류하고 기존 업무·부정·인용·복합 요청을 가로채지 않는다')
+
+for (const [phrase, filter] of [
+  ['이 대화에서 남은 업무만 보여줘', 'remaining'], ['미완료 업무 확인해 주세요.', 'remaining'],
+  ['처리한 업무 보여 주실 수 있나요?', 'done'], ['완료한 업무만 알려줘', 'done'],
+  ['처리 결과 보여줘', 'all'], ['진행 상황 보여줘', 'all'],
+]) {
+  assert.equal(followupIntent(phrase), 'progress', phrase)
+  assert.equal(progressFilter(phrase), filter, phrase)
+}
+for (const phrase of ['완료한 업무 지워줘', '미완료 업무 처리해줘', '“처리 결과 보여줘”', '남은 업무만 보여줘. 자료도 찾아줘']) {
+  assert.equal(followupIntent(phrase), undefined, phrase)
+  assert.equal(progressFilter(phrase), 'all')
+}
+console.log('  ✓ 대화의 남은 업무·완료한 업무·처리 결과만 구분하며 삭제나 복합 문장을 조회로 오인하지 않는다')

@@ -66,11 +66,26 @@ export function resultTarget(raw: WorkflowResult, scope: string, source: string)
     return { page: source, id: value.requestId, label: '협업 진행 확인', note: '최근 처리' }
 }
 
-export function followupIntent(prompt: string) {
+function requestWords(prompt: string) {
   if (typeof prompt !== 'string' || prompt.length > 100 || /[\r\n]/.test(prompt.trim())) return
-  const text = prompt.trim().replace(/[ \t]+/g, '').replace(/[.!?。！？]+$/u, '')
+  return prompt.trim().replace(/[ \t]+/g, '').replace(/[.!?。！？]+$/u, '')
     .replace(/^(?:혹시|비서야|AI야)[,，]?/, '')
     .replace(/(?:줄수있(?:어|어요|나요|을까요)|주실수있(?:나요|을까요)|줄래요?|주시겠어요)$/, '줘')
+}
+
+const progressRequest = /^(?:내|지금|현재|이대화의|이대화에서)?(남은업무|미완료업무|아직못한업무|완료한업무|완료된업무|처리한업무|업무처리결과|처리결과|업무현황)(?:만|을|를)?(?:좀|다시)?(?:보여줘|보여주세요|확인해줘|확인해주세요|알려줘|알려주세요)?$/
+
+export function progressFilter(prompt: string): 'all' | 'remaining' | 'done' {
+  const request = progressRequest.exec(requestWords(prompt) ?? '')?.[1]
+  if (request && /^(남은|미완료|아직)/.test(request)) return 'remaining'
+  if (request && /^(완료|처리한)/.test(request)) return 'done'
+  return 'all'
+}
+
+export function followupIntent(prompt: string) {
+  const text = requestWords(prompt)
+  if (!text) return
+  if (progressRequest.test(text)) return 'progress'
   if (/^(?:내|지금|현재|이대화의)?(?:진행중인업무|진행중인일|진행상황|업무진행상황|업무진행현황|이대화의업무현황|하던일|작성중인업무|아까하던일)(?:을|를)?(?:좀|다시)?(?:보여줘|보여주세요|확인|알려줘|알려주세요)?$/.test(text)) return 'progress'
   if (/^(?:(?:오늘|지금|이제)?(?:무엇|뭐|어떤일|무슨일|어떤업무)부터(?:할까|해야할까|하면될까|하면좋을까|시작할까)요?|(?:다음할일|다음업무|먼저할일|우선순위)(?:을|를)?(?:좀)?(?:추천해|알려|보여)(?:줘|주세요))$/.test(text)) return 'priorities'
   if (/^(?:이|지금보는|현재|열어둔)(?:자료)?수합(?:의|에서)?(?:아직)?(?:안낸|제출안한|미제출)(?:자|분|사람|교사|선생님)?(?:들)?(?:께|에게|한테)?(?:제출)?(?:안내|알림|메시지|독촉)(?:메시지|문자|문구)?(?:초안)?(?:을|를)?(?:좀)?(?:해|써|작성해|준비해|보내|만들어)(?:줘|주세요)$/.test(text)) return 'remind'

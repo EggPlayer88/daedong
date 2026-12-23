@@ -8,6 +8,7 @@ import type { WorkspacePlan, WorkspacePlanStep } from './workspace-plan'
 export interface WorkflowPlanOrigin {
   plan: WorkspacePlan; stepId: string; prompt: string; scope: string; date: string
   target?: { kind: string; id: string }
+  reopened?: { instanceId?: string; firstKey: string }
 }
 
 export function captureWorkflowPlanOrigin(saved: SavedWorkspacePlan | undefined, prompt: string, scope: string, date: string,
@@ -17,6 +18,18 @@ export function captureWorkflowPlanOrigin(saved: SavedWorkspacePlan | undefined,
   if (!step || (saved.outcomes?.[step.id] && saved.outcomes[step.id].kind !== 'opened')) return
   if ((step.command.kind === 'messageDraft' || step.command.kind === 'collectionDraft') && target?.kind !== 'compose') return
   return { plan: saved.plan, stepId: step.id, prompt, scope, date, target: target ? { ...target } : undefined }
+}
+
+// 원본을 다시 열 때는 현재 선택한 단계 대신, 누른 단계의 최초 접수와 단일 원본에만 후속 처리를 연결한다.
+export function captureReopenedPlanOrigin(saved: SavedWorkspacePlan | undefined, stepId: string, target: SearchItem,
+  scope: string, date: string): WorkflowPlanOrigin | undefined {
+  if (!saved || saved.scope !== scope || saved.plan.basisDate !== date) return
+  const item = recordedWorkspacePlanTarget(saved, stepId, scope)
+  if (!item || item.kind !== target.kind || item.id !== target.id || item.version !== target.version) return
+  const steps = saved.plan.steps.filter(step => step.id === stepId), before = saved.outcomes?.[stepId]
+  if (steps.length !== 1 || !steps[0].prompt || before?.kind !== 'recorded' || !before.results[0]) return
+  return { plan: saved.plan, scope, date, stepId, prompt: steps[0].prompt, target: { kind: item.kind, id: item.id },
+    reopened: { instanceId: saved.instanceId, firstKey: before.results[0].key } }
 }
 
 function matchesStep(step: WorkspacePlanStep, result: WorkflowResult): boolean {
@@ -94,6 +107,12 @@ export function recordWorkflowPlanResult(saved: SavedWorkspacePlan | undefined, 
   const before = saved.outcomes?.[step.id]
   if (before?.kind === 'confirmed') return saved
   const results = before?.kind === 'recorded' ? before.results : []
+  if (origin.reopened) {
+    const current = recordedWorkspacePlanTarget(saved, step.id, scope), item = recordedItem(result)
+    if (saved.instanceId !== origin.reopened.instanceId || results[0]?.key !== origin.reopened.firstKey ||
+        !current || !item || current.kind !== origin.target?.kind || current.id !== origin.target.id ||
+        item.kind !== current.kind || item.id !== current.id) return saved
+  }
   // 별도 유료 답변에서 온 새 문서 초안은 이전에 열었던 문서 화면 요청의 결과로 추정하지 않는다.
   if (!results.length && result.kind === 'document' && result.composeId && origin.target?.kind !== 'compose') return saved
   // 새 작성은 최초 접수에 작성 출처가 필요하다. 이후 공개·제출은 그때 고정한 원본 번호로만 이어진다.
@@ -102,6 +121,22 @@ export function recordWorkflowPlanResult(saved: SavedWorkspacePlan | undefined, 
   const anchor = result.kind === 'teaching' && ['activity_import', 'activity_correct'].includes(result.action) ? results.at(-1) : results[0]
   if (results.some(prior => prior.key === result.key) || (anchor && !sameResource(anchor, result))) return saved
   return { ...saved, outcomes: { ...saved.outcomes, [step.id]: { kind: 'recorded', results: [...results, result] } } }
+}
+
+// 화면에 이력을 펼칠 때도 같은 업무와 원본에 연결된 접수만 허용한다.
+export function progressReceipts(step: WorkspacePlanStep, raw: WorkflowResult[], scope: string) {
+  const results: WorkflowResult[] = [], keys = new Set<string>()
+  for (const entry of raw) {
+    const result = entry && copyWorkflowResult(entry)
+    if (!result || result.scope !== scope || keys.has(result.key) || !matchesStep(step, result)) return
+    if (!results.length && (step.command.kind === 'messageDraft' || step.command.kind === 'collectionDraft') &&
+        (!result.composeId || !isComposeReceipt(result))) return
+    const anchor = result.kind === 'teaching' && result.action === 'activity_correct' ? results.at(-1) : results[0]
+    if (anchor && !sameResource(anchor, result)) return
+    keys.add(result.key)
+    results.push(result)
+  }
+  return results
 }
 
 // 선택한 단계 전체가 하나의 원본을 가리킬 때만 재조회한다. 개별 발송 후 한 대화에 답장해도 대화를 임의로 고르지 않는다.

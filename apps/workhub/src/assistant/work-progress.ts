@@ -1,9 +1,9 @@
-import { copyWorkflowResult, workflowResultLabel, type WorkflowResult } from '../app/workflow-results'
+import { workflowResultLabel, type WorkflowResult } from '../app/workflow-results'
 import { recoveryScope } from '../services/recovery-scope'
 import { activeAt } from '../domain'
 import type { PageId } from '../modules'
 import type { useAssistantWorkspace } from './useAssistantWorkspace'
-import { recordedWorkspacePlanTarget } from './plan-workflow-results'
+import { progressReceipts, recordedWorkspacePlanTarget } from './plan-workflow-results'
 import { unavailableWorkspaceCommand } from './workspace-availability'
 import type { SavedWorkspacePlan } from './plan-control'
 import type { WorkspacePlanStep } from './workspace-plan'
@@ -15,10 +15,10 @@ export const progressLabels = {
   draft: '초안 저장', ready: '시작 전', opened: '화면 열림', waiting: '대기 중', done: '처리 완료',
 }
 type Status = keyof typeof progressLabels
-type Jump = 'operation' | 'dialogue' | 'proposal' | 'recovery' | 'input' | 'search' | 'plan'
+type Jump = 'operation' | 'dialogue' | 'proposal' | 'recovery' | 'input' | 'search' | 'results' | 'evidence' | 'plan'
 export interface ProgressItem {
-  title: string; state: Status; detail?: string
-  jump?: Jump; open?: string; choose?: string; resume?: WorkDraft
+  title: string; state: Status; detail?: string; prior?: string[]
+  jump?: Jump; open?: string; choose?: string; prepare?: string; resume?: WorkDraft
 }
 
 function receiptState(result: WorkflowResult): Status {
@@ -74,13 +74,14 @@ function resultItem(saved: SavedWorkspacePlan, step: WorkspacePlanStep, title: s
     return { title, state: 'done', detail: receipt.title, open: step.id }
   }
   if (outcome.kind !== 'recorded' || !Array.isArray(outcome.results)) return
-  const latest = outcome.results.at(-1)
-  const result = latest && copyWorkflowResult(latest)
-  if (!result || result.scope !== saved.scope || outcome.results.some(entry => entry?.scope !== saved.scope)) return
+  const receipts = progressReceipts(step, outcome.results, saved.scope)
+  const result = receipts?.at(-1)
+  if (!result || !receipts) return
   const target = recordedWorkspacePlanTarget(saved, step.id, saved.scope)
   if (step.command.kind === 'collectionDraft' && target?.kind !== 'collection' ||
       step.command.kind === 'messageDraft' && result.kind !== 'message') return
   return { title, state: receiptState(result), detail: workflowResultLabel(result),
+    prior: receipts.length > 1 ? receipts.slice(0, -1).map(workflowResultLabel) : undefined,
     open: target ? step.id : undefined }
 }
 
@@ -103,7 +104,11 @@ function currentWork(model: ProgressModel, scope: string, pages: readonly PageId
       prompt: review.kind === 'calendarCreate' ? session.calendarReviewDialogue?.planPrompt ?? operation.prompt : operation.prompt,
     }
     const receipt = operation.receipt
-    if (!model.workspacePlan.saved && receipt && receipt.key === review.key && review.key && receipt.kind === review.kind)
+    const linked = Object.values(model.workspacePlan.saved?.outcomes ?? {}).some(outcome =>
+      outcome?.kind === 'confirmed' && outcome.receipt?.key === review.key)
+    if (!linked && receipt && receipt.key === review.key && review.key && receipt.kind === review.kind &&
+        typeof receipt.title === 'string' && receipt.title.trim() && typeof receipt.id === 'string' &&
+        receipt.id.trim() && Number.isSafeInteger(receipt.version) && receipt.version > 0)
       savedResult = { title, detail: receipt.title, state: 'done', jump: 'operation' }
   }
   if (draft && pages.includes('tasks')) return { title: '할 일 등록', state: session.taskReview ? 'check' : 'editing', jump: 'proposal',
@@ -140,7 +145,8 @@ export function workProgress(model: ProgressModel, drafts?: readonly WorkDraft[]
   if (saved?.scope === scope && Array.isArray(saved.plan?.steps)) {
     for (const [index, step] of saved.plan.steps.entries()) {
       if (!step?.command || !step.id || typeof step.label !== 'string' || typeof step.prompt !== 'string') continue
-      if (step.command.kind === 'search' && !Array.isArray(step.command.kinds)) continue
+      if (step.command.kind === 'search' && (!Array.isArray(step.command.kinds) ||
+          !Array.isArray(workspaceActions?.availableSearchKinds) || (saved.plan.goal && !pages.includes('knowledge')))) continue
       const page = destination(step)
       if (page && !pages.includes(page) || unavailableWorkspaceCommand(step.command, workspaceActions)) continue
       const title = `${index + 1}. ${stepTitle(step)}`
@@ -156,8 +162,21 @@ export function workProgress(model: ProgressModel, drafts?: readonly WorkDraft[]
         items.push({ title, state: 'opened', jump: 'plan' })
       } else if (workspacePlan.stale) {
         items.push({ title, state: 'check', detail: '기준 날짜 변경', jump: 'plan' })
+      } else if (step.command.kind === 'search' && saved.plan.goal && model.eventKit?.batch && !workspacePlan.stale) {
+        const batch = model.eventKit.batch
+        items.push({ title, state: 'check', detail: batch.loading ? '원본 확인 중' : batch.data && !batch.data.incomplete
+          ? '자료 ' + batch.data.count + '건 · 선택 ' + batch.selection.length + '개' : '원본 재확인 필요', jump: 'evidence' })
+      } else if (selected && step.command.kind === 'search' && model.workspaceResult?.prompt === step.prompt &&
+          Array.isArray(model.workspaceResult.result?.items)) {
+        const found = model.workspaceResult.result.items.length
+        items.push({ title, state: 'check', detail: found ? '검색 결과 ' + found + '건' : '일치하는 자료 없음', jump: 'results' })
       } else if (selected && session.prompt === step.prompt) {
         items.push({ title, state: 'editing', jump: 'input' })
+      } else if (saved.plan.goal) {
+        // 행사 준비는 평문을 입력란으로 옮기지 않고 검증된 단일 단계를 연다.
+        if (model.sequence?.canStartGoal(step.id))
+          items.push({ title, state: 'ready', prepare: step.id })
+        else items.push({ title, state: 'check', detail: '단계 확인 필요', jump: 'plan' })
       } else {
         items.push({ title, state: 'ready', choose: step.id })
       }

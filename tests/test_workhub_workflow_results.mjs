@@ -3,6 +3,7 @@ import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const {
   copyWorkflowResult: copy, workflowResultLabel: label,
   captureWorkflowPlanOrigin: capture, recordWorkflowPlanResult: record,
+  captureReopenedPlanOrigin: reopen, recordedWorkspacePlanTarget: recordedTarget,
   recordedCalendarPlanTarget: calendarTarget,
   hasWorkspacePlanResult: hasResult, nextWorkspacePlanStep: next, recordWorkspacePlanOutcome: mark,
   messageAttempt, blankMessageDraft, retryMessageAttempt,
@@ -89,6 +90,42 @@ test('화면만 연결한 단계는 출처를 만들지만 처리 결과가 있�
   assert(origin(opened))
   assert.equal(origin({...value,outcomes:{'step-1':{kind:'confirmed',receipt:{}}}}),undefined)
   assert.equal(origin({...value,outcomes:{'step-1':{kind:'recorded',results:[message]}}}),undefined)
+})
+test('현황에서 다시 연 수합의 변경·공개는 선택 단계가 달라도 최초 접수 뒤에만 연결한다',()=>{
+  const initial=saved({kind:'collectionDraft'}), draft={...collection,composeId:'draft-a'}
+  const old=freeze({...initial,instanceId:'plan-a',selectedId:'step-2',outcomes:{'step-1':{kind:'recorded',results:[draft]}}})
+  const target=recordedTarget(old,'step-1',scope), bound=reopen(old,'step-1',target,scope,date)
+  assert.equal(bound.stepId,'step-1')
+  const publish={...collection,key:'publish',action:'publish',resourceVersion:3}
+  const changed=record(old,bound,{...collection,key:'update',action:'update',resourceVersion:2},scope,date)
+  const after=record(changed,bound,publish,scope,date)
+  assert.deepEqual(after.outcomes['step-1'].results.map(row=>row.action),['create','update','publish'])
+  assert.equal(after.selectedId,'step-2')
+  assert.equal(after.outcomes['step-2'],undefined)
+  assert.equal(record(after,bound,publish,scope,date),after)
+  for(const other of [{...target,id:'collection-b'},{...target,kind:'message'},{...target,version:4}])
+    assert.equal(reopen(old,'step-1',other,scope,date),undefined)
+  assert.equal(reopen(old,'step-2',target,scope,date),undefined)
+  assert.equal(reopen(old,'step-1',target,'other',date),undefined)
+  assert.equal(reopen(old,'step-1',target,scope,'2026-11-13'),undefined)
+  assert.equal(record(old,bound,publish,'other',date),old)
+  assert.equal(record(old,bound,publish,scope,'2026-11-13'),old)
+  for(const change of [{requestId:'collection-b'},{resourceId:'collection-b'},{scope:'other'},{resourceVersion:0}])
+    assert.equal(record(old,bound,{...publish,...change},scope,date),old)
+  for(const invalid of [{...old,instanceId:'plan-b'},{...old,plan:structuredClone(old.plan)},{...old,outcomes:{}},
+    {...old,outcomes:{'step-1':{kind:'recorded',results:[{...draft,key:'another'}]}}}])
+    assert.equal(record(invalid,bound,publish,scope,date),invalid)
+})
+test('다시 연 단일 대화에만 답장을 이어 붙이고 개별 발송·다른 대화는 연결하지 않는다',()=>{
+  const initial=saved({kind:'messageDraft'}), first={...message,composeId:'draft-b',deliveries:message.deliveries.slice(0,1)}
+  const old={...initial,outcomes:{'step-1':{kind:'recorded',results:[first]}}}
+  const target=recordedTarget(old,'step-1',scope), bound=reopen(old,'step-1',target,scope,date)
+  const reply={...message,key:'reply',action:'reply',deliveries:[{threadId:'thread-a',messageId:'reply-id',sequence:2}]}
+  const after=record(old,bound,reply,scope,date)
+  assert.deepEqual(after.outcomes['step-1'].results,[first,reply])
+  assert.equal(record(old,bound,{...reply,deliveries:message.deliveries.slice(1)},scope,date),old)
+  const multiple={...old,outcomes:{'step-1':{kind:'recorded',results:[{...message,composeId:'draft-b'}]}}}
+  assert.equal(reopen(multiple,'step-1',target,scope,date),undefined)
 })
 test('목록을 다시 만들어 단계 번호·문구가 같아도 이전 출처의 늦은 결과를 받지 않는다',()=>{
   const before=saved(), bound=origin(before), newer={...before,plan:structuredClone(before.plan)}
