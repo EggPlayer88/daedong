@@ -35,6 +35,9 @@ export interface AssistantDailyWorkspaceProps {
   taskAdapter: TaskAdapter
   view: 'overview' | 'meals' | 'lessons' | 'followups' | 'upcoming' | 'repeat'
   onPrepare?: (prompt: string) => boolean
+  initialKind?: 'calendar' | 'task'
+  onRepeatQuery?: (text: string) => void
+  onRepeatEditing?: (editing: boolean) => void
   repeatSources?: RepeatSources
   query?: string
   followupSources?: FollowupSources
@@ -67,7 +70,7 @@ function DailyWorkspaceScope(props: AssistantDailyWorkspaceProps & { mealDate: s
   if (view === 'repeat') return <div className="assistant-daily">
     <style>{styles}</style>
     {props.repeatSources ? <RepeatWork key={[revision, !!props.repeatSources.tasks, !!props.repeatSources.collections].join(':')} member={member} date={date} sources={props.repeatSources}
-      locked={locked} query={props.query} /> : <p role="alert">현재 학교에서 지난 업무를 확인할 수 없습니다.</p>}
+      locked={locked} query={props.query} onQuery={props.onRepeatQuery} onEditing={props.onRepeatEditing} /> : <p role="alert">현재 학교에서 지난 업무를 확인할 수 없습니다.</p>}
   </div>
   if (view === 'followups') return <section className="assistant-daily missed-work-shell" aria-label="미제출과 지연 업무">
     <style>{styles}</style>

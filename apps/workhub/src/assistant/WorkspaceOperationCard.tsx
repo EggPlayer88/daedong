@@ -8,6 +8,8 @@ export interface WorkspaceOperationCardProps {
   status: WorkspaceOperationStatus
   receipt?: WorkspaceOperationReceipt
   error?: string
+  correcting?: boolean
+  hasCorrection?: boolean
   onConfirm: () => void
   onCancel: () => void
   onRetry: () => void
@@ -37,7 +39,7 @@ export function WorkspaceOperationCard(props: WorkspaceOperationCardProps) {
   return <WorkspaceOperationCardContent {...props} />
 }
 
-function WorkspaceOperationCardContent({ review, status, receipt, error, onConfirm, onCancel, onRetry, onOpenResult, onOpenEditor, onResumeCalendar, onReviseCalendar }: WorkspaceOperationCardProps) {
+function WorkspaceOperationCardContent({ review, status, correcting, hasCorrection, receipt, error, onConfirm, onCancel, onRetry, onOpenResult, onOpenEditor, onResumeCalendar, onReviseCalendar }: WorkspaceOperationCardProps) {
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [review.key, status])
@@ -61,18 +63,19 @@ function WorkspaceOperationCardContent({ review, status, receipt, error, onConfi
     {task && <div className="workspace-operation-comparison"><div><h4>변경 전 · {task.field}</h4><p>{task.before || '없음'}</p></div><div><h4>변경 후 · {task.field}</h4><p>{task.after || '없음'}</p></div></div>}
     {draft && <dl className="workspace-operation-details"><div><dt>날짜</dt><dd>{draft.startDate}</dd></div><div><dt>시간</dt><dd>{draft.allDay ? '종일' : `${draft.startTime}–${draft.endTime}`}</dd></div>{draft.location && <div><dt>장소</dt><dd>{draft.location}</dd></div>}{draft.description && <div><dt>안내</dt><dd>{draft.description}</dd></div>}</dl>}
     {error && <p className="workspace-operation-error" role="alert">{error}</p>}
-    {status === 'review' && <p className="workspace-operation-note">위 내용을 확인한 뒤 저장해 주세요.</p>}
+    {status === 'review' && task && <p className="workspace-operation-note">선택한 할 일 한 건에만 반영됩니다.</p>}
+    {status === 'review' && hasCorrection && <p className="workspace-operation-note" role="status">수정 요청을 반영하거나 입력을 비워 주세요.</p>}
     {status === 'saving' && <p className="workspace-operation-note" role="status">검토한 내용을 저장하고 있습니다…</p>}
     {status === 'pending' && <p className="workspace-operation-note" role="status">저장이 처리된 뒤 응답만 끊겼을 수 있습니다. 같은 내용과 요청 번호로 결과를 확인합니다. 확인 전에는 새 작업을 저장하지 않습니다.</p>}
     {saved && <p className="workspace-operation-note" role="status">{receipt.title} · 저장된 원본 v{receipt.version}</p>}
     <div className="workspace-operation-actions">
-      {status === 'review' && <button type="button" className="workspace-operation-primary" onClick={onConfirm}>{task ? taskChangeConfirmLabel(task) : newTask ? '확인한 할 일 등록' : '확인한 일정 등록'}</button>}
+      {status === 'review' && <button type="button" className="workspace-operation-primary" disabled={correcting} onClick={onConfirm}>{task ? taskChangeConfirmLabel(task) : newTask ? '확인한 할 일 등록' : '확인한 일정 등록'}</button>}
       {status === 'pending' && <button type="button" className="workspace-operation-primary" onClick={onRetry}>같은 요청으로 저장 결과 확인</button>}
       {saved && onOpenResult && <button type="button" className="workspace-operation-primary" onClick={onOpenResult}>저장된 원본 보기</button>}
-      {status === 'review' && draft && onResumeCalendar && <button type="button" className="workspace-operation-secondary" onClick={onResumeCalendar}>대상 이어 입력</button>}
-      {status === 'review' && draft && onReviseCalendar && <button type="button" className="workspace-operation-secondary" onClick={onReviseCalendar}>내용 이어 수정</button>}
-      {status === 'review' && !newTask && onOpenEditor && <button type="button" className="workspace-operation-secondary" onClick={onOpenEditor}>편집 화면에서 계속</button>}
-      {(status === 'review' || status === 'error' || saved) && <button type="button" className="workspace-operation-secondary" onClick={onCancel}>{saved ? '확인' : status === 'error' ? '닫기' : '취소'}</button>}
+      {status === 'review' && draft && onResumeCalendar && <button type="button" className="workspace-operation-secondary" disabled={correcting} onClick={onResumeCalendar}>대상 이어 입력</button>}
+      {status === 'review' && draft && onReviseCalendar && <button type="button" className="workspace-operation-secondary" disabled={correcting} onClick={onReviseCalendar}>내용 이어 수정</button>}
+      {status === 'review' && !newTask && onOpenEditor && <button type="button" className="workspace-operation-secondary" disabled={correcting} onClick={onOpenEditor}>편집 화면에서 계속</button>}
+      {(status === 'review' || status === 'error' || saved) && <button type="button" className="workspace-operation-secondary" disabled={status === 'review' && correcting} onClick={onCancel}>{saved ? '확인' : status === 'error' ? '닫기' : '취소'}</button>}
     </div>
   </section>
 }

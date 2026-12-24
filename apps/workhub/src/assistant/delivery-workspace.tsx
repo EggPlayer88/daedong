@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import type { SearchKind } from '../search/contracts'
 import styles from './delivery-workspace.css?inline'
 import { specialistWorkflow, type SpecialistTask, type TimetableHint } from './specialist-workflows'
-import type { DailyCommand } from './daily-command'
+import type { DayView } from './daily-continuation'
 import type { WorkflowResultListener } from '../app/workflow-results'
 
 export type DeliveryKind = 'messages' | 'collections' | 'documents' | 'timetable' | 'students' | 'schoolAdmin' | 'cooperation' | 'knowledge' | 'calendar' | 'tasks' | 'daily' | 'evaluation'
@@ -14,7 +14,8 @@ export interface DeliveryWorkspace {
   request?: { key: string; id: string; version?: number; fromInbox?: boolean }
   task?: SpecialistTask
   timetableHint?: TimetableHint
-  daily?: DailyCommand
+  daily?: DayView
+  basisDate?: string
   inbox?: boolean
   list?: boolean
   evaluation?: EvaluationTarget
@@ -52,7 +53,7 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
   useEffect(() => { if (workspace && !talking) heading.current?.focus() }, [workspace?.key, talking])
   return <div className="assistant-delivery"><style>{styles}</style>
     {workspace && <header className="assistant-delivery-header">
-      <div><span>대화에서 이어서</span><h2 tabIndex={-1} ref={heading}>{workspace.inbox ? '업무 알림' : workspace.daily?.view === 'meals' ? '학교 급식' : workspace.daily?.view === 'followups' ? (workspace.daily.focus === 'progress' ? '수합 진행률' : workspace.daily.focus === 'due' ? '마감 임박 수합' : '놓친 업무 확인') :
+      <div><span>대화에서 이어서</span><h2 tabIndex={-1} ref={heading}>{workspace.inbox ? '업무 알림' : workspace.daily?.view === 'meals' ? '학교 급식' : workspace.daily?.view === 'lessons' ? '내 수업' : workspace.daily?.view === 'followups' ? (workspace.daily.focus === 'progress' ? '수합 진행률' : workspace.daily.focus === 'due' ? '마감 임박 수합' : '놓친 업무 확인') :
         workspace.daily?.view === 'upcoming' ? '미리 준비할 일' : workspace.daily?.view === 'repeat' ? '지난 업무 활용' : workflow?.title ?? deliveryLabels[workspace.kind]}</h2></div>
       <div className="assistant-delivery-controls">
         {talking ? <button type="button" disabled={locked} onClick={onResume}>작성하던 업무 보기</button>

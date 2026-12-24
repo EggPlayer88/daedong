@@ -22,7 +22,7 @@ import { useWorkHints } from './useWorkHints'
 import { homeCountLabels } from '../home/counts'
 import type { HomeKind } from '../home/overview'
 import type { NotificationSource } from '../messaging/contracts'
-import type { DailyCommand } from '../assistant/daily-command'
+import type { DayView } from '../assistant/daily-continuation'
 import type { RepeatDraft } from '../assistant/repeat-work'
 import { unavailableWorkspaceCommand } from '../assistant/workspace-availability'
 import type { WorkflowResultListener } from './workflow-results'
@@ -139,6 +139,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [assistantVisited, setAssistantVisited] = useState(false)
   const [delivery, setDelivery] = useState<DeliveryWorkspace>()
+  const [repeatEditing, setRepeatEditing] = useState(false)
   const [deliveryTalking, setDeliveryTalking] = useState(false)
   const [deliveryLocked, setDeliveryLocked] = useState(false)
   const [deliveryTransfer, setDeliveryTransfer] = useState<DeliveryWorkspace>()
@@ -268,13 +269,13 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   ]
   const restoreGroups = inputGroups.filter(group => group.slots.some(slot => restoreSlots.includes(slot)))
   const awaitingRestore = restoreDrafts + restorePending > 0
-  const exitLocked = draftCount > 0 || pendingCount > 0 || awaitingRestore
+  const exitLocked = repeatEditing || draftCount > 0 || pendingCount > 0 || awaitingRestore
   const hasStudioRoute = !teacherPilot && connectedPages.includes('timetable')
   const navigation = useWorkspaceNavigation({
     allowedPages: hasStudioRoute ? [...connectedPages, timetableStudioPage] : connectedPages,
     defaultPage: teacherPilot ? 'assistant' : 'home',
     scopeKey: member ? `${expectedUserId}:${memberId}:${scopeEpoch}` : undefined,
-    locked: navigationLocked,
+    locked: navigationLocked || repeatEditing,
     exitLocked,
   })
   const inTimetableStudio = hasStudioRoute && navigation.page === timetableStudioPage
@@ -361,7 +362,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const requested = resource.current
   const deliverySwitchBlocked = (kind: DeliveryKind) => Boolean(activeDelivery && activeDelivery.kind !== kind &&
     hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)))
-  function startDelivery(kind: DeliveryKind, request?: DeliveryWorkspace['request'], resume = false, task?: SpecialistTask, options?: { daily?: DailyCommand; inbox?: boolean; list?: boolean; evaluation?: EvaluationTarget; onResult?: WorkflowResultListener; timetableHint?: DeliveryWorkspace['timetableHint'] }) {
+  function startDelivery(kind: DeliveryKind, request?: DeliveryWorkspace['request'], resume = false, task?: SpecialistTask, options?: { daily?: DayView; inbox?: boolean; list?: boolean; evaluation?: EvaluationTarget; onResult?: WorkflowResultListener; timetableHint?: DeliveryWorkspace['timetableHint'] }) {
     if (!member || !context || connectionUnavailable || navigationLocked || pendingRequests.count() ||
         !activeAt(member, context.basisDate) || !connectedPages.includes(kind === 'daily' ? options?.daily?.view === 'lessons' ? 'timetable' :
           options?.daily?.view === 'followups' ? 'collections' :
@@ -385,7 +386,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       try { report?.(result) } catch { /* 결과 표시가 원래 처리의 성공·복구를 바꾸지 않는다. */ }
       try { hints.recorded(key, kind, result) } catch { /* 추천을 만들지 못해도 원래 접수는 유지한다. */ }
     }
-    setDelivery({ scope: currentScope, kind, key, request, task, ...options, onResult })
+    setDelivery({ scope: currentScope, kind, key, request, task, ...options, basisDate: sourceDate, onResult })
     setHandoffError('')
     setDeliveryTalking(false); setDeliveryLocked(false); openAssistant()
     return true
@@ -519,6 +520,8 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   }
   const assistantActions: AssistantWorkspaceActions = {
     currentAction: currentAction(),
+    currentDaily: deliveryTalking && !repeatEditing && activeDelivery?.kind === 'daily' && activeDelivery.daily && activeDelivery.basisDate &&
+      canFollowUp() ? { command: activeDelivery.daily, basisDate: activeDelivery.basisDate, key: activeDelivery.key } : undefined,
     currentPage: page,
     workHints: hints.links(target => {
       if (!canFollowUp() || deliveryDraftActive || !connectedPages.includes(target.page)) return false
@@ -843,7 +846,9 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
         { server: collectionServer, operations: collectionOperations, focus: daily.focus, canMessage: connectedPages.includes('messages'),
           open: id => startDelivery('collections', { key: crypto.randomUUID(), id }) } : undefined}
       onPrepare={daily?.view === 'upcoming' && connectedPages.includes('knowledge') && assistantActions.availableSearchKinds?.includes('knowledge') ? prompt => prepareFromDaily(prompt) : undefined}
-      query={daily?.query}
+      query={daily?.query} initialKind={daily?.initialKind} onRepeatEditing={setRepeatEditing}
+      onRepeatQuery={query => setDelivery(current => current && current.key === activeDelivery?.key && current.daily?.view === 'repeat'
+        ? { ...current, daily: { ...current.daily, query } } : current)}
       repeatSources={daily?.view === 'repeat' && !unavailableWorkspaceCommand(daily, assistantActions) ? {
         tasks: daily.repeat !== 'collections' && connectedPages.includes('tasks') ? taskAdapter : undefined,
         collections: daily.repeat !== 'tasks' && connectedPages.includes('collections') ? collectionServer : undefined,
@@ -863,7 +868,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       onOpenTask={item => startDelivery('tasks',{key:crypto.randomUUID(),id:item.id,version:item.version})}
       onOpenCalendarList={() => startDelivery('calendar')} onOpenTaskList={() => startDelivery('tasks')} />
   }
-  const assistantPanel = member && !connectionUnavailable && !awaitingRestore && (assistantVisited || page === 'assistant') ? <AssistantDock open={assistantOpen} fullPage={page === 'assistant'} contextLabel={displayModules.find(item => item.id === page)?.title ?? '업무실'} closeDisabled={page === 'assistant' && (navigationLocked || Boolean(activeDelivery && pendingCount))} onClose={() => { if (page !== 'assistant' || navigate(assistantReturn.current?.scope === currentScope ? assistantReturn.current.page : teacherPilot ? 'tasks' : 'home')) setAssistantOpen(false) }}><ModuleBoundary moduleName="AI 비서" resetKey={resetKey}><Suspense fallback={<p role="status">AI 비서를 준비하고 있습니다…</p>}><AssistantDeliveryFrame error={handoffError} workspace={activeDelivery} finishDisabled={Boolean(activeDelivery && (hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)) || (activeDelivery.kind === 'messages' ? messageDraft : activeDelivery.kind === 'collections' ? collectionDraft || generatedFile : false)))} talking={deliveryTalking} locked={deliveryLocked || assistantNavigationLocked || pendingCount > 0 || Boolean(deliveryTransfer)} onTalk={() => setDeliveryTalking(true)} onResume={() => setDeliveryTalking(false)} onClose={() => {if(!deliveryLocked && !pendingCount){setDelivery(undefined);setDeliveryTalking(false);setDeliveryLocked(false);setHandoffError('')}}} chat={<AssistantPanel
+  const assistantPanel = member && !connectionUnavailable && !awaitingRestore && (assistantVisited || page === 'assistant') ? <AssistantDock open={assistantOpen} fullPage={page === 'assistant'} contextLabel={displayModules.find(item => item.id === page)?.title ?? '업무실'} closeDisabled={page === 'assistant' && (repeatEditing || navigationLocked || Boolean(activeDelivery && pendingCount))} onClose={() => { if (page !== 'assistant' || navigate(assistantReturn.current?.scope === currentScope ? assistantReturn.current.page : teacherPilot ? 'tasks' : 'home')) setAssistantOpen(false) }}><ModuleBoundary moduleName="AI 비서" resetKey={resetKey}><Suspense fallback={<p role="status">AI 비서를 준비하고 있습니다…</p>}><AssistantDeliveryFrame error={handoffError} workspace={activeDelivery} finishDisabled={Boolean(activeDelivery && (hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)) || (activeDelivery.kind === 'messages' ? messageDraft : activeDelivery.kind === 'collections' ? collectionDraft || generatedFile : false)))} talking={deliveryTalking} locked={repeatEditing || deliveryLocked || assistantNavigationLocked || pendingCount > 0 || Boolean(deliveryTransfer)} onTalk={() => setDeliveryTalking(true)} onResume={() => setDeliveryTalking(false)} onClose={() => {if(!deliveryLocked && !pendingCount){setDelivery(undefined);setDeliveryTalking(false);setDeliveryLocked(false);setHandoffError('')}}} chat={<AssistantPanel
                homeQuestion={assistantOpen && page === (homeQuestion?.fromDaily?.page ?? homeQuestion?.meeting?.page ?? 'home') && homeQuestion?.scope === currentScope ? homeQuestion : undefined}
                memoryEnabled={!teacherPilot} workActive={Boolean(activeDelivery && !deliveryTalking)} workspaceActions={assistantActions} onOpenTask={id => setHandoff({scope:currentScope,fromPage:page,viaAssistant:true,page:'tasks',taskId:id})} onOpenKnowledgeCitation={teacherPilot ? undefined : value => {
                const request = {...value,key:crypto.randomUUID()}

@@ -525,6 +525,8 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           {model.workspaceOperation.preparing && <p role="status">저장 전에 현재 내용을 확인하고 있습니다…</p>}
           {(model.workspaceOperation.error || model.workspaceOperation.unreadable) && <p role="alert">{model.workspaceOperation.error || '보관한 저장 요청을 읽지 못했습니다. 원래 요청을 유지하며 새 저장을 막았습니다.'}</p>}
           {model.workspaceOperation.state && enabled && !(continuing && inPlan) && <WorkspaceOperationCard {...model.workspaceOperation.state}
+            hasCorrection={model.canCorrect && Boolean(session.prompt.trim())}
+            correcting={model.workspaceOperation.preparing || (model.canCorrect && (composing || Boolean(session.prompt.trim())))}
             onConfirm={model.workspaceOperation.confirm} onRetry={model.workspaceOperation.retry} onCancel={model.cancelWorkspaceOperation}
             onResumeCalendar={model.canResumeCalendar ? model.resumeCalendarAudience : undefined}
             onReviseCalendar={model.canResumeCalendar ? model.resumeCalendarDraft : undefined}
@@ -537,7 +539,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           {!continuing && !model.workspaceOperation.locked && model.eventKit.batch &&
             <EventChecklist kit={model.eventKit} key={plan?.instanceId} />}
           {workspaceSearching && <p role="status" className="assistant-workspace-searching">열람 가능한 자료를 찾고 있습니다.</p>}
-          {workspaceActionNotice && enabled && <section className="assistant-workspace-result" aria-label="대화 업무 처리 안내">
+          {workspaceActionNotice && enabled && !model.dailyContext && <section className="assistant-workspace-result" aria-label="대화 업무 처리 안내">
             <p className="assistant-command-question">{workspaceActionNotice.prompt}</p>
             <p role="status">{workspaceActionNotice.message}</p>
           </section>}
@@ -608,8 +610,9 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               rows={3}
               aria-describedby={`${uid}-prompt-hint`}
               aria-invalid={Array.from(session.prompt).length > model.promptLimit}
-              placeholder={draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? draftPlaceholder : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : '질문이나 필요한 업무를 적어 주세요.'}
-              disabled={busy || draftSearching || memoryLocked || Boolean(recovery.request) || Boolean(draft && session.taskReview) || model.workspaceOperation.locked}
+              placeholder={model.canCorrect ? model.workspaceOperation.state?.review.kind === 'taskCreate'
+                ? '예) 기한만 내일로' : '예) 장소만 도서관으로' : draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? draftPlaceholder : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : '질문이나 필요한 업무를 적어 주세요.'}
+              disabled={busy || draftSearching || memoryLocked || Boolean(recovery.request) || Boolean(draft && session.taskReview) || (model.workspaceOperation.locked && !model.canCorrect)}
               value={session.prompt}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => setComposing(false)}
@@ -623,6 +626,12 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               <div className="assistant-page-actions">
                 <button type="button" disabled={starterBlocked || !workspaceEditable}
                   onClick={model.useOriginal}>{model.sourceLabel}<Glyph name="right" /></button>
+              </div>
+            )}
+            {!model.sourceLabel && model.nextQueries.length > 0 && (
+              <div className="assistant-page-actions" role="group" aria-label="방금 본 목록에서 이어서">
+                {model.nextQueries.map(item => <button type="button" key={item.prompt} disabled={starterBlocked}
+                  onClick={() => model.pickQuery(item)}>{item.label}<Glyph name="right" /></button>)}
               </div>
             )}
             {!model.sourceLabel && [model.pageActions, model.preparationActions].map((actions, i) => actions.length > 0 && (
@@ -641,7 +650,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 않습니다.
               </p>
             )}
-            <div className="assistant-compose-options">
+            {!model.canCorrect && <div className="assistant-compose-options">
               <div className="assistant-compose-heading">
                 <div className="assistant-focus-control">
                   <label htmlFor={`${uid}-focus`}>대화 분야</label>
@@ -682,7 +691,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 </div>
                 <p className="assistant-hint">분야는 답변의 관점, 자료 범위는 참고할 내용을 정합니다.</p>
               </details>
-            </div>
+            </div>}
             {model.topic && <div className="assistant-work-choices" role="group" aria-label="업무 선택">
               <strong>{model.choices.length ? '어떤 일을 할까요?' : '현재 열 수 있는 업무가 없습니다.'}</strong>
               {model.choices.map(item => <button key={item.label} type="button" disabled={!workspaceEditable || composing}
@@ -715,7 +724,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               <button
                 type="button"
                 className="assistant-quiet"
-                disabled={composing || busy || draftSearching || memoryLocked || Boolean(recovery.request) || !session.prompt || model.workspaceOperation.locked}
+                disabled={composing || busy || draftSearching || memoryLocked || Boolean(recovery.request) || !session.prompt || (model.workspaceOperation.locked && !model.canCorrect)}
                 onClick={() => update({ ...latest.current, prompt: '' })}
               >
                 질문 비우기
@@ -723,7 +732,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             </div>
           </form>
           {continuing && planCard}
-          {!model.pageContext && !readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
+          {!model.pageContext && !model.dailyContext && !model.canCorrect && !readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
             <div className="assistant-welcome">
               <h3>이렇게 시작해 보세요</h3>
               {conversationProfile.id === 'general' && assistantEntryActions(workspaceActions).length > 0 ? (
