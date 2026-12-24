@@ -1,35 +1,25 @@
-.repeat-work {
-  width: min(100%, 720px);
-  min-width: 0;
-  margin: 0 auto;
-  padding: clamp(14px, 3vw, 28px);
-  border-radius: 20px;
-  background: var(--daily-surface);
-  border: 1px solid var(--daily-line);
-  overflow-wrap: anywhere;
-  box-sizing: border-box;
-}
-.repeat-work :is(header, li, .repeat-actions) {
+.repeat-work :is(li, .repeat-actions) {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 12px;
   flex-wrap: wrap;
-  justify-content: space-between;
 }
-.repeat-work header { margin-bottom: 16px }
+.repeat-work .repeat-actions { margin-inline-start: auto; gap: 6px }
 .repeat-work ul { list-style: none; margin: 4px 0 0; padding: 0 }
-.repeat-work li { padding: 16px 0; border-bottom: 1px solid var(--daily-line) }
-.repeat-work li:last-child { border: 0; padding-bottom: 4px }
+.repeat-work li { padding: 14px 0; border-bottom: 1px solid var(--dd-line) }
+.repeat-work li:last-child { border: 0; padding-bottom: 0 }
 .repeat-work li > div:first-child { min-width: 0; flex: 1 1 200px }
-.repeat-work small { color: var(--daily-muted); display: block; line-height: 1.55; margin-top: 4px }
-.repeat-work label { display: grid; font-weight: 650; gap: 7px; margin: 16px 0; min-width: 0 }
-.repeat-work :is(input, textarea) {
-  width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
-  font: inherit; font-weight: 400; color: inherit; line-height: 1.55; padding: 10px 12px;
-  background: var(--daily-soft); border: 1px solid var(--daily-line); border-radius: 12px;
+.repeat-work small { color: var(--dd-muted); display: block; line-height: 1.55; font-size: var(--dd-small); margin-top: 4px }
+.repeat-work .repeat-edit { max-width: 720px; margin: auto }
+.repeat-work .repeat-edit label { display: grid; font-size: var(--dd-small); font-weight: 650; gap: 7px; margin: 16px 0; min-width: 0 }
+.repeat-work .repeat-edit :is(input, textarea) {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 10px 12px;
+  font: 450 var(--dd-size)/1.55 var(--dd-font); color: inherit;
+  background: var(--dd-paper); border: 1px solid var(--dd-field); border-radius: var(--dd-control);
 }
 .repeat-work textarea { resize: vertical }
-.repeat-work :focus-visible { outline: 2px solid var(--daily-accent); outline-offset: 2px }
 .repeat-work .repeat-edit > button { display: block; margin: 16px 0 0 auto }
-.repeat-work [role="alert"] { color: var(--ui-danger, #b42318) }
-.repeat-work [role="status"] { padding: 12px; background: var(--daily-soft); border-radius: 10px }
+.repeat-work .repeat-reminder { color: var(--dd-warning) }
+@media (max-width: 480px) {
+  .repeat-work .repeat-edit > button { width: 100% }
+}

@@ -3,6 +3,9 @@
   margin-block: 0 12px; min-width: 0;
   border-bottom: 1px solid var(--dd-line, #e7ebf2);
   color: var(--dd-ink, #172439);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all; overflow-wrap: anywhere;
 }
 .assistant-workspace .work-progress .work-progress-toggle {
   display: flex; width: 100%; flex-wrap: wrap; align-items: center;
@@ -18,6 +21,7 @@
 }
 .assistant-workspace .work-progress .dd-filters button[type=button] {
   width: auto; flex: 1 1 auto; min-height: var(--dd-hit, 44px);
+  min-width: var(--dd-hit, 44px);
   padding: 4px; border: 0; border-radius: var(--dd-control, 12px);
   color: var(--dd-body, #35435a); background: transparent; font-size: var(--dd-small, 14px);
 }
@@ -27,7 +31,11 @@
 .work-progress-toggle svg { margin-left: auto }
 .work-progress-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
 .work-progress ol { list-style: none; padding: 0; margin: 0 }
-.work-progress p { margin: 0 4px 12px; font-size: var(--dd-small, 14px) }
+.work-progress p {
+  margin: 0 0 12px; font-size: var(--dd-small, 14px); padding: 12px;
+  background: var(--dd-quiet); color: var(--dd-body); border-radius: var(--dd-control);
+}
+.work-progress p[role=alert] { color: var(--dd-danger); background: var(--dd-rose) }
 .work-progress li {
   display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 10px 4px;
   align-items: center; border-top: 1px solid var(--dd-line, #e7ebf2);
@@ -39,11 +47,16 @@
 }
 .work-progress li small { flex-basis: 100%; color: var(--dd-muted, #627087); font-size: inherit; line-height: 1.5 }
 .work-progress li details { flex-basis: 100% }
-.work-progress li summary { cursor: pointer; padding-block: 12px; color: var(--dd-brand, #195ad6) }
+.work-progress li summary {
+  cursor: pointer; padding-block: 12px; min-height: var(--dd-hit, 44px); color: var(--dd-brand, #195ad6);
+}
 .work-progress li details small { display: block }
 .assistant-workspace .work-progress li .dd-action {
-  width: auto; max-width: 100%; padding: 0; margin-inline-start: auto;
+  width: auto; min-width: var(--dd-hit, 44px); max-width: 100%; padding: 0 4px; margin-inline-start: auto;
   color: var(--dd-brand, #195ad6); font-size: var(--dd-small, 14px);
 }
+.assistant-workspace .work-progress li .dd-action:disabled {
+  opacity: 1; background: var(--dd-quiet); color: var(--dd-body); cursor: not-allowed;
+}
 .work-progress .dd-icon { width: 1em; height: 1em; flex: 0 0 auto }
-.work-progress button:focus-visible { outline: 3px solid var(--dd-brand, #195ad6); outline-offset: 1px }
+.work-progress :is(button, summary):focus-visible { outline: 3px solid var(--dd-brand, #195ad6); outline-offset: 1px }

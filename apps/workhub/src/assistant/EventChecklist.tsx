@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Action, FilterGroup, StatusTag } from '../design/Primitives'
 import type { useEventPreparation } from './useEventPreparation'
 import { evidenceBatchSize, rowId, type EvidenceRow } from './event-completion'
 import styles from './event-checklist.css?inline'
@@ -54,12 +55,12 @@ export function EventChecklist({ kit }: { kit: ReturnType<typeof useEventPrepara
     {batch.loading && <p role="status">학교 자료 확인 중…</p>}
     {batch.issue && <p role="alert">{batch.issue}</p>}
     {data && <>
-      {Boolean(batch.remaining?.length) && !data.incomplete && <button type="button" disabled={kit.disabled} onClick={kit.compareNext}>
+      {Boolean(batch.remaining?.length) && !data.incomplete && <Action kind="soft" disabled={kit.disabled} onClick={kit.compareNext}>
         다음 자료 {Math.min(batch.remaining.length, evidenceBatchSize)}건 비교 · {batch.items.length}/{batch.items.length + batch.remaining.length}
-      </button>}
+      </Action>}
       {(batch.more || data.incomplete) && <p role="status">{batch.more && '현재 검색 목록만 비교합니다. 더 많은 자료는 검색어를 좁혀 확인하세요. '}
         {data.incomplete && '일부 원본을 확인하지 못해 초안 연결을 멈췄습니다.'}</p>}
-      {!options.length && <p>현재 적용할 항목을 찾지 못했습니다. 원문을 확인해 주세요.</p>}
+      {!options.length && !data.incomplete && <p role="status">현재 적용할 항목을 찾지 못했습니다. 원문을 확인해 주세요.</p>}
       {(['submit', 'bring'] as const).map(kind => {
         const list = options.filter(row => row.kind === kind)
         if (!list.length) return null
@@ -71,7 +72,8 @@ export function EventChecklist({ kit }: { kit: ReturnType<typeof useEventPrepara
             return <div key={id} className="event-choice">
               <label><input type="checkbox" disabled={disabled} checked={selection.includes(id)}
                 onChange={() => kit.toggle(id)} aria-label={row.label} />
-                <span>{row.label}{deadline && <small>기한 · {deadline}</small>}</span>{row.required && <small>필수</small>}</label>
+                <span>{row.label}{deadline && <small>기한 · {deadline}</small>}</span>
+                {row.required && <StatusTag tone="info">필수</StatusTag>}</label>
               <details><summary>근거 {sources.length}</summary>
                 {sources.map((item, i) => <Citation key={i} row={item} />)}</details>
             </div>
@@ -85,19 +87,17 @@ export function EventChecklist({ kit }: { kit: ReturnType<typeof useEventPrepara
           <Citation row={row} />
         </div>)}
       </details>}
-      {!batch.prior && <button type="button" className="assistant-quiet" disabled={disabled} onClick={kit.earlier}>이전 게시본도 비교</button>}
+      {!batch.prior && <Action kind="line" disabled={disabled} onClick={kit.earlier}>이전 게시본도 비교</Action>}
       {batch.prior && <small>이전 게시본 포함</small>}
       {!data.incomplete && options.length > 0 && (kit.message || kit.collection) && <div className="event-preview">
-        {hasChoice && <div className="event-kind" role="group" aria-label="초안 미리보기">
-          <button type="button" aria-pressed={!showFiles} onClick={() => setPanel('message')}>안내 메시지</button>
-          <button type="button" aria-pressed={showFiles} onClick={() => setPanel('files')}>자료 수합</button>
-        </div>}
+        {hasChoice && <FilterGroup label="초안 미리보기" selected={panel} onSelect={setPanel}
+          options={[{ value: 'message', label: '안내 메시지' }, { value: 'files', label: '자료 수합' }]} />}
         <p>{content || (showFiles && !options.some(row => row.kind === 'submit' && selection.includes(rowId(row))) ?
           '수합할 제출 서류를 선택해 주세요.' : selection.length ? '항목을 줄여 주세요.' : '안내할 항목을 선택해 주세요.')}</p>
-        <button className="assistant-primary" type="button" disabled={disabled || !content}
-          onClick={() => kit.propose(showFiles ? 'collectionDraft' : 'messageDraft')}>{showFiles ? '수합 초안 확인' : '안내 메시지 확인'}</button>
+        <Action kind="solid" disabled={disabled || !content}
+          onClick={() => kit.propose(showFiles ? 'collectionDraft' : 'messageDraft')}>{showFiles ? '수합 초안 확인' : '안내 메시지 확인'}</Action>
       </div>}
     </>}
-    {(batch.issue || data?.incomplete) && <button className="assistant-quiet" type="button" disabled={disabled} onClick={kit.retry}>원본 다시 확인</button>}
+    {(batch.issue || data?.incomplete) && <Action kind="line" disabled={disabled} onClick={kit.retry}>원본 다시 확인</Action>}
   </section>
 }

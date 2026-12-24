@@ -1,26 +1,75 @@
-.event-checklist{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);border:1px solid var(--ui-line,#dfe5ef);border-radius:18px;padding:16px;background:var(--ui-surface,#fff);margin:16px 0;overflow-wrap:anywhere}
-.event-checklist header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
-.event-checklist h3{font-size:1rem;margin:0}
-.event-checklist small,.event-checklist header span,.event-checklist summary{font-size:.83rem;color:var(--ui-muted,#64748b)}
-.event-checklist summary{padding:8px 0;cursor:pointer}
-.event-checklist fieldset{border:0;padding:0;margin:0;min-width:0}
-.event-checklist legend{font-weight:700;font-size:.9rem;padding:0;margin:0 0 4px}
-.event-choice{display:flex;align-items:flex-start;gap:4px 8px;flex-wrap:wrap;border-bottom:1px solid var(--ui-line,#dfe5ef)}
-.event-choice label{display:flex;gap:8px;align-items:center;min-height:42px;flex:auto;cursor:pointer;font-size:.93rem;min-width:0}
-.event-choice label small{color:var(--ui-accent,#2563eb);flex:none}
-.event-choice label span small,.event-comparison summary small{display:block;color:var(--ui-muted,#475569);font-weight:400;margin-top:3px}
-.event-choice input[type=checkbox]{flex:none;width:18px;height:18px;margin:0;accent-color:var(--ui-accent,#2563eb)}
-.event-choice details[open]{width:100%}
-.event-citation{border-left:3px solid var(--ui-line,#dfe5ef);padding:4px 10px;margin:4px 0 12px;display:grid;gap:3px;font-size:.85rem}
-.event-citation blockquote,.event-checklist p{white-space:pre-wrap;margin:0;line-height:1.55}
-.event-comparison{display:grid;gap:2px;background:var(--ui-subtle,#f6f8fb);padding:12px 14px;border-radius:14px;font-size:.9rem}
-.event-comparison summary{color:inherit;font-weight:600;line-height:1.55;min-height:44px;padding:10px 0;box-sizing:border-box}
-.event-comparison details+details{border-top:1px solid var(--ui-line,#dfe5ef)}
-.event-comparison .event-citation{background:var(--ui-surface,#fff);border-radius:8px;padding:10px}
-.event-citation>span{font-size:.83rem;font-weight:600;color:var(--ui-accent,#2563eb)}
-.event-references{max-height:24rem;overflow:auto}
-.event-preview{display:grid;gap:12px;padding:12px;border-radius:14px;background:var(--ui-accent-soft,#edf3ff);font-size:.92rem}
-.event-kind{display:flex;gap:2px;flex-wrap:wrap}
-.event-kind button{flex:1 1 auto;font:inherit;color:inherit;border:0;border-radius:10px;background:transparent;padding:8px}
-.event-kind button[aria-pressed=true]{background:var(--ui-surface,#fff);color:var(--ui-accent,#2563eb);font-weight:700}
-.event-checklist :is(button,summary,input):focus-visible{outline:2px solid var(--ui-accent,#2563eb);outline-offset:2px}
+.event-checklist {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  background: var(--dd-paper);
+  color: var(--dd-ink);
+  font-size: var(--dd-small);
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  line-height: 1.55;
+}
+.event-checklist header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+}
+.event-checklist h3 { font-size: var(--dd-size); margin: 0 }
+.event-checklist small, .event-checklist header span, .event-checklist summary {
+  font-size: var(--dd-small); color: var(--dd-muted);
+}
+.event-checklist summary {
+  min-width: var(--dd-hit); min-height: var(--dd-hit);
+  padding-block: 11px; cursor: pointer; color: var(--dd-brand);
+}
+.event-checklist fieldset { border: 0; padding: 0; margin: 0; min-width: 0 }
+.event-checklist legend { font-weight: 700; padding: 0; margin: 0 0 4px; color: var(--dd-body) }
+.event-choice {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px;
+  border-bottom: 1px solid var(--dd-line);
+}
+.event-choice label {
+  display: flex; align-items: center; gap: 7px; padding-block: 6px;
+  min-height: var(--dd-hit); flex: 1 1 120px; min-width: 0;
+  cursor: pointer; font-weight: 620; font-size: var(--dd-size);
+}
+.event-choice label .dd-tag { flex: none; padding-inline: 6px }
+.event-choice label span small, .event-comparison summary small {
+  display: block; margin-top: 3px; font-weight: 450; font-size: var(--dd-label); color: var(--dd-body);
+}
+.event-choice input[type=checkbox] {
+  flex: none; width: 18px; height: 18px; min-height: 18px;
+  padding: 0; margin: 0; accent-color: var(--dd-brand);
+}
+.event-choice details[open] { width: 100% }
+.event-citation {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px;
+  margin: 4px 0 12px; padding: 5px 10px;
+  border-inline-start: 3px solid var(--dd-line);
+}
+.event-citation blockquote, .event-checklist p { white-space: pre-wrap; margin: 0; line-height: 1.55 }
+.event-citation blockquote { color: var(--dd-body) }
+.event-citation > span { font-size: var(--dd-label); font-weight: 650; color: var(--dd-brand) }
+.event-comparison {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px;
+  background: var(--dd-quiet); padding: 12px; border-radius: var(--dd-control);
+}
+.event-comparison > strong { color: var(--dd-warning) }
+.event-comparison summary { color: inherit; font-weight: 600 }
+.event-comparison details + details { border-top: 1px solid var(--dd-line) }
+.event-comparison .event-citation { background: var(--dd-paper); border-radius: 8px; padding: 10px }
+.event-references { max-height: 24rem; overflow: auto }
+.event-preview {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+  padding: 12px; border-radius: var(--dd-control); background: var(--dd-quiet);
+}
+.event-preview .dd-filters button[type=button] { flex: 1 1 auto; padding-inline: 6px; color: var(--dd-body) }
+.event-preview .dd-filters button[type=button][aria-pressed=true] { color: var(--dd-brand); background: var(--dd-paper) }
+.event-checklist :is(p[role=status], p[role=alert]) {
+  padding: 12px; background: var(--dd-quiet); color: var(--dd-body); border-radius: var(--dd-control);
+}
+.event-checklist p[role=alert] { background: var(--dd-rose); color: var(--dd-danger) }
+.event-checklist :is(button, summary, input):focus-visible { outline: 3px solid var(--dd-brand); outline-offset: 2px }
+.event-checklist .event-references > summary:focus-visible { outline-offset: -3px }

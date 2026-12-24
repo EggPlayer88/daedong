@@ -5,9 +5,18 @@ import { Glyph } from '../design/Symbol'
 import type { AssistantDailyWorkspaceProps } from './AssistantDailyWorkspace'
 import { upcomingEnd, upcomingWork, verifiedPreparation, type UpcomingItem, type UpcomingResult } from './upcoming-work'
 import styles from './upcoming-work.css?inline'
+import surface from './work-surface.css?inline'
 
 type Props = Pick<AssistantDailyWorkspaceProps, 'member' | 'members' | 'date' | 'revision' | 'taskAdapter' |
-  'calendarAdapter' | 'onOpenTask' | 'onOpenCalendar' | 'onOpenTaskList' | 'onOpenCalendarList' | 'locked' | 'onPrepare'>
+  'calendarAdapter' | 'onOpenTask' | 'onOpenCalendar' | 'onOpenTaskList' | 'onOpenCalendarList' | 'locked' | 'onPrepare'> &
+  { initialKind?: UpcomingItem['kind'] }
+
+function RangeDay({ day }: { day: string }) {
+  return <time dateTime={day} aria-label={dayLabel(day)}>
+    <span className="range-full">{dayLabel(day)}</span>
+    <span className="range-short">{day.slice(5).replace('-', '/')}</span>
+  </time>
+}
 
 // 화면에서 허용된 원본 목록만 읽는다. 학교·날짜·판이 바뀌면 지난 제안을 첫 렌더부터 보이지 않는다.
 export function UpcomingWork(props: Props) {
@@ -61,18 +70,21 @@ export function UpcomingWork(props: Props) {
       if (request.current === token) { request.current = undefined; setPending('') }
     }
   }
-  return <section className="upcoming-work" aria-label="미리 준비할 일" aria-busy={Boolean(!result && !issue || pending)}>
+  return <section className="upcoming-work work-surface" aria-label="미리 준비할 일" aria-busy={Boolean(!result && !issue || pending)}>
+    <style>{surface}</style>
     <style>{styles}</style>
-    <header className="upcoming-range">
-      <span>{dayLabel(date)} – {dayLabel(upcomingEnd(date))} · 14일</span>
+    <header className="work-toolbar">
+      <span><RangeDay day={date} /> – <RangeDay day={upcomingEnd(date)} /> · 14일</span>
       <Action kind="plain" disabled={locked || Boolean(pending) || !result && !issue}
         onClick={() => setRetry(value => value + 1)}>다시 확인</Action>
     </header>
-    {issue && <p role="alert">{issue}</p>}
-    {!result && !issue && <p role="status">할 일과 일정을 확인하는 중…</p>}
-    {result && <UpcomingList result={result} locked={locked} pending={pending}
-      onOpen={entry => entry.kind === 'task' ? props.onOpenTask(entry.item) : props.onOpenCalendar(entry.item)}
-      onPrepare={onPrepare ? prepare : undefined} />}
+    <div className="work-panel">
+      {issue && <p role="alert">{issue}</p>}
+      {!result && !issue && <p role="status">할 일과 일정을 확인하는 중…</p>}
+      {result && <UpcomingList key={props.initialKind ?? 'all'} result={result} initialKind={props.initialKind} locked={locked} pending={pending}
+        onOpen={entry => entry.kind === 'task' ? props.onOpenTask(entry.item) : props.onOpenCalendar(entry.item)}
+        onPrepare={onPrepare ? prepare : undefined} />}
+    </div>
     <footer>
       <Action kind="plain" disabled={locked || Boolean(pending)} onClick={props.onOpenTaskList}>내 할 일 전체<Glyph name="right" /></Action>
       <Action kind="plain" disabled={locked || Boolean(pending)} onClick={props.onOpenCalendarList}>학교 일정 전체<Glyph name="right" /></Action>
@@ -80,11 +92,11 @@ export function UpcomingWork(props: Props) {
   </section>
 }
 
-export function UpcomingList({ result, locked, pending, onOpen, onPrepare }: {
-  result: UpcomingResult; locked?: boolean; pending?: string
+export function UpcomingList({ result, initialKind, locked, pending, onOpen, onPrepare }: {
+  result: UpcomingResult; initialKind?: UpcomingItem['kind']; locked?: boolean; pending?: string
   onOpen: (entry: UpcomingItem) => void; onPrepare?: (entry: UpcomingItem) => void
 }) {
-  const [filter, setFilter] = useState<'all' | 'task' | 'calendar'>('all')
+  const [filter, setFilter] = useState<'all' | 'task' | 'calendar'>(initialKind ?? 'all')
   const [limit, setLimit] = useState(6)
   const { items, unavailable } = result
   const tasks = items.filter(item => item.kind === 'task').length
@@ -99,11 +111,14 @@ export function UpcomingList({ result, locked, pending, onOpen, onPrepare }: {
   const busy = locked || Boolean(pending)
   return <>
     {unavailable.length > 0 && <p role="alert">{unavailable.join(' · ')} 미확인 · 다시 확인해 주세요.</p>}
-    {!items.length && !unavailable.length && <p role="status">14일 안에 마감할 일이나 시작할 관련 일정이 없습니다.</p>}
-    {tasks > 0 && tasks < items.length && <FilterGroup label="업무 종류" selected={filter}
+    {(initialKind || tasks > 0 && tasks < items.length) && <FilterGroup label="업무 종류" selected={filter}
       onSelect={value => { if (!busy) { setFilter(value); setLimit(6) } }}
-      options={[{ value: 'all', label: '전체', count: items.length }, { value: 'task', label: '할 일', count: tasks },
-        { value: 'calendar', label: '일정', count: items.length - tasks }]} />}
+      options={[{ value: 'all', label: '전체', count: unavailable.length ? undefined : items.length },
+        { value: 'task', label: '할 일', count: unavailable.includes('할 일') ? undefined : tasks },
+        { value: 'calendar', label: '일정', count: unavailable.includes('일정') ? undefined : items.length - tasks }]} />}
+    {!visible.length && (filter === 'all' ? !unavailable.length : !unavailable.includes(filter === 'task' ? '할 일' : '일정')) &&
+      <p role="status">{filter === 'task' ? '14일 안에 마감할 할 일이 없습니다.' :
+        filter === 'calendar' ? '14일 안에 시작할 관련 일정이 없습니다.' : '14일 안에 마감할 일이나 시작할 관련 일정이 없습니다.'}</p>}
     {visible.length > 0 && <ol>{visible.slice(0, limit).map((entry, index) => {
       const { item, daysLeft, kind } = entry
       const badge = !daysLeft ? '오늘' : daysLeft === 1 ? '내일' : 'D-' + daysLeft
@@ -114,9 +129,9 @@ export function UpcomingList({ result, locked, pending, onOpen, onPrepare }: {
         <button type="button" className="upcoming-source" disabled={busy} onClick={() => onOpen(entry)}
           aria-label={item.title + ' · ' + entry.action}>
           <span>
+            <strong>{item.title}</strong>
             <span className="upcoming-meta"><StatusTag tone={daysLeft < 2 ? 'warning' : daysLeft < 7 ? 'info' : 'neutral'}>{badge}</StatusTag>
               <time dateTime={entry.day}>{dayLabel(entry.day)}</time>{entry.reason}</span>
-            <strong>{item.title}</strong>
           </span>
           <Glyph name="right" />
         </button>
@@ -124,7 +139,7 @@ export function UpcomingList({ result, locked, pending, onOpen, onPrepare }: {
           onClick={() => onPrepare(entry)}><Glyph name="sparkle" />{pending === item.id ? '확인 중…' : '준비안 만들기'}</Action>}
       </li>
     })}</ol>}
-    {visible.length > limit && <Action disabled={busy} kind="plain" onClick={() => setLimit(value => value + 6)}>
+    {visible.length > limit && <Action className="work-more" disabled={busy} kind="plain" onClick={() => setLimit(value => value + 6)}>
       더 보기 · {limit}/{visible.length}<Glyph name="down" /></Action>}
   </>
 }

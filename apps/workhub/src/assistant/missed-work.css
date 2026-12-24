@@ -1,58 +1,51 @@
-.missed-work-shell { container: missed-work / inline-size; }
+.missed-work-shell { container: missed-work / inline-size }
 .assistant-daily .missed-work {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  color: inherit;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  gap: 12px 14px;
 }
 @container missed-work (min-width: 720px) {
-  .assistant-daily .missed-work:not([data-focus]) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .assistant-daily .missed-work:not([data-focus]) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start }
 }
+.missed-work > .work-toolbar { grid-column: 1 / -1; margin-bottom: 0 }
+.missed-work .assistant-daily-card > header { gap: 4px 12px; flex-wrap: wrap; justify-content: flex-start }
+.missed-work .assistant-daily-card > header > span { margin-inline-start: auto; font-size: var(--dd-small) }
+.missed-work .assistant-daily-card h3 { margin: 0; font-size: var(--dd-size) }
+/* 단일 수합 현황에서는 상단 제목과 같은 제목을 화면 낭독용으로만 남긴다. */
+.missed-work[data-focus] .assistant-daily-card h3 {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.missed-work:not([data-focus]) header small { order: 1; flex-basis: 100% }
+.missed-work .assistant-daily-card li > button {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px 4px; gap: 6px;
+  font-size: var(--dd-size);
+}
+.missed-work .assistant-daily-card li:last-child > button { padding-bottom: 4px }
+.missed-work .assistant-daily-card small { font-size: var(--dd-small); color: var(--dd-muted) }
+.missed-work .assistant-daily-card li button > span {
+  color: var(--dd-brand);
+  font-size: var(--dd-small); font-weight: 640;
+  display: flex; gap: 3px; align-items: center;
+}
+.missed-work .collection-deadline b {
+  display: inline-block; margin-inline-start: 8px; border-radius: 8px;
+  font-size: var(--dd-label); color: var(--dd-body); background: var(--dd-quiet);
+  padding: 2px 7px; white-space: nowrap;
+}
+.missed-work .collection-deadline b[data-late=true] { color: var(--dd-danger); background: var(--dd-rose) }
 .missed-work .assistant-daily-card .collection-meter {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  color: inherit;
-  font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap;
+  color: var(--dd-body); font-weight: 620;
 }
 .missed-work .collection-meter > span {
-  flex: 1 1 4rem;
-  max-width: 12rem;
-  background: var(--daily-line);
-  border-radius: 4px;
+  flex: 1 1 4rem; max-width: 12rem;
+  background: var(--dd-line); border-radius: 4px;
 }
 .missed-work .collection-meter > span > span {
-  display: block;
-  height: 6px;
-  border-radius: inherit;
-  background: var(--daily-accent);
+  display: block; height: 7px; border-radius: inherit; background: var(--dd-brand);
 }
-.missed-work > header,
-.missed-work .assistant-daily-card > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+@media (forced-colors: active) {
+  .missed-work .collection-meter > span { border: 1px solid CanvasText }
+  .missed-work .collection-meter > span > span { background: Highlight; forced-color-adjust: none }
 }
-.missed-work > header {
-  grid-column: 1 / -1;
-  color: var(--daily-muted);
-  font-size: var(--ui-small-size, .875rem);
-}
-.missed-work .assistant-daily-card {
-  padding: 16px;
-  border-radius: var(--dd-radius, 16px);
-  border: 1px solid var(--daily-line);
-  background: var(--daily-surface);
-}
-.missed-work .assistant-daily-card h3 { margin: 0; font-size: var(--ui-body-size, 1rem); }
-.missed-work .assistant-daily-link { margin: 0; font: inherit; cursor: pointer; }
-.missed-work li button > span { color: var(--daily-accent); font-size: .9rem; font-weight: 600; }
-.missed-work .assistant-daily-card li:last-child > button { padding-bottom: 4px; }
-.missed-work .assistant-daily-card p { margin: 8px 0 0; line-height: 1.6; }
-.missed-work .assistant-daily-card small b,
-.missed-work .assistant-daily-card [role=alert] { color: var(--ui-danger, var(--daily-accent)); }
