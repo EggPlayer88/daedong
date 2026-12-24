@@ -76,7 +76,22 @@
   color: var(--dd-body);
   font: 500 var(--dd-small)/1.5 var(--dd-font);
 }
-.ws-shell .home-welcome-ask:has(input:focus) + p { display: block }
+.ws-shell .home-welcome-ask:has(input:focus) ~ p { display: block }
+
+/* 홈의 두 조회는 별도 카드 없이 입력란 바로 아래 둔다. 작성할 때는 같은 위치에 주의 문구만 남긴다. */
+.ws-shell .home-welcome[data-daily-start] .home-welcome-body { padding-block: 18px 8px }
+.ws-shell .home-welcome[data-daily-start] .home-welcome-ask { margin-top: 12px }
+.ws-shell .home-welcome[data-daily-start] .home-welcome-ask + p {
+  display: flex; align-items: center; min-height: var(--dd-hit); margin: 4px 0 0;
+}
+.ws-shell .home-daily-start {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px;
+  max-width: 55%; margin: 4px 0 0 -6px;
+}
+.ws-shell .home-daily-start .dd-action[data-kind=plain] {
+  color: var(--dd-brand-hover); min-height: var(--dd-hit); font-weight: 630; padding-inline: 6px;
+}
+.ws-shell .home-daily-start .dd-icon { width: 16px; height: 16px }
 @container home-welcome (max-width: 720px) {
   .ws-shell .home-welcome-body { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr) }
   .ws-shell .home-welcome h1 {
@@ -90,8 +105,11 @@
   .ws-shell .home-welcome-ask > svg { width: 20px }
   .ws-shell .home-welcome-ask input::placeholder { font-size: var(--dd-small) }
   .ws-shell .home-welcome-body p { max-width: none }
+  .ws-shell .home-daily-start { max-width: none }
+  .ws-shell .home-welcome[data-daily-start] .home-welcome-body { padding-block: 14px 6px }
 }
 @container home-welcome (max-width: 330px) {
   .ws-shell .home-welcome-body { padding-inline: 12px }
   .ws-shell .home-welcome-ask > svg { display: none }
+  .ws-shell .home-daily-start { column-gap: 2px }
 }

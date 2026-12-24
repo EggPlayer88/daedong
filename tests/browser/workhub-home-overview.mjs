@@ -49,6 +49,14 @@ try {
     assert.equal(await panel().getByText('지금 표시할 추가 업무가 없습니다.', { exact: true }).count(), 0)
     assert.equal(await panel().getAttribute('class').then(value => value.includes('home-overview-empty-state')), false)
   })
+  await test('일부 업무가 미확인일 때 메뉴를 벗어나지 않고 한 번의 재조회로 복구한다', async () => {
+    const retry = panel().getByRole('button', { name: '추가 업무 다시 확인', exact: true })
+    const before = await page.evaluate(() => { window.state.mode = 'busy'; return window.state.calls.length })
+    await retry.click()
+    await panel().getByRole('button', { name: '확인할 업무 8개 모두 보기', exact: true }).waitFor()
+    assert.equal(await retry.count(), 0)
+    assert.deepEqual(await page.evaluate(n => window.state.calls.slice(n).map(row => row.name), before), ['workhub_home_overview'])
+  })
   await test('정상 빈 상태는 작은 줄로 표시하고 미완료 조회는 빈 상태가 되지 않는다', async () => {
     await state('empty'); await panel().getByText('지금 표시할 추가 업무가 없습니다.', { exact: true }).waitFor()
     assert.equal(await panel().getAttribute('class').then(value => value.includes('home-overview-empty-state')), true)

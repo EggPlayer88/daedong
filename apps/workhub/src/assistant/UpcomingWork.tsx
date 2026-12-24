@@ -9,7 +9,7 @@ import surface from './work-surface.css?inline'
 
 type Props = Pick<AssistantDailyWorkspaceProps, 'member' | 'members' | 'date' | 'revision' | 'taskAdapter' |
   'calendarAdapter' | 'onOpenTask' | 'onOpenCalendar' | 'onOpenTaskList' | 'onOpenCalendarList' | 'locked' | 'onPrepare'> &
-  { initialKind?: UpcomingItem['kind'] }
+  { initialKind?: UpcomingItem['kind']; onUpcomingFilter?: (kind?: UpcomingItem['kind']) => void }
 
 function RangeDay({ day }: { day: string }) {
   return <time dateTime={day} aria-label={dayLabel(day)}>
@@ -81,7 +81,7 @@ export function UpcomingWork(props: Props) {
     <div className="work-panel">
       {issue && <p role="alert">{issue}</p>}
       {!result && !issue && <p role="status">할 일과 일정을 확인하는 중…</p>}
-      {result && <UpcomingList key={props.initialKind ?? 'all'} result={result} initialKind={props.initialKind} locked={locked} pending={pending}
+      {result && <UpcomingList onFilter={props.onUpcomingFilter} result={result} initialKind={props.initialKind} locked={locked} pending={pending}
         onOpen={entry => entry.kind === 'task' ? props.onOpenTask(entry.item) : props.onOpenCalendar(entry.item)}
         onPrepare={onPrepare ? prepare : undefined} />}
     </div>
@@ -92,7 +92,8 @@ export function UpcomingWork(props: Props) {
   </section>
 }
 
-export function UpcomingList({ result, initialKind, locked, pending, onOpen, onPrepare }: {
+export function UpcomingList({ result, initialKind, locked, pending, onOpen, onPrepare, onFilter }: {
+  onFilter?: (kind?: UpcomingItem['kind']) => void
   result: UpcomingResult; initialKind?: UpcomingItem['kind']; locked?: boolean; pending?: string
   onOpen: (entry: UpcomingItem) => void; onPrepare?: (entry: UpcomingItem) => void
 }) {
@@ -102,7 +103,10 @@ export function UpcomingList({ result, initialKind, locked, pending, onOpen, onP
   const tasks = items.filter(item => item.kind === 'task').length
   const visible = items.filter(item => filter === 'all' || item.kind === filter)
   const totals = new Map<string, { tasks: number; events: number }>()
+  const counts = new Map<string, number>()
   for (const entry of items) {
+    const label = entry.item.title + ' · ' + entry.action
+    counts.set(label, (counts.get(label) ?? 0) + 1)
     const day = totals.get(entry.day) ?? { tasks: 0, events: 0 }
     if (entry.kind === 'task') day.tasks++
     else day.events++
@@ -112,7 +116,7 @@ export function UpcomingList({ result, initialKind, locked, pending, onOpen, onP
   return <>
     {unavailable.length > 0 && <p role="alert">{unavailable.join(' · ')} 미확인 · 다시 확인해 주세요.</p>}
     {(initialKind || tasks > 0 && tasks < items.length) && <FilterGroup label="업무 종류" selected={filter}
-      onSelect={value => { if (!busy) { setFilter(value); setLimit(6) } }}
+      onSelect={value => { if (!busy) { setFilter(value); setLimit(6); onFilter?.(value === 'all' ? undefined : value) } }}
       options={[{ value: 'all', label: '전체', count: unavailable.length ? undefined : items.length },
         { value: 'task', label: '할 일', count: unavailable.includes('할 일') ? undefined : tasks },
         { value: 'calendar', label: '일정', count: unavailable.includes('일정') ? undefined : items.length - tasks }]} />}
@@ -127,7 +131,7 @@ export function UpcomingList({ result, initialKind, locked, pending, onOpen, onP
         {day && day.tasks > 0 && day.events > 0 && visible[index - 1]?.day !== entry.day &&
           <strong className="upcoming-day">{dayLabel(entry.day)} · 같은 날 마감 {day.tasks}건과 일정 {day.events}건</strong>}
         <button type="button" className="upcoming-source" disabled={busy} onClick={() => onOpen(entry)}
-          aria-label={item.title + ' · ' + entry.action}>
+          aria-label={item.title + ' · ' + entry.action + ((counts.get(item.title + ' · ' + entry.action) ?? 0) > 1 ? ' · ' + dayLabel(entry.day) : '')}>
           <span>
             <strong>{item.title}</strong>
             <span className="upcoming-meta"><StatusTag tone={daysLeft < 2 ? 'warning' : daysLeft < 7 ? 'info' : 'neutral'}>{badge}</StatusTag>

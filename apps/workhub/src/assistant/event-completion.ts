@@ -11,6 +11,7 @@ import { prepareSequenceStep } from './plan-sequence'
 import { appendGoalDraft } from './workspace-plan'
 import type { DirectDraftCommand } from './draft-commands'
 import { validWorkspaceText } from './workspace-commands'
+import { boundedReads } from './bounded-reads'
 
 export type EventChannel = DirectDraftCommand['kind']
 type Reader = Pick<KnowledgeService, 'get' | 'history'>
@@ -47,20 +48,18 @@ export async function readFindings(reader: Reader, items: readonly SearchItem[],
     seen.add(id + ':' + version)
     if (source.status === 'published' && source.effectiveFrom <= date) documents.push(value)
   }
-  for (let i = 0; i < input.length; i += 3) {
-    if (signal.aborted) throw Error()
-    const batch = await Promise.allSettled(input.slice(i, i + 3).map(async ({ id, version }) => {
-      const current = await reader.get(member.id, id, version!)
-      accept(current, id, version!, true)
-      if (!prior || signal.aborted || version! <= 1) return
-      const page = await reader.history(member.id, id, version!)
-      const former = page.items.find(row => row.status === 'published' && !row.isCurrent && row.version < version!)
-      if (!former && page.nextBeforeVersion !== null) incomplete = true
-      if (former && !signal.aborted) accept(await reader.get(member.id, id, former.version), id, former.version, false)
-    }))
-    if (batch.some(item => item.status === 'rejected')) incomplete = true
-  }
-  if (signal.aborted) throw Error()
+  // 문서 간 대기만 줄인다. 문서별 최신 판을 확인한 뒤에만 이전 판을 조회한다.
+  const results = await boundedReads(input, 3, () => !signal.aborted, async ({ id, version }) => {
+    const current = await reader.get(member.id, id, version!)
+    accept(current, id, version!, true)
+    if (!prior || signal.aborted || version! <= 1) return
+    const page = await reader.history(member.id, id, version!)
+    const former = page.items.find(row => row.status === 'published' && !row.isCurrent && row.version < version!)
+    if (!former && page.nextBeforeVersion !== null) incomplete = true
+    if (former && !signal.aborted) accept(await reader.get(member.id, id, former.version), id, former.version, false)
+  })
+  if (!results || signal.aborted) throw Error()
+  if (results.some(result => !result.ok)) incomplete = true
   documents.sort((a, b) => input.findIndex(item => item.id === a.source.id) - input.findIndex(item => item.id === b.source.id)
     || b.source.version - a.source.version)
   const rows = eventEvidence(goal, documents, member, date).map(entry => {

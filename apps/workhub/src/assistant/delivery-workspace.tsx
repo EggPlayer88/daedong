@@ -4,6 +4,8 @@ import type { SearchKind } from '../search/contracts'
 import styles from './delivery-workspace.css?inline'
 import { specialistWorkflow, type SpecialistTask, type TimetableHint } from './specialist-workflows'
 import type { DayView } from './daily-continuation'
+import { dailyTitle, returnLabel, type DailyLink } from './daily-links'
+import { Glyph } from '../design/Symbol'
 import type { WorkflowResultListener } from '../app/workflow-results'
 
 export type DeliveryKind = 'messages' | 'collections' | 'documents' | 'timetable' | 'students' | 'schoolAdmin' | 'cooperation' | 'knowledge' | 'calendar' | 'tasks' | 'daily' | 'evaluation'
@@ -15,6 +17,8 @@ export interface DeliveryWorkspace {
   task?: SpecialistTask
   timetableHint?: TimetableHint
   daily?: DayView
+  initialMealDate?: string
+  returnDaily?: DayView
   basisDate?: string
   inbox?: boolean
   list?: boolean
@@ -41,25 +45,46 @@ export function deliveryKind(kind: SearchKind): DeliveryKind | undefined {
 }
 
 // 대화와 업무 편집기는 각각 한 번만 마운트한다. 접어도 원문·요청 번호의 소유자는 바뀌지 않는다.
-export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisabled = false, error, onTalk, onResume, onClose, children, chat }: {
+export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisabled = false, reportLinks = [], returnToReport, onReport, error, onTalk, onResume, onClose, children, chat }: {
   workspace?: DeliveryWorkspace; talking: boolean; locked: boolean; finishDisabled?: boolean
+  reportLinks?: DailyLink[]
+  returnToReport?: DayView
+  onReport?: (command: DayView) => void
   error?: string
   onTalk: () => void; onResume: () => void; onClose: () => void
   children?: ReactNode; chat: ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const chatRoot = useRef<HTMLDivElement>(null)
+  const requestedFocus = useRef(false)
+  useEffect(() => {
+    if (talking && requestedFocus.current) {
+      requestedFocus.current = false
+      chatRoot.current?.querySelector<HTMLTextAreaElement>('textarea[data-work-prompt]:not(:disabled)')?.focus()
+    }
+  }, [talking])
   const workflow = specialistWorkflow(workspace?.task)
   const hint = workspace?.kind === 'timetable' ? workspace.timetableHint : undefined
   useEffect(() => { if (workspace && !talking) heading.current?.focus() }, [workspace?.key, talking])
   return <div className="assistant-delivery"><style>{styles}</style>
-    {workspace && <header className="assistant-delivery-header">
-      <div><span>대화에서 이어서</span><h2 tabIndex={-1} ref={heading}>{workspace.inbox ? '업무 알림' : workspace.daily?.view === 'meals' ? '학교 급식' : workspace.daily?.view === 'lessons' ? '내 수업' : workspace.daily?.view === 'followups' ? (workspace.daily.focus === 'progress' ? '수합 진행률' : workspace.daily.focus === 'due' ? '마감 임박 수합' : '놓친 업무 확인') :
-        workspace.daily?.view === 'upcoming' ? '미리 준비할 일' : workspace.daily?.view === 'repeat' ? '지난 업무 활용' : workflow?.title ?? deliveryLabels[workspace.kind]}</h2></div>
+    {workspace && <header className="assistant-delivery-header" data-links={!talking ? reportLinks.length : 0}>
+      <div className="delivery-title">
+        {returnToReport && onReport && <button type="button" className="delivery-back" disabled={locked || finishDisabled}
+          onClick={() => onReport(returnToReport)}>
+          <Glyph name="back" />{returnLabel(returnToReport)}
+        </button>}
+        <h2 tabIndex={-1} ref={heading}>{workspace.inbox ? '업무 알림' : workspace.daily ? dailyTitle(workspace.daily)
+          : workflow?.title ?? deliveryLabels[workspace.kind]}</h2>
+      </div>
       <div className="assistant-delivery-controls">
         {talking ? <button type="button" disabled={locked} onClick={onResume}>작성하던 업무 보기</button>
-          : <button type="button" disabled={locked} onClick={onTalk}>대화 보기</button>}
+          : <button type="button" disabled={locked} onClick={() => { requestedFocus.current = true; onTalk() }}><Glyph name="chat" />대화 보기</button>}
         <button type="button" disabled={locked || finishDisabled} onClick={onClose}>작업 마치기</button>
       </div>
+      {!talking && reportLinks.length > 0 && onReport && <div className="delivery-links" role="group" aria-label="조회 이어가기">
+        {reportLinks.map(({ command, label }) => <button key={label} type="button" disabled={locked || finishDisabled}
+          onClick={() => onReport(command)}>{label}{reportLinks.length < 3 && <Glyph name="right" />}</button>)}
+      </div>}
     </header>}
     {hint && !talking && <p className="assistant-timetable-hint">
       <strong>{[hint.date, hint.period && hint.period + '교시', hint.reason].filter(Boolean).join(' · ')}</strong>
@@ -70,6 +95,6 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
     </details>}
     {error && <p className="assistant-delivery-error" role="alert">{error}</p>}
     {workspace && <div className="assistant-delivery-work" hidden={talking}>{children}</div>}
-    <div hidden={Boolean(workspace && !talking)}>{chat}</div>
+    <div ref={chatRoot} hidden={Boolean(workspace && !talking)}>{chat}</div>
   </div>
 }

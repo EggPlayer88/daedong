@@ -22,6 +22,7 @@ const scripts = [
   'workhub-assistant-plan-continuation', 'workhub-assistant-plan-receipts',
   'workhub-assistant-daily-lessons', 'workhub-assistant-lessons-connected', 'workhub-assistant-evaluation', 'site-ai-evaluation-bridge',
   'workhub-assistant-daily', 'workhub-assistant-daily-actions', 'workhub-assistant-daily-connected',
+  'workhub-home-start', 'workhub-teacher-day', 'workhub-daily-links',
   'workhub-assistant-plan', 'workhub-assistant-completion-mobile', 'workhub-assistant-remaining', 'workhub-assistant-calendar-workspace',
   'workhub-assistant-specialists', 'workhub-assistant-timetable', 'workhub-assistant-teaching', 'workhub-assistant-administration',
   'workhub-ai-foundation', 'workhub-assistant-operations', 'workhub-assistant-dock', 'workhub-collection-conversation', 'workhub-assistant-documents',

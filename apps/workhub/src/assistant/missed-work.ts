@@ -8,6 +8,7 @@ import { collectionGuidance, compareGuidance, dueSoon, type CollectionSource, ty
 import { activeAt } from '../domain'
 import { taskListResponse } from '../tasks/validation'
 import { isOpenTask, compareTasks } from '../tasks/presentation'
+import { boundedReads } from './bounded-reads'
 
 export interface FollowupSources {
   server: Pick<CollectionServer, 'list'>
@@ -69,17 +70,14 @@ export async function checkCollections(sources: Omit<FollowupSources, 'open'>, m
     }
     if (sources.focus) batch.queue.sort((a, b) => a.dueDate.localeCompare(b.dueDate))
   }
-  for (let i = 0; i < 3 && batch.queue.length; i++) {
-    if (!live()) return
-    const results = await Promise.allSettled(batch.queue.splice(0, 2).map(async source => {
-      const raw = await sources.operations.get(member.id, source.id)
-      return collectionGuidance(source, operationsState(raw, source.id), member.id, date, sources.canMessage === true, sources.focus)
-    }))
-    if (!live()) return
-    for (const result of results) {
-      if (result.status === 'rejected') batch.failed++
-      else if (result.value) batch.items.push(result.value)
-    }
+  const results = await boundedReads(batch.queue.splice(0, 6), 2, live, async source => {
+    const raw = await sources.operations.get(member.id, source.id)
+    return collectionGuidance(source, operationsState(raw, source.id), member.id, date, sources.canMessage === true, sources.focus)
+  })
+  if (!results || !live()) return
+  for (const result of results) {
+    if (!result.ok) batch.failed++
+    else if (result.value) batch.items.push(result.value)
   }
   batch.items.sort(compareGuidance)
   return batch

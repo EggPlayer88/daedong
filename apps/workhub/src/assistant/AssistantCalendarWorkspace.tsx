@@ -19,6 +19,7 @@ export interface AssistantCalendarWorkspaceProps {
   revision: number
   relationOptions?: RelationOptions
   openRequest?: ResourceOpenRequest
+  returnAction?: ReactNode
   onNavigationLockChange?: (locked: boolean) => void
   onPageChange?: (page: 'home' | 'calendar') => void
   onSaved?: () => void
@@ -33,7 +34,7 @@ export function AssistantCalendarWorkspace(props: AssistantCalendarWorkspaceProp
   return <PendingRequestsProvider store={store}><CalendarWorkspaceScope key={recoveryScope(props.member)} {...props} /></PendingRequestsProvider>
 }
 
-function CalendarWorkspaceScope({ connection, adapter, member, members, schoolName, date, revision, relationOptions, openRequest, onNavigationLockChange, onPageChange, onSaved, onMeetingFollowup, onWorkflowResult, renderLessonAgenda }: AssistantCalendarWorkspaceProps) {
+function CalendarWorkspaceScope({ connection, adapter, member, members, schoolName, date, revision, relationOptions, openRequest, returnAction, onNavigationLockChange, onPageChange, onSaved, onMeetingFollowup, onWorkflowResult, renderLessonAgenda }: AssistantCalendarWorkspaceProps) {
   const batchPending = usePendingRequest(member, 'calendarBatch')
   const calendarPending = usePendingRequest(member, 'calendar')
   const batchMemory = useEditDraft(member, 'calendar-batch')
@@ -58,6 +59,7 @@ function CalendarWorkspaceScope({ connection, adapter, member, members, schoolNa
     <div className="calendar-conversation-view" hidden={batchOpen}>
       <CalendarPanel onMeetingFollowup={onMeetingFollowup} presentation="assistant" member={member} members={members} schoolName={schoolName} date={date}
         adapter={adapter} revision={revision + refresh} page="calendar" relationOptions={relationOptions}
+        detailReturn={openRequest?.id && returnAction && !locked ? { id: openRequest.id, action: returnAction } : undefined}
         openRequest={!batchOpen && openRequest && !openedRequests.current.has(openRequest.key) ? openRequest : undefined}
         onOpenRequestHandled={rememberOpened} onPageChange={next => onPageChange?.(next)} renderLessonAgenda={renderLessonAgenda}
         onNavigationLockChange={setCalendarLocked} onWorkflowResult={onWorkflowResult} onOpenBatchImport={() => { if (!locked) setBatchOpen(true) }} />

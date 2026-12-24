@@ -255,7 +255,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
       {enabled && <WorkProgress model={model} drafts={workspaceActions?.workDrafts} reveal={model.progressReveal} />}
       {!hasWorkHeading && <div className="assistant-thread-heading">
         <h3 className={!readError && !session.thread ? 'assistant-greeting' : undefined}>
-          {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? '무엇을 도와드릴까요?')}
+          {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? (model.dailyContext ? '이어서 질문하기' : '무엇을 도와드릴까요?'))}
         </h3>
         <button
           type="button"
@@ -604,6 +604,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             <label htmlFor={`${uid}-prompt`}>질문 또는 부탁할 일</label>
             <textarea
               ref={promptInput}
+              data-work-prompt=""
               onKeyDown={onPromptKey}
               aria-keyshortcuts={shortcut ? 'Control+Enter Meta+Enter' : undefined}
               id={`${uid}-prompt`}
@@ -611,7 +612,9 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               aria-describedby={`${uid}-prompt-hint`}
               aria-invalid={Array.from(session.prompt).length > model.promptLimit}
               placeholder={model.canCorrect ? model.workspaceOperation.state?.review.kind === 'taskCreate'
-                ? '예) 기한만 내일로' : '예) 장소만 도서관으로' : draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? draftPlaceholder : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : '질문이나 필요한 업무를 적어 주세요.'}
+                ? '예) 기한만 내일로' : '예) 장소만 도서관으로' : draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? draftPlaceholder : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : model.dailyContext ?
+                  (model.nextQueries[0] ? '예) ' + model.nextQueries[0].prompt : '이어서 확인할 내용을 적어 주세요.') :
+                  '질문이나 필요한 업무를 적어 주세요.'}
               disabled={busy || draftSearching || memoryLocked || Boolean(recovery.request) || Boolean(draft && session.taskReview) || (model.workspaceOperation.locked && !model.canCorrect)}
               value={session.prompt}
               onCompositionStart={() => setComposing(true)}
