@@ -1,13 +1,41 @@
 import { useState } from 'react'
 import type { useEventPreparation } from './useEventPreparation'
-import { rowId, type EvidenceRow } from './event-completion'
+import { evidenceBatchSize, rowId, type EvidenceRow } from './event-completion'
 import styles from './event-checklist.css?inline'
+
+const reason = { deadline: '기한 다름', condition: '조건 확인', exempt: '면제 조항', scope: '대상 확인' }
+const sourceRule = { obligation: '필수', condition: '조건부', exempt: '면제·제외', scope: '적용 범위 확인' }
 
 function Citation({ row }: { row: EvidenceRow }) {
   return <div className="event-citation">
     <strong>{row.title} · {row.version}판</strong>
+    {row.rule && <span>{sourceRule[row.rule]}</span>}
     <small>{row.locator} · {row.line}행</small>
     <blockquote>{row.quote}</blockquote>
+  </div>
+}
+
+function RuleReview({ rows }: { rows: EvidenceRow[] }) {
+  const groups = new Map<string, EvidenceRow[]>()
+  for (const row of rows) {
+    if (!row.difference) continue
+    const id = rowId(row)
+    if (!groups.has(id)) groups.set(id, [])
+    groups.get(id)!.push(row)
+  }
+  if (!groups.size) return null
+  return <div className="event-comparison" role="group" aria-label="확인이 필요한 규정">
+    <strong>확인 필요 {groups.size}개 · 초안 제외</strong>
+    {Array.from(groups, ([id, items]) => {
+      const { label, difference } = items[0]
+      const dates = Array.from(new Set(items.map(item => item.deadline).filter(Boolean)))
+      return <details key={id}>
+        <summary>{label} · {reason[difference!]}
+          {dates.length > 0 && <small>{dates.join(' / ')}</small>}
+        </summary>
+        {items.map((row, i) => <Citation key={i} row={row} />)}
+      </details>
+    })}
   </div>
 }
 
@@ -16,7 +44,7 @@ export function EventChecklist({ kit }: { kit: ReturnType<typeof useEventPrepara
   const { batch, options, disabled, preview } = kit
   if (!batch) return null
   const { selection, data } = batch
-  const references = data?.rows.filter(row => row.status !== 'current') ?? []
+  const references = data?.rows.filter(row => row.status !== 'current' && !row.difference) ?? []
   const hasChoice = kit.message && kit.collection
   const showFiles = hasChoice ? panel === 'files' : kit.collection
   const content = showFiles ? preview.instructions : preview.message
@@ -26,7 +54,10 @@ export function EventChecklist({ kit }: { kit: ReturnType<typeof useEventPrepara
     {batch.loading && <p role="status">학교 자료 확인 중…</p>}
     {batch.issue && <p role="alert">{batch.issue}</p>}
     {data && <>
-      {(batch.more || data.incomplete) && <p role="status">{batch.more && '검색 결과 중 앞의 6건까지 분석했습니다. '}
+      {Boolean(batch.remaining?.length) && !data.incomplete && <button type="button" disabled={kit.disabled} onClick={kit.compareNext}>
+        다음 자료 {Math.min(batch.remaining.length, evidenceBatchSize)}건 비교 · {batch.items.length}/{batch.items.length + batch.remaining.length}
+      </button>}
+      {(batch.more || data.incomplete) && <p role="status">{batch.more && '현재 검색 목록만 비교합니다. 더 많은 자료는 검색어를 좁혀 확인하세요. '}
         {data.incomplete && '일부 원본을 확인하지 못해 초안 연결을 멈췄습니다.'}</p>}
       {!options.length && <p>현재 적용할 항목을 찾지 못했습니다. 원문을 확인해 주세요.</p>}
       {(['submit', 'bring'] as const).map(kind => {
@@ -36,16 +67,18 @@ export function EventChecklist({ kit }: { kit: ReturnType<typeof useEventPrepara
           {list.map(row => {
             const id = rowId(row)
             const sources = data.rows.filter(item => item.status === 'current' && rowId(item) === id)
+            const deadline = sources.find(item => item.deadline)?.deadline
             return <div key={id} className="event-choice">
               <label><input type="checkbox" disabled={disabled} checked={selection.includes(id)}
                 onChange={() => kit.toggle(id)} aria-label={row.label} />
-                <span>{row.label}</span>{row.required && <small>필수</small>}</label>
+                <span>{row.label}{deadline && <small>기한 · {deadline}</small>}</span>{row.required && <small>필수</small>}</label>
               <details><summary>근거 {sources.length}</summary>
                 {sources.map((item, i) => <Citation key={i} row={item} />)}</details>
             </div>
           })}
         </fieldset>
       })}
+      <RuleReview rows={data.rows} />
       {references.length > 0 && <details className="event-references"><summary>참고·조건 확인 {references.length}건</summary>
         {references.map((row, i) => <div key={i}>
           <strong>{row.label} · {row.status === 'reference' ? '과거·참고' : '확인 필요'}</strong>

@@ -29,12 +29,14 @@ export function eventFollowup(text: string): EventChannel | undefined {
   if (match) return match[1].endsWith('수합') ? 'collectionDraft' : 'messageDraft'
 }
 
-// 학교 자료 검색 결과의 앞 여섯 건만 열고, 이전 판 조회는 요청한 경우에만 한다.
+// 여섯 문서씩 추가하고 원본 재조회도 검색 결과의 최대 범위로 제한한다.
+export const evidenceBatchSize = 6
+export const evidenceLimit = 20
 // 인용을 제외한 본문은 이 함수 밖이나 대화 보관소로 복사하지 않는다.
 export async function readFindings(reader: Reader, items: readonly SearchItem[], goal: string, member: Membership,
   date: string, prior: boolean, signal: AbortSignal): Promise<Findings> {
   const matches = items.filter(item => item?.kind === 'knowledge' && Number.isSafeInteger(item.version) && item.version! > 0)
-  const input = matches.slice(0, 6)
+  const input = matches.slice(0, evidenceLimit)
   const documents: KnowledgeRevision[] = []
   let incomplete = input.length !== items.length
   const seen = new Set<string>()
@@ -71,8 +73,9 @@ export async function readFindings(reader: Reader, items: readonly SearchItem[],
 export const rowId = (item: EventEvidence) => item.kind + ':' + item.label.replace(/\s/g, '')
 export function optionsFor(rows: readonly EventEvidence[]) {
   const unique = new Map<string, EventEvidence>()
+  const blocked = new Set(rows.filter(row => row.status === 'review' || row.difference).map(rowId))
   for (const row of rows) {
-    if (row.status !== 'current') continue
+    if (row.status !== 'current' || blocked.has(rowId(row))) continue
     const existing = unique.get(rowId(row))
     if (!existing || row.required && !existing.required) unique.set(rowId(row), row)
   }

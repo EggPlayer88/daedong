@@ -101,3 +101,35 @@ assert.deepEqual(draft.firstTurn.names,[])
 assert.equal(eventCommand(draft,eventText(goal,rows,[rowId(values[1])])),undefined)
 assert.deepEqual(eventText(goal,rows,[]),{message:'',instructions:''})
 console.log('  ✓ 같은 항목은 한 번만 쓰고 지참 품목은 수합에 넣지 않으며 교사와 기한을 추정하지 않는다')
+
+const comparison='현장체험학습 학교 규정과 안내문을 비교해서 필수 서류와 제출 기한 알려줘'
+for(const text of [comparison, '현장체험학습 지침과 운영 계획에서 서류·기한·면제 대상 정리해줘',
+  '현장체험학습 학교 규정에서 제출 의무와 면제 조건 비교해줘',
+  '현장체험학습 규정과 지난 문서에서 제출 서류와 기한 대조해줘']) {
+  const plan=parseWorkspacePlan(text,date)
+  assert.equal(plan?.goal,goal,text)
+  assert.deepEqual(plan.steps.map(step=>step.command.kind),['search','task'])
+  assert.equal(wantsEarlierEvidence(text),text.includes('지난 문서'))
+  assert.deepEqual(replayWorkspacePlan({...saved,plan}),plan)
+}
+for(const text of ['비가 오면 '+comparison, '예시: '+comparison, '“'+comparison+'”', comparison+' 그리고 바로 보내줘',
+  '현장체험학습 서류 제출하지 않아도 될까?', '현장체험학습 안내문 비교하지 말고 바로 발송해줘'])
+  assert.ok(!parseWorkspacePlan(text,date)?.goal,text)
+const clauses = {
+  guide: '학부모 동의서는 행사 7일 전까지 반드시 제출해야 한다.\n필수 제출 서류: 안전교육 확인서\n제출 서류: 사전 답사 보고서',
+  memo: '학부모 동의서는 행사 3일 전까지 제출해야 합니다.\n숙박형인 경우에만 안전교육 확인서를 제출한다.\n사전 답사 보고서는 제출을 면제한다.\n교통 안전 점검표를 행사 5일 전까지 반드시 제출한다.',
+}
+const compared=await get([item,{...item,id:'memo',version:2}],false,{
+  get:async (memberId,id,version)=>({source:{...source,id,version,body:clauses[id]},isCurrent:true,canManage:false})
+})
+assert.equal(compared.incomplete,false)
+assert.equal(compared.rows.length,7)
+assert.deepEqual(optionsFor(compared.rows).map(row=>row.label),['교통 안전 점검표'])
+const proposal=eventText(goal,compared.rows,compared.rows.map(rowId))
+for (const value of Object.values(proposal)) {
+  assert.match(value,/교통 안전 점검표/)
+  assert.doesNotMatch(value,/학부모|안전교육|사전 답사|[357]일|기한|까지|행사/)
+}
+assert.equal(eventCommand(saved.plan.steps[2].command,proposal).firstTurn.dueDate,'2026-12-25')
+assert.deepEqual(optionsFor([now.rows[0],{...now.rows[0],status:'review'}]),[])
+console.log('  ✓ 규정 비교 후 상충·조건·면제 항목을 선택값으로 넘겨도 초안에서 제외하고 문서 기한을 임의로 쓰지 않는다')

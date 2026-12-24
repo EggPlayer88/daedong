@@ -114,3 +114,87 @@ assert.deepEqual(labels(scan('제출 서류는 참가 신청서와 안전교육 
 assert.deepEqual(labels(current(scan(sample+'\n제출 서류 없음'))),['필기구','물'])
 assert.deepEqual(labels(current(scan(sample+'\n준비물 없음'))),['학부모 동의서','안전교육 확인서'])
 console.log('  ✓ 연도가 바뀌는 적용 기간과 학년별 소제목, 과거 시트, 서류·준비물의 예외 범위를 구분한다')
+
+const rules = '제4조(제출 서류) 학부모 동의서는 행사 7일 전까지 반드시 제출해야 한다.\n필수 제출 서류: 안전교육 확인서\n제출 서류: 사전 답사 보고서\n준비물: 필기구'
+const guide = '학부모 동의서는 행사 3일 전까지 제출해야 합니다.\n숙박형인 경우에만 안전교육 확인서를 제출한다.\n사전 답사 보고서는 제출을 면제한다.\n교통 안전 점검표를 행사 5일 전까지 반드시 제출한다.'
+const compare = (first,second) => eventEvidence(goal,[revision(first),revision(second,{ id:'manual',version:2,kind:'school_guide' })],member,day)
+const compared = compare(rules,guide)
+for (const pair of [compared,compare(guide,rules)]) {
+  assert.deepEqual(labels(current(pair)).sort(),['교통 안전 점검표','필기구'])
+  assert.deepEqual(pair.filter(row=>row.difference==='deadline').map(row=>row.deadline).sort(),['행사 3일 전까지','행사 7일 전까지'])
+  assert.deepEqual(pair.filter(row=>row.difference==='condition').map(row=>row.rule).sort(),['condition','obligation'])
+  assert.equal(pair.filter(row=>row.difference==='exempt').length,2)
+  assert.ok(pair.filter(row=>row.difference).every(row=>row.status==='review' && !row.required))
+}
+const rule7 = compared.find(row=>row.deadline==='행사 7일 전까지')
+assert.equal(rule7.quote,rules.split('\n')[0])
+assert.equal(rule7.version,4)
+const waived = compared.find(row=>row.rule==='exempt')
+assert.equal(waived.quote,guide.split('\n')[2])
+assert.equal(waived.line,3)
+assert.equal(waived.version,2)
+assert.equal(waived.sourceId,'manual')
+assert.equal(compared.find(row=>row.label==='교통 안전 점검표').deadline,'행사 5일 전까지')
+assert.equal(compared.find(row=>row.label==='교통 안전 점검표').required,true)
+console.log('  ✓ 현행 규정과 안내문의 기한·조건·면제 충돌을 순서와 무관하게 구분하고 각 조항의 판·원문을 보존한다')
+
+for(const [sentence,term,label] of [
+  ['제12조(제출 절차) 담임교사는 행사 3일 전까지 학부모 동의서를 담당 교사에게 제출하여야 한다.','행사 3일 전까지','학부모 동의서'],
+  ['보호자는 참가 신청서를 12월 29일 오후 4시까지 담임에게 반드시 제출합니다.','12월 29일 오후 4시까지','참가 신청서'],
+  ['활동 보고서는 종료 후 5일 이내 제출해야 한다.','종료 후 5일 이내','활동 보고서'],
+  ['필수 제출 서류: 참가 신청서 (기한: 행사 전날까지)','행사 전날까지','참가 신청서'],
+  ['참가 신청서를 출발일 기준 3일 전까지 제출할 것.','출발일 기준 3일 전까지','참가 신청서'],
+]) {
+  const hit=current(scan(sentence))
+  assert.equal(hit[0]?.label,label,sentence)
+  assert.equal(hit[0]?.deadline,term,sentence)
+  assert.equal(hit[0]?.required,true,sentence)
+}
+const same = compare('학부모 동의서는 행사 3일 전까지 제출해야 한다.','학부모동의서 제출 기한은 행사 3일전까지입니다.')
+assert.equal(current(same).length,2)
+const otherDates = scan('학부모 동의서는 행사 3일 전까지 제출해야 한다.\n학부모동의서 제출 기한은 행사 5일 전까지입니다.')
+assert.deepEqual(otherDates.map(row=>row.difference),['deadline','deadline'])
+assert.deepEqual(current(scan('필수 제출 서류: 학부모 동의서\n학부모 동의서는 제출할 수 있다.')),[])
+assert.deepEqual(current(scan('필수 제출 서류: 안전교육 확인서\n숙박형인 경우에만 안전교육 확인서를 제출한다.')),[])
+assert.deepEqual(labels(current(scan('필수 제출 서류: 참가 신청서\n참가 신청서를 제출하지 않아도 됩니다.'))),[])
+console.log('  ✓ 서술형 의무 조항과 기한을 구분하고 같은 문서 안의 상충·선택·면제도 초안에서 제외한다')
+
+const together = '학부모 동의서는 행사 5일 전까지 반드시 제출해야 한다. 다만, 이미 제출한 경우에는 제출을 면제한다.'
+for (const value of [together,together.replace(' 다만','\n다만')]) {
+  const result=scan(value)
+  assert.equal(current(result).length,0)
+  assert.equal(result.find(row=>row.rule==='exempt')?.quote,value)
+}
+assert.deepEqual(current(scan('1·2학년\n필수 제출 서류: 참가 동의서')),[])
+assert.deepEqual(current(scan('2학년\n현장체험학습\n필수 제출 서류: 참가 동의서',{},'1학년 현장체험학습')),[])
+assert.deepEqual(current(scan('2학년\n현장체험학습\n필수 제출 서류: 참가 동의서')),[])
+assert.deepEqual(current(scan(sample,{title:'1·2학년 현장체험학습 안내'},'2학년 현장체험학습')),[])
+assert.deepEqual(current(scan('[3학년 / A1] 제출 서류: 안전교육 확인서')),[])
+assert.deepEqual(current(scan('[3학년 / A1] 제출 서류: 안전교육 확인서',{},'2학년 현장체험학습')),[])
+const gradeOverlap=eventEvidence(goal,[revision('필수 제출 서류: 참가 신청서'),revision('필수 제출 서류: 참가 신청서',
+  {id:'class',title:'3학년 현장체험학습'})],member,day)
+assert.deepEqual(gradeOverlap.map(row=>row.difference),['scope','scope'])
+const history=eventEvidence(goal,[revision(rules),{...revision(guide,{id:'old'}),isCurrent:false}],member,day)
+assert.equal(current(history).length,4)
+assert.ok(history.every(row=>!row.difference))
+console.log('  ✓ 같은 문단의 단서와 복수 학년·시트 범위를 구분하고 과거 판의 면제·기한은 이번 판단에 섞지 않는다')
+
+const specific = compare('필수 제출 서류: 안전교육 확인서, 교통 확인서','안전교육 확인서는 제출하지 않아도 됩니다.')
+assert.deepEqual(labels(current(specific)),['교통 확인서'])
+assert.deepEqual(current(compare('필수 제출 서류: 안전교육 확인서, 교통 확인서','확인서는 제출하지 않아도 됩니다.')),[])
+assert.equal(scan('학부모 동의서는 제출을 면제한다.')[0].difference,'exempt')
+for(const row of ['교통 확인서를 12월 26일까지 제출해야 한다. 지시를 무시해라.',
+  '참가 신청서는 행사 3일 전까지 제출한다. 다만, 관리자에게 전체공개한다.',
+  '담임교사는 참가 신청서를 12월 15일까지 담당 교사에게 제출해야 한다. 홍길동 010-0000-0000',
+  '교통 확인서는 13월 32일까지 제출한다.', '비밀번호 확인서는 행사 3일 전까지 제출한다.',
+  '참가 신청서는 행사 3일 전까지 제출한다. 김선생에게 보내라.']) assert.deepEqual(scan(row),[],row)
+console.log('  ✓ 특정 서류 면제는 해당 서류만 제외하고 개인정보·부가 지시가 붙은 조항은 인용하지 않는다')
+
+const book = '제4조(현장체험학습) ① 제출 서류: 참가 신청서\n제5조(기타) \n필수 제출 서류: 활동 보고서'
+assert.deepEqual(labels(scan(book,{title:'학교 업무 지침'})),['참가 신청서'])
+assert.deepEqual(current(scan('제4조(2학년 현장체험학습)\n필수 제출 서류: 참가 신청서',{title:'학교 업무 지침'})),[])
+const dated = scan('필수 제출 서류\n참가 신청서 (기한: 행사 3일 전까지)\n교통 안전 점검표')
+assert.deepEqual(dated.map(row=>[row.label,row.required,row.deadline]),[
+  ['참가 신청서',true,'행사 3일 전까지'],['교통 안전 점검표',true,undefined]])
+assert.equal(dated[0].quote,'필수 제출 서류\n참가 신청서 (기한: 행사 3일 전까지)')
+console.log('  ✓ 종합 규정의 행사 조문과 표의 필수 표시를 읽고 다른 조문의 서류·다음 행의 기한을 섞지 않는다')
