@@ -1,4 +1,4 @@
-import { assistantRequestEnding } from './request-expression'
+import { assistantRequestEnding, favorEnding } from './request-expression'
 import { draftDateWords, resolveDraftDate } from './draft-date'
 import { normalizeTaskInput } from '../tasks/validation'
 import type { TaskDraft } from './contracts'
@@ -53,9 +53,11 @@ export function parseDraftRevision(reply: string, target: DraftRevisionTarget): 
   return { kind: 'patch', field, value }
 }
 
+const dateRequest = new RegExp('(?:으로|로)\\s*(?:' + favorEnding + '|정해\\s*' + assistantRequestEnding + ')[.!?。！？]*$')
 // 상대 날짜를 현재 학교 기준일에서 한 번만 해석한다. 여분의 시각·다른 필드를 버리지 않는다.
 export function revisionDate(value: string, basisDate: string): string | null {
-  const text = value.trim().replace(/(?:까지|입니다|이에요|예요|이요|요)[.!。]*$/, '').trim()
+  // '금요일로', '내일까지요'의 조사만 날짜에서 떼고 제목·메모의 '진로' 등은 그대로 둔다.
+  const text = value.trim().replace(dateRequest, '').replace(/(?:까지)?(?:으로|로)?(?:입니다|이에요|예요|이야|이요|요)?[.!。！]*$/, '').trim()
   const dates = [...text.matchAll(draftDateWords)]
   return dates.length === 1 && dates[0][0] === text ? resolveDraftDate(text, basisDate) : null
 }

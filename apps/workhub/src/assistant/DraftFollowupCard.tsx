@@ -66,7 +66,7 @@ export function DraftFollowupCard({
   const nextQuestion = picking || searching ? '' : pendingName ? `확인할 교사 이름은 “${pendingName}”입니다.` :
     missingContent ? (message ? '메시지 본문을 적어 주세요.' : '수합 제목을 적어 주세요.') :
     !message && !dueDate ? '제출 기한은 언제인가요?' :
-    selected.length ? (inConversation ? '내용과 대상을 확인한 뒤 첨부·최종 검토로 이어가세요.' : '작성 화면에서 선택한 내용과 대상을 확인해 주세요.') :
+    selected.length ? '' :
     message ? '누구에게 보낼까요? 교사 이름을 적어 주세요.' : '누가 제출하나요? 교사 이름을 적어 주세요.'
 
   const candidateList = result && <>
@@ -94,7 +94,7 @@ export function DraftFollowupCard({
           onClick={() => editField(field)}>{label}</button>)}
     </div>
     <p>{role} · {selected.length}명</p>
-    {draft.replaceSelection && <p role="status">새 후보를 선택하면 {role}을 바꿉니다. 선택 전에는 기존 대상을 유지합니다.</p>}
+    {draft.replaceSelection && <p role="status">새 교사를 선택하면 기존 {role}을 교체합니다.</p>}
     {selected.length > 0 && <ul className="assistant-draft-people" aria-label={role + ' 선택 목록'}>
       {selected.map(person => <li key={person.memberId}><span>{personLabel(person)}</span>
         <button type="button" className="assistant-quiet" disabled={disabled} onClick={() => onRemove(person.memberId)}
@@ -107,7 +107,8 @@ export function DraftFollowupCard({
       {candidateList}
     </details>}
     {picking && <section aria-label="교사 검색 결과">
-      <p>“{result.query}” 검색 결과</p>
+      <p>“{result.query}” 검색 결과{draft.pendingNames && draft.pendingNames.length > 1 &&
+        <span className="assistant-hint"> · 다음 {draft.pendingNames.length - 1}명</span>}</p>
       {candidateList}
       <button type="button" className="assistant-quiet" disabled={disabled} onClick={onDismiss}>{pendingName ? '이 이름 건너뛰기' : '검색 닫기'}</button>
     </section>}
@@ -116,12 +117,12 @@ export function DraftFollowupCard({
       <button type="button" className="assistant-quiet" disabled={disabled || !canRetry} onClick={onDismiss}>이 이름 건너뛰기</button>
     </div>}
     {nextQuestion && <p role="status">{nextQuestion}</p>}
-    {nextQuestion && !message && !pendingName && !missingContent && !dueDate &&
+    {(picking || (nextQuestion && !pendingName)) && !message && !missingContent && !dueDate &&
       <div className="assistant-time-choices" role="group" aria-label="제출 기한 선택">
         {['오늘', '내일', '모레'].map(answer => {
           const fields = parseDraftReply(draft, answer)
           return fields.kind === 'fields' && fields.dueDate &&
-            <button type="button" key={answer} disabled={disabled || pendingInput} onClick={() => onDueDate(answer)}>
+            <button type="button" key={answer} disabled={disabled || (pendingInput && !picking)} onClick={() => onDueDate(answer)}>
               {answer}<small>{fields.dueDate.slice(5).replace('-', '/')}</small>
             </button>
         })}
