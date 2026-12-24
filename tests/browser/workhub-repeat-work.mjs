@@ -1,0 +1,81 @@
+// 이전 처리 방법을 활용하더라도 과거 기록·제출 대상·기한과 실제 접수는 바뀌지 않아야 한다.
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { browser, page, output, go, test, noWrites, passed } from './workhub-cross-module-harness.mjs'
+const button = name => page.getByRole('button', { name, exact: true })
+const region = name => page.getByRole('region', { name, exact: true })
+const field = name => page.getByLabel(name, { exact: true })
+const panel = region('지난 업무에서 새로 작성')
+async function enter(text = '지난 업무 다시 준비해줘') {
+  await page.evaluate(() => window.cross.seedRepeat())
+  await go('AI 비서')
+  await field('질문 또는 부탁할 일').fill(text)
+  await button('확인하기').click()
+  await panel.waitFor()
+}
+async function safe() {
+  await noWrites()
+  assert.deepEqual(await page.evaluate(() => [window.cross.aiCalls, window.cross.storageCalls]), [[], []])
+}
+try {
+  await test('비서 첫 화면의 지난 업무 활용에서 바로 시작한다', async () => {
+    await page.evaluate(() => window.cross.seedRepeat())
+    await go('AI 비서')
+    const group = page.getByRole('group', { name: '업무 미리 확인' })
+    await group.getByRole('button', { name: '지난 업무 활용' }).click()
+    await button('문구 사용').waitFor()
+    await safe()
+  })
+  await test('수합 문구를 새로 쓰되 이전 기한·대상·검토자를 전달하지 않는다', async () => {
+    await enter()
+    await button('문구 사용').click()
+    assert.equal(await field('새 기한').inputValue(), '')
+    assert.equal(await field('제목').inputValue(), '행사 자료')
+    assert.equal(await field('안내 내용').inputValue(), '학년 행사 자료 제출')
+    await field('제목').fill('새 학년 행사 자료')
+    await field('안내 내용').fill('학급별 계획서를 제출해 주세요.')
+    await page.screenshot({ path: join(output, 'repeat-collection.png') })
+    await button('수합 초안 검토').click()
+    const draft = region('작성 중인 수합')
+    await draft.getByText('제출 기한은 언제인가요?').waitFor()
+    assert.match(await draft.innerText(), /새 학년 행사 자료/)
+    assert.match(await draft.innerText(), /제출 대상 · 0명/)
+    assert.doesNotMatch(await draft.innerText(), /김서진|이민준|학년 행사 자료 제출/)
+    await safe()
+  })
+  await test('본인이 완료한 할 일에서 메모를 고치고 기존 등록 전 확인까지 이동한다', async () => {
+    await enter('완료한 할 일 다시 만들어줘')
+    await button('다시 작성').click()
+    assert.equal(await field('제목').inputValue(), '연수 안내 정리')
+    assert.equal(await field('새 기한').inputValue(), '')
+    await field('메모').fill('신규 교사 안내 포함')
+    await field('새 기한').fill(await page.evaluate(() => window.cross.basisDate))
+    await page.setViewportSize({ width: 320, height: 720 })
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    await button('할 일 검토').click()
+    await button('확인한 할 일 등록').waitFor()
+    assert.match(await page.locator('[data-operation-kind="taskCreate"]').innerText(), /신규 교사 안내 포함/)
+    await safe()
+  })
+  await test('원본을 다시 진행 중으로 바꾼 경우에는 검토를 열지 않고 입력을 보존한다', async () => {
+    await enter('지난 연수 할 일 다시 준비해줘')
+    await button('다시 작성').click()
+    await field('제목').fill('연수 최신 안내')
+    await page.evaluate(() => window.cross.changeRepeat())
+    await button('할 일 검토').click()
+    await panel.getByText(/원본을 다시 확인해 주세요/).waitFor()
+    assert.equal(await field('제목').inputValue(), '연수 최신 안내')
+    assert.equal(await button('확인한 할 일 등록').count(), 0)
+    await safe()
+  })
+  await test('수합 원본 재조회가 거절되면 새 수합을 만들지 않는다', async () => {
+    await enter('지난 행사 수합처럼 준비해줘')
+    await button('문구 사용').click()
+    await page.evaluate(() => { window.cross.denyCollectionList = true })
+    await button('수합 초안 검토').click()
+    await panel.getByText(/원본을 다시 확인해 주세요/).waitFor()
+    assert.equal(await region('작성 중인 수합').count(), 0)
+    await safe()
+  })
+  console.log('지난 업무 재작성 ' + passed.length + '건 통과')
+} finally { await browser.close() }
