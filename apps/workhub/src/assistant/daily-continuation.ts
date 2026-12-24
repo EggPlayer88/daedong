@@ -17,15 +17,19 @@ const when = new RegExp('^(그럼|그러면)?\\s*(' + draftDateWords.source +
   '|그?\\s*다음\\s*날|그?\\s*전날|하루\\s*전|하루\\s*뒤)\\s*((?:은|는|도)?(?:\\s*좀)?\\s*(?:(?:보여|확인해|알려)\\s*' +
   assistantRequestEnding + ')?)$', 'u')
 
+export function dailyAllowed(command: DayView, date: string, actions: AssistantWorkspaceActions): boolean {
+  if (actions.currentPage !== 'assistant' || !Array.isArray(actions.availablePages) ||
+      !actions.availablePages.includes('assistant') || !actions.daily || command?.kind !== 'daily' ||
+      unavailableWorkspaceCommand(command, actions)) return false
+  const { view, date: day } = command
+  if (view === 'meals' || view === 'lessons') return typeof day === 'string' && resolveDraftDate(day, date) === day
+  return day === date && ['overview', 'upcoming', 'repeat', 'followups'].includes(view)
+}
+
 export function visibleDaily(actions: AssistantWorkspaceActions | undefined, date: string) {
   const context = actions?.currentDaily
-  if (!context || actions?.currentPage !== 'assistant' || !Array.isArray(actions.availablePages) ||
-      !actions.availablePages.includes('assistant') || !actions.daily || context.basisDate !== date || !context.key ||
-      context.command?.kind !== 'daily' || unavailableWorkspaceCommand(context.command, actions)) return
-  const { view, date: day } = context.command
-  if (view === 'meals' || view === 'lessons') {
-    if (typeof day === 'string' && resolveDraftDate(day, date) === day) return context
-  } else if (day === date && ['upcoming', 'repeat', 'followups'].includes(view)) return context
+  if (actions && context?.key && context.basisDate === date && dailyAllowed(context.command, date, actions) &&
+      context.command.view !== 'overview') return context
 }
 
 export function continueDaily(text: string, current: DailyContext | undefined, date: string): DayView | Clarify | undefined {
@@ -43,6 +47,17 @@ export function continueDaily(text: string, current: DailyContext | undefined, d
       return { kind: 'daily', view: 'repeat', date, repeat: all ? 'both' : name === '할일' ? 'tasks' : 'collections',
         ...(prior.query ? { query: prior.query } : {}) }
     if (match[1] || prior) return clarify
+  }
+  // “그날 급식은?”은 오늘 날짜가 아닌 방금 선택한 날짜를 가리킨다.
+  const cross = /^(?:그럼|그러면)?(그날|같은날|이날|그다음날|다음날|전날)(?:의)?(?:내)?(급식|점심|수업|시간표|수업시간표)(?:은|는|도|을|를)?(?:(?:알려|보여|확인해)(?:줘|주세요|줄래요?|주시겠어요)|뭐야|뭐예요|어때요?)?$/.exec(clean.replace(/[ \t]+/g, ''))
+  if (cross) {
+    if (prior?.view !== 'meals' && prior?.view !== 'lessons')
+      return { kind: 'clarify', message: '몇 월 며칠의 급식이나 시간표를 볼까요? 날짜를 함께 적어 주세요.' }
+    const offset = cross[1].endsWith('다음날') ? 1 : cross[1] === '전날' ? -1 : 0
+    const day = offset ? addDays(prior.date, offset) : prior.date
+    return resolveDraftDate(day, date) === day
+      ? { kind: 'daily', view: ['급식', '점심'].includes(cross[2]) ? 'meals' : 'lessons', date: day }
+      : { kind: 'clarify', message: '조회할 날짜를 다시 확인해 주세요.' }
   }
   const day = when.exec(clean)
   if (!day || !day[1] && !day[3] && !/[?？]$/.test(text.trim())) return

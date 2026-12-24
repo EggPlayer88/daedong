@@ -51,7 +51,6 @@ function HomeOverviewScope({ onOverview, onOverviewError, connection, member, re
     </header>
     {failed ? <div className="home-overview-failure" role="alert">
       <p>업무를 불러오지 못했어요</p>
-      <p>일정과 내 업무는 계속 확인할 수 있습니다.</p>
       <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>추가 업무 다시 확인</button>
     </div> : !data ? <p className="home-overview-empty" role="status">내게 연결된 업무를 확인 중…</p> : <>
       <ul className="home-overview-items" id={listId}>{shownItems.map(item => {
@@ -63,7 +62,7 @@ function HomeOverviewScope({ onOverview, onOverviewError, connection, member, re
             <span className="home-overview-icon" data-tone={iconTones[item.kind]} aria-hidden="true"><Glyph name={iconNames[item.kind]} /></span>
             <span className="home-overview-content">
               <span className="home-overview-title">{urgent && <strong>확인 필요<span> · </span></strong>}<span>{item.title}</span></span>
-              <small>{item.label}{status && ` · ${status}`}{item.dueDate && <> · <time dateTime={item.dueDate}>{item.dueDate}까지</time></>}</small>
+              <small>{item.label}{status && ` · ${status}`}{item.dueDate && <> · <time dateTime={item.dueDate}>{item.dueDate}{!/(오늘|내일|모레)까지/.test(item.label) && '까지'}</time></>}</small>
             </span>
             {!urgent && <Glyph name="right" />}
           </button>
@@ -73,8 +72,12 @@ function HomeOverviewScope({ onOverview, onOverviewError, connection, member, re
         {row.count === null ? <span>{row.label}<strong>확인 중</strong></span> : onOpenList ? <button type="button" disabled={locked || loading} onClick={() => onOpenList(row.kind)} aria-label={`${row.label} ${row.count.toLocaleString()}${row.unit} · ${row.destination} 목록 열기`}><span>{row.label}</span><strong>{row.count.toLocaleString()}{row.unit}</strong><Glyph name="right" /></button> : <span>{row.label}<strong>{row.count.toLocaleString()}{row.unit}</strong></span>}
       </div>)}</div>}
       {empty && <p className="home-overview-empty">지금 표시할 추가 업무가 없습니다.</p>}
-      {!empty && !data.items.length && counts.some(row => row.count !== null && row.count > 0) && <p className="home-overview-note">위 업무 건수를 눌러 해당 목록에서 확인해 주세요.</p>}
-      {data.unavailable.length > 0 && <p className="home-overview-note">일부 연결 항목은 확인 중입니다. 확인되지 않은 항목은 건수에 포함하지 않았습니다.</p>}
+      {data.unavailable.length > 0 && <div className="home-overview-retry">
+        <p className="home-overview-note">일부 연결 항목은 확인 중입니다. 확인되지 않은 항목은 건수에 포함하지 않았습니다.</p>
+        <Action kind="plain" disabled={locked || loading} onClick={() => setReload(value => value + 1)}>
+          {loading ? '확인 중…' : '추가 업무 다시 확인'}
+        </Action>
+      </div>}
     </>}
   </section>
 }

@@ -16,6 +16,9 @@
 .home-overview .dd-icon{width:16px;height:16px;flex-shrink:0;color:var(--ui-muted,#626c7c)}
 .home-overview .home-overview-empty{font-size:var(--ui-body-size,14px);line-height:1.7;color:var(--ui-muted,#626c7c);margin:0;padding:6px 0}
 .home-overview .home-overview-note{font-size:var(--ui-small-size,12px);line-height:1.7;color:var(--ui-muted,#626c7c);margin:12px 0}
+.home-overview .home-overview-retry{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;margin-top:12px}
+.home-overview .home-overview-retry .home-overview-note{flex:1 1 220px;margin:0}
+.home-overview .home-overview-retry button{min-height:var(--dd-hit,44px);color:var(--ui-accent,#2563eb)}
 .home-overview .home-overview-failure{padding:12px 14px;border-radius:10px;background:var(--ui-surface-muted,#f1f3f6);color:var(--ui-muted,#626c7c)}
 .home-overview .home-overview-failure summary{font-size:var(--ui-small-size,12px);line-height:1.7;min-height:44px;align-content:center;cursor:pointer}
 .home-overview .home-overview-failure button{font-size:var(--ui-small-size,12px)}

@@ -26,6 +26,8 @@ import { iso } from '../neis/contracts'
 import styles from './daily-workspace.css?inline'
 
 export interface AssistantDailyWorkspaceProps {
+  onMealDate?: (date: string) => void
+  onUpcomingFilter?: (kind?: 'task' | 'calendar') => void
   connection: SupabaseConnection
   member: Membership
   members: Membership[]
@@ -79,8 +81,8 @@ function DailyWorkspaceScope(props: AssistantDailyWorkspaceProps & { mealDate: s
   </section>
   return <section className="assistant-daily" aria-label={view === 'meals' ? '대화에서 급식 확인' : view === 'lessons' ? '대화에서 내 수업 확인' : '대화에서 오늘 업무 확인'}>
     <style>{styles}</style>
-    <header className="assistant-daily-heading"><h2>{view === 'meals' ? '급식' : view === 'lessons' ? '내 수업 시간표' : '오늘의 업무'}</h2>{view === 'overview' && <span>{dayLabel(date)}</span>}</header>
-    {view === 'meals' ? <NeisMeals key={mealDate} connection={connection} member={member} date={mealDate} heading="급식" /> : view === 'lessons' ? <fieldset disabled={locked} aria-label="선택 날짜 내 수업 조회"><TimetableAgendaWorkspace connection={connection} member={member} date={props.lessonDate ?? date} revision={revision} title="날짜별 내 수업" showBasicFallback onOpen={(lessonId, lessonDate) => { if (!locked) props.onOpenLesson?.(lessonId, lessonDate) }} /></fieldset> : <DailyOverview {...props} />}
+    {view === 'overview' && <header className="assistant-daily-heading"><h2>오늘의 업무</h2><span>{dayLabel(date)}</span></header>}
+    {view === 'meals' ? <NeisMeals key={mealDate} connection={connection} member={member} date={mealDate} heading="급식" onDateChange={props.onMealDate} /> : view === 'lessons' ? <fieldset disabled={locked} aria-label="선택 날짜 내 수업 조회"><TimetableAgendaWorkspace connection={connection} member={member} date={props.lessonDate ?? date} revision={revision} title="날짜별 내 수업" showBasicFallback onOpen={(lessonId, lessonDate) => { if (!locked) props.onOpenLesson?.(lessonId, lessonDate) }} /></fieldset> : <DailyOverview {...props} />}
   </section>
 }
 

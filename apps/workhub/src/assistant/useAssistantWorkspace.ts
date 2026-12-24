@@ -2,6 +2,7 @@ import { helpTopic, quickTask, startChoices, startCommand } from './quick-work'
 import { useEventPreparation } from './useEventPreparation'
 import { repeatInput } from './repeat-work'
 import { continueDaily, dailyChoices, visibleDaily } from './daily-continuation'
+import { dailyTitle } from './daily-links'
 import { eventFollowup } from './event-completion'
 import { usePlanSequence } from './usePlanSequence'
 import { parseWorkspacePlan } from './workspace-plan'
@@ -815,7 +816,7 @@ export function useAssistantWorkspace({
       setError(reason + ' 작성 중인 내용이나 결과 확인을 먼저 마쳐 주세요.' + (latest.current.prompt ? ' 요청은 유지했습니다.' : ''))
       return
     }
-    setWorkspaceActionNotice({ prompt, message: daily ? '학교 자료 조회 화면을 열었습니다. 조회만으로 업무를 변경하지 않습니다.'
+    setWorkspaceActionNotice({ prompt, message: daily ? dailyTitle(command) + ' 조회'
       : '대상과 현재 원본을 확인할 업무를 열었습니다. 변경은 검토 후 직접 확정합니다.' })
     workspacePlan.mark(prompt, 'opened')
     setWorkspaceResult(undefined); setNotice(''); setError('')
