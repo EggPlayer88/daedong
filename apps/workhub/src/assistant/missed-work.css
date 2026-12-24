@@ -8,7 +8,27 @@
   overflow-wrap: anywhere;
 }
 @container missed-work (min-width: 720px) {
-  .assistant-daily .missed-work { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .assistant-daily .missed-work:not([data-focus]) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+.missed-work .assistant-daily-card .collection-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.missed-work .collection-meter > span {
+  flex: 1 1 4rem;
+  max-width: 12rem;
+  background: var(--daily-line);
+  border-radius: 4px;
+}
+.missed-work .collection-meter > span > span {
+  display: block;
+  height: 6px;
+  border-radius: inherit;
+  background: var(--daily-accent);
 }
 .missed-work > header,
 .missed-work .assistant-daily-card > header {
