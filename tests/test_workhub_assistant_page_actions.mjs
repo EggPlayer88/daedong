@@ -30,7 +30,7 @@ const expected = {
   messages: ['messageDraft', 'message'], collections: ['collectionDraft', 'collection'],
   cooperation: ['messageDraft', 'cooperation'], knowledge: ['knowledge'], documents: ['handoverManual', 'document'],
   timetable: ['lessons', 'timetableExchange'], students: ['teachingRecords', 'course'],
-  schoolAdmin: ['schoolTransition', 'handoverManual'], assistant: [],
+  schoolAdmin: ['schoolTransition', 'handoverManual'], assistant: ['upcoming', 'followups', 'repeat'],
 }
 const unexpected = () => assert.fail('추천을 그리는 동안 업무를 실행하면 안 됩니다.')
 const actions = {
@@ -53,6 +53,8 @@ for (const [page, wanted] of Object.entries(expected)) {
   assert.deepEqual(forPage(page, { availablePages: [] }), [])
 }
 assert.deepEqual(assistantPageActions(undefined, date), [])
+assert.deepEqual(forPage('assistant', { availablePages: ['assistant'] }), [])
+assert.deepEqual(forPage('assistant', { availablePages: ['assistant','tasks'] }).map(item => item.label), ['지난 업무 활용'])
 for (const invalid of [undefined, null, 'messages', {}]) {
   assert.deepEqual(forPage('messages', { availablePages: invalid }), [])
   assert.deepEqual(forPage('knowledge', { availableSearchKinds: invalid }), [])
@@ -70,6 +72,9 @@ const empty = render(actions)
 assert.ok(empty.includes(group) && empty.includes('메시지 초안 시작') && empty.includes('메시지 검색어 입력'))
 assert.ok(!empty.includes('이렇게 시작해 보세요'))
 assert.ok(render({ ...actions, currentPage: 'assistant' }).includes('이렇게 시작해 보세요'))
+const home = render({ ...actions, currentPage: 'home' })
+for (const label of ['오늘 업무 보기','내일 수업 보기','미리 준비할 일','수합 진행률','지난 업무 활용']) assert.ok(home.includes(label), label)
+assert.ok(!render({ ...actions, currentPage: 'home' }, { prompt:'보관한 입력' }).includes('업무 미리 확인'))
 const withPlan = { ...actions, operations: { prepareTaskCreate: unexpected } }
 const example = '현장체험학습 서류 확인하고 받을 자료 정리해줘'
 assert.ok(render(withPlan).includes(example))

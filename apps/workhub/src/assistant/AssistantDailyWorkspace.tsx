@@ -17,6 +17,9 @@ import { NeisMeals } from '../neis/NeisMeals'
 import { TimetableAgendaWorkspace, type AgendaState } from '../timetable/TimetableAgendaPanel'
 import { DailyBriefing } from './DailyBriefing'
 import { MissedWork } from './MissedWork'
+import { UpcomingWork } from './UpcomingWork'
+import { RepeatWork } from './RepeatWork'
+import type { RepeatSources } from './repeat-work'
 import type { FollowupSources } from './missed-work'
 import { PersonalRosterAgenda } from '../teacher-roster/PersonalRosterAgenda'
 import { iso } from '../neis/contracts'
@@ -30,7 +33,10 @@ export interface AssistantDailyWorkspaceProps {
   revision: number
   calendarAdapter: CalendarAdapter
   taskAdapter: TaskAdapter
-  view: 'overview' | 'meals' | 'lessons' | 'followups'
+  view: 'overview' | 'meals' | 'lessons' | 'followups' | 'upcoming' | 'repeat'
+  onPrepare?: (prompt: string) => boolean
+  repeatSources?: RepeatSources
+  query?: string
   followupSources?: FollowupSources
   mealDate?: string
   lessonDate?: string
@@ -55,6 +61,14 @@ export function AssistantDailyWorkspace(props: AssistantDailyWorkspaceProps) {
 
 function DailyWorkspaceScope(props: AssistantDailyWorkspaceProps & { mealDate: string }) {
   const { connection, member, date, revision, view, mealDate, locked } = props
+  if (view === 'upcoming') return <div className="assistant-daily">
+    <style>{styles}</style><UpcomingWork key={revision} {...props} />
+  </div>
+  if (view === 'repeat') return <div className="assistant-daily">
+    <style>{styles}</style>
+    {props.repeatSources ? <RepeatWork key={[revision, !!props.repeatSources.tasks, !!props.repeatSources.collections].join(':')} member={member} date={date} sources={props.repeatSources}
+      locked={locked} query={props.query} /> : <p role="alert">현재 학교에서 지난 업무를 확인할 수 없습니다.</p>}
+  </div>
   if (view === 'followups') return <section className="assistant-daily missed-work-shell" aria-label="미제출과 지연 업무">
     <style>{styles}</style>
     {props.followupSources ? <MissedWork key={revision} {...props} sources={props.followupSources} />

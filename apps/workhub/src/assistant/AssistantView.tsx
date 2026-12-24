@@ -625,16 +625,16 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                   onClick={model.useOriginal}>{model.sourceLabel}<Glyph name="right" /></button>
               </div>
             )}
-            {model.pageActions.length > 0 && !model.sourceLabel && (
-              <div key={workspaceActions?.currentPage} className="assistant-page-actions" role="group" aria-label="현재 화면에서 시작">
-                {model.pageActions.map(action => (
+            {!model.sourceLabel && [model.pageActions, model.preparationActions].map((actions, i) => actions.length > 0 && (
+              <div key={i} className="assistant-page-actions" role="group" aria-label={i ? '업무 미리 확인' : '현재 화면에서 시작'}>
+                {actions.map(action => (
                   <button type="button" key={action.prompt} disabled={starterBlocked}
                     onClick={() => startPageAction(action)}>
                     {action.label}<Glyph name={action.select ? 'add' : 'right'} />
                   </button>
                 ))}
               </div>
-            )}
+            ))}
             {Array.from(session.prompt).length > model.promptLimit && (
               <p role="alert">
                 질문은 {model.promptLimit}자 이내로 줄여 주세요. 입력은 자동으로 자르지
@@ -853,7 +853,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               <summary>대화로 할 수 있는 일</summary>
               <p className="assistant-hint">업무 조회나 초안 검토는 Ctrl 또는 ⌘ + Enter로 시작하세요. Enter는 줄바꿈입니다.</p>
               <div className="assistant-command-examples">
-              {['오늘 업무 요약해줘', goalExample, completeExample, '미제출·지연 업무 보여줘', '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
+              {['오늘 업무 요약해줘', goalExample, completeExample, '미리 준비할 일 보여줘', '수합 진행률 보여줘', '마감 임박한 수합 확인해줘', '지난 업무 다시 준비해줘', '미제출·지연 업무 보여줘', '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
                 <button type="button" key={text} disabled={!workspaceEditable || starterBlocked}
                   onClick={() => update({ ...latest.current, prompt: text })}>{text}</button>
               ))}

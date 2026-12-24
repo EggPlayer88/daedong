@@ -1,5 +1,6 @@
 import { helpTopic, quickTask, startChoices, startCommand } from './quick-work'
 import { useEventPreparation } from './useEventPreparation'
+import { repeatInput } from './repeat-work'
 import { eventFollowup } from './event-completion'
 import { usePlanSequence } from './usePlanSequence'
 import { parseWorkspacePlan } from './workspace-plan'
@@ -337,8 +338,45 @@ export function useAssistantWorkspace({
     // 닫아 둔 대화, 복구 요청, 초안에 대한 후속 답변을 홈의 질문으로 덮어쓰지 않는다.
     if (!workspaceEditable || locked || operation.current || latest.current.calendarReviewDialogue ||
         !commandContext || !homeQuestion.prompt.trim()) {
-      setNotice(homeQuestion.meeting ? '작성 중인 업무를 마친 뒤 일정에서 다시 시작해 주세요.' : '작성 중인 내용과 요청을 먼저 확인해 주세요. 새 질문은 홈에 남겨 두었습니다.')
+      setNotice(homeQuestion.fromDaily ? '작성 중인 내용을 마친 뒤 이전 화면에서 다시 시도해 주세요.' : homeQuestion.meeting ? '작성 중인 업무를 마친 뒤 일정에서 다시 시작해 주세요.' : '작성 중인 내용과 요청을 먼저 확인해 주세요. 새 질문은 홈에 남겨 두었습니다.')
       homeQuestion.onHandled(false)
+      return
+    }
+    if (homeQuestion.fromDaily) {
+      // 전달값을 자연어 명령이나 모델 입력으로 보내지 않는다. 최종 처리는 기존 대화 검토에서만 가능하다.
+      const { basisDate, repeat } = homeQuestion.fromDaily
+      const pages = workspaceActions?.availablePages
+      try {
+        if (basisDate !== date || workspaceActions?.currentPage !== 'assistant' || !Array.isArray(pages) ||
+            !pages.includes('assistant') || homeQuestion.meeting || session.contextId || contextRequest || reviewConfirm) throw Error()
+        if (!repeat) {
+          const plan = parseWorkspacePlan(homeQuestion.prompt, date)
+          if (!pages.includes('tasks') || !pages.includes('calendar') || !pages.includes('knowledge') ||
+              !workspaceActions?.availableSearchKinds?.includes('knowledge') || plan?.kind !== 'plan' || !plan.goal ||
+              plan.steps.length !== 2 || plan.steps[0].command.kind !== 'search' || plan.steps[1].command.kind !== 'task') throw Error()
+          update({ ...session, prompt: '', workspacePlan: { scope: dialogueScope, instanceId: crypto.randomUUID(), plan } })
+        } else {
+          const { kind, title, notes, dueDate } = repeatInput(repeat, date)
+          if (!pages.includes(kind)) throw Error()
+          if (kind === 'collections') {
+            if (!workspaceActions?.findDraftPeople || !workspaceActions.prepareDraft) throw Error()
+            update({ ...session, prompt: '', draftDialogue: {
+              scope: dialogueScope, basisDate: date, selected: [], dueDate: dueDate || undefined,
+              command: { kind: 'collectionDraft', prompt: homeQuestion.prompt, title, instructions: notes,
+                firstTurn: { names: [], dueDate: dueDate || undefined } },
+            } })
+          } else {
+            const create = workspaceActions?.operations?.prepareTaskCreate
+            if (!create) throw Error()
+            void workspaceOperation.prepare(homeQuestion.prompt, () => create({ title, notes, dueDate }))
+          }
+        }
+        setWorkspaceResult(undefined); setWorkspaceActionNotice(undefined); setNotice(''); setError('')
+        homeQuestion.onHandled(true)
+      } catch {
+        setError('현재 업무와 학교 연결을 확인하고 다시 시도해 주세요.')
+        homeQuestion.onHandled(false)
+      }
       return
     }
     if (homeQuestion.meeting) {
@@ -748,10 +786,14 @@ export function useAssistantWorkspace({
   const pageContext = Boolean(workspaceActions?.currentPage && workspaceActions.currentPage !== 'assistant' &&
     conversationFocus === 'auto' && (session.intent === 'school_advice' || session.intent === 'personal_assistant'))
   // AI 대화 이력을 불러오지 못해도 직접 입력과 같은 무료 업무 범위는 유지한다.
-  const pageActions = pageContext && workspaceEditable && commandContext && !locked && !session.prompt &&
+  const preparation = (workspaceActions?.currentPage === 'assistant' || workspaceActions?.currentPage === 'home') && conversationFocus === 'auto' &&
+    (session.intent === 'school_advice' || session.intent === 'personal_assistant') && !workspaceOperation.state && !workspacePlan.saved
+  const allowActions = workspaceEditable && commandContext && !locked && !session.prompt &&
     !session.thread && !session.calendarReviewDialogue && !contextRequest && !homeQuestion &&
     !workspaceResult && !workspaceSearching && !loading && !reviewConfirm
-    ? assistantPageActions(workspaceActions, date) : []
+  const pageActions = pageContext && allowActions ? assistantPageActions(workspaceActions, date) : []
+  const preparationActions = preparation && allowActions
+    ? assistantPageActions({ ...workspaceActions, currentPage: 'assistant' }, date) : []
   // 대화나 작성 중인 카드를 가리지 않고, 현재 열 수 있는 원본만 제안한다.
   const workHints = workspaceEditable && commandContext && !locked && !session.prompt && !session.thread &&
     !session.calendarReviewDialogue && !contextRequest && !homeQuestion && !workspaceResult && !workspaceSearching &&
@@ -864,7 +906,7 @@ export function useAssistantWorkspace({
     })
   }
   function startPageAction(action: (typeof pageActions)[number]) {
-    if (latest.current !== session || operation.current || !pageActions.includes(action)) return
+    if (latest.current !== session || operation.current || (!pageActions.includes(action) && !preparationActions.includes(action))) return
     const command = parseWorkspaceCommand(action.prompt, date)
     if (!command || unavailableWorkspaceCommand(command, workspaceActions)) return
     // 지름길은 AI 요청·저장으로 이어지는 ask에 넘기지 않는다. 빈 초안에는 수신자 조회도 없다.
@@ -1266,7 +1308,7 @@ export function useAssistantWorkspace({
     workHints,
     openHint,
     progressReveal, progressView, eventKit,
-    pageActions,
+    pageActions, preparationActions,
     startPageAction,
     moreMessages,
     moreThreads,

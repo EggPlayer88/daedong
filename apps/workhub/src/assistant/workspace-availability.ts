@@ -4,6 +4,14 @@ import { specialistWorkflow } from './specialist-workflows'
 
 // 화면의 기존 허용 범위만 설명한다. 서버 권한을 대신하거나 넓히지 않는다.
 export function unavailableWorkspaceCommand(command: WorkspaceCommand | null, actions?: AssistantWorkspaceActions): string | undefined {
+  if (command?.kind === 'daily' && (command.view === 'upcoming' || command.view === 'repeat')) {
+    const pages = actions?.availablePages
+    return Array.isArray(pages) && pages.includes('assistant') && typeof actions?.daily === 'function' &&
+      (command.view === 'upcoming' ? pages.includes('tasks') && pages.includes('calendar') :
+        command.repeat === 'both' ? pages.includes('tasks') || pages.includes('collections') :
+          (command.repeat === 'tasks' || command.repeat === 'collections') && pages.includes(command.repeat))
+      ? undefined : '이 업무를 볼 수 있는 학교 연결과 메뉴를 확인해 주세요.'
+  }
   if (command?.kind === 'daily' && command.view === 'followups') {
     const allowed = actions?.availablePages
     return Array.isArray(allowed) && allowed.includes('assistant') && allowed.includes('collections') &&
