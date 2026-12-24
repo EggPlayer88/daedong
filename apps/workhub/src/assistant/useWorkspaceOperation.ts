@@ -58,6 +58,23 @@ export function useWorkspaceOperation({ member, date, actions, onSaved }: {
       if (epoch === life.current) { flight.current = false; setPreparing(false) }
     }
   }
+  // 수정이 실패하면 원래 검토를 유지한다. 확인 중인 저장이나 복구 대기는 교체하지 않는다.
+  async function revise(previous: WorkspaceOperationReview, create: () => Promise<WorkspaceOperationReview>) {
+    const before = current.current
+    if (flight.current || hasPending || before?.status !== 'review' || before.review !== previous ||
+        previous.kind === 'taskChange' || !actions || !activeAt(member, date)) return
+    const epoch = life.current
+    flight.current = true; setPreparing(true); setError('')
+    try {
+      const next = await create()
+      if (epoch !== life.current || current.current !== before) return
+      store({ review: next, prompt: before.prompt, status: 'review' })
+    } catch (cause) {
+      if (epoch === life.current) setError(cause instanceof Error ? cause.message : '수정할 내용을 확인해 주세요.')
+    } finally {
+      if (epoch === life.current) { flight.current = false; setPreparing(false) }
+    }
+  }
   async function confirm(retry = false) {
     const saved = current.current, context = latest.current
     if (flight.current || !saved || !context.actions || !activeAt(context.member, context.date) ||
@@ -91,7 +108,9 @@ export function useWorkspaceOperation({ member, date, actions, onSaved }: {
     store(undefined); setError(''); return true
   }
   return {
-    state, preparing, locked, error, prepare, confirm: () => void confirm(), retry: () => void confirm(true), cancel,
+    state, preparing, locked, error, prepare, revise,
+    clearEditError: () => { if (!flight.current && current.current?.status === 'review') setError('') },
+    confirm: () => void confirm(), retry: () => void confirm(true), cancel,
     unreadable: hasPending && !state,
   }
 }

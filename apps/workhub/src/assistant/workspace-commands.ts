@@ -2,7 +2,7 @@ import { draftDateWords, resolveDraftDate } from './draft-date'
 import { calendarDuration, endAfter } from './calendar-duration'
 import {
   addEnd, ambiguousWritingRequest, assistantRequestEnding, calendarTarget, favorEnding, hasMultipleAssistantRequests,
-  makeEnd, meetingEnd, outsideLiterals, requestSoftener, taskTarget,
+  makeEnd, meetingEnd, outsideLiterals, requestSoftener, requestText, taskTarget,
 } from './request-expression'
 import type { EvaluationTarget } from './evaluation-workspace'
 import { parseDraftCommand, type DirectDraftCommand } from './draft-commands'
@@ -11,7 +11,7 @@ import { parseSpecialistCommand, type SpecialistCommand } from './specialist-wor
 import type { PageId } from '../modules'
 import type { SearchKind } from '../search/contracts'
 import { SEARCH_LIMITS } from '../search/limits'
-import { parseDailyCommand, type DailyCommand } from './daily-command'
+import { parseDailyCommand, parseStatusQuestion, type DailyCommand } from './daily-command'
 import limits from '../../../main/api/workhub-ai/_assets/assistant-limits.json'
 
 export type WorkspaceCommand =
@@ -198,7 +198,7 @@ export function parseWorkspaceCommand(prompt: string, basisDate: string): Worksp
   const command = classifyCommand(prompt, basisDate)
   if (command && (command.kind === 'calendar' || command.kind === 'task' || command.kind === 'taskChange' ||
       command.kind === 'messageDraft' || command.kind === 'collectionDraft') &&
-    ambiguousWritingRequest(prompt.trim().replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')))
+    ambiguousWritingRequest(requestText(prompt)))
     return clarification('지금 할 업무 한 건만 적어 주세요. 조건이나 요청 문장이 제목·본문이라면 따옴표로 감싸 주세요.')
   return command
 }
@@ -218,21 +218,24 @@ function taskText(text: string) {
 
 // 업무 나누기에서 이미 분류를 통과한 요청만 개인 할 일의 제목 후보로 쓴다.
 export function planTaskText(prompt: string): string | undefined {
-  const text = prompt.trim().replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '').trim()
-    .replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
+  const text = requestText(prompt).replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '').trim()
   return taskText(text)
 }
 
 function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | null {
   const draft = parseDraftCommand(prompt, basisDate)
   if (draft) return draft
-  let text = prompt.trim().replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '').trim()
+  const text = requestText(prompt).replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '').trim()
   if (!text) return null
+  // ‘어떻게’가 들어간 문장 중 급식·수업·수합의 현재 상태만 묻는 경우만 무료 조회로 연결한다.
+  if (text.includes('어떻게')) {
+    const status = parseStatusQuestion(text, basisDate)
+    if (status) return status
+  }
   // 인용·가정·부정·설명 요청을 실행 의사로 취급하지 않는다.
   const outside = outsideLiterals(text)
   if (/^(?:["'“‘`]|예시\s*[:：]|예를\s*들어)/.test(outside) || /(?:라고|라는|말하면|입력하면|명령어|사용법|어떻게|가능한지|않(?!은\s)|지\s*마(?!감)|지\s*말|아니라)/.test(outside))
     return null
-  text = text.replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
   if (hasMultipleAssistantRequests(text))
     return clarification('업무를 구분해 주세요. 여러 업무는 1., 2.처럼 번호를 붙여 줄을 나누면 함께 검토할 수 있어요.')
   if (/(?:열어|보여|찾아|검색해|등록해|추가해|만들어|이동해|수정해|완료해|변경해|바꿔|전송해|잡아)\s*(?:주고|줘서)|(?:열고|찾고|등록하고(?!\s*싶)|추가하고(?!\s*싶)|만들고(?!\s*싶)|이동하고|수정하고|완료하고|변경하고|바꾸고(?!\s*싶)|전송하고|잡고(?!\s*싶))|[;；]/.test(outside))

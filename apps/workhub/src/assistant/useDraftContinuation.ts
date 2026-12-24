@@ -83,12 +83,13 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
   }
   function chooseDueDate(answer: string) {
     const current = latest.current
-    if (!editable || !current || !followup || current.draftDialogue !== followup || current.prompt.trim() ||
-        !actions?.findDraftPeople || flight.current || picking || followup.pendingNames?.length ||
+    if (!editable || !current || !followup || current.draftDialogue !== followup || current.prompt !== session.prompt ||
+        !actions?.findDraftPeople || flight.current || (!picking && (current.prompt.trim() || followup.pendingNames?.length)) ||
         followup.command.kind !== 'collectionDraft' || !followup.command.title || followup.dueDate) return
     const fields = parseDraftReply(followup, answer)
     if (fields.kind !== 'fields' || fields.query || !fields.dueDate) return
-    if (!visibleMatches?.additional) clearMatches()
+    // 후보를 고르는 중에도 기한만 채운다. 교사 검색어와 이미 확인한 결과는 그대로 둔다.
+    if (!visibleMatches) clearMatches()
     update({ ...current, draftDialogue: { ...followup, dueDate: fields.dueDate } })
     feedback('')
   }
@@ -102,13 +103,17 @@ export function useDraftContinuation({ session, latest, update, scope, basisDate
   async function reply() {
     const current = latest.current
     if (!editable || !current || !followup || current.draftDialogue !== followup || !actions?.findDraftPeople || flight.current) return
+    if (picking && current.prompt === visibleMatches.prompt && visibleMatches.people.items.length) {
+      feedback('', '검색 결과에서 교사를 선택해 주세요.')
+      return
+    }
     const revised = reviseDraftFollowup(followup, current.prompt)
     if (revised) {
       if (revised.kind === 'clarify') { feedback(revised.message); return }
       if (revised.query) {
         clearMatches()
         showNextCandidate(current, revised.draft)
-      } else applyFields(current, revised.draft, '초안에 반영했습니다. 다른 입력과 선택한 교사는 유지했습니다.')
+      } else applyFields(current, revised.draft, '초안에 반영했습니다.')
       return
     }
     const requestedName = followup.pendingNames?.[0]

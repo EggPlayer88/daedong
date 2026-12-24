@@ -2,7 +2,7 @@ import type { EvaluationTarget } from './evaluation-workspace'
 import type { SavedWorkspacePlan } from './plan-control'
 import type { TaskPlanOrigin } from './plan-task-receipts'
 import type { WorkflowResultListener } from '../app/workflow-results'
-import type { DailyCommand } from './daily-command'
+import type { DailyContext, DayView } from './daily-continuation'
 import type { MemoryService } from './memory-contracts'
 import type { Membership } from '../contracts'
 import type { TaskInput } from '../tasks/contracts'
@@ -49,7 +49,8 @@ export interface AssistantWorkspaceActions {
   availableSearchKinds?: readonly SearchKind[]
   deliveryInConversation?: boolean
   specialist?: (command: SpecialistCommand, onResult?: WorkflowResultListener) => boolean
-  daily?: (command: DailyCommand) => boolean
+  currentDaily?: DailyContext
+  daily?: (command: DayView) => boolean
   evaluation?: (target: EvaluationTarget) => boolean
   navigate: (page: PageId, onResult?: WorkflowResultListener) => boolean
   search: (query: string, kinds: SearchKind[], signal: AbortSignal) => Promise<AssistantWorkspaceSearchResult>

@@ -1,6 +1,7 @@
 import { helpTopic, quickTask, startChoices, startCommand } from './quick-work'
 import { useEventPreparation } from './useEventPreparation'
 import { repeatInput } from './repeat-work'
+import { continueDaily, dailyChoices, visibleDaily } from './daily-continuation'
 import { eventFollowup } from './event-completion'
 import { usePlanSequence } from './usePlanSequence'
 import { parseWorkspacePlan } from './workspace-plan'
@@ -46,6 +47,7 @@ import type { DirectDraftCommand } from './draft-commands'
 import { useDraftContinuation } from './useDraftContinuation'
 import { calendarQuestion, continueCalendar } from './calendar-conversation'
 import { reviseTaskDraft } from './draft-revision'
+import { revisePersonalReview } from './review-correction'
 import type { TaskChangeCommand } from './task-change-command'
 import type { AssistantWorkspaceSearchResult } from './workspace-model'
 import { composeConversationPrompt, readConversationPrompt, conversationPromptLimit, inferConversationProfile, conversationProfile as profileFor, CONVERSATION_PROFILES, type ConversationFocus } from './conversation-guidance'
@@ -203,6 +205,30 @@ export function useAssistantWorkspace({
     !session.proposal && !openingCitation && calendarReview?.scope === dialogueScope && calendarReview.basisDate === date &&
     workspaceOperation.state?.status === 'review' && workspaceOperation.state.review.kind === 'calendarCreate' &&
     workspaceOperation.state.review.key === calendarReview.reviewKey
+  const personalReview = workspaceOperation.state?.status === 'review' && !workActive && enabled && commandContext &&
+    !busy && !recovery.request && !memoryLocked && !session.proposal && !openingCitation && !homeQuestion &&
+    !session.workspacePlan && !session.draftDialogue && !session.calendarDialogue && !contextRequest && !reviewConfirm &&
+    !workspaceOperation.preparing && workspaceActions?.operations && !workspaceOperation.unreadable
+    ? workspaceOperation.state.review : undefined
+  const canCorrect = Boolean(personalReview && personalReview.memberId === member.id && personalReview.userId === member.userId &&
+    personalReview.schoolId === member.schoolId && personalReview.basisDate === date &&
+    (personalReview.kind === 'taskCreate' && workspaceActions?.operations?.prepareTaskCreate &&
+      workspaceActions.availablePages?.includes('tasks') ||
+      personalReview.kind === 'calendarCreate' && canResumeCalendar && workspaceActions?.availablePages?.includes('calendar')))
+  function correctReview() {
+    const actions = workspaceActions?.operations
+    if (!personalReview || !canCorrect || !actions || !session.prompt.trim() || latest.current !== session || operation.current) return
+    const epoch = life.current
+    setError(''); setNotice('')
+    void workspaceOperation.revise(personalReview, async () => {
+      const { review, command } = await revisePersonalReview(personalReview, session, member, date, actions)
+      if (life.current !== epoch || latest.current !== session) throw Error('대화가 바뀌었습니다. 다시 확인해 주세요.')
+      const original = session.calendarReviewDialogue
+      update({ ...session, prompt: '', calendarReviewDialogue: original && command
+        ? { ...original, reviewKey: review.key, command } : undefined })
+      return review
+    })
+  }
   function resumeCalendarDraft(audience = false) {
     const original = latest.current.calendarReviewDialogue
     if (!canResumeCalendar || operation.current || !original || original.reviewKey !== workspaceOperation.state?.review.key) return
@@ -243,8 +269,17 @@ export function useAssistantWorkspace({
     feedback: (error, notice = '') => { setError(error); setNotice(notice) },
   })
   // 이어지는 답은 현재 초안에만 사용한다. 잘못된 날짜나 이름도 유료 질문이 되지 않는다.
-  const workspaceCommand = commandContext && !session.proposal
-    ? continuation.draftFollowup?.command ?? calendarFollowup ?? parseWorkspaceCommand(session.prompt, date)
+  // 다음 질문은 이 탭에서 막 열어 둔 조회에만 연결한다. 복구된 대화·새 대화에 이전 결과를 추정해 붙이지 않는다.
+  const [dismissedDaily, dismissDaily] = useState<string>()
+  const contextAllowed = commandContext && enabled && !session.proposal && !session.workspacePlan &&
+    !session.calendarDialogue && !session.calendarReviewDialogue && !session.draftDialogue &&
+    !session.thread && !workspaceResult && !homeQuestion && !contextRequest && !reviewConfirm &&
+    conversationFocus === 'auto' && (session.intent === 'school_advice' || session.intent === 'personal_assistant')
+  const dailyContext = contextAllowed && workspaceActions?.currentDaily?.key !== dismissedDaily
+    ? visibleDaily(workspaceActions, date) : undefined
+  const reply = contextAllowed ? continueDaily(session.prompt, dailyContext, date) : undefined
+  const workspaceCommand = !canCorrect && commandContext && !session.proposal
+    ? continuation.draftFollowup?.command ?? calendarFollowup ?? reply ?? parseWorkspaceCommand(session.prompt, date)
     : null
   const workspacePlan = useWorkspacePlan({ session, latest, scope: dialogueScope, date, actions: workspaceActions, active: commandContext && enabled,
     editable: workspaceEditable && !operation.current, update,
@@ -287,10 +322,10 @@ export function useAssistantWorkspace({
   })
   const [progressReveal, setProgressReveal] = useState(0)
   const [progressView, setProgressView] = useState<ReturnType<typeof progressFilter>>('all')
-  const ordinaryRequest = commandContext && !session.proposal && !session.draftDialogue && !session.calendarDialogue &&
+  const ordinaryRequest = !canCorrect && commandContext && !session.proposal && !session.draftDialogue && !session.calendarDialogue &&
     !session.calendarReviewDialogue && (session.intent === 'school_advice' || session.intent === 'personal_assistant')
   const eventRequest = ordinaryRequest && workspacePlan.saved?.plan.goal ? eventFollowup(session.prompt) : undefined
-  const followup = ordinaryRequest ? followupIntent(session.prompt) : undefined
+  const followup = ordinaryRequest && !reply ? followupIntent(session.prompt) : undefined
   const origin = workspaceActions?.currentAction
   const sourceLabel = origin && ordinaryRequest && workspaceEditable && !workspacePlan.saved &&
     !contextRequest && !homeQuestion && !reviewConfirm && !workspaceResult && !workspaceSearching &&
@@ -307,10 +342,10 @@ export function useAssistantWorkspace({
     !workspacePlan.control && !homeQuestion && !contextRequest && !workspaceSearching && !reviewConfirm &&
     !workspaceResult && !workspaceOperation.locked && !loading
     ? quickTask(workspaceCommand, date, workspaceActions) : undefined
-  const freeCommand = Boolean(eventRequest || topic || followup || session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
+  const freeCommand = canCorrect || Boolean(eventRequest || topic || followup || session.proposal || workspacePlan.runRequested || workspacePlan.control || workspacePlan.candidate) || (workspaceCommand && workspaceCommand.kind !== 'task')
   const promptLimit = freeCommand ? ASSISTANT_LIMITS.promptChars : conversationPromptLimit(conversationProfile.id, session.prompt)
-  const canSubmit = session.proposal ? editable && !session.taskReview : !workspacePlan.blockedSelection && (freeCommand ? workspaceEditable : editable)
-  const submitLabel = eventRequest ? eventRequest === 'collectionDraft' ? '선택한 서류로 수합 준비' : '선택한 항목으로 안내 준비' :
+  const canSubmit = canCorrect || (session.proposal ? editable && !session.taskReview : !workspacePlan.blockedSelection && (freeCommand ? workspaceEditable : editable))
+  const submitLabel = canCorrect ? '검토 내용 수정' : eventRequest ? eventRequest === 'collectionDraft' ? '선택한 서류로 수합 준비' : '선택한 항목으로 안내 준비' :
     followup && sourceLabel ? sourceLabel :
     workspacePlan.candidate?.kind === 'plan' && workspacePlan.candidate.goal ? '준비안 보기' :
     followup === 'progress' ? '업무 현황 보기' : followup === 'priorities' ? '우선순위 보기' :
@@ -326,7 +361,10 @@ export function useAssistantWorkspace({
     workspaceCommand?.kind === 'calendar' ? '일정 초안 열기' :
     workspaceCommand?.kind === 'clarify' ? '요청 확인' : 'AI에게 요청'
   function update(value: Session) {
-    if (value.prompt !== latest.current.prompt) setError('')
+    if (value.prompt !== latest.current.prompt) {
+      setError('')
+      if (canCorrect) workspaceOperation.clearEditError()
+    }
     latest.current = value
     memory.save(value, Boolean(value.workspacePlan || value.prompt.trim() || value.proposal || value.calendarDialogue || value.calendarReviewDialogue || value.draftDialogue))
     setSession(value)
@@ -792,10 +830,17 @@ export function useAssistantWorkspace({
     !session.thread && !session.calendarReviewDialogue && !contextRequest && !homeQuestion &&
     !workspaceResult && !workspaceSearching && !loading && !reviewConfirm
   const pageActions = pageContext && allowActions ? assistantPageActions(workspaceActions, date) : []
-  const preparationActions = preparation && allowActions
+  const nextQueries = dailyContext && allowActions ? dailyChoices(dailyContext, date, workspaceActions) : []
+  function pickQuery(item: (typeof nextQueries)[number]) {
+    if (!workspaceEditable || latest.current !== session || operation.current || !nextQueries.includes(item) ||
+        !dailyContext || visibleDaily(workspaceActions, date)?.key !== dailyContext.key ||
+        unavailableWorkspaceCommand(item.command, workspaceActions)) return
+    openWorkspaceView(item.command, item.prompt)
+  }
+  const preparationActions = !nextQueries.length && preparation && allowActions
     ? assistantPageActions({ ...workspaceActions, currentPage: 'assistant' }, date) : []
   // 대화나 작성 중인 카드를 가리지 않고, 현재 열 수 있는 원본만 제안한다.
-  const workHints = workspaceEditable && commandContext && !locked && !session.prompt && !session.thread &&
+  const workHints = !nextQueries.length && workspaceEditable && commandContext && !locked && !session.prompt && !session.thread &&
     !session.calendarReviewDialogue && !contextRequest && !homeQuestion && !workspaceResult && !workspaceSearching &&
     !loading && !reviewConfirm && conversationFocus === 'auto' && !workspacePlan.saved &&
     Array.isArray(workspaceActions?.workHints) && Array.isArray(workspaceActions?.availablePages)
@@ -922,6 +967,7 @@ export function useAssistantWorkspace({
   }
   function newConversation() {
     if (locked || operation.current || latest.current !== session) return
+    dismissDaily(workspaceActions?.currentDaily?.key)
     setWorkspaceResult(undefined)
     setWorkspaceActionNotice(undefined)
     setReviewConfirm(undefined)
@@ -1019,6 +1065,11 @@ export function useAssistantWorkspace({
     }
   }
   function ask(calendarReply?: string) {
+    // 검토 중에는 수정만 한다. 변경이 불분명해도 외부 AI 호출·새 명령·확정으로 넘어가지 않는다.
+    if (workspaceOperation.locked) {
+      if (calendarReply === undefined) correctReview()
+      return
+    }
     // 빠른 답은 지금 화면의 빈 일정 대화에만 유효하다. 다른 대화나 유료 요청으로 넘기지 않는다.
     if (calendarReply !== undefined && (!calendarFollowup || !canSubmit || operation.current ||
         latest.current.calendarDialogue?.command !== calendarFollowup || latest.current.prompt ||
@@ -1278,7 +1329,7 @@ export function useAssistantWorkspace({
     promptLimit,
     canChangeConversationFocus,
     conversationProfile,
-    canUseGuidedDraft,
+    canUseGuidedDraft, canCorrect,
     setConversationFocus,
     workspaceOperation,
     workspacePlan,
@@ -1308,7 +1359,7 @@ export function useAssistantWorkspace({
     workHints,
     openHint,
     progressReveal, progressView, eventKit,
-    pageActions, preparationActions,
+    pageActions, preparationActions, nextQueries, pickQuery, dailyContext,
     startPageAction,
     moreMessages,
     moreThreads,

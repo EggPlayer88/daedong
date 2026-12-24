@@ -99,6 +99,11 @@ Enter는 줄바꿈을 유지한다. Ctrl 또는 ⌘와 Enter를 함께 누르면
 | 교사의 부탁 | 제안과 확인 기준 |
 |---|---|
 | “오늘 업무 브리핑해줘” | 확인할 일·할 일·일정·확정 수업에서 먼저 볼 일 최대 세 건과 이유를 보여 준다. 시간이 겹치면 두 원본을 함께 제시한다. 미확인과 0건은 구분한다. |
+| “오늘 뭐부터 하면 돼?”, “수합이 어떻게 되고 있어?” | 질문형도 기존 업무 조회로 연결한다. 인용한 본문과 제목은 그대로 둔다. |
+| “그중 일정만”, “그중 마감 임박한 것만” | 결과에서 ‘대화 보기’로 돌아와 현재 목록의 범위만 좁힌다. 새 대화나 다른 소속·기준일로 넘어가면 앞선 조회를 이어 쓰지 않는다. |
+| “그럼 내일은?”, “그 다음 날은?” | 급식·시간표 조회에서 ‘내일’은 학교 기준일, ‘그 다음 날’은 방금 본 날짜에서 하루를 더한다. |
+| “기한만 모레로”, “장소만 도서관으로” | 새 개인 할 일이나 일정 한 건을 검토할 때 해당 항목만 고친다. 수정 내용을 확인한 뒤 마지막에 한 번 저장한다. |
+| “대상에 김서진 선생님도 추가” | 이미 고른 사람과 작성한 내용을 유지한다. 추가할 교사는 후보에서 직접 고른다. |
 | “미리 준비할 일 보여줘” | 오늘부터 14일간 내 일정과 학교에서 반영한 학사일정을 확인한다. 내 담당과 관련된 이유와 같은 이름의 할 일을 함께 보여 주고, 행사 준비안으로 잇는다. |
 | “수합 진행률 보여줘” | 제출과 담당자 검토를 구분한다. 미제출·보완 대상과 기한을 보고 안내할 사람이나 먼저 확인할 제출물을 제안한다. |
 | “지난 업무 다시 준비해줘” | 완료한 내 할 일 또는 내가 공개한 수합에서 문구를 가져온다. 새 기한·대상·첨부는 직접 정한다. 원본이 바뀌면 입력을 유지하고 연결을 멈춘다. |
@@ -113,7 +118,7 @@ Enter는 줄바꿈을 유지한다. Ctrl 또는 ⌘와 Enter를 함께 누르면
 
 동명이인은 부서·학년·과목 등 이미 볼 수 있는 정보로 구분하고 소속 번호는 펼쳐서 확인한다. 교사를 임의로 선택하지 않는다. 준비안의 검색 결과를 외부 모델에 자동 전달하지 않으며, 기한·수신자·최종 처리 확인은 기존 작성기가 맡는다.
 
-합성 화면 검증은 `node tests/browser/run.mjs workhub-event-completion workhub-upcoming-work workhub-repeat-work workhub-missed-work workhub-work-progress workhub-work-goals workhub-assistant-daily-lessons workhub-meeting-followup workhub-followup-reminder workhub-assistant-polish workhub-draft-flow-polish`로 실행한다.
+합성 화면 검증은 `node tests/browser/run.mjs workhub-event-completion workhub-upcoming-work workhub-repeat-work workhub-dialogue-continuity workhub-draft-dialogue-polish workhub-missed-work workhub-work-progress workhub-work-goals workhub-assistant-daily-lessons workhub-meeting-followup workhub-followup-reminder workhub-assistant-polish workhub-draft-flow-polish`로 실행한다.
 
 ## 구현과 검증
 

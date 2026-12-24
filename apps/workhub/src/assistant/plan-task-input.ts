@@ -2,6 +2,7 @@ import type { TaskInput } from '../tasks/contracts'
 import { normalizeTaskInput } from '../tasks/validation'
 import { draftDateWords, resolveDraftDate } from './draft-date'
 import { planTaskText } from './workspace-commands'
+import { requestText } from './request-expression'
 
 // 제목에 쓰인 날짜와 기한을 구별한다. 시간·여러 날짜가 섞인 요청은 원문 검토로 남긴다.
 export function sequenceTaskInput(prompt: string, date: string): TaskInput | undefined {
@@ -19,7 +20,7 @@ export function sequenceTaskInput(prompt: string, date: string): TaskInput | und
     if (title.includes('까지')) return
     dueDate = parsed
   }
-  if (!/^할\s*일\s*(추가|등록|작성)\s*[:：]/u.test(prompt.trim()))
+  if (!/^할\s*일\s*(추가|등록|작성)\s*[:：]/u.test(requestText(prompt)))
     title = title.replace(/(준비|정리|예약|연락|비교|검토|제출|작성|확인|발송|신청|등록|점검|회의|자료|["”’])(?:을|를)$/u, '$1')
   try { return normalizeTaskInput({ title, notes: '', dueDate }) } catch { return }
 }

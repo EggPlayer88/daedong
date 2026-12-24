@@ -1,5 +1,5 @@
 import { parseFirstDraftSentence } from './first-draft-sentence'
-import { assistantDataPrefix, assistantRequestEnding, draftLabel, draftNoun, embeddedDraftLabel, messageNoun, requestSoftener } from './request-expression'
+import { assistantDataPrefix, assistantRequestEnding, draftLabel, draftNoun, embeddedDraftLabel, messageNoun, requestSoftener, requestText } from './request-expression'
 import { validCollectionComposeText } from '../collections/compose-text'
 import { COLLECTION_TEXT_LIMITS } from '../collections/text-limits'
 
@@ -26,7 +26,9 @@ const extraField = /^[ \t]*(?:대상(?:자)?|수신자|받는\s*사람|기한|�
 
 // 첫 문장에서 구별할 수 있는 필드는 이어 입력으로 넘기고, 기존 본문 전용 명령은 그대로 전달한다.
 export function parseDraftCommand(prompt: string, basisDate: string): DraftResult | null {
-  const text = prompt.trim().replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
+  // ‘혹시 오시나요? 라는 내용으로 …’처럼 본문 자체가 말머리로 시작하는 경우에는 보존한다.
+  const original = requestText(prompt, true)
+  const text = natural.test(original) && !/^혹시[,，]?\s*["“‘']/.test(original) ? original : requestText(prompt)
   // 다른 업무의 콜론 뒤 데이터가 메시지·수합 부탁으로 끝나도 초안 명령으로 가로채지 않는다.
   if (assistantDataPrefix.test(text) && !draftLabel.test(text)) return null
   if (/^(?:예시\s*[:：]|예를\s*들어|(?:학생\s*기록|참고\s*자료|AI\s*답변)\s*[:：])/.test(text))

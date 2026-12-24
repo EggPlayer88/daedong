@@ -1,6 +1,6 @@
 import { normalizeTaskInput } from '../tasks/validation'
 import { parseCalendarFields, planTaskText, validWorkspaceText } from './workspace-commands'
-import { outsideLiterals } from './request-expression'
+import { outsideLiterals, requestText } from './request-expression'
 import { sequenceTaskInput } from './plan-task-input'
 import { draftDateWords } from './draft-date'
 
@@ -10,9 +10,10 @@ export const taskDetailSignal = /[\r\n]|메모|(?:기한|마감일)(?:은\s|\s*[
 // 할 일에는 날짜만 저장할 수 있다. 명시한 시각은 검토 화면과 저장할 메모에 원문으로 남긴다.
 export function taskWithDetails(prompt: string, date: string) {
   if (!validWorkspaceText(prompt)) return
-  const labelled = /^(?:(?:비서야|AI야|부탁인데)\s*[,，]?\s*)?할\s*일\s*(?:추가|등록|작성)\s*[:：]\s*/u
-  const explicit = labelled.test(prompt.trim())
-  const raw = explicit ? prompt.trim().replace(labelled, '') : planTaskText(prompt)
+  const labelled = /^할\s*일\s*(?:추가|등록|작성)\s*[:：]\s*/u
+  const request = requestText(prompt)
+  const explicit = labelled.test(request)
+  const raw = explicit ? request.replace(labelled, '') : planTaskText(prompt)
   if (!raw || (!explicit && /[\r\n]/.test(prompt))) return
   const [body, ...extras] = raw.split(fields)
   // 인용문 안의 메모·기한 표지를 새 항목으로 해석하지 않는다.
