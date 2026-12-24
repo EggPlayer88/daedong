@@ -1,5 +1,13 @@
+// 독립된 말머리만 뺀다. 제목·본문·따옴표 안의 ‘혹시’와 ‘혹시나’는 유지한다.
+export function requestText(prompt: string, preserveContent = false) {
+  const text = prompt.trim().replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
+  return preserveContent ? text : text.replace(/^혹시(?:[,，]\s*|\s+)/, '')
+}
 // 명시적인 부탁의 종결만 공유한다. 본문을 바꾸거나 실행·대상 선택을 대신하지 않는다.
-export const assistantRequestEnding = '(?:줘요?|주세요|주십시오|주시겠(?:어요|습니까)|줄래요?|주실래요?|(?:줄|주실)\\s*수\\s*(?:있어요?|있나요|있을까요?|있으세요|있겠어요|있겠습니까|있으실까요))'
+const politeWish = '주시면\\s*(?:좋겠(?:어요|습니다)|감사하겠습니다)'
+const finalWish = new RegExp(politeWish + '[.!?。！？]*$')
+export const assistantRequestEnding = '(?:줘요?|주세요|주십시오|주시겠(?:어요|습니까|나요)|줄래요?|주실래요?|' +
+  politeWish + '|(?:줄|주실)\\s*수\\s*(?:있어요?|있나요|있니|있을까요?|있으세요|있습니까|있겠(?:어요|습니까|나요|니)|있으실까요))'
 // 동사 바로 앞의 독립된 부사만 소비한다. 검색어나 인용 본문 안의 '좀'은 원문이다.
 export const requestSoftener = '(?:(?<!\\S)좀\\s+)?'
 export const favorEnding = '부탁\\s*(?:해요?|합니다|드립니다|드려요|드릴게요)'
@@ -39,7 +47,8 @@ const chained = new RegExp('(?:열어|찾아|보여|바꿔|승인해|삭제해|�
 export const draftSupplement = /[.!。！]\s*(?=(?:대상(?:자)?|제출\s*대상|수신자|받는\s*사람|제출\s*기한|기한|마감(?:일)?)\s*(?:은|는|[:：]))/
 export function ambiguousWritingRequest(text: string): boolean {
   if (assistantDataPrefix.test(text)) return false
-  const outside = outsideLiterals(text)
+  // 문장 끝의 ‘주시면 좋겠어요’만 부탁으로 본다. 앞에 붙은 ‘비가 오면’ 등은 그대로 검사한다.
+  const outside = outsideLiterals(text).replace(finalWish, '')
   // 질문 뒤의 ‘기한은 …’ 등은 초안 파서에서 중복·유효성을 따로 확인한다.
   return chained.test(outside.split(draftSupplement, 1)[0].split(/[.!。！]\s*(?=(?:참석자|참여자)(?:은|는|[:：]))/, 1)[0]) ||
     /(?:취소|철회|삭제|승인)(?:하고|한\s*뒤|해\s*주고)(?=[\s,，])/.test(outside) ||
