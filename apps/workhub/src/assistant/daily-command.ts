@@ -8,7 +8,14 @@ const whatsOn = '(?:뭐(?:가)?\\s*있(?:어요?|나요)|어떤\\s*게\\s*있(?:
 const datedLessons = new RegExp(String.raw`^(?:내\s+)?(${draftDateWords.source})(?:의)?\s*(?:(?:내|나의)\s*)?(?:수업\s*시간표|시간표|수업)(?:은|는|을|를|이|가)?\s*(?:${end}|${what}|${whatsOn})$`, 'u')
 const dayQuestion = new RegExp(String.raw`^오늘(?:은)?\s*(?:내가\s*)?(?:(?:해야\s*)?할\s*일(?:이|은)?\s*(?:${whatsOn}|${what})|(?:뭐|뭘)\s*해야\s*(?:해요?|하나요|되나요|돼요?))$`)
 
-export interface DailyCommand { kind: 'daily'; view: 'overview' | 'meals' | 'notifications' | 'lessons' | 'followups'; date: string }
+export type RepeatKind = 'tasks' | 'collections' | 'both'
+export interface DailyCommand {
+  kind: 'daily'; date: string
+  view: 'overview' | 'meals' | 'notifications' | 'lessons' | 'followups' | 'upcoming' | 'repeat'
+  focus?: 'progress' | 'due'
+  repeat?: RepeatKind
+  query?: string
+}
 type Clarification = { kind: 'clarify'; message: string }
 
 // 조회만 요청한 경우다. 미제출 안내를 작성하거나 보내 달라는 말은 기존 수합 흐름에 맡긴다.
@@ -17,8 +24,34 @@ const followupReport = new RegExp('^(?:혹시[,，]?)?(?:오늘|현재|지금)?(
   '(?:놓친|놓치고있는|빠진|기한이지난|기한지난|지연된|밀린|보완할|제출안한|아직안낸|후속)(?:업무|일|할일|수합|자료))' +
   '(?:을|를|이|가)?(?:좀)?(?:(?:확인해|찾아|보여|알려|요약해|정리해|점검해)' + assistantRequestEnding + '|뭐야|뭐가있(?:어|어요|나요)|있(?:어|어요|나요))$')
 
+// 하나의 조회 목적만 일치시킨다. 검색어를 교사 이름, 제출 기한이나 저장 지시로 재해석하지 않는다.
+const request = '(?:을|를|이|가)?(?:좀)?(?:(?:확인해|찾아|보여|알려|요약해|정리해|점검해|추천해)' + assistantRequestEnding + '|뭐야|뭐가있(?:어|어요|나요)|있(?:어|어요|나요))$'
+const reportStart = '^(?:혹시[,，]?)?(?:오늘|현재|지금)?(?:내가맡은|내|담당)?(?:자료)?'
+const progress = new RegExp(reportStart + '수합(?:의)?(?:진행률|제출률|진행상황|진행현황|완료율)' + request)
+const due = new RegExp(reportStart + '(?:(?:마감|기한)(?:이)?(?:임박한?|다가오는|가까운|얼마안남은)(?:자료)?수합|수합(?:중)?마감임박(?:건|목록)?)' + request)
+const upcoming = new RegExp('^(?:혹시[,，]?)?(?:(?:앞으로|향후)?(?:2주(?:간)?|두주|14일|다가오는|이번주와다음주))?' +
+  '(?:학사일정(?:에맞춰|보고|을보고|에서)?|내가맡은|내담당|내가|내)?(?:(?:미리|사전에)?(?:준비할|준비해야할|챙길|챙겨야할|대비할)(?:학교)?(?:일|업무|행사|일정|것)|사전준비(?:할일|업무))' + request)
+const repeat = new RegExp('^(?:혹시[,，]?)?(?:내|내가맡은)?(이전|지난번|지난|저번|작년|지난해|완료한|반복)(?:의|에)?' +
+  '([가-힣A-Za-z0-9]{1,28}?)?(자료수합|수합|할일|업무)(?:을|를|처럼|으로|같이|와같이|과같이)?(?:새로|다시|또)?' +
+  '(?:가져와|불러와|만들어|준비해|작성해|재사용해|보여|찾아|시작해)' + assistantRequestEnding + '$')
+export function parsePreparation(text: string, basisDate: string): DailyCommand | null {
+  if (!text || text.length > 140 || /[\r\n]/.test(text)) return null
+  const compact = text.replace(/[ \t]/g, '')
+  if (progress.test(compact) || due.test(compact))
+    return { kind: 'daily', view: 'followups', date: basisDate, focus: progress.test(compact) ? 'progress' : 'due' }
+  if (upcoming.test(compact) && /미리|사전에|학사일정|사전준비|2주|두주|14일|다가오는|이번주와다음주/.test(compact))
+    return { kind: 'daily', view: 'upcoming', date: basisDate }
+  const match = repeat.exec(compact)
+  if (!match || /(?:하지마|말고|취소|보내|공개|삭제|등록|저장|하지않|한다면|하면|해주고|하고|그대로전송|아닌|빼고)/.test(match[2] ?? '')) return null
+  const kind = match[3] === '업무' ? 'both' : match[3] === '할일' ? 'tasks' : 'collections'
+  if (match[1] === '완료한' && kind !== 'tasks' || match[1] === '반복' && match[2]) return null
+  return { kind: 'daily', view: 'repeat', date: basisDate, repeat: kind, ...(match[2] ? { query: match[2] } : {}) }
+}
+
 // 학교 원본을 조회하는 입구만 정한다. 일반 조언이나 조회 문장 속 실행 요청을 처리하지 않는다.
 export function parseDailyCommand(text: string, basisDate: string): DailyCommand | Clarification | null {
+  const preparation = parsePreparation(text, basisDate)
+  if (preparation) return preparation
   if (followupReport.test(text.replace(/[ \t]/g, ''))) return { kind: 'daily', view: 'followups', date: basisDate }
   const overview = new RegExp(`^(?:오늘(?:의)?\\s*)?(?:내(?:가)?\\s*)?(?:(?:해야\\s*)?할\\s*일(?:과\\s*일정)?|일정과\\s*할\\s*일|업무|확인할\\s*일|홈)(?:\\s*(?:요약|현황))?\\s*(?:을|를)?\\s*${end}$`)
   const briefing = new RegExp('^(?:오늘(?:의|은)?|아침)?(?:내|개인)?(?:업무|일정|할일)?(?:브리핑|업무우선순위)(?:을|를|부터)?(?:좀)?(?:(?:해|정리해|보여|알려|시작해)' + assistantRequestEnding + '|부탁해요?)?$')

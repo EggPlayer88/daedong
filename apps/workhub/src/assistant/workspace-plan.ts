@@ -47,7 +47,8 @@ function stepLabel(command: PlannedWorkspaceCommand): string {
     case 'daily':
       if (command.view === 'lessons') return command.date + ' 내 수업'
       if (command.view === 'meals') return command.date + ' 급식'
-      return command.view === 'notifications' ? '업무 알림' : command.view === 'followups' ? '후속 업무' : '오늘 업무 요약'
+      return command.view === 'notifications' ? '업무 알림' : command.view === 'followups' ? '후속 업무' :
+        command.view === 'repeat' ? '지난 업무 활용' : command.view === 'upcoming' ? '미리 준비할 일' : '오늘 업무 요약'
     case 'navigate': return (workhubModules.find(module => module.id === command.page)?.title ?? '업무') + ' 열기'
     case 'specialist': return specialistWorkflow(command.task)?.title ?? '업무 검토'
     case 'search': return '자료 찾기 · ' + command.query

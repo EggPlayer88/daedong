@@ -73,6 +73,7 @@ export interface AssistantDraftReady {
   studentContext: StudentContext | null
 }
 export interface HomeQuestion {
+  fromDaily?: { page: 'assistant'; basisDate: string; repeat?: import('./repeat-work').RepeatDraft }
   meeting?: { page: PageId; basisDate: string }
   prompt: string
   onHandled: (accepted: boolean) => void

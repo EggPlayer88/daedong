@@ -18,6 +18,11 @@ function search(scope: string, select: string): PageAction {
 
 // 화면 종류만 사용한다. 실제 제목·검색어·대상·선택 항목은 읽지 않는다.
 const suggestions: Partial<Record<PageId, PageAction[]>> = {
+  assistant: [
+    { label: '미리 준비할 일', prompt: '미리 준비할 일 보여줘' },
+    { label: '수합 진행률', prompt: '수합 진행률 보여줘' },
+    { label: '지난 업무 활용', prompt: '지난 업무 다시 준비해줘' },
+  ],
   home: [overview, { label: '내일 수업 보기', prompt: '내일 내 시간표 알려줘' }],
   tasks: [overview, search('할 일', '제출 자료')],
   calendar: [{ label: '일정 초안 입력', prompt: '내일 회의 일정 잡아줘', select: '내일 회의' }, search('일정', '회의')],

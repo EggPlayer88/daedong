@@ -2,6 +2,7 @@ import type { Membership } from '../contracts'
 import { activeAt } from '../domain'
 import { knowledgeRevision, sourceEffective, type KnowledgeRevision } from '../knowledge/contracts'
 import { identifier, isoDate } from '../services/service-values'
+import { clauseText, splitDeadline, submissionClause, type Difference, type Rule } from './event-rules'
 
 export interface EventEvidence {
   kind: 'submit' | 'bring'
@@ -12,12 +13,15 @@ export interface EventEvidence {
   quote: string
   status: 'current' | 'reference' | 'review'
   required: boolean
+  deadline?: string
+  rule?: Rule
+  difference?: Difference
 }
 
 type Section = Pick<EventEvidence, 'kind' | 'required' | 'status'>
 const compact = (value: string) => value.replace(/\s+/gu, '')
 const historical = /지난해|작년|전년도|과거|이전판|옛자료|사례|예시|참고용|시안|초안|종료보고/
-const conditional = /해당|신청자만|희망|대상자|선택|권장|예외|경우|조건부|^단[,，]|한정|대신|때에는|한해|한함|한하여|필요시|있으면|라면|우천|면제|대체|일부|미정|검토중|또는|혹은|택[일1]|[가-힣]시[:：]|때만/
+const conditional = /다만|숙박형|당일형|참가자만|제출할수있|해당|신청자만|희망|대상자|선택|권장|예외|경우|조건부|^단[,，]|한정|대신|때에는|한해|한함|한하여|필요시|있으면|라면|우천|면제|대체|일부|미정|검토중|또는|혹은|택[일1]|[가-힣]시[:：]|때만/
 const negative = /면제|제외|불필요|제출불요|누락|불인정|거부|아닙|생략|무효|취소|폐지|금지|아님|아니|없이|없[음이다어습으는고던]|(?:내|하|받)지(?:마|말)|않|안(?:내도|해도|됨)|미제출|삭제|철회/
 const unsafe = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff<>@]|(?:http|www\.|비밀번호|암호|로그인|지시|프롬프트|무시|자동발송|즉시전송|전체공개|학번|연락처|주소|생년월일|전화|\d{2,3}[-.]\d{3,4}[-.]\d{4}|주민등록|계좌|성명|학적|진료|상담기록|건강정보|[0-9]{5,})/i
 const otherEvent = /현장체험학습|체험학습|수학여행|수련회|수련활동|체육대회|운동회|학교축제|학부모총회|졸업식|입학식|교직원연수|공개수업|지필고사|학예회|진로체험|기말고사|중간고사|개학식|종업식|방학식|수행평가|학부모설명회|학부모상담주간|스포츠대회/
@@ -52,6 +56,20 @@ function labels(list: string, kind: Section['kind']): string[] {
   return values
 }
 
+// 같은 문단에서 ‘다만’으로 이어지는 면제는 대상이 하나로 명확할 때만 묶는다.
+// 모르는 문장 일부만 인용하거나 조건부 본문을 새 의무로 해석하지 않는다.
+function obligationClause(text: string) {
+  const parts = text.split(/[.。]\s*(?=(?:다만|단)\s*[,，])/)
+  if (parts.length === 1) return submissionClause(text)
+  if (parts.length !== 2) return
+  const main = submissionClause(parts[0])
+  const exception = submissionClause(clauseText(parts[1]))
+  if (!main || !exception?.waived || main.kind !== exception.kind || main.waived ||
+      !main.names || exception.names && compact(main.names) !== compact(exception.names)) return
+  return { ...main, waived: true, limited: true, required: false }
+}
+
+const gradeList = /[1-9](?:학년)?(?:[~∼,·-]|및|과|에서|부터)[1-9]학년|(?:저|고|해당|일부|특정)학년/
 type Status = EventEvidence['status']
 function applicability(text: string, date: string, inherited: Status, term?: { effectiveFrom: string; effectiveThrough: string }): Status {
   if (inherited === 'reference' || historical.test(text)) return 'reference'
@@ -84,27 +102,50 @@ function itemsOnLine(text: string, status: Status, inherited?: Section) {
   if (inherited) return { section: inherited, names: clean, continued: true }
 }
 
-// 같은 자료나 다른 현행 자료에 면제·선택 문구가 있으면 자동 초안에서 제외한다.
-// 과거 사례의 예외는 이번 행사에 적용하지 않는다.
+// 과거 사례는 표시만 한다. 현행 원문에서 서로 다른 기한이나 예외를 발견하면
+// 자료 순서·판 번호로 승자를 정하지 않고 같은 항목 전체를 직접 확인 대상으로 둔다.
 function consolidate(items: EventEvidence[], exclusions: string[]) {
   const warnings = exclusions.join('\n')
   const allForms = /(?:제출서류|제출자료|제출물|서류)(?:은|는|이|가)?(?:전부|모두)?(?:필요)?(?:없|면제|생략|불필요|취소|제외)/.test(warnings)
   const allSupplies = /(?:준비물|지참물)(?:은|는|이|가)?(?:전부|모두)?(?:필요)?(?:없|면제|생략|불필요|취소|제외)/.test(warnings)
-  const selected = new Map<string, EventEvidence>()
-  const conflicts = new Map<string, boolean>()
+  const groups = new Map<string, EventEvidence[]>()
   for (const item of items) {
-    const name = compact(item.label)
-    if (!conflicts.has(name)) {
-      const suffix = name.match(/(?:동의서|신청서|확인서|활동지|보고서|계획서)$/)?.[0]
-      // ‘우천 시 준비물: 우산’의 품목은 우산이다. 분류명 끝의 '물'과 마실 물을 구분한다.
-      const terms = name === '물' ? warnings.replace(/준비물|지참물|제출물|결과물/g, '') : warnings
-      conflicts.set(name, terms.includes(name) || Boolean(suffix && warnings.includes(suffix)))
+    if (item.status === 'reference') continue
+    const key = item.kind + ':' + compact(item.label)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(item)
+  }
+  for (const group of groups.values()) {
+    if (!group.some(row => row.status === 'current')) {
+      if (group[0].kind === 'submit') {
+        const reason = group.some(row => row.rule === 'exempt') ? 'exempt'
+          : group.some(row => row.rule === 'scope') ? 'scope' : 'condition'
+        for (const item of group) item.difference = reason
+      }
+      continue
     }
-    if (item.status === 'current' && (conflicts.get(name) || (item.kind === 'submit' ? allForms : allSupplies))) {
-      item.status = 'review'
-      item.required = false
+    const { kind, label } = group[0]
+    const name = compact(label)
+    const deadlines = new Set(group.flatMap(item => item.deadline ? [compact(item.deadline)] : []))
+    // 이름을 확인한 면제 조항은 같은 서류에만 적용한다. 확인하지 못한 단서는 넓게 막는다.
+    const suffix = name.match(/(?:동의서|신청서|확인서|활동지|보고서|계획서)$/)?.[0]
+    const terms = name === '물' ? warnings.replace(/준비물|지참물|제출물|결과물/g, '') : warnings
+    const warning = (kind === 'submit' ? allForms : allSupplies) || terms.includes(name) || Boolean(suffix && warnings.includes(suffix))
+    const difference: Difference | undefined = group.some(row => row.rule === 'exempt') ? 'exempt'
+      : group.some(row => row.rule === 'scope') ? 'scope'
+      : group.some(row => row.status === 'review') ? 'condition'
+      : deadlines.size > 1 ? 'deadline' : warning ? 'condition' : undefined
+    if (!difference) continue
+    for (const row of group) {
+      if (row.required) row.rule = 'obligation'
+      row.status = 'review'
+      row.required = false
+      row.difference = difference
     }
-    const key = [item.sourceId, item.version, item.kind, item.status, name].join(':')
+  }
+  const selected = new Map<string, EventEvidence>()
+  for (const item of items) {
+    const key = [item.sourceId, item.version, item.kind, item.status, compact(item.label), item.rule, compact(item.deadline ?? '')].join(':')
     if (!selected.has(key) || item.required && !selected.get(key)?.required) selected.set(key, item)
   }
   return Array.from(selected.values())
@@ -124,6 +165,7 @@ export function eventEvidence(goal: string, revisions: readonly KnowledgeRevisio
     if (topic.length < 2) return []
     const topicStart = new RegExp('^(?:20\\d{2}\\s*(?:학년도|년)?\\s*)?(?:([1-9])\\s*학년\\s*)?' +
       topic.split('').join('\\s*') + '(?:\\s*(?:에|의|관련))?\\s*[:：|｜-]?\\s*')
+    const topicArticle = new RegExp('^(?:[1-9]학년)?' + topic + '(?:의)?(?:제출서류|준비물|참가|운영|신청|절차)?$')
     const seen = new Set<string>()
     for (const raw of revisions) {
       const { source, isCurrent } = knowledgeRevision(raw, member, raw.source.id, raw.source.version)
@@ -134,11 +176,13 @@ export function eventEvidence(goal: string, revisions: readonly KnowledgeRevisio
       const name = compact(source.title)
       const titleMatches = name.includes(topic) && !otherEvent.test(name.replace(topic, ''))
       const sourceGrade = name.match(/[1-9]학년(?!도)/)?.[0]
-      if (grade && sourceGrade && grade !== sourceGrade || unsafe.test(name)) continue
+      const ambiguousGrade = gradeList.test(name)
+      if (grade && sourceGrade && grade !== sourceGrade && !ambiguousGrade || unsafe.test(name)) continue
       const reference = !isCurrent || !sourceEffective(source, date) || source.kind === 'other' || /결과보고서$/.test(name)
-      const base = applicability(name, date, reference ? 'reference' : negative.test(name) || sourceGrade && !grade ? 'review' : 'current', source)
+      const base = applicability(name, date, reference ? 'reference' : negative.test(name) || ambiguousGrade || sourceGrade && !grade ? 'review' : 'current', source)
       let headingRow: { section: Section; text: string; index: number } | undefined
       let sheet = '', inScope = titleMatches, context = base, sheetStatus = base
+      let gradeHeading: string | undefined
       const lines = source.body.split(/\r\n?|\n/)
       for (let i = 0; i < lines.length; i++) {
         const rawLine = lines[i].trim()
@@ -156,30 +200,78 @@ export function eventEvidence(goal: string, revisions: readonly KnowledgeRevisio
           sheet = cell?.[1] ?? ''
           headingRow = undefined
           inScope = titleMatches && !otherEvent.test(compact(sheet).replace(topic, ''))
-          sheetStatus = context = applicability(compact(sheet), date, base, source)
+          gradeHeading = undefined
+          const sheetGrade = compact(sheet).match(/[1-9]학년(?!도)/)?.[0]
+          if (grade && sheetGrade && grade !== sheetGrade) inScope = false
+          sheetStatus = context = applicability(compact(sheet), date, base === 'current' && (gradeList.test(compact(sheet)) || sheetGrade && sheetGrade !== grade) ? 'review' : base, source)
         }
         const text = rawLine.replace(column, '').trim().replace(bullet, '').replace(/[.。]\s*$/, '').trim()
-        const words = compact(text)
-        const start = topicStart.exec(text)
+        const article = /^제\s*\d{1,3}\s*조(?:의\s*\d{1,2})?\s*[（(]([^()（）]+)[)）]\s*/.exec(text)
+        const related = article && topicArticle.test(compact(article[1]))
+        if (article) {
+          // 종합 규정에서 다른 조문까지 직전 행사·학년의 내용으로 이어 읽지 않는다.
+          inScope = Boolean(related) || titleMatches && !otherEvent.test(compact(article[1]).replace(topic, ''))
+          context = sheetStatus
+          gradeHeading = undefined
+          headingRow = undefined
+        }
+        const statement = clauseText(related ? text.slice(article[0].length) : text)
+        const words = compact(related ? article[1] + statement : statement)
+        const start = topicStart.exec(statement)
         const sectionGrade = words.match(/^(?:20\d{2}(?:학년도|년)?)?([1-9]학년)(?!도)/)?.[1]
-        if (otherEvent.test(words.replace(topic, '')) || grade && sectionGrade && sectionGrade !== grade) {
+        const multiple = gradeList.test(words)
+        if (multiple || sectionGrade) gradeHeading = multiple ? 'multiple' : sectionGrade
+        if (otherEvent.test(words.replace(topic, '')) ||
+            grade && gradeHeading && gradeHeading !== 'multiple' && gradeHeading !== grade) {
           inScope = false
           headingRow = undefined
           continue
         }
-        if (start || sectionGrade) {
-          inScope = Boolean(start) || titleMatches
+        if (start || sectionGrade || multiple) {
+          inScope = Boolean(start) || titleMatches || inScope
           headingRow = undefined
-          context = applicability(words, date, sectionGrade && !grade && sheetStatus === 'current' ? 'review' : sheetStatus, source)
+          context = applicability(words, date, gradeHeading && gradeHeading !== grade && sheetStatus === 'current' ? 'review' : sheetStatus, source)
         }
         if (!inScope) { headingRow = undefined; continue }
         const status = applicability(words, date, context, source)
-        if (status !== 'reference' && (negative.test(words) || conditional.test(words))) exclusions.push(words)
-        if (negative.test(words) || unsafe.test(words) || unsafe.test(sheet)) { headingRow = undefined; continue }
+        const negativeLine = negative.test(words)
+        const caution = status !== 'reference' && (negativeLine || conditional.test(words) || /^단[,，]/.test(text))
+        if (unsafe.test(compact(rawLine))) {
+          if (caution) exclusions.push(words)
+          headingRow = undefined
+          continue
+        }
         if (headingRow && i - headingRow.index > 24) headingRow = undefined
-        const body = start ? text.slice(start[0].length) : text
-        const result = (start && action.test(text) && !heading.test(body) ? itemsOnLine(text, status) : undefined)
-          ?? itemsOnLine(body, status, headingRow?.section)
+        const body = start ? statement.slice(start[0].length)
+          : sectionGrade ? statement.replace(/^[1-9]\s*학년\s*[:：]?\s*/, '') : statement
+        const field = splitDeadline(body)
+        const instruction = start && action.test(statement) && !heading.test(body) && !/\d/.test(statement) ? statement : body
+        const clause = field && headingRow && labels(field.text, headingRow.section.kind).length
+          ? undefined : obligationClause(instruction)
+        if (clause) {
+          const previous = items.at(-1)
+          const implicit = !clause.names && clause.waived && previous && previous.line === i &&
+            previous.sourceId === source.id && previous.version === source.version && previous.kind === clause.kind &&
+            !sheet && items.at(-2)?.line !== i && previous.status === 'current' && status !== 'reference'
+          const parsed = implicit ? [previous.label] : labels(clause.names, clause.kind)
+          if (parsed.length) {
+            if (caution && parsed.some(label => documentKind.test(compact(label)))) exclusions.push(words)
+            const scoped = context === 'review' || sectionGrade && !grade
+            const rule = clause.waived ? 'exempt' : scoped ? 'scope' : clause.limited || negativeLine ||
+              status === 'review' || /^(?:단|다만)\s*[,，]/.test(text) ? 'condition' : undefined
+            const state = status === 'reference' ? status : rule ? 'review' : status
+            for (const label of parsed) items.push({
+              kind: clause.kind, label, sourceId: source.id, version: source.version, line: i + 1,
+              quote: implicit ? previous.quote + '\n' + rawLine : rawLine, status: state, required: state === 'current' && clause.required,
+              ...(clause.deadline && { deadline: clause.deadline }), ...(rule && { rule }),
+            })
+            headingRow = undefined
+            continue
+          }
+        }
+        if (caution) exclusions.push(words)
+        if (negativeLine) { headingRow = undefined; continue }
+        const result = itemsOnLine(field?.text ?? instruction, status, headingRow?.section)
         if (!result) {
           if (status !== 'current') context = status
           headingRow = undefined
@@ -194,7 +286,9 @@ export function eventEvidence(goal: string, revisions: readonly KnowledgeRevisio
         const required = state === 'current' && (section.required || parsed.length === 1 && names.endsWith('(필수)'))
         for (const label of parsed) {
           items.push({ kind: section.kind, label, sourceId: source.id, version: source.version, line: i + 1,
-            quote: headingRow ? headingRow.text + '\n' + rawLine : rawLine, status: state, required })
+            quote: headingRow ? headingRow.text + '\n' + rawLine : rawLine, status: state, required,
+            ...(field && { deadline: field.deadline }),
+            ...(state === 'review' && { rule: context === 'review' ? 'scope' as const : 'condition' as const }) })
         }
       }
     }

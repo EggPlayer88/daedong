@@ -41,6 +41,17 @@ const template={id:'guided-template',schoolId:primary.schoolId,ownerMemberId:'ga
 let response={id:'guided-response',templateId:template.id,templateVersion:2,schoolId:primary.schoolId,ownerMemberId:primary.id,version:3,answers:{q0:'저장된 계획',q1:'3'},preview:false,artifact:null}
 const receipts=new Map<string,any>(),aiThreads=new Map<string,any>()
 w.cross={calls:[],writes:[],aiCalls:[],storageCalls:[],collectionUnavailable:false,unknownMessage:false,unknownGuided:false,unknownTask:false,appliedTasks:0,createdTaskId:null,holdMessage:false,releaseMessage:null,heldSettled:false,appliedMessages:0,appliedGuided:0,basisDate:data.basisDate}
+w.cross.seedRepeat=()=>{
+ w.cross.seedReminder()
+ const old=tasks.createTask(primary.id,{title:'연수 안내 정리',notes:'자료 목록 대조',dueDate:offset(data.basisDate,-3)},'repeat-task')
+ const closed=tasks.setTaskStatus(primary.id,old.id,'done',old.version,'repeat-done')
+ w.cross.changeRepeat=()=>tasks.setTaskStatus(primary.id,old.id,'todo',closed.version,'repeat-open')
+}
+w.cross.seedUpcoming=async()=>{
+ tasks.createTask(primary.id,{title:'체험학습 안전 점검',notes:'',dueDate:offset(data.basisDate,2)},'upcoming-task')
+ const day=offset(data.basisDate,4)
+ await calendar.save('gaon-minjun',{draft:{title:'2학년 현장체험학습',description:'',location:'',startDate:day,endDate:day,allDay:true,startTime:'',endTime:'',visibility:'school',audience:{all:false,groups:[{departmentIds:[],gradeIds:['2'],subjectIds:[]}],includeMemberIds:[],excludeMemberIds:[]}},idempotencyKey:'upcoming-event'})
+}
 w.cross.seedReminder=()=>{
  w.cross.reminder=true
  w.cross.workText='합성 안내 시험'
@@ -80,7 +91,15 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
     body:'필수 제출 서류: 학부모 동의서, 안전교육 확인서\n준비물: 필기구, 물',effectiveFrom:'2026-03-01',effectiveThrough:'2027-02-28',
     updatedAt:'2026-10-19T00:00:00Z',schoolId:member.schoolId,authorMemberId:member.id}
   const other={...current,version:1,id:'event-rain',title:'현장체험학습 준비 안내',kind:'school_guide',body:'우천 시 준비물: 우산'}
+  if(w.cross.eventKit==='compare'){
+   current.body='제4조(제출 서류) 학부모 동의서는 행사 7일 전까지 반드시 제출해야 한다.\n필수 제출 서류: 안전교육 확인서\n제출 서류: 사전 답사 보고서\n준비물: 필기구'
+   other.body='학부모 동의서는 행사 3일 전까지 제출해야 합니다.\n숙박형인 경우에만 안전교육 확인서를 제출한다.\n사전 답사 보고서는 제출을 면제한다.\n교통 안전 점검표를 행사 5일 전까지 반드시 제출한다.'
+  }
   const sources=[current,other]
+  if(w.cross.eventKit==='extend'){
+   for(let i=0;i<5;i++)sources.push({...other,id:'extra-'+i,title:'현장체험학습 추가 지침 '+i,
+    body:i===4?'학부모 동의서는 제출을 면제한다.\n교통 안전 점검표를 행사 5일 전까지 반드시 제출한다.':'참고 안내'})
+  }
   const prior={...current,version:2,body:'필수 제출 서류: 활동 보고서'}
   if(name==='workhub_knowledge_list')return envelope(member,'knowledge.v1',{items:sources,nextCursor:null,canManage:true})
   if(name==='workhub_knowledge_history')return envelope(member,'knowledge.v1',{sourceId:current.id,authorMemberId:member.id,items:[{version:2,status:'published',title:prior.title,isCurrent:false,recordedAt:prior.updatedAt}],nextBeforeVersion:null,canManage:true})

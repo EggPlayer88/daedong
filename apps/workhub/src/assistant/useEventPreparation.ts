@@ -5,7 +5,7 @@ import type { AssistantWorkspaceActions, Session } from './workspace-model'
 import { replayWorkspacePlan, type SavedWorkspacePlan } from './plan-control'
 import { wantsEarlierEvidence } from './goal-plan'
 import type { SearchItem } from '../search/contracts'
-import { eventCommand, eventTarget, eventText, optionsFor, readFindings, rowId, type Findings, type EventChannel } from './event-completion'
+import { eventCommand, eventTarget, eventText, optionsFor, readFindings, rowId, evidenceBatchSize, evidenceLimit, type Findings, type EventChannel } from './event-completion'
 
 interface Options {
   connection: SupabaseConnection
@@ -26,6 +26,7 @@ interface Batch {
   id: string
   goal: string
   items: SearchItem[]
+  remaining: SearchItem[]
   prior: boolean
   more: boolean
   data?: Findings
@@ -69,7 +70,7 @@ export function useEventPreparation(props: Options) {
     const timer = window.setTimeout(() => {
       if (live()) fail()
       token.abort()
-    }, 15000)
+    }, input.items.length > evidenceBatchSize ? 30000 : 15000)
     setState({ ...input, issue: '', loading: true })
     try {
       const { createKnowledgeService } = await import('../knowledge/adapter')
@@ -89,8 +90,8 @@ export function useEventPreparation(props: Options) {
         return
       }
       const options = optionsFor(data.rows)
-      const selection = input.data ? input.selection.filter(key => options.some(row => rowId(row) === key))
-        : options.filter(row => row.required).map(rowId)
+      const known = new Set(optionsFor(input.data?.rows ?? []).map(rowId))
+      const selection = options.filter(row => known.has(rowId(row)) ? input.selection.includes(rowId(row)) : row.required).map(rowId)
       setState({ ...input, data, loading: false, selection })
     } catch {
       if (live()) fail()
@@ -107,8 +108,9 @@ export function useEventPreparation(props: Options) {
     setState(undefined)
     if (!items.length) return
     const prior = wantsEarlierEvidence(plan.plan.prompt)
-    void read({ scope, id: plan.instanceId, goal: plan.plan.goal, items: items.slice(0, 6),
-      prior, more: more || items.length > 6, selection: [] })
+    void read({ scope, id: plan.instanceId, goal: plan.plan.goal, items: items.slice(0, evidenceBatchSize),
+      remaining: items.slice(evidenceBatchSize, evidenceLimit),
+      prior, more: more || items.length > evidenceLimit, selection: [] })
   }
   const options = optionsFor(batch?.data?.rows ?? [])
   const original = saved && batch ? replayWorkspacePlan(saved) : undefined
@@ -134,7 +136,7 @@ export function useEventPreparation(props: Options) {
   }
   // 카드·단계 번호·연속 준비에서 같은 선택을 사용한다. 원본 확인 중에는 빈 초안으로 우회하지 않는다.
   function fromEvidence(kind: EventChannel) {
-    if (!batch || (!options.length && !batch.loading && !batch.issue && !batch.data?.incomplete)) return false
+    if (!batch || (!options.length && !batch.data?.rows.length && !batch.loading && !batch.issue && !batch.data?.incomplete)) return false
     propose(kind)
     return true
   }
@@ -142,6 +144,11 @@ export function useEventPreparation(props: Options) {
     message: Boolean(target('messageDraft')), collection: Boolean(target('collectionDraft')),
     disabled: !editable || Boolean(session.prompt.trim() || batch?.loading),
     retry: () => { if (batch && editable && !batch.loading) void read(batch) },
+    compareNext: () => {
+      if (!batch || !editable || batch.loading || !batch.remaining.length || batch.data?.incomplete) return
+      void read({ ...batch, items: [...batch.items, ...batch.remaining.slice(0, evidenceBatchSize)],
+        remaining: batch.remaining.slice(evidenceBatchSize) })
+    },
     earlier: () => { if (batch && editable && !batch.loading && !batch.prior) void read({ ...batch, prior: true }) },
     toggle: (key: string) => {
       if (!batch || !editable || batch.loading || !options.some(row => rowId(row) === key)) return
