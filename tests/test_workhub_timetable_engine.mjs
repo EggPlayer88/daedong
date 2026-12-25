@@ -76,6 +76,19 @@ check('교사 공동수업은 참여 교사를 모두 점유한다', () => { con
 check('수용량 자원은 단순 겹침 개수가 아니라 같은 순간의 사용량으로 검사한다', () => { const b = basis(); b.resources = [{ id: 'room', kind: 'room', label: '체육관', capacity: 2 }]; b.slots = [{ id: 'a', day: 1, label: '전반', startMinute: 540, endMinute: 585, periods: 1 }, { id: 'b', day: 1, label: '후반', startMinute: 585, endMinute: 630, periods: 1 }, { id: 'ab', day: 1, label: '연속', startMinute: 540, endMinute: 630, periods: 2 }]; b.lessons = []; b.courseLoads = []; for (let i = 0; i < 3; i++) { const periods = i === 2 ? 2 : 1; b.resources.push({ id: 't' + i, kind: 'teacher', label: '교사' + i, capacity: 1 }, { id: 'c' + i, kind: 'class', label: '학급' + i, capacity: 1 }); b.lessons.push({ id: 'l' + i, courseId: 'course' + i, label: '수업' + i, periods, resourceIds: ['room', 't' + i, 'c' + i], allowedSlotIds: [b.slots[i].id] }); b.courseLoads.push({ courseId: 'course' + i, periods }) }; ok(b); b.resources[0].capacity = 1; assert.equal(m.solveTimetable(b, options).status, 'infeasible') })
 check('장비·실습실 자원의 수용 한도도 초과할 수 없다', () => { for (const kind of ['room', 'equipment']) { const b = basis(); b.resources.push({ id: 'r', kind, label: '공유', capacity: 1 }, { id: 't2', kind: 'teacher', label: '교사2', capacity: 1 }, { id: 'c2', kind: 'class', label: '학급2', capacity: 1 }); b.lessons[0].resourceIds.push('r'); b.lessons[1].resourceIds = ['t2', 'c2', 'r']; b.lessons.forEach(l => l.allowedSlotIds = ['s1']); assert.equal(m.solveTimetable(b, options).status, 'infeasible'); b.resources.find(r => r.id === 'r').capacity = 2; ok(b) } })
 check('고정 시간과 출근 불가 시간이 겹치면 그 수업의 원인을 알려준다', () => { const b = basis(); b.fixed = [{ lessonId: 'l1', slotId: 's1' }]; b.unavailable = [{ resourceId: 't1', day: 1, startMinute: 540, endMinute: 550 }]; const r = m.solveTimetable(b, options); assert.equal(r.status, 'infeasible'); assert.equal(r.issues[0].code, 'NO_LEGAL_SLOT'); assert.match(r.issues[0].message, /국어/) })
+check('공용 실험실·협력교사를 중복 고정하면 실제로 겹친 자원과 교시를 밝힌다', () => {
+  for (const [id,label] of [['lab','공용 실험실'],['t21','교사 22']]) {
+    const b = syntheticBrowserWeek()
+    for (const lesson of b.lessons.filter(l => l.resourceIds.includes(id)).slice(0,2)) b.fixed.push({lessonId:lesson.id, slotId:'s4'})
+    const r = m.solveTimetable(b)
+    assert.equal(r.status, 'infeasible')
+    assert.equal(m.validateSolveResult(b,r), true)
+    assert.equal(r.placements.length,0)
+    assert.ok(r.issues[0].message.includes(label))
+    assert.ok(r.issues[0].message.includes(id === 'lab' ? '교사 4' : '교사 8'))
+    assert.match(r.issues[0].message,/월 5교시/)
+  }
+})
 check('불가 시간의 종료 경계는 다음 수업을 막지 않는다', () => { const b = basis(); b.unavailable = [{ resourceId: 't1', day: 1, startMinute: 500, endMinute: 540 }]; ok(b) })
 check('미지원 조건은 누락하지 않고 편성을 중지한다', () => { const b = basis(); b.unsupportedFeatures = ['격주 순환']; assert.equal(m.validateBasis(b).valid, true); assert.equal(m.validatePlacements(b, []).valid, false); const r = m.solveTimetable(b, options); assert.equal(r.status, 'unsupported'); assert.equal(r.placements.length, 0) })
 check('시간·탐색 횟수 한도는 불가능과 구별한 unknown이다', () => { const r = m.solveTimetable(basis(), { maxMs: 5000, maxNodes: 1 }); assert.equal(r.status, 'unknown'); assert.equal(r.stats.exhausted, false); assert.equal(r.placements.length, 0); assert.equal(r.stats.nodes, 1) })

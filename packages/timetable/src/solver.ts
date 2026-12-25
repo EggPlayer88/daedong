@@ -76,19 +76,19 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     users.set(id, row)
   }
   // 후보 검사에는 탐색용 점유만 사용한다. 최종 검증기는 배치 전체를 별도로 재집계한다.
-  const fits = (lesson: TimetableLesson, slot: TimetableSlot): boolean => {
-    for (const id of lesson.resourceIds) {
+  const collision = (resourceIds: string[], slot: TimetableSlot): string | undefined => {
+    for (const id of resourceIds) {
       const capacity = resources.get(id)!.capacity
       const shared = (occupied.get(id) ?? []).filter(s => s.day === slot.day && s.startMinute < slot.endMinute && slot.startMinute < s.endMinute)
-      if (capacity === 1 && shared.length) return false
+      if (capacity === 1 && shared.length) return id
       if (shared.length >= capacity) {
         const edges = shared.flatMap(s => [{ time: Math.max(slot.startMinute, s.startMinute), delta: 1 }, { time: Math.min(slot.endMinute, s.endMinute), delta: -1 }])
         edges.sort((a, b) => a.time - b.time || a.delta - b.delta)
         let count = 1
-        for (const edge of edges) { count += edge.delta; if (count > capacity) return false }
+        for (const edge of edges) { count += edge.delta; if (count > capacity) return id }
       }
     }
-    return true
+    return undefined
   }
   // 두 번째 탐색에서만 같은 강좌의 같은 날 반복과 교사의 요일 쏠림을 피한다.
   // 동점이면 처음의 선호·시각·ID 순서를 유지한다.
@@ -108,6 +108,7 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
       || (load.get(a.day) ?? 0) - (load.get(b.day) ?? 0))
   }
   let improve = false, nodeLimit = maxNodes
+  let conflictExample = ''
   const visit = (): boolean => {
     if (assigned.size === lessons.length) return true
     if (timedOut()) return false
@@ -134,8 +135,18 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
       for (const next of affected) {
         if (timedOut()) { viable = false; break }
         const previous = domains.get(next.id)!
-        const legal = previous.filter(s => s.day !== slot.day || s.endMinute <= slot.startMinute || slot.endMinute <= s.startMinute || fits(next, s))
-        if (!legal.length) { viable = false; break }
+        const legal = previous.filter(s => s.day !== slot.day || s.endMinute <= slot.startMinute || slot.endMinute <= s.startMinute || !collision(next.resourceIds, s))
+        if (!legal.length) {
+          // 가지 하나에서 관찰한 충돌은 전체 불가능의 유일한 원인으로 단정하지 않는다.
+          if (!conflictExample && !improve) {
+            const blocked = previous[0]
+            const labels = next.resourceIds.filter(id => collision([id], blocked)).sort().map(id => resources.get(id)!.label)
+            const place = (s: TimetableSlot) => '월화수목금토일'[s.day - 1] + ' ' + s.label
+            conflictExample = ` 충돌 예시 · ${labels.join('·')} 수용 한도 초과 (${chosen.label} · ${place(slot)}, ${next.label} · ${place(blocked)})`
+          }
+          viable = false
+          break
+        }
         if (previous.length !== legal.length) {
           restore.set(next.id, previous)
           domains.set(next.id, legal)
@@ -152,7 +163,7 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
   }
   if (!visit()) return cutoff
     ? result('unknown', [], [{ code: 'SEARCH_LIMIT', message: '탐색 한도 안에 유효안을 찾지 못했습니다. 편성 불가능으로 확정하지 않습니다.', path: 'options' }])
-    : result('infeasible', [], [{ code: 'SEARCH_EXHAUSTED', message: '입력된 모든 허용 배치를 확인했지만 조건을 함께 만족하는 안이 없습니다.', path: 'basis' }], null, true)
+    : result('infeasible', [], [{ code: 'SEARCH_EXHAUSTED', message: ('입력된 모든 허용 배치를 확인했지만 조건을 함께 만족하는 안이 없습니다.' + conflictExample).slice(0, 2000), path: 'basis' }], null, true)
   const snapshot = () => lessons.map(l => ({ lessonId: l.id, slotId: assigned.get(l.id)!.id }))
   let placements = snapshot()
   const validated = validatePlacements(basis, placements)
