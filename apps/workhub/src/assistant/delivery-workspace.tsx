@@ -6,6 +6,7 @@ import { specialistWorkflow, type SpecialistTask, type TimetableHint } from './s
 import type { DayView } from './daily-continuation'
 import { dailyTitle, returnLabel, type DailyLink } from './daily-links'
 import { Glyph } from '../design/Symbol'
+import { Action } from '../design/Primitives'
 import type { WorkflowResultListener } from '../app/workflow-results'
 
 export type DeliveryKind = 'messages' | 'collections' | 'documents' | 'timetable' | 'students' | 'schoolAdmin' | 'cooperation' | 'knowledge' | 'calendar' | 'tasks' | 'daily' | 'evaluation'
@@ -19,6 +20,7 @@ export interface DeliveryWorkspace {
   daily?: DayView
   initialMealDate?: string
   returnDaily?: DayView
+  blockedSource?: { kind: DeliveryKind }
   basisDate?: string
   inbox?: boolean
   list?: boolean
@@ -45,17 +47,24 @@ export function deliveryKind(kind: SearchKind): DeliveryKind | undefined {
 }
 
 // 대화와 업무 편집기는 각각 한 번만 마운트한다. 접어도 원문·요청 번호의 소유자는 바뀌지 않는다.
-export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisabled = false, reportLinks = [], returnToReport, onReport, error, onTalk, onResume, onClose, children, chat }: {
+export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisabled = false, reportLinks = [], returnToReport, onReport, sourceDraft, handoverView, error, onTalk, onResume, onClose, children, chat }: {
   workspace?: DeliveryWorkspace; talking: boolean; locked: boolean; finishDisabled?: boolean
   reportLinks?: DailyLink[]
   returnToReport?: DayView
   onReport?: (command: DayView) => void
+  handoverView?: boolean
+  sourceDraft?: { label: string; resume: () => boolean }
   error?: string
   onTalk: () => void; onResume: () => void; onClose: () => void
   children?: ReactNode; chat: ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const chatRoot = useRef<HTMLDivElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  const blocked = !talking && workspace?.kind === 'daily' ? workspace.blockedSource : undefined
+  useEffect(() => {
+    if (blocked) notice.current?.focus()
+  }, [blocked])
   const requestedFocus = useRef(false)
   useEffect(() => {
     if (talking && requestedFocus.current) {
@@ -74,7 +83,7 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
           <Glyph name="back" />{returnLabel(returnToReport)}
         </button>}
         <h2 tabIndex={-1} ref={heading}>{workspace.inbox ? '업무 알림' : workspace.daily ? dailyTitle(workspace.daily)
-          : workflow?.title ?? deliveryLabels[workspace.kind]}</h2>
+          : handoverView && workspace.kind === 'schoolAdmin' ? '업무 인계' : workflow?.title ?? deliveryLabels[workspace.kind]}</h2>
       </div>
       <div className="assistant-delivery-controls">
         {talking ? <button type="button" disabled={locked} onClick={onResume}>작성하던 업무 보기</button>
@@ -94,6 +103,11 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
       <ol className="assistant-specialist-steps" aria-label="업무 진행 순서">{workflow.steps.map(step => <li key={step}>{step}</li>)}</ol>
     </details>}
     {error && <p className="assistant-delivery-error" role="alert">{error}</p>}
+    {blocked && <div className="assistant-delivery-error" role="alert" tabIndex={-1} ref={notice}>
+      {sourceDraft ? <>작성 중인 내용이 있어 원본을 열지 않았습니다.{' '}
+        <Action kind="soft" disabled={locked} onClick={sourceDraft.resume}>{sourceDraft.label} 이어쓰기</Action>
+      </> : '원본을 열지 못했습니다. 진행 중인 업무와 연결을 확인해 주세요.'}
+    </div>}
     {workspace && <div className="assistant-delivery-work" hidden={talking}>{children}</div>}
     <div ref={chatRoot} hidden={Boolean(workspace && !talking)}>{chat}</div>
   </div>
