@@ -128,6 +128,7 @@ export function useMessagingWorkspace({
   const focusThread = useRef(false),
     threadHeading = useRef<HTMLHeadingElement>(null)
   const requestedMessage = useRef<string>()
+  const searchOrigin = useRef<{ button: HTMLButtonElement; top: number }>()
   const [highlightedMessageId, setHighlightedMessageId] = useState<string>()
   const originalMessage = useRef<HTMLLIElement>(null)
   const [selected, setSelected] = useState<ThreadSummary | null>(null),
@@ -306,6 +307,16 @@ export function useMessagingWorkspace({
     }
   }, [server, usable, composing, draft.thread?.id, recipientSearch, recipientRefresh])
   useEffect(() => {
+    if (!usable || !live?.showUnread || presentation !== 'page' || navigationLocked) return
+    searchOrigin.current = undefined
+    closeThread()
+    setQuery('')
+    setSearch('')
+    setTab('messages')
+    setUnreadOnly(true)
+    live.consumeUnread()
+  }, [usable, live?.showUnread, presentation, navigationLocked])
+  useEffect(() => {
     // 홈의 선택은 한 번만 처리한다. 재렌더·배경 조회가 사용자의 다른 대화 선택을 되돌리지 않는다.
     if (!usable || !openRequest || openRequest.key === handledOpenKey || navigationLocked) return
     setHandledOpenKey(openRequest.key)
@@ -347,7 +358,8 @@ export function useMessagingWorkspace({
     if (draft.thread) resumeReply(draft.thread.id)
     setFolded(false)
   }
-  function openThread(threadId: string, messageId?: string) {
+  function openThread(threadId: string, messageId?: string, result?: HTMLButtonElement) {
+    searchOrigin.current = result ? { button: result, top: result.getBoundingClientRect().top } : undefined
     if (threadId !== draft.thread?.id) leaveReply()
     messageGeneration.current++
     setTab('messages')
@@ -374,7 +386,25 @@ export function useMessagingWorkspace({
     focusThread.current = false
     requestedMessage.current = undefined
     setHighlightedMessageId(undefined)
-    heading.current?.focus()
+    const origin = searchOrigin.current
+    searchOrigin.current = undefined
+    if (!origin?.button.isConnected) { heading.current?.focus(); return }
+    // 결과 목록 자체의 스크롤은 유지하고, 좁은 화면에서 원본으로 이동한 거리만 되돌린다.
+    requestAnimationFrame(() => {
+      const { button, top } = origin
+      if (!button.isConnected) return
+      button.closest('details')?.setAttribute('open', '')
+      button.focus({ preventScroll: true })
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const delta = button.getBoundingClientRect().top - top
+      for (let parent = button.closest('details')?.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+          parent.scrollTop += delta
+          return
+        }
+      }
+      window.scrollBy(0, delta)
+    })
   }
   function returnToInbox() {
     if (navigationLocked) return
@@ -456,17 +486,21 @@ export function useMessagingWorkspace({
     }
     window.scrollBy(0, delta)
   }, [messages])
+  async function readMessagePage(threadId: string, cursor?: string) {
+    const page = await server.messages(member.id, threadId, cursor)
+    // 원본 조회와 검색 모두 같은 학교·참여자·대화 범위를 확인한다.
+    return provided ? checkedMessages(page, {
+      schoolId: member.schoolId, memberId: member.id, userId: member.userId,
+    }, threadId) : page
+  }
   async function loadMessages(threadId: string, more: boolean, liveUpdate = false) {
     const generation = ++messageGeneration.current
     const target = requestedMessage.current
     const current = () => alive.current && generation === messageGeneration.current
     const read = async (cursor?: string) => {
-      const page = await server.messages(member.id, threadId, cursor)
+      const page = await readMessagePage(threadId, cursor)
       if (!current()) throw new MessagingError('CANCELLED')
-      // 기본 서버가 이미 확인하는 학교·참여자·원문 범위를 주입한 서버에서도 대조한다.
-      return provided ? checkedMessages(page, {
-        schoolId: member.schoolId, memberId: member.id, userId: member.userId,
-      }, threadId) : page
+      return page
     }
     setLoadingMessages(true)
     setMessageError('')
@@ -875,7 +909,15 @@ export function useMessagingWorkspace({
     onStartWork(destination, messageWorkSource(message))
   }
   const liveItems = live?.items
-  const incoming = liveItems?.find(row => row.threadId === openedId)?.sequence ?? 0
+  const liveThread = liveItems?.find(row => row.threadId === openedId)
+  const incoming = liveThread?.sequence ?? 0
+  const unread = liveThread?.count ?? 0
+  const lastInbox = useRef(liveItems)
+  useEffect(() => {
+    if (!usable || !liveItems || loadingInbox || tab !== 'inbox' || lastInbox.current === liveItems) return
+    lastInbox.current = liveItems
+    void loadInbox(false)
+  }, [usable, liveItems, loadingInbox, tab])
   const lastList = useRef(liveItems)
   useEffect(() => {
     if (!usable || !liveItems || loadingThreads || lastList.current === liveItems ||
@@ -883,18 +925,30 @@ export function useMessagingWorkspace({
     lastList.current = liveItems
     void loadThreads(false)
   }, [usable, liveItems, loadingThreads, tab, presentation, showThreadList])
-  // 새 글은 작성·읽음·업무실 전체 갱신과 분리한다. 조회 중 도착한 신호도 완료 후 한 번 더 확인한다.
-  const checked = useRef<{ id: string; sequence: number }>()
+  // 다른 탭이 읽으면 새 순번 없이도 미읽음이 줄거나 사라진다. 순번을 추정하지 않고
+  // 해당 대화만 재조회한다. 입력·조회 중 바뀐 요약은 대기가 끝날 때까지 기억한다.
+  const observed = useRef<{ id: string; count: number; pending: boolean }>()
+  const checked = useRef<{ id: string; sequence: number; count: number }>()
   useEffect(() => {
-    if (!usable || !openedId || !threadMatches || tab !== 'messages' || incoming <= selectedSequence) {
+    if (!usable || !openedId || !liveItems || tab !== 'messages') {
+      observed.current = checked.current = undefined
+      return
+    }
+    const prior = observed.current
+    const pending = prior?.id === openedId && (prior.pending || unread < prior.count)
+    observed.current = { id: openedId, count: unread, pending }
+    if (!threadMatches || loadingMessages || busy || messageError || preview || fileLocked) return
+    if (incoming <= selectedSequence && (!pending || selected?.unreadCount === unread)) {
+      observed.current.pending = false
       checked.current = undefined
       return
     }
-    if (loadingMessages || busy || messageError || preview || fileLocked ||
-        (checked.current?.id === openedId && checked.current.sequence === incoming)) return
-    checked.current = { id: openedId, sequence: incoming }
+    if (checked.current?.id === openedId && checked.current.sequence === incoming && checked.current.count === unread) return
+    observed.current.pending = false
+    checked.current = { id: openedId, sequence: incoming, count: unread }
     void loadMessages(openedId, false, true)
-  }, [usable, openedId, threadMatches, tab, incoming, selectedSequence, loadingMessages, busy, messageError, preview, fileLocked])
+  }, [usable, openedId, liveItems, threadMatches, tab, incoming, unread, selectedSequence, selected?.unreadCount,
+    loadingMessages, busy, messageError, preview, fileLocked])
   const canRead = threadMatches && selected && selectedSequence > selected.readSequence
   const hasNewMessages = Boolean(selected && Math.max(incoming, selected.latestSequence,
     threads.items.find(row => row.id === openedId)?.latestSequence ?? 0) > selectedSequence)
@@ -964,6 +1018,10 @@ export function useMessagingWorkspace({
     messages,
     highlightedMessageId,
     originalMessage,
+    readMessagePage,
+    report,
+    searchScope: JSON.stringify([revision, search, unreadOnly]),
+    fromSearch: Boolean(searchOrigin.current?.button.isConnected),
     workChoices,
     workBlocked,
     startWork,
