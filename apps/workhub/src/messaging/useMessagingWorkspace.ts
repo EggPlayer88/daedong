@@ -131,6 +131,20 @@ export function useMessagingWorkspace({
   const searchOrigin = useRef<{ button: HTMLButtonElement; top: number }>()
   const [highlightedMessageId, setHighlightedMessageId] = useState<string>()
   const originalMessage = useRef<HTMLLIElement>(null)
+  const openingMessage = useRef<HTMLLIElement>(null)
+  const [unavailableThread, setUnavailableThread] = useState<{ id: string }>()
+  const retry = useRef<{ id: string; sequence: number; reconnect: number; retried: boolean }>()
+  const [reconnect, setReconnect] = useState(0)
+  const previousStatus = useRef(live?.status)
+  useEffect(() => {
+    const online = () => setReconnect(n => n + 1)
+    window.addEventListener('online', online)
+    return () => window.removeEventListener('online', online)
+  }, [])
+  useEffect(() => {
+    if (previousStatus.current === 'waiting' && live?.status === 'connected') setReconnect(n => n + 1)
+    previousStatus.current = live?.status
+  }, [live?.status])
   const [selected, setSelected] = useState<ThreadSummary | null>(null),
     [messages, setMessages] = useState<Message[]>([]),
     [messageCursor, setMessageCursor] = useState<string | null>(null)
@@ -334,7 +348,17 @@ export function useMessagingWorkspace({
     if (originalMessage.current && !messageError) {
       originalMessage.current.focus({ preventScroll: true })
       originalMessage.current.scrollIntoView({ block: 'center', inline: 'nearest' })
-    } else threadHeading.current?.focus()
+    } else {
+      threadHeading.current?.focus()
+      const target = openingMessage.current
+      if (target && !messageError) {
+        const bounds = target.getBoundingClientRect()
+        if (bounds.top < 0 || bounds.bottom > window.innerHeight - 80) {
+          target.focus({ preventScroll: true })
+          target.scrollIntoView({ block: bounds.height > window.innerHeight / 2 ? 'start' : 'center', inline: 'nearest' })
+        }
+      }
+    }
     focusThread.current = false
   }, [usable, loadingMessages, selected, messageError, highlightedMessageId])
   // 답장은 처음 선택한 대화에만 속한다. 다른 대화로 이동해도 수신자를 바꾸지 않는다.
@@ -424,14 +448,59 @@ export function useMessagingWorkspace({
     if (composing) setFolded(true)
     openThread(threadId)
   }
-  async function loadThreads(more: boolean) {
+  const threadPages = useRef(1)
+  const inboxPages = useRef(1)
+  const threadList = useRef<HTMLUListElement>(null)
+  const listAnchor = useRef<{ row: Element; top: number }>()
+  useBrowserLayoutEffect(() => {
+    const anchor = listAnchor.current
+    listAnchor.current = undefined
+    if (!anchor?.row.isConnected) return
+    const delta = anchor.row.getBoundingClientRect().top - anchor.top
+    if (Math.abs(delta) < 1) return
+    for (let parent = anchor.row.parentElement; parent; parent = parent.parentElement) {
+      if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+        parent.scrollTop += delta
+        return
+      }
+    }
+    window.scrollBy(0, delta)
+  }, [threads])
+
+  // 새 첫 쪽에서 받은 커서만 따라간다. 이전 목록에 있던 항목으로 권한·필터 밖의 대화를 되살리지 않는다.
+  async function reloadPages<T extends { id: string }>(
+    read: (cursor?: string) => Promise<Page<T>>, count: number, current: () => boolean,
+  ) {
+    const page = await read()
+    let pages = 1
+    while (current() && pages < count && page.nextCursor) {
+      const next = await read(page.nextCursor)
+      if (next.nextCursor === page.nextCursor) throw new MessagingError('INVALID_RESPONSE')
+      page.items = mergePage(page.items, next.items, item => item.id)
+      page.nextCursor = next.nextCursor
+      pages++
+    }
+    return { page, pages }
+  }
+  async function loadThreads(more: boolean, background = false) {
     const generation = ++listGeneration.current,
       cursor = more ? (threads.nextCursor ?? undefined) : undefined
     setLoadingThreads(true)
     setThreadError('')
     try {
-      const result = await server.threads(member.id, search, unreadOnly, cursor)
-      if (!alive.current || generation !== listGeneration.current) return
+      const current = () => alive.current && generation === listGeneration.current
+      const { page: result, pages } = await reloadPages(
+        next => server.threads(member.id, search, unreadOnly, next ?? cursor),
+        background ? threadPages.current : 1, current)
+      if (!current()) return
+      if (background && threadPages.current > 1 && threadList.current && !composerInput.current?.matches(':focus')) {
+        const row = Array.from(threadList.current.children).find(el => {
+          const rect = el.getBoundingClientRect()
+          return rect.bottom > 0 && rect.top < window.innerHeight
+        })
+        if (row && row !== threadList.current.firstElementChild) listAnchor.current = { row, top: row.getBoundingClientRect().top }
+      }
+      threadPages.current = more ? threadPages.current + 1 : pages
       setThreads((previous) => ({
         items: more ? mergePage(previous.items, result.items, (item) => item.id) : result.items,
         nextCursor: result.nextCursor,
@@ -445,17 +514,17 @@ export function useMessagingWorkspace({
       if (alive.current && generation === listGeneration.current) setLoadingThreads(false)
     }
   }
-  async function loadInbox(more: boolean) {
+  async function loadInbox(more: boolean, background = false) {
     const generation = ++inboxGeneration.current
     setLoadingInbox(true)
     setInboxError('')
     try {
-      const result = await server.inbox(
-        member.id,
-        unreadOnly,
-        more ? (inbox.nextCursor ?? undefined) : undefined,
-      )
-      if (!alive.current || generation !== inboxGeneration.current) return
+      const current = () => alive.current && generation === inboxGeneration.current
+      const { page: result, pages } = await reloadPages(
+        next => server.inbox(member.id, unreadOnly, more ? (inbox.nextCursor ?? undefined) : next),
+        background ? inboxPages.current : 1, current)
+      if (!current()) return
+      inboxPages.current = more ? inboxPages.current + 1 : pages
       setInbox((previous) => ({
         items: more ? mergePage(previous.items, result.items, (item) => item.id) : result.items,
         nextCursor: result.nextCursor,
@@ -496,6 +565,8 @@ export function useMessagingWorkspace({
   async function loadMessages(threadId: string, more: boolean, liveUpdate = false) {
     const generation = ++messageGeneration.current
     const target = requestedMessage.current
+    const previousFailure = retry.current
+    retry.current = undefined
     const current = () => alive.current && generation === messageGeneration.current
     const read = async (cursor?: string) => {
       const page = await readMessagePage(threadId, cursor)
@@ -528,7 +599,13 @@ export function useMessagingWorkspace({
       return result.thread
     } catch (failure) {
       if (!alive.current || generation !== messageGeneration.current) return
-      if (errorOf(failure).code === 'NOT_FOUND') {
+      const code = errorOf(failure).code
+      if (code === 'QUERY_FAILED' && !more) {
+        retry.current = { id: threadId, sequence: incoming, reconnect,
+          retried: liveUpdate && previousFailure?.id === threadId && incoming === previousFailure.sequence }
+      }
+      if (code === 'NOT_FOUND') {
+        setUnavailableThread({ id: threadId })
         setSelected(null)
         setMessages([])
         setMessageCursor(null)
@@ -814,7 +891,7 @@ export function useMessagingWorkspace({
   }
   function mark(command: MessageCommand) {
     if (locked || inFlight.current) return
-    if (command.kind === 'read_thread' && (!threadMatches || command.threadId !== openedId ||
+    if (command.kind === 'read_thread' && (!canRead || command.threadId !== openedId ||
       command.throughSequence !== selectedSequence || loadingMessages || messageError)) return
     void send({ key: newMessageKey(), command, recipientNames: [] })
   }
@@ -916,14 +993,14 @@ export function useMessagingWorkspace({
   useEffect(() => {
     if (!usable || !liveItems || loadingInbox || tab !== 'inbox' || lastInbox.current === liveItems) return
     lastInbox.current = liveItems
-    void loadInbox(false)
+    void loadInbox(false, true)
   }, [usable, liveItems, loadingInbox, tab])
   const lastList = useRef(liveItems)
   useEffect(() => {
     if (!usable || !liveItems || loadingThreads || lastList.current === liveItems ||
         tab !== 'messages' || (presentation === 'assistant' && !showThreadList)) return
     lastList.current = liveItems
-    void loadThreads(false)
+    void loadThreads(false, true)
   }, [usable, liveItems, loadingThreads, tab, presentation, showThreadList])
   // 다른 탭이 읽으면 새 순번 없이도 미읽음이 줄거나 사라진다. 순번을 추정하지 않고
   // 해당 대화만 재조회한다. 입력·조회 중 바뀐 요약은 대기가 끝날 때까지 기억한다.
@@ -937,7 +1014,18 @@ export function useMessagingWorkspace({
     const prior = observed.current
     const pending = prior?.id === openedId && (prior.pending || unread < prior.count)
     observed.current = { id: openedId, count: unread, pending }
-    if (!threadMatches || loadingMessages || busy || messageError || preview || fileLocked) return
+    if (loadingMessages || busy || preview || fileLocked) return
+    if (messageError) {
+      // 같은 순번은 연결 복구 시 한 번만 재확인한다. 권한·원본 오류와 과거 쪽은 자동으로 재시도하지 않는다.
+      const failed = retry.current
+      if (failed?.id === openedId && (incoming > failed.sequence ||
+          (!failed.retried && reconnect > failed.reconnect))) {
+        checked.current = { id: openedId, sequence: incoming, count: unread }
+        void loadMessages(openedId, false, true)
+      }
+      return
+    }
+    if (!threadMatches) return
     if (incoming <= selectedSequence && (!pending || selected?.unreadCount === unread)) {
       observed.current.pending = false
       checked.current = undefined
@@ -948,8 +1036,8 @@ export function useMessagingWorkspace({
     checked.current = { id: openedId, sequence: incoming, count: unread }
     void loadMessages(openedId, false, true)
   }, [usable, openedId, liveItems, threadMatches, tab, incoming, unread, selectedSequence, selected?.unreadCount,
-    loadingMessages, busy, messageError, preview, fileLocked])
-  const canRead = threadMatches && selected && selectedSequence > selected.readSequence
+    loadingMessages, busy, messageError, preview, fileLocked, reconnect])
+  const canRead = threadMatches && selected && selected.unreadCount > 0 && selectedSequence > selected.readSequence
   const hasNewMessages = Boolean(selected && Math.max(incoming, selected.latestSequence,
     threads.items.find(row => row.id === openedId)?.latestSequence ?? 0) > selectedSequence)
   // 서버는 지정한 순번 이하 전체를 읽음 처리한다. 내가 쓴 글은 미읽음 수에 포함되지 않는다.
@@ -1018,6 +1106,8 @@ export function useMessagingWorkspace({
     messages,
     highlightedMessageId,
     originalMessage,
+    openingMessage,
+    unavailableThread,
     readMessagePage,
     report,
     searchScope: JSON.stringify([revision, search, unreadOnly]),
@@ -1071,6 +1161,7 @@ export function useMessagingWorkspace({
     tab,
     threadError,
     threadHeading,
+    threadList,
     threads,
     unreadOnly,
     usable,

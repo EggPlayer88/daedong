@@ -94,6 +94,26 @@ try {
     assert.match(await preview.innerText(), /김민준, 박지훈[\s\S]*다음 주 학년 협의회 자료입니다/)
     assert.deepEqual(await page.evaluate(() => window.qa.writes), [])
   })
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    await test(width + 'px 긴 대화는 첫 미읽음 또는 최신 글로 이동하고 내 글만 있으면 읽음 차단', async () => {
+      await page.setViewportSize({ width, height })
+      for (const [history, target] of [['unread', 29], ['read', 30], ['own', 1]]) {
+        await page.evaluate(value => { window.qa.history = value }, history)
+        await page.getByRole('button', { name: /학년 협의회 준비/ }).click()
+        const expected = page.getByText('협의회 기록 ' + target, { exact: true })
+        await expected.waitFor()
+        await page.waitForFunction(el => {
+          const r = el.getBoundingClientRect()
+          return r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+        }, await expected.elementHandle())
+        assert.equal(await button('화면에 연 메시지까지 읽음 표시').isEnabled(), history === 'unread')
+        await fits()
+        await button('대화 목록으로 돌아가기').click()
+      }
+      assert.deepEqual(await page.evaluate(() => window.qa.writes), [])
+      await page.setViewportSize({ width: 1440, height: 1100 })
+    })
+  }
   await test('목록과 상세의 참여자·원본 정보를 열어도 읽음 명령을 보내지 않는다', async () => {
     const list = page.getByRole('region', { name: '대화 목록' }); assert.equal(await list.getByRole('searchbox').count(), 1); assert.equal(await list.getByLabel('읽지 않은 항목만', { exact: true }).count(), 1); assert.equal(await list.getByRole('button', { name: '새로고침', exact: true }).count(), 1); await list.getByRole('button', { name: /학년 협의회 준비/ }).click()
     const detail = page.getByRole('region', { name: '선택한 대화' })

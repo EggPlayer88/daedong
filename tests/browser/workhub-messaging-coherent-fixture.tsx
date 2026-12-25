@@ -24,10 +24,25 @@ const server: MessagingServer = {
   readiness: async () => ({ available: true, reason: 'ready', attachments: 'not_configured', limits: { bodyCharacters: 2000, titleCharacters: 100, recipients: 30 } }),
   recipients: async (_, query) => { if (w.qa.recipientFailure) throw new MessagingError('QUERY_FAILED'); return { items: structuredClone(people.filter(person => (person.name + person.department).includes(query))), nextCursor: null } },
   threads: async (_, query) => ({ items: structuredClone(threads.filter(thread => (thread.title + thread.participants.map(person => person.name).join(' ')).includes(query))), nextCursor: null }),
-  messages: async (_, id) => ({ thread: structuredClone(threads.find(thread => thread.id === id) ?? threads[0]), items: [
+  messages: async (_, id) => {
+    if (w.qa.history) {
+      const own = w.qa.history === 'own'
+      const count = own ? 1 : 30
+      const sender = own ? self : people[0]
+      const readSequence = own ? 0 : w.qa.history === 'read' ? count : 28
+      return {
+        thread: { ...threads[0], latestSequence: count, readSequence, unreadCount: own ? 0 : count - readSequence },
+        items: Array.from({ length: count }, (_, i) => ({
+          id: 'history-' + i, schoolId: member.schoolId, threadId: id, senderMemberId: sender.memberId,
+          senderName: sender.name, sequence: i + 1, body: '협의회 기록 ' + (i + 1), createdAt: time, attachments: [],
+        })), nextCursor: null,
+      }
+    }
+    return { thread: structuredClone(threads.find(thread => thread.id === id) ?? threads[0]), items: [
     { id: 'message-1', schoolId: member.schoolId, threadId: id, senderMemberId: people[0].memberId, senderName: people[0].name, sequence: 1, body: '다음 주 학년 협의회 자료를 공유합니다.\n담당하신 내용을 확인하고 금요일까지 의견을 부탁드립니다.', createdAt: time, attachments: [] },
     { id: 'message-2', schoolId: member.schoolId, threadId: id, senderMemberId: member.id, senderName: member.name, sequence: 2, body: '자료 확인했습니다. 학급별 준비 사항을 정리해서 공유하겠습니다.', createdAt: time, attachments: [] },
-  ], nextCursor: null }),
+  ], nextCursor: null }
+  },
   inbox: async () => ({ items: [], nextCursor: null }),
   mutate: async (_, command, key) => {
     w.qa.writes.push(structuredClone({ command, key }))

@@ -577,7 +577,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 </div>
                 {threadError && <p role="alert">{threadError}</p>}
                 {loadingThreads && <p className={liveActive && threads.items.length ? 'messaging-sr-only' : undefined} role="status">대화를 불러오는 중…</p>}
-                <ul className="messaging-list">
+                <ul className="messaging-list" ref={model.threadList}>
                   {threads.items.map((thread) => (
                     <li key={thread.id}>
                       <button

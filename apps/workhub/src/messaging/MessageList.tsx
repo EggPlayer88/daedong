@@ -6,7 +6,7 @@ import type { useMessagingWorkspace } from './useMessagingWorkspace'
 import { timeLabel } from './workspace-model'
 
 type ListModel = Pick<ReturnType<typeof useMessagingWorkspace>,
-  'messages' | 'member' | 'fromSearch' | 'closeThread' | 'navigationLocked' | 'highlightedMessageId' | 'originalMessage' | 'workChoices' |
+  'messages' | 'selected' | 'openingMessage' | 'member' | 'fromSearch' | 'closeThread' | 'navigationLocked' | 'highlightedMessageId' | 'originalMessage' | 'workChoices' |
   'workBlocked' | 'startWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
 
 export function MessageList({ model }: { model: ListModel }) {
@@ -22,6 +22,9 @@ export function MessageList({ model }: { model: ListModel }) {
   useEffect(() => {
     if (expanded && (workBlocked || !workChoices.length || !messages.includes(expanded))) setExpanded(undefined)
   }, [expanded, messages, workBlocked, workChoices.length])
+  const firstUnread = messages.find(message => message.senderMemberId !== member.id &&
+    message.sequence > (model.selected?.readSequence ?? 0))
+  const opening = firstUnread ?? messages[messages.length - 1]
   const Surface = workChoices.length ? DesignSurface : Fragment
   return <Surface>
     <ol className="messaging-messages" aria-label="메시지 내용">
@@ -31,7 +34,8 @@ export function MessageList({ model }: { model: ListModel }) {
         const open = canConnect && !workBlocked && expanded === message
         const key = `${id}-${message.sequence}`
         return <li key={message.id} data-own={message.senderMemberId === member.id}
-          aria-current={original || undefined} ref={original ? originalMessage : undefined} tabIndex={original ? -1 : undefined}>
+          aria-current={original || undefined} ref={original ? originalMessage : message === opening ? model.openingMessage : undefined}
+          tabIndex={original || message === opening ? -1 : undefined}>
           {original && <strong className="messaging-original-label">원본 메시지</strong>}
           {original && model.fromSearch && <button type="button" disabled={model.navigationLocked} onClick={model.closeThread}>검색 결과로 복귀</button>}
           <div className="messaging-message-meta" data-connect={canConnect}
