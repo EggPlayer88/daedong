@@ -1,5 +1,6 @@
 import policy from '../_assets/browser-policy.json'
-import { evaluateBalancedQuality } from './balanced'
+import { evaluateBalancedQuality, type BalancedQuality } from './balanced'
+import { refineWeek } from './browser-refine'
 import type { Placement, SolveOptions, SolveResult, TimetableBasis, TimetableIssue, TimetableLesson, TimetableSlot } from './types'
 import { validateBasis, validatePlacements } from './validate'
 export type { Placement, SolveOptions, SolveResult, TimetableBasis } from './types'
@@ -185,12 +186,13 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     ? result('unknown', [], [{ code: 'SEARCH_LIMIT', message: '탐색 한도 안에 유효안을 찾지 못했습니다. 편성 불가능으로 확정하지 않습니다.', path: 'options' }])
     : result('infeasible', [], [{ code: 'SEARCH_EXHAUSTED', message: ('입력된 모든 허용 배치를 확인했지만 조건을 함께 만족하는 안이 없습니다.' + conflictExample).slice(0, 2000), path: 'basis' }], null, true)
   const snapshot = () => lessons.map(l => ({ lessonId: l.id, slotId: assigned.get(l.id)!.id }))
-  let placements = snapshot()
+  let placements = snapshot(), quality: BalancedQuality | undefined
   const validated = validatePlacements(basis, placements)
   if (!validated.valid) return result('invalid', [], [{ code: 'INTERNAL_VALIDATION_FAILED', message: '계산 결과의 독립 검증에 실패했습니다. 이 후보는 사용할 수 없습니다.', path: 'placements' }, ...validated.issues])
   // 불가시간 대조 비용이 큰 입력은 첫 유효안을 바로 반환한다. 추가 탐색의 실패·한도는 첫 안을 무효화하지 않는다.
-  if (nodes + lessons.length <= maxNodes && !timedOut() && withinBrowserQualityBudget(basis)
-    && new Set(basis.slots.map(s => s.day)).size > 1 && lessons.some(l => domains.get(l.id)!.length > 1)) {
+  const canImprove = nodes + lessons.length <= maxNodes && !timedOut() && withinBrowserQualityBudget(basis)
+    && new Set(basis.slots.map(s => s.day)).size > 1 && lessons.some(l => domains.get(l.id)!.length > 1)
+  if (canImprove) {
     // 각 수업의 선호 벌점도 첫 안보다 나빠지지 않는 교시만 남긴다.
     for (const p of placements) domains.set(p.lessonId, domains.get(p.lessonId)!.filter(s => penalty(p.lessonId, s.id) <= penalty(p.lessonId, p.slotId)))
     improve = true
@@ -242,10 +244,24 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
         const first = evaluateBalancedQuality(basis, placements)
         if (!timedOut()) {
           const second = evaluateBalancedQuality(basis, alternate)
-          if (second.preferencePenalty <= first.preferencePenalty && second.totalPenalty < first.totalPenalty) placements = alternate
+          if (second.preferencePenalty <= first.preferencePenalty && second.totalPenalty < first.totalPenalty) {
+            placements = alternate
+            quality = second
+          } else quality = first
         }
       }
     }
+  }
+  // 기존 선택안의 품질과 검사 시간을 지키고, 여유가 있는 경우만 요일을 넘는 부분 교환을 검토한다.
+  // 분산 탐색의 내부 횟수 한도는 전체 시한과 구분한다. 분산안이 없어도 첫 완성안은 부분 교환할 수 있다.
+  const late = () => clock() >= deadline
+  if (canImprove && !late() && nodes < maxNodes
+    && lessons.reduce((n, l) => n + l.allowedSlotIds.length * l.resourceIds.length, 0) <= policy.maxDomainEntries) {
+    const exhausted = () => nodes >= maxNodes || late()
+    quality ??= evaluateBalancedQuality(basis, placements)
+    if (quality.totalPenalty && !late()) placements = refineWeek(basis, placements, quality, domains, penalty, {
+      late, exhausted, take() { if (exhausted()) return false; nodes++; return true },
+    })
   }
   return result('feasible', placements, [], placements.reduce((sum, p) => sum + penalty(p.lessonId, p.slotId), 0))
 }

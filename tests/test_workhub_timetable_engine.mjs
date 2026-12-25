@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 import { mixedBrowserWeek, syntheticBrowserWeek } from './helpers/timetable-browser-week.mjs'
 import { makeQualitySchool } from './helpers/timetable-quality-fixtures.mjs'
-const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';`)
+const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';export * from '../packages/timetable/src/browser-spread';`)
 let count = 0
 function check(name, fn) { fn(); count++; console.log('  ✓ ' + name) }
 const clone = structuredClone
@@ -103,7 +103,72 @@ check('22명·9학급 주 288교시에서 선호·고정·협력교사·공용�
   assert.ok(after.courseDailyPairs < before.courseDailyPairs)
   assert.ok(after.teacherDailyExcess < before.teacherDailyExcess)
   verifySchoolWeek(b, chosen, { penalty: 5744, preference: 0 })
+  assert.ok(after.totalPenalty < 5744 && after.courseDailyPairs < 30)
+  assert.ok(after.courseAdjacency <= 158 && after.teacherGapMinutes <= 1800)
+  const times = new Map(chosen.placements.map(p => [p.lessonId, b.slots.findIndex(s => s.id === p.slotId)]))
+  const calendar = id => b.lessons.filter(l => l.resourceIds.includes(id) || l.courseId === id).map(l => times.get(l.id))
+  const days = indices => [1,2,3,4,5].map(day => indices.filter(i => b.slots[i].day === day).sort((a,b) => a-b))
+  for (const c of b.courseLoads) assert.ok(days(calendar(c.courseId)).every(day => day.length < 4), c.courseId)
+  // #196 각 교사의 공강 교시·최대 연속·하루 최대·요일 편차·일별 초과 제곱합을 개별 대조한다.
+  const limits = [
+    [2,5,5,1,0],[0,3,3,1,0],[5,3,3,1,0],[2,3,3,1,0],[0,3,3,1,0],[1,3,3,1,0],[1,3,3,1,0],
+    [3,5,5,1,0],[2,3,3,2,0],[2,3,3,1,0],[0,3,3,1,0],[1,3,3,1,0],[0,3,3,1,0],[4,3,5,4,5],
+    [5,5,5,1,0],[2,3,3,2,0],[1,3,3,1,0],[1,3,3,1,0],[1,3,3,1,0],[1,3,3,2,0],[2,3,4,3,1],[4,2,2,1,0],
+  ]
+  for (const [i,limit] of limits.entries()) {
+    const indices = calendar('t'+i), rows = days(indices), target = Math.ceil(indices.length / rows.length)
+    const hours = rows.map(day => day.length), max = Math.max(...hours)
+    let peak = 0, gaps = 0
+    for (const day of rows) {
+      if (!day.length) continue
+      gaps += day.at(-1) - day[0] + 1 - day.length
+      let run = 0
+      for (const [j,slot] of day.entries()) {
+        run = slot === day[j-1]+1 ? run+1 : 1
+        peak = Math.max(peak,run)
+      }
+    }
+    const actual = [gaps,peak,max,max-Math.min(...hours),hours.reduce((sum,n)=>sum+Math.max(0,n-target)**2,0)]
+    assert.ok(actual.every((n,j)=>n<=limit[j]), '교사 '+i+' '+actual+' / '+limit)
+  }
   assert.deepEqual(b, original)
+})
+check('주당 만남과 가능한 요일에 따라 피할 수 있는 이웃 요일만 구분한다', () => {
+  const pattern = (...days) => m.coursePattern(days.map(day=>({day})), 0b11111)
+  assert.ok(pattern(1,2).spacing > pattern(1,2,4).spacing)
+  assert.equal(pattern(1,3,5).spacing,0)
+  assert.equal(pattern(1,2,4,5).spacing,0)
+  assert.equal(pattern(1,2,3,4).spacing,2)
+  assert.equal(pattern(1,2,3,4,5).spacing,0)
+  assert.equal(pattern(1,1,1,2).heavy,1)
+  assert.equal(m.coursePattern([{day:1,periods:2},{day:2,periods:1}],0b11).spacing,0)
+  assert.equal(m.coursePattern([{day:1},{day:7}],0b1000001).adjacent,0)
+  assert.equal(m.coursePattern([{day:1},{day:2},{day:6}],0b100011).spacing,0)
+})
+check('2·3회 강좌의 이웃 수업을 마지막 한 번의 맞교환으로 줄이고 고정·선호를 보호한다', () => {
+  const b = basis()
+  b.slots = Array.from({length:5},(_,i)=>({...b.slots[0],id:'s'+(i+1),day:i+1}))
+  b.lessons = ['a','a','b','b','b'].map((courseId,i)=>({...b.lessons[0],courseId,id:'l'+(i+1),allowedSlotIds:['s1','s2','s3','s4','s5']}))
+  b.courseLoads = [{courseId:'a',periods:2},{courseId:'b',periods:3}]
+  b.fixed = [2,3,5].map(i=>({lessonId:'l'+i,slotId:'s'+i}))
+  const solve = n => m.solveTimetable(b,{...options,maxNodes:n})
+  const initial=solve(10), improved=solve(11)
+  assert.equal(m.evaluateBalancedQuality(b,initial.placements).courseAdjacency,3)
+  assert.equal(improved.stats.nodes,11)
+  assert.equal(m.evaluateBalancedQuality(b,improved.placements).courseAdjacency,0)
+  assert.equal(m.validateSolveResult(b,improved),true)
+  b.preferences=[{lessonId:'l1',slotId:'s4',weight:1}]
+  assert.deepEqual(ok(b).placements,initial.placements)
+  b.preferences=[]
+  b.fixed.push({lessonId:'l1',slotId:'s1'})
+  assert.deepEqual(ok(b).placements,initial.placements)
+})
+check('단일 교시가 없는 묶음 시간이 끼면 교사 공강과 연속을 추정하지 않는다', () => {
+  const b=basis()
+  const [first,last]=b.slots
+  last.startMinute=720;last.endMinute=765
+  const grid=m.teachingGrid([first,last,{...first,id:'block',periods:2,startMinute:600,endMinute:710}])
+  assert.equal(m.teacherLoad('t1',[first,last],grid,m.balancedContext(b)),null)
 })
 // #196의 동일 입력과 기존 균형 벌점으로 대조한다. 회전 2는 이전 엔진이 5만 회 한도에서 중단됐다.
 const mixedPenalties = [4940, 5291, null, 4918, 5472, 4886]
