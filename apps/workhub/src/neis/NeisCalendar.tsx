@@ -1,14 +1,29 @@
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import type {CalendarEvent,Membership} from '../contracts'
-import {usePendingRequest} from '../app/pending-requests'
+import {useEditDraft} from '../app/edit-drafts'
+import {recoveryScope,usePendingRequest} from '../app/pending-requests'
 import type {NeisServer} from './server'
 import {academicYear,range,type Snapshot,type Schedule,type Selection,NeisError} from './contracts'
-import {reviewLabels, scheduleReview, retainSelections} from './schedule-review'
+import {checkedScheduleRows, overlappingReplacement, reviewLabels, scheduleReview, retainSelections} from './schedule-review'
 import './neis.css'
 import {message,Updated} from './shared'
-export function NeisCalendar({server,member,date,onLock,onUpdated}:{server:NeisServer;member:Membership;date:string;onLock?:(v:boolean)=>void;onUpdated?:()=>void}){
- const[year,setYear]=useState(academicYear(date)),[data,setData]=useState<Snapshot>(),[events,setEvents]=useState<CalendarEvent[]>([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
- const[chosen,setChosen]=useState<Record<string,Selection>>({}),[confirmed,setConfirmed]=useState(false),[filter,setFilter]=useState('pending'),[page,setPage]=useState(0)
+const useBrowserLayoutEffect=typeof window==='undefined'?useEffect:useLayoutEffect
+type Props={server:NeisServer;member:Membership;date:string;onLock?:(v:boolean)=>void;onUpdated?:()=>void}
+type ReviewMemory={year:number;chosen:Record<string,Selection>;filter:string;page:number}
+export function NeisCalendar(props:Props){
+ return <SchedulePanel key={recoveryScope(props.member)} {...props}/>
+}
+function SchedulePanel({server,member,date,onLock,onUpdated}:Props){
+ const memory=useEditDraft<ReviewMemory>(member,'neis-schedule-selection')
+ const[year,setYear]=useState(memory.initial?.year??academicYear(date)),[data,setData]=useState<Snapshot>(),[events,setEvents]=useState<CalendarEvent[]>([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
+ const[chosen,setChosen]=useState<Record<string,Selection>>(memory.initial?.chosen??{}),[confirmed,setConfirmed]=useState(false),[filter,setFilter]=useState(memory.initial?.filter??'pending'),[page,setPage]=useState(memory.initial?.page??0)
+ const currentSelection=useRef(chosen)
+ useBrowserLayoutEffect(()=>{
+  currentSelection.current=chosen
+  if(!Object.keys(chosen).length){memory.remove();return}
+  const retained=Object.fromEntries(Object.entries(chosen).map(([id,item])=>[id,{...item,overwrite:false}]))
+  memory.save({year,chosen:retained,filter,page},false)
+ },[memory,year,chosen,filter,page])
  const[stale,setStale]=useState(false)
  const pending=usePendingRequest(member,'neis'),running=useRef(false),alive=useRef(true),generation=useRef(0)
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++}},[])
@@ -20,9 +35,10 @@ export function NeisCalendar({server,member,date,onLock,onUpdated}:{server:NeisS
   const token=++generation.current;setBusy(true);setError('')
   try{const r=range('schedule',date,year),[value,calendar]=await Promise.all([refresh?server.refresh(member,r):server.read(member,r),server.events(member)])
    if(alive.current&&token===generation.current){
-    setData(value);setEvents(calendar);setStale(false);setConfirmed(false);setPage(0)
+    const rows=checkedScheduleRows(value.rows as Schedule[],calendar)
+    setData({...value,rows});setEvents(calendar.filter(event=>event.status!=='cancelled'));setStale(false);setConfirmed(false)
     if(previous&&Object.keys(previous).length){
-     const kept=value.configured&&value.canManage?retainSelections(previous,value.rows as Schedule[],calendar,member):{}
+     const kept=value.configured&&value.canManage?retainSelections(previous,rows,calendar,member):{}
      setChosen(kept)
      setNotice('선택 유지 '+Object.keys(kept).length+'건 · 원본이나 연결이 달라져 선택 해제 '+(Object.keys(previous).length-Object.keys(kept).length)+'건. 비교 결과와 충돌을 다시 확인해 주세요.')
     }else setChosen({})
@@ -30,7 +46,12 @@ export function NeisCalendar({server,member,date,onLock,onUpdated}:{server:NeisS
   }catch(e){if(alive.current&&token===generation.current){hideDenied(e);setStale(true);setConfirmed(false);setError(message(e))}}
   finally{if(alive.current&&token===generation.current)setBusy(false)}
  },[server,member,date,year,hideDenied])
- useEffect(()=>{setData(undefined);setEvents([]);void load()},[load])
+ // 창 복귀 시 같은 소속의 새 회원 객체가 전달돼도 직접 선택한 행만 다시 대조한다.
+ useEffect(()=>{
+  if(running.current)return
+  setData(undefined);setEvents([]);setConfirmed(false)
+  void load(false,currentSelection.current)
+ },[load])
  const locked=busy||!!pending.request||Object.keys(chosen).length>0
  useEffect(()=>{onLock?.(locked);return()=>onLock?.(false)},[onLock,locked])
  const rows=useMemo(()=>(data?.rows??[]) as Schedule[],[data])
@@ -40,10 +61,13 @@ export function NeisCalendar({server,member,date,onLock,onUpdated}:{server:NeisS
  const selections=Object.values(chosen)
  const targets=selections.filter(c=>c.decision==='apply'&&c.eventId).map(c=>c.eventId)
  const duplicate=new Set(targets).size!==targets.length
- const needsCheck=stale||duplicate||selections.some(c=>{
+ const overlapping=overlappingReplacement(selections)
+ const needsCheck=stale||duplicate||overlapping||selections.some(c=>{
   const row=rows.find(r=>r.id===c.id)
   if(!row||row.version!==c.version)return true
+  if(review.get(row.id)?.unavailable)return true
   if(c.decision==='ignore')return false
+  if(c.replaces&&!rows.some(r=>r.id===c.replaces&&!r.present&&r.eventId===c.eventId&&r.current?.version===c.eventVersion))return true
   const target=events.find(e=>e.id===c.eventId)??null
   if(c.eventId&&(!target||target.version!==c.eventVersion))return true
   const diff=scheduleReview(row,member,target,rows.find(r=>r.id===c.replaces)?.baseline??row.baseline)
@@ -81,6 +105,7 @@ export function NeisCalendar({server,member,date,onLock,onUpdated}:{server:NeisS
  <button disabled={busy||!!pending.request} onClick={()=>load(true,chosen)}>나이스 최신 자료 가져오기</button><button disabled={busy||!!pending.request} onClick={()=>load(false,chosen)}>비교 다시 확인</button></div>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {pending.request&&<div className="neis-recovery"><p>반영 결과를 확인할 요청이 있습니다. 내용과 요청 번호는 보존했습니다.</p><button disabled={busy} onClick={()=>apply(true)}>같은 요청의 결과 확인</button><button disabled={busy} onClick={close}>이 요청 닫기</button></div>}
+ {!data&&!busy&&!pending.request&&selections.length>0&&<button onClick={()=>setChosen({})}>선택 비우기</button>}
  {data&&!data.configured&&<p role="status">학교 연결 등록 후 학사일정을 가져올 수 있습니다.</p>}
  {data?.configured&&<><Updated data={data}/>{!data.canManage?<p>일정 관리 권한이 필요합니다.</p>:<>
  <div className="neis-review-counts" aria-label="수신 자료 분류">{Object.entries(reviewLabels).map(([key,label])=><span key={key}>{label} <strong>{rows.filter(s=>review.get(s.id)?.category===key).length}건</strong></span>)}</div>
@@ -105,13 +130,14 @@ export function NeisCalendar({server,member,date,onLock,onUpdated}:{server:NeisS
     <dl>{f.baseline!==undefined&&<><dt>이전 반영</dt><dd>{f.baseline||'비어 있음'}</dd></>}<dt>현재</dt><dd>{f.current||'비어 있음'}</dd><dt>수신</dt><dd>{f.incoming||'비어 있음'}</dd></dl>
    </div>)}
    {selection&&<fieldset disabled={busy||!!pending.request}><legend>이 변경의 처리</legend><select aria-label={s.data.title+' 처리'} value={selection.decision} onChange={e=>select(s,{decision:e.target.value as 'apply'|'ignore',overwrite:false})}><option value="apply" disabled={diff.blocked}>일정에 반영</option><option value="ignore">이번 변경 보류</option></select>
-    {selection.decision==='apply'&&!s.eventId&&<label>연결할 기존 일정 <select aria-label={s.data.title+' 기존 일정'} value={selection.eventId??''} onChange={e=>{const t=events.find(x=>x.id===e.target.value),old=rows.find(x=>x.eventId===t?.id);select(s,{eventId:t?.id??null,eventVersion:t?.version??null,replaces:old?.id??null,overwrite:false})}}><option value="">새 학교 일정으로 등록</option>{events.filter(e=>e.startDate>=year+'-03-01'&&e.startDate<(year+1)+'-03-01').map(e=>{const linked=rows.find(x=>x.eventId===e.id);return<option key={e.id} value={e.id} disabled={!!linked?.present}>{e.startDate} · {e.title}{linked?.present?' (이미 연결됨)':''}</option>})}</select></label>}
+    {selection.decision==='apply'&&!s.eventId&&<label>연결할 기존 일정 <select aria-label={s.data.title+' 기존 일정'} value={selection.eventId??''} onChange={e=>{const t=events.find(x=>x.id===e.target.value),old=rows.find(x=>x.eventId===t?.id);select(s,{eventId:t?.id??null,eventVersion:t?.version??null,replaces:old?.id??null,overwrite:false})}}><option value="">새 학교 일정으로 등록</option>{events.filter(e=>e.startDate>=year+'-03-01'&&e.startDate<(year+1)+'-03-01').map(e=>{const linked=rows.find(x=>x.eventId===e.id);return<option key={e.id} value={e.id} disabled={!!linked&&(linked.present||!linked.current)}>{e.startDate} · {e.title}{linked?.present?' (이미 연결됨)':linked&&!linked.current?' (원본 확인 필요)':''}</option>})}</select></label>}
     {selection.decision==='apply'&&diff.conflicts.length>0&&<label className="neis-warning"><input type="checkbox" checked={selection.overwrite} onChange={e=>select(s,{overwrite:e.target.checked})}/>충돌한 제목·설명·날짜를 나이스 값으로 바꾸는 것을 확인했습니다.</label>}
     {selection.decision==='apply'&&<p className="neis-meta">{target?'기존 시간·장소·공개 범위·대상은 유지됩니다.':'종일 · 학교 전체 일정으로 등록됩니다.'} 수업 취소·이동은 이 작업에 포함되지 않습니다.</p>}
    </fieldset>}
   </details></article>
  })}
  </div><div className="neis-tools"><button disabled={currentPage===0||busy||!!pending.request} onClick={()=>setPage(currentPage-1)}>이전</button><span>{currentPage+1} / {Math.max(1,Math.ceil(visible.length/20))}</span><button disabled={(currentPage+1)*20>=visible.length||busy||!!pending.request} onClick={()=>setPage(currentPage+1)}>다음</button></div>
+ {overlapping&&<p role="alert">연결을 옮길 때는 이전 원본을 함께 보류할 수 없습니다. 원본에서 빠진 일정의 선택을 해제해 주세요.</p>}
  {duplicate&&<p role="alert">한 사이트 일정에 여러 원본을 연결할 수 없습니다. 선택한 일정을 확인해 주세요.</p>}
  {selections.length>0&&<div className="neis-confirm"><span>전체 선택 중 반영 {selections.filter(c=>c.decision==='apply').length}건 · 보류 {selections.filter(c=>c.decision==='ignore').length}건</span><label><input type="checkbox" checked={confirmed} disabled={busy||!!pending.request} onChange={e=>setConfirmed(e.target.checked)}/>선택한 변경과 공개 범위를 확인했습니다.</label><button className="primary" disabled={!confirmed||busy||!!pending.request||needsCheck} onClick={()=>apply()}>선택 {Object.keys(chosen).length}건 반영·보류</button></div>}
  </>}</>}
