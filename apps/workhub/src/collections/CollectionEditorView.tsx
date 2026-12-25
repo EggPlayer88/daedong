@@ -807,7 +807,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       session.editor!.original?.fileCollection?.templates.map((file) => file.id) ??
                         [],
                     )}
-                    {!quickEdit && <FileHelp />}
+                    {!quickEdit && (session.editor!.input.title || session.editor!.staged?.length
+                      ? <FileHelp />
+                      : <small className="ci-format">PDF·사진은 직접 첨부할 수 없습니다. HWP·XLS는 지원 형식으로 다시 저장하세요.</small>)}
                   </section>
                   <FormSetup members={allowedMembers} onSource={setRowSource} onFileCheck={setFileCheck}
                   onQuestions={input=>setSession({...session,editor:{...session.editor!,input,staged:[]}})} editor={session.editor!} disabled={blocked} server={server} memberId={member.id} ai={model.ai}

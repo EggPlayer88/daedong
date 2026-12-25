@@ -12,6 +12,8 @@ interface Checks {
 
 // 화면에서 실제로 막힌 항목만 추려 해당 입력으로 바로 이동한다.
 export function IntakeChecks({ title, dueDate, date, targetsValid, pendingFile, issue, missingRows }: Checks) {
+  // 빈 초안에서는 양식 → 질문 → 제목의 탭 순서를 먼저 제공한다.
+  if (!title && !dueDate && !targetsValid && !pendingFile && !issue && !missingRows) return null
   const checks = [
     ...(pendingFile ? [['파일 사용 방법', '.qf-start']] : []),
     ...(!title.trim() ? [['제목 입력', '.cs-basics input']] : []),
