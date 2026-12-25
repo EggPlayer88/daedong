@@ -1,4 +1,7 @@
+import { useMemo } from 'react'
 import { TimetableBoard } from './TimetableBoard'
+import { prepareScopedSolve } from './foundation'
+import { timetableLabels } from './display-labels'
 import { TimetableAdjustmentPanel } from './TimetableAdjustmentPanel'
 import { TimetableQualitySummary } from './TimetableQualitySummary'
 import type { useTimetableDesigner } from './useTimetableDesigner'
@@ -87,6 +90,11 @@ export function TimetableComposeStep({
     navigateHistory,
     workingLocks,
   } = model
+  const scope = useMemo(() => {
+    if (!filter || !effective || !session?.placements || !candidateCheck?.valid || session.conditionsChanged) return
+    const prepared = prepareScopedSolve(effective, session.placements, session.lockedLessonIds, filter)
+    return { ...prepared, name: timetableLabels(effective.resources).get(filter) }
+  }, [filter, effective, session?.placements, session?.lockedLessonIds, session?.conditionsChanged, candidateCheck])
   if (!basis || !session || !current) return null
   return (
     <>
@@ -200,13 +208,18 @@ export function TimetableComposeStep({
                   <button
                     type="button"
                     className="secondary"
-                    disabled={!canEdit || conditionPending || !candidateCheck?.valid || !filter}
+                    disabled={!canEdit || conditionPending || !scope?.basis || !scope.moving || !preflight?.canCalculate || !foundation?.ready}
                     onClick={() => void generate(filter)}
                   >
                     선택 대상만 다시 계산
                   </button>
-                  <span className="timetable-muted">
-                    작업 중 고정 {workingLocks.length}개 · 선택 대상 밖의 배치도 유지합니다.
+                  <span className="timetable-muted" role="status">
+                    {!filter ? '학급·교사·교실 등 표에서 볼 대상을 선택하세요.'
+                      : !scope ? '전체 수업이 필수 조건 검사를 통과하면 부분 재계산할 수 있습니다.'
+                      : !scope.basis ? scope.issues[0]?.message
+                      : <>{scope.name} · 재계산 대상 {scope.moving}개 · 유지 {scope.kept}개
+                          {scope.moving ? ' (필수 고정·작업 고정·선택 대상 밖 수업)' : ' · 선택한 범위에 옮길 수업이 없습니다.'}</>}
+                    {' '}작업 중 고정 {workingLocks.length}개
                   </span>
                 </div>
                 <TimetableEditHistory basis={effective} session={session} disabled={!canEdit || conditionPending}

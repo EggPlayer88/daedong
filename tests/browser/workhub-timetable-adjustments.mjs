@@ -11,6 +11,12 @@ import{EditDraftsProvider,createEditDrafts}from'./apps/workhub/src/app/edit-draf
 import{solveTimetable}from'./packages/timetable/src/solver';import{timetableWorkbookSheets}from'./apps/workhub/src/timetable/workbook';import{writeTimetableXlsx}from'./apps/workhub/src/timetable/xlsx';
 const member={id:'member',schoolId:'school',userId:'user',name:'합성 교사',role:'admin',active:true,validFrom:'2026-01-01',validThrough:'2027-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};
 const basis={schemaVersion:1,id:'basis',revision:1,schoolId:'school',termId:'term',sourceFingerprint:'a'.repeat(64),schoolLevel:'middle',unsupportedFeatures:[],resources:[{id:'teacher',kind:'teacher',label:'합성 교사',capacity:1},{id:'class',kind:'class',label:'합성 학급',capacity:1}],slots:Array.from({length:4},(_,i)=>({id:'s'+i,day:1,label:(i+1)+'교시',startMinute:540+i*50,endMinute:585+i*50,periods:1})),lessons:Array.from({length:3},(_,i)=>({id:'l'+i,courseId:'c'+i,label:'합성 수업 '+i,periods:1,resourceIds:['teacher','class'],allowedSlotIds:['s0','s1','s2','s3']})),courseLoads:Array.from({length:3},(_,i)=>({courseId:'c'+i,periods:1})),fixed:window.official?[{lessonId:'l0',slotId:'s0'}]:[],unavailable:[],preferences:[]};
+if(window.official==='impact'){
+  basis.resources.push({id:'lab',kind:'room',label:'합성 실험실',capacity:1})
+  basis.lessons.forEach(lesson=>lesson.resourceIds.push('lab'))
+  basis.slots[3].day=2
+  basis.preferences=basis.lessons.map(lesson=>({lessonId:lesson.id,slotId:'s3',weight:1}))
+}
 if(window.official==='week'){
   const subjects=['국어','수학','과학','사회','영어','미술','체육','음악'];
   basis.resources=[{id:'class',kind:'class',label:'1학년 2반',capacity:1},...subjects.map((subject,i)=>({id:'t'+i,kind:'teacher',label:subject+' 담당',capacity:1}))];
@@ -25,7 +31,19 @@ if(window.official==='week'){
 }
 window.snapshot={basis,canDesign:true,canSave:true,drafts:[],weekStart:'2026-10-12',lessons:[]};window.saved=[];window.drafts=createEditDrafts();window.readSession=()=>window.drafts.bind(recoveryScope(member),'timetable-editor').initial;
 const server={readiness:async()=>({available:true}),get:async()=>structuredClone(window.snapshot),saveDraft:async(_,input,key)=>{window.saved.push({input,key});return{requestKey:key,draftId:'draft',version:1,basisRevision:1}}};
-const runSolver=b=>({promise:Promise.resolve(solveTimetable(b)),cancel(){}});
+const runSolver=b=>{
+  const result=solveTimetable(b)
+  if(!window.behavior)return {promise:Promise.resolve(result),cancel(){}}
+  window.scopeInput=structuredClone(b)
+  const rows=structuredClone(window.readSession().placements)
+  const lesson=id=>rows.find(row=>row.lessonId===id)
+  const free=b.slots.find(slot=>!rows.some(row=>row.slotId===slot.id))
+  if(window.behavior==='violate')lesson('l1').slotId=free.id
+  if(['late','move'].includes(window.behavior))lesson('l2').slotId=free.id
+  result.placements=rows
+  if(window.behavior==='late')return {promise:new Promise(resolve=>{window.releaseSolve=()=>resolve(result)}),cancel(){window.cancelled=true}}
+  return {promise:Promise.resolve(result),cancel(){}}
+};
 window.workbook=()=>{const session=window.readSession(),s=timetableWorkbookSheets(window.snapshot.basis,{title:session.title,conditions:session.conditions,placements:session.placements});const rows=s.find(row=>row.name==='배치').rows;rows[2][2]='';rows[3][2]='';return Array.from(writeTimetableXlsx(s))};
 function Harness(){const[revision,setRevision]=useState(0);window.refresh=()=>setRevision(v=>v+1);return<EditDraftsProvider store={window.drafts}><TimetableWorkspacePanel server={server} member={member} date="2026-10-17" revision={revision} runSolver={runSolver}/></EditDraftsProvider>}
 window.root=createRoot(document.getElementById('root'));window.root.render(<Harness/>);
@@ -44,6 +62,62 @@ const editButton=name=>page.getByRole('button',{name,exact:true})
 const positions=()=>page.evaluate(()=>window.readSession().placements)
 const option=kind=>adjustment().locator('button[data-option="'+kind+'"]')
 try{
+await check('불가 교시에서 고정 수업과 교실·교사 충돌을 확인하고 요일별 증감을 본 뒤 취소한다',async()=>{
+  const before=await positions()
+  await select(1)
+  await adjustment().getByRole('button',{name:/^월 1교시 · 불가/}).click()
+  const preview=page.getByRole('region',{name:'배치 변경 전후',exact:true})
+  await preview.getByText('교실 합성 실험실',{exact:false}).waitFor()
+  const text=await preview.innerText()
+  assert.match(text,/교사 합성 교사[\s\S]*충돌 · 월 1교시 · 합성 학급 · 합성 수업 0 \(고정 수업\)/)
+  assert.match(text,/교실 합성 실험실[\s\S]*충돌 · 월 1교시 · 합성 학급 · 합성 수업 0/)
+  assert.equal(await editButton('검사한 위치로 이동').isDisabled(),true)
+  await option('move').click()
+  const hours=preview.getByRole('group',{name:'학급별 시수 변화'})
+  assert.match(await hours.innerText(),/주간 3 → 3차시 \(0\)[\s\S]*월 3 → 2차시 \(-1\) · 화 0 → 1차시 \(\+1\)/)
+  await page.setViewportSize({width:320,height:740})
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+  await editButton('이동 닫기').click()
+  await page.setViewportSize({width:1280,height:900})
+  assert.deepEqual(await positions(),before)
+  assert.equal(await page.evaluate(()=>window.saved.length),0)
+},'impact')
+await check('부분 재계산 중지·고정 위반 응답·정상 복구와 동일 배치 재계산 뒤 다시 실행을 검사한다',async()=>{
+  const before=await positions()
+  await select(1)
+  await editButton('이 배치 유지').click()
+  const recalc=editButton('선택 대상만 다시 계산')
+  await page.getByText('재계산 대상 1개 · 유지 2개',{exact:false}).waitFor()
+  async function solve(mode){
+    await page.evaluate(value=>window.behavior=value,mode)
+    await recalc.click()
+  }
+  await solve('late')
+  await editButton('계산 중지').click()
+  await page.getByRole('alert').filter({hasText:'계산을 중지했습니다.'}).waitFor()
+  assert.equal(await page.evaluate(()=>window.cancelled),true)
+  assert.deepEqual(await page.evaluate(()=>window.scopeInput.fixed.map(row=>row.lessonId).sort()),['l0','l1'])
+  await page.evaluate(()=>{window.releaseSolve();return new Promise(resolve=>requestAnimationFrame(()=>resolve()))})
+  assert.deepEqual(await positions(),before)
+  await solve('violate')
+  await page.getByRole('alert').filter({hasText:'고정한 수업 시간이 바뀌었습니다. 이전 배치와 입력은 유지합니다.'}).waitFor()
+  assert.deepEqual(await positions(),before)
+  await solve('move')
+  await page.getByText('선택 대상만 다시 계산했습니다.',{exact:false}).waitFor()
+  const after=await positions()
+  assert.notDeepEqual(after,before)
+  for(const fixed of before.filter(row=>row.lessonId!=='l2'))assert.deepEqual(after.find(row=>row.lessonId===fixed.lessonId),fixed)
+  await editButton('직전 배치로 되돌리기').click()
+  assert.deepEqual(await positions(),before)
+  await solve('same')
+  await page.getByText('변경된 수업이 없어 편집 이력을 유지했습니다.',{exact:false}).waitFor()
+  await editButton('다시 실행').click()
+  assert.deepEqual(await positions(),after)
+  await select(2)
+  await editButton('이 배치 유지').click()
+  assert.equal(await recalc.isDisabled(),true)
+  assert.equal(await page.evaluate(()=>window.saved.length),0)
+},true)
 await check('엑셀 미리보기 뒤 작업 고정 변경은 확인을 취소하고, 고정 수업을 지우는 파일은 거부한다',async()=>{
   const before=await positions()
   const buffer=Buffer.from(await page.evaluate(()=>window.workbook()))

@@ -4,6 +4,7 @@ import { adjustmentSourceKey, findSwapCandidates, reviewAdjustment, reviewPartia
 import type { AdjustmentCommand } from './adjustments'
 import limits from './adjustments-limits.json'
 import { TimetableSlotPicker } from './TimetableSlotPicker'
+import { TimetableAdjustmentImpact } from './TimetableAdjustmentImpact'
 import { slotLabel } from './designer-model'
 import { timetablePeriods } from './display-labels'
 
@@ -67,7 +68,8 @@ export function TimetableAdjustmentPanel({ basis, placements, lockedLessonIds, s
         <button type="button" className="secondary" disabled={disabled} onClick={() => { if (!disabled) setCandidates({ sourceKey, query, lessonId: selected.id, result: findSwapCandidates(basis, placements, lockedLessonIds, selected.id, query) }) }}>가능한 교환 대상 찾기</button>
         {currentCandidates && <section aria-label="검사한 교환 후보"><p>{currentCandidates.scanned}/{currentCandidates.total}개 검사 · 가능한 후보 {currentCandidates.candidates.length}개{currentCandidates.limited ? ' · 일부 범위만 검사했습니다. 검색을 좁혀 다시 찾을 수 있습니다.' : ''}</p>{!currentCandidates.candidates.length && <p>확인한 범위에서는 두 수업을 바로 바꿀 수 있는 후보가 없습니다. 조건을 자동 완화하지 않습니다.</p>}<ul className="timetable-list">{currentCandidates.candidates.map(candidate => <li key={candidate.lessonId} className="timetable-list-row"><span>{indexes.lessons.get(candidate.lessonId)?.label}</span><button type="button" className="secondary" disabled={disabled} onClick={() => { setOtherId(candidate.lessonId); setReviewKey(selectionKey) }}>이 교환 검토</button></li>)}</ul></section>}
       </div>}
-      {reviewed && <section className="tte-compare" aria-label="배치 변경 전후"><h4>반영 전 확인</h4><ul>{reviewed.changes.map(change => <li key={change.lessonId}><strong>{indexes.lessons.get(change.lessonId)?.label}</strong><p>{slotName(change.beforeSlotId)} → {slotName(change.afterSlotId)}</p></li>)}</ul>
+      {reviewed && <section className="tte-compare" aria-label="배치 변경 전후"><h4>반영 전 확인</h4>
+        <TimetableAdjustmentImpact basis={basis} placements={placements} review={reviewed} locks={lockedLessonIds} slotName={slotName} />
         {reviewed.valid ? <p role="status">{reviewed.complete ? command?.kind === 'swap' ? '두 수업을 함께 바꾸면 전체 필수 조건을 통과합니다.' : '이동 후 전체 필수 조건을 통과합니다.' : `현재 배정된 수업의 조건을 통과합니다. 남은 미배정 ${reviewed.missingLessonIds.length}개를 마쳐야 저장할 수 있습니다.`}</p> : <ul className="timetable-issues" role="alert">{reviewed.issues.map((entry, index) => <li key={`${entry.code}-${index}`}>{entry.message} <small>({entry.code})</small></li>)}</ul>}
       </section>}
       <div className="timetable-actions"><button type="button" disabled={disabled || !reviewed?.valid || !fresh} onClick={() => { if (!disabled && reviewed?.valid && fresh) onApply(reviewed.command, reviewed.sourceKey) }}>{mode === 'swap' && original ? '검사한 두 수업 함께 교환' : original ? '검사한 위치로 이동' : '검사한 시간에 배치'}</button><button type="button" className="secondary" disabled={disabled} onClick={() => onSelect('')}>이동 닫기</button></div>
