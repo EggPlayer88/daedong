@@ -150,5 +150,63 @@ await test('정확한 문단 주소로 이동한 뒤 원문 검색 실패와 권
  assert.equal(await panel.locator('mark').count(),0)
  assert.ok(await page.evaluate(()=>window.qa.calls.filter(c=>c.name==='workhub_knowledge_get').every(c=>c.args.p_source_version===7)))
 })
+for (const [code, origin] of [['NOT_FOUND','citation'],['FORBIDDEN','history'],['INACTIVE_MEMBERSHIP','citation'],['CANCELLED','history']]) {
+ await test('원문 재확인 거절 시 목록·비교·이력의 이전 자료를 즉시 숨기고 다시 읽는다 · '+code,async()=>{
+  await page.setViewportSize({width:320,height:740})
+  await page.evaluate(()=>{
+   const qa=window.qa
+   qa.source.body='철회될 최신 본문\n기한: 7일'
+   qa.revisions=[qa.source,{...qa.source,version:2,title:'이전 자료 제목',body:'철회될 과거 본문'}]
+   qa.pages={first:{items:[qa.source,{...qa.source,id:'other',title:'비교 문서',body:'기한: 3일'}],nextCursor:null,canManage:true}}
+   qa.refresh()
+  })
+  await page.getByText(/현재 적용 자료 비교/).click()
+  const compare=page.locator('.knowledge-compare')
+  await compare.getByLabel('첫째 자료').selectOption('source-one')
+  await compare.getByLabel('둘째 자료').selectOption('other')
+  await compare.getByText('확인 필요',{exact:true}).waitFor()
+  const row=page.locator('.knowledge-list article').first()
+  await row.getByText('원문 확인',{exact:true}).click()
+  await row.getByText('자료 더보기',{exact:true}).click()
+  await row.getByRole('button',{name:'이전 판 보기'}).click()
+  const history=page.getByRole('region',{name:'학교 자료 이전 판',exact:true})
+  await history.getByRole('button',{name:'2판 · 이전 자료 제목'}).click()
+  await history.getByText('철회될 과거 본문',{exact:true}).waitFor()
+  if(origin==='citation'){
+   await page.evaluate(()=>window.qa.open())
+   await citation().getByText(/철회될 최신 본문/).waitFor()
+  }
+  await page.evaluate(code=>{
+   const qa=window.qa
+   qa.calls.splice(0);qa.readError=code;qa.deferLists=true
+   qa.pages={first:{items:[{...qa.source,id:'allowed',title:'재확인된 공개 자료',body:'새 조회에서 허용된 본문'}],nextCursor:null,canManage:false}}
+  },code)
+  await (origin==='citation'?citation():history).getByRole('button',{name:'원문 다시 확인'}).click()
+  await page.waitForFunction(()=>window.qa.releases.length>=2)
+  // 닫힌 details에 들어 있는 본문도 남지 않아야 한다.
+  assert.doesNotMatch(await page.locator('body').textContent(),/철회될|이전 자료 제목|학교 자료 원본|비교 문서|기한: 7일/)
+  assert.equal(await compare.count(),0)
+  assert.equal(await page.getByRole('button',{name:'이 자료로 질문'}).count(),0)
+  await page.evaluate(()=>{window.qa.deferLists=false;window.qa.releases.splice(0).forEach(fn=>fn())})
+  await page.getByRole('heading',{name:'재확인된 공개 자료'}).waitFor()
+  await history.getByRole('alert').waitFor()
+  assert.doesNotMatch(await page.locator('body').textContent(),/철회될|이전 자료 제목|학교 자료 원본|비교 문서/)
+  assert.deepEqual(await page.evaluate(()=>window.qa.calls.filter(c=>c.name.endsWith('_get')).map(c=>c.args.p_source_version)),[origin==='citation'?7:2])
+  assert.equal(await page.evaluate(()=>window.qa.calls.filter(c=>c.name.endsWith('_list')).length),1)
+  assert.equal(await page.evaluate(()=>window.qa.calls.filter(c=>c.name.endsWith('_history')).length),1)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+  assert.deepEqual(await page.evaluate(()=>window.qa.asks),[])
+ })
+}
+await test('셀 값 안의 주소 언급은 이동 대상으로 만들지 않고 원문 검색을 제공한다',async()=>{
+ await page.setViewportSize({width:320,height:740})
+ await page.evaluate(()=>{window.qa.source.body='[출장 / A1] 담당자는 [출장 / B1] 참고';window.qa.open({locator:'출장 / B1'})})
+ await citation().getByText(/정확한 인용 위치를 찾지 못했습니다/).waitFor()
+ assert.equal(await citation().getByRole('button',{name:'인용 위치로 이동'}).count(),0)
+ await citation().getByLabel('원문에서 찾기').fill('담당자')
+ await page.keyboard.press('Enter')
+ assert.equal(await citation().locator('mark').innerText(),'담당자')
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+})
 assert.deepEqual(errors,[]);assert.deepEqual(external,[]);if(process.env.WORKHUB_QA_OUTPUT)writeFileSync(join(process.env.WORKHUB_QA_OUTPUT,'knowledge-assistant-results.json'),JSON.stringify({passed,errors,external},null,2));console.log('학교 자료·인용 원문 브라우저 '+passed.length+'건 통과')
 }finally{await browser.close()}

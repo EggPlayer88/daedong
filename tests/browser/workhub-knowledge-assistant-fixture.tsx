@@ -17,14 +17,14 @@ function connection() { return { info: () => ({ memberships: [member], schools: 
     const entries = revisions.filter(item => args.p_before_version === null || item.version < args.p_before_version).sort((a,b) => b.version-a.version)
     const data = name.endsWith('_get') ? { source: found, isCurrent: found?.version === qa.source.version, canManage: true } : qa.historyPages?.[args.p_before_version ?? 'first'] ?? { sourceId: qa.source.id, authorMemberId: member.id, items: entries.slice(0,50).map(item => ({version:item.version,status:item.status,title:item.title,recordedAt:item.updatedAt,isCurrent:item.version===qa.source.version})), nextBeforeVersion: entries.length > 50 ? entries[49].version : null, canManage: true }
     const raw = qa.readError || name.endsWith('_get') && !found ? { contract:'knowledge.v1',schoolId:member.schoolId,memberId:member.id,error:{code:qa.readError ?? 'NOT_FOUND'} } : envelope(data)
-    if (qa.deferred) return new Promise((resolve,reject) => qa.releases.push(() => qa.fail ? reject(Error('synthetic')) : resolve(raw)))
+    if (qa.deferred || (qa.deferLists && name.endsWith('_history'))) return new Promise((resolve,reject) => qa.releases.push(() => qa.fail ? reject(Error('synthetic')) : resolve(raw)))
     if (qa.fail) throw Error('synthetic')
     return raw
   }
   if (name === 'workhub_knowledge_original_access') return {contract:'knowledge-import.v1',schoolId:member.schoolId,memberId:member.id,data:{available:false}}
   if (name === 'workhub_knowledge_list') {
     const raw = envelope(qa.pages ? qa.pages[args.p_cursor ?? 'first'] : { items: [structuredClone(qa.source)], nextCursor: null, canManage: true })
-    if (qa.deferred) return new Promise((resolve, reject) => qa.releases.push(() => qa.fail ? reject(Error('synthetic')) : resolve(raw)))
+    if (qa.deferred || qa.deferLists) return new Promise((resolve, reject) => qa.releases.push(() => qa.fail ? reject(Error('synthetic')) : resolve(raw)))
     if (qa.fail) throw Error('synthetic')
     return raw
   }

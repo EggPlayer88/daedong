@@ -85,6 +85,16 @@ test('저장한 문단·시트·셀만 찾고 모호한 주소와 다른 판의 
   }
   assert.equal(m.evidence.citationRange({ ...source, body: body + '\n[출장 / C1]' }, '출장 / C1'), undefined)
 })
+test('셀 주소는 추출한 줄의 시작과 값 경계를 확인하고 참고 문구·빈 주소·다른 행을 제외한다', () => {
+  const range = (body, locator = '출장 / B1') => m.evidence.citationRange({ ...source, body }, locator)
+  const inline = '[출장 / A1] 담당자는 [출장 / B1] 참고'
+  for (const locator of ['출장 / B1', '[출장 / B1]', '출장 / A1:B1']) assert.equal(range(inline, locator), undefined)
+  for (const body of [' [출장 / B1] 값', '[출장 / B1]값', '[출장 / B1] ', '[출장 / B1]\n주소만 있음', '[출장 / B1] \n[출장 / C1] 2']) assert.equal(range(body), undefined)
+  assert.equal(range('[출장 / A1] 첫 열\n[출장 / B2] 다른 행', '출장 / A1:B2'), undefined)
+  const exact = '[출장 / A1] 출장\r\n[출장 / B1] 3일'
+  const match = range(exact)
+  assert.equal(exact.slice(match.start, match.end), '[출장 / B1]')
+})
 test('긴 발췌는 유니코드 기준 글자 위치와 자료 위치가 정확할 때만 찾는다', () => {
   const body = '😊가' + '나'.repeat(15999) + '끝'
   const range = m.evidence.citationRange({ ...source, body }, '제3조 (본문 3~16002자 · 질문 관련 구간)')
@@ -95,19 +105,30 @@ test('긴 발췌는 유니코드 기준 글자 위치와 자료 위치가 정확
 test('인용한 문장과 적용 조건은 한 번만 표시하고 누락한 문단에만 확인을 붙인다', () => {
   const text = '교사가 신청합니다.\n적용 조건: 출장인 경우만'
   const html = m.render([{ text, citations: [citation] }, { text: '제출 기한은 알 수 없습니다.', citations: [] }])
-  assert.ok(html.indexOf('결론') < html.indexOf('적용 조건') && html.indexOf('적용 조건') < html.indexOf('근거 위치'))
+  assert.ok(html.indexOf('교사가 신청합니다.') < html.indexOf('적용 조건') && html.indexOf('적용 조건') < html.indexOf('근거 위치'))
   assert.equal(html.match(/확인 필요/g)?.length, 1)
   assert.ok(html.indexOf('확인 필요') > html.indexOf('제출 기한'))
   assert.equal(html.match(/출장인 경우만/g)?.length, 1)
   assert.ok(html.replace(/<[^>]*>/g, '').includes(text))
-  assert.doesNotMatch(html, /현재 적용|시행 예정|기간 만료/)
+  assert.doesNotMatch(html, /<strong>결론<\/strong>|현재 적용 중|시행 예정|기간 만료/)
+  assert.match(html, /시행일과 적용 대상을 확인/)
+  const plain = m.render([{ text: '7일 안에 제출합니다.', citations: [citation] }])
+  assert.doesNotMatch(plain, /결론/)
+  assert.match(plain, /시행일과 적용 대상을 확인/)
 })
 test('복수 원문은 대조를 안내하고 인용만으로 충돌이나 우선순위를 단정하지 않는다', () => {
   const other = { ...citation, reference: { ...citation.reference, id: 'another', version: 1 } }
   const html = m.render([{ text: '대상은 같습니다.', citations: [citation, other] }])
-  assert.match(html, /시행일과 대상을 대조/)
+  assert.match(html, /해당 항목을 대조/)
   assert.equal(html.match(/인용 원문 보기/g)?.length, 2)
   assert.doesNotMatch(html, /충돌합니다|우선 적용|최신 판/)
+})
+test('복수 문단의 시행일 안내는 한 번만 표시하고 실제 인용이 없는 문단만 표시한다', () => {
+  const other = { ...citation, reference: { kind: 'document', id: 'doc', version: 3 } }
+  const html = m.render([{ text: '입력', citations: [] }, { text: '답변', citations: [citation] }, { text: '문서', citations: [other] }, { text: '조건', citations: [citation] }])
+  assert.equal(html.match(/시행일과 적용 대상을 확인/g)?.length, 1)
+  assert.equal(html.match(/확인 필요 · 인용 없음/g)?.length, 1)
+  assert.doesNotMatch(html, /결론/)
 })
 test('학교 규정 질문에만 근거 누락을 표시하고 일반 대화는 기존 안내를 유지한다', () => {
   const segments = [{ text: '확인된 내용이 없습니다.', citations: [] }]
