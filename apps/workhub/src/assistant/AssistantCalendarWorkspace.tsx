@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { FollowupSources } from '../calendar/followup-review'
 import { CalendarPanel } from '../calendar/CalendarPanel'
 import { CalendarBatchImport } from '../calendar/CalendarBatchImport'
 import type { CalendarAdapter, RelationOptions } from '../calendar/contracts'
@@ -23,6 +24,7 @@ export interface AssistantCalendarWorkspaceProps {
   onNavigationLockChange?: (locked: boolean) => void
   onPageChange?: (page: 'home' | 'calendar') => void
   onSaved?: () => void
+  followupSources?: FollowupSources
   onMeetingFollowup?: (prompt: string) => boolean
   onWorkflowResult?: WorkflowResultListener
   renderLessonAgenda?: (date: string) => ReactNode
@@ -34,7 +36,7 @@ export function AssistantCalendarWorkspace(props: AssistantCalendarWorkspaceProp
   return <PendingRequestsProvider store={store}><CalendarWorkspaceScope key={recoveryScope(props.member)} {...props} /></PendingRequestsProvider>
 }
 
-function CalendarWorkspaceScope({ connection, adapter, member, members, schoolName, date, revision, relationOptions, openRequest, returnAction, onNavigationLockChange, onPageChange, onSaved, onMeetingFollowup, onWorkflowResult, renderLessonAgenda }: AssistantCalendarWorkspaceProps) {
+function CalendarWorkspaceScope({ connection, adapter, member, members, schoolName, date, revision, relationOptions, openRequest, returnAction, onNavigationLockChange, onPageChange, onSaved, followupSources, onMeetingFollowup, onWorkflowResult, renderLessonAgenda }: AssistantCalendarWorkspaceProps) {
   const batchPending = usePendingRequest(member, 'calendarBatch')
   const calendarPending = usePendingRequest(member, 'calendar')
   const batchMemory = useEditDraft(member, 'calendar-batch')
@@ -57,7 +59,7 @@ function CalendarWorkspaceScope({ connection, adapter, member, members, schoolNa
   return <section className="assistant-calendar-workspace" aria-label="대화에서 일정 처리">
     <style>{`.assistant-calendar-workspace{min-width:0}.assistant-calendar-workspace>.calendar-conversation-view[hidden]{display:none}.assistant-calendar-workspace .main-content{padding:0}.assistant-calendar-workspace .page-header .eyebrow,.assistant-calendar-workspace .page-header p,.assistant-calendar-workspace .basis-strip,.assistant-calendar-workspace .list-hint{display:none}.assistant-calendar-workspace .page-header{align-items:center;gap:12px;margin-bottom:20px}.assistant-calendar-workspace .page-header h2{margin:0;font-size:1.3rem}.assistant-calendar-workspace .calendar-batch{padding:0;min-width:0}@media(max-width:600px){.assistant-calendar-workspace .page-header{align-items:stretch}.assistant-calendar-workspace .page-header .button-row{flex-wrap:wrap}.assistant-calendar-workspace .cv-toolbar{gap:12px}}`}</style>
     <div className="calendar-conversation-view" hidden={batchOpen}>
-      <CalendarPanel onMeetingFollowup={onMeetingFollowup} presentation="assistant" member={member} members={members} schoolName={schoolName} date={date}
+      <CalendarPanel followupSources={followupSources} onMeetingFollowup={onMeetingFollowup} presentation="assistant" member={member} members={members} schoolName={schoolName} date={date}
         adapter={adapter} revision={revision + refresh} page="calendar" relationOptions={relationOptions}
         detailReturn={openRequest?.id && returnAction && !locked ? { id: openRequest.id, action: returnAction } : undefined}
         openRequest={!batchOpen && openRequest && !openedRequests.current.has(openRequest.key) ? openRequest : undefined}
