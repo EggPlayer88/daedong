@@ -18,7 +18,7 @@ import { SchoolAiBudget } from './SchoolAiSettingsPanel'
 import styles from './assistant.css?inline'
 import coherentStyles from './assistant-coherent.css?inline'
 import type { Citation } from './contracts'
-import { isKnowledgeQuestion, KnowledgeAnswer } from '../knowledge/KnowledgeAnswer'
+import { isKnowledgeQuestion, KnowledgeAnswer, knowledgeEvidence } from '../knowledge/KnowledgeAnswer'
 import { intentLabels } from './workspace-model'
 import type { useAssistantWorkspace } from './useAssistantWorkspace'
 import { WorkspaceCommandResult } from './WorkspaceCommandResult'
@@ -958,13 +958,14 @@ export function AnswerView({
   onOpenKnowledgeCitation?: (citation: Citation) => void
   disabled?: boolean
 }) {
-  const knowledge = knowledgeQuestion || segments.some(segment => segment.citations.some(row => row.reference.kind === 'knowledge'))
+  const evidence = knowledgeEvidence(segments)
+  const knowledge = knowledgeQuestion || evidence.first !== -1
   return (
     <div className="assistant-answer">
       {segments.map((segment, index) => (
         <div className="assistant-answer-segment" key={index}>
           {knowledge
-            ? <KnowledgeAnswer segment={segment} first={index === 0} />
+            ? <KnowledgeAnswer segment={segment} first={index === evidence.first} multiple={evidence.multiple} />
             : <p className="assistant-text">{segment.text}</p>}
           {segment.citations.length > 0 ? (
             <details className="assistant-citations">

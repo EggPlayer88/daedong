@@ -31,14 +31,19 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
  const[draft,setDraftState]=useState<Draft|undefined>(()=>{if(memory.initial)return memory.initial;try{if(recovery.request){const command=knowledgeCommand(recovery.request.command);return {input:'input'in command?command.input:blankSource(),base:command.kind==='update'?{id:command.id,version:command.expectedVersion}:undefined,recoveredAction:'reason'in command?command:undefined,pending:{command,key:recovery.request.key}}}}catch{}return undefined}),[response,setResponse]=useState<{key:object;value:KnowledgeList}>(),[query,setQuery]=useState(''),[applied,setApplied]=useState(''),[cursor,setCursor]=useState<string|null>(null),[history,setHistory]=useState<(string|null)[]>([])
  const[reload,setReload]=useState(0),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const[handing,setHanding]=useState<string>(),handoff=useRef(false)
- const[historySource,setHistorySource]=useState<{id:string;title:string}>()
+ const[historySource,setHistorySource]=useState<string>()
+ // 거절된 판을 재시도하지 않고 목록·비교·이력만 새 응답으로 교체한다.
+ const[readRefresh,setReadRefresh]=useState(0)
+ const refreshResults=useCallback(()=>{setLoading(true);setResponse(undefined);setReadRefresh(value=>value+1)},[])
+ // 이력에서 열었던 원문은 이력 갱신 시 선택이 해제된다. 함께 열어 둔 별도 인용도 다시 조회한다.
+ const refreshFromHistory=useCallback(()=>{setLoading(true);setResponse(undefined);setReload(value=>value+1);setNotice('선택한 판을 열 수 없어 목록과 이력을 다시 확인합니다.')},[])
  const epoch=useRef(0),writing=useRef(false),heading=useRef<HTMLHeadingElement>(null),lifetime=useRef({service,date})
  // 새 연결·기준일이 렌더된 순간부터 이전 저장 응답과 결과 전달을 분리한다.
  if(lifetime.current.service!==service||lifetime.current.date!==date){lifetime.current={service,date};epoch.current++}
  const setDraft=(value:Draft|undefined)=>{memory.save(value);setDraftState(value)}
  const action=draft?.action
  // 연결이나 조회 범위가 바뀐 첫 렌더에서 이전 비교 원문이 남지 않도록 한다.
- const listKey=useMemo(()=>({}),[service,member.id,date,applied,cursor,reload,revision])
+ const listKey=useMemo(()=>({}),[service,member.id,date,applied,cursor,reload,revision,readRefresh])
  const data=response?.key===listKey?response.value:undefined
  const draftSourceId=draft?.original?.id??draft?.base?.id
  const draftAllowed=!!data&&!loading&&(!draftSourceId||data.items.some(x=>x.id===draftSourceId&&x.status==='draft'&&(data.canManage||x.authorMemberId===member.id)))&&(!action||(data.canManage&&data.items.some(x=>x.id===action.source.id)))
@@ -69,8 +74,8 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
  return <section className="knowledge document-library-ui" aria-label="학교 지식 자료"><style>{styles}</style><style>{libraryStyles}</style>
  <header className="ws-page-intro"><div><h2>학교 자료</h2></div><div className="knowledge-actions"><button type="button" className="knowledge-primary" disabled={busy||!!draft||!!action} onClick={()=>setImporting(true)}>파일에서 자료 가져오기</button><button type="button" disabled={busy||!!draft||!!action||!data} onClick={()=>edit()}>자료 초안 등록</button></div></header>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
- {openRequest&&(draft||busy||importLocked)?<section className="knowledge-citation" role="status"><p>{validKnowledgeOpenRequest(openRequest,member)?'비서 답변에서 선택한 인용 원문 확인을 기다리고 있습니다. 작성 중인 입력과 기존 요청 번호를 먼저 마무리해 주세요.':'현재 계정·학교와 맞지 않는 인용 요청은 열지 않습니다.'}</p></section>:openRequest&&<KnowledgeCitationPanel connection={connection} member={member} date={date} revision={revision+reload} request={openRequest} onAskAssistant={onAskAssistant} onReturnToSource={onReturnToSource} returnLabel={returnLabel}/>}
- {historySource&&!draft&&!busy&&!importLocked&&<KnowledgeHistoryPanel connection={connection} member={member} date={date} revision={revision+reload} sourceId={historySource.id} title={historySource.title} onClose={()=>setHistorySource(undefined)} onAskAssistant={onAskAssistant}/>}
+ {openRequest&&(draft||busy||importLocked)?<section className="knowledge-citation" role="status"><p>{validKnowledgeOpenRequest(openRequest,member)?'비서 답변에서 선택한 인용 원문 확인을 기다리고 있습니다. 작성 중인 입력과 기존 요청 번호를 먼저 마무리해 주세요.':'현재 계정·학교와 맞지 않는 인용 요청은 열지 않습니다.'}</p></section>:openRequest&&<KnowledgeCitationPanel connection={connection} member={member} date={date} revision={revision+reload} request={openRequest} onReadDenied={refreshResults} onAskAssistant={onAskAssistant} onReturnToSource={onReturnToSource} returnLabel={returnLabel}/>}
+ {historySource&&!draft&&!busy&&!importLocked&&<KnowledgeHistoryPanel connection={connection} member={member} date={date} revision={revision+reload+readRefresh} sourceId={historySource} title={data?.items.find(item=>item.id===historySource)?.title} onReadDenied={refreshFromHistory} onClose={()=>setHistorySource(undefined)} onAskAssistant={onAskAssistant}/>}
  {draft?.pending&&<section role="status"><p>이전 요청의 결과를 먼저 확인합니다. 같은 요청으로 재확인하며 새 저장을 만들지 않습니다.</p><button disabled={busy} onClick={()=>void save(draft.pending!.command,draft.pending!.key)}>원래 요청 결과 확인</button></section>}
  {draft&&!draftAllowed&&<section role="status"><p>현재 권한과 자료를 다시 확인할 때까지 편집 내용을 숨겼습니다. 입력과 이전 요청 번호는 이 탭에 보관됩니다.</p><button disabled={loading||busy} onClick={()=>setReload(value=>value+1)}>연결 다시 확인</button>{!draft.pending&&<button disabled={busy} onClick={()=>setDraft(undefined)}>작성 취소</button>}</section>}
  {draft?.recoveredAction&&!draft.pending&&draftAllowed&&<section role="status"><p>이전 변경 요청은 처리되지 않았습니다. 보관한 사유: {draft.recoveredAction.reason}</p><button onClick={()=>setDraft(undefined)}>최신 자료에서 다시 검토</button></section>}
@@ -95,7 +100,7 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
  {(data.canManage||source.authorMemberId===member.id)&&source.status==='draft'&&<button onClick={()=>edit(source)}>초안 수정</button>}
  {data.canManage&&source.status==='draft'&&<button onClick={()=>setAction({source,kind:'publish',reason:''})}>게시 검토</button>}
  <details className="library-more-actions knowledge-more-actions"><summary>자료 더보기</summary><div className="knowledge-actions">
-  <button type="button" onClick={()=>setHistorySource({id:source.id,title:source.title})}>이전 판 보기</button>
+  <button type="button" onClick={()=>setHistorySource(source.id)}>이전 판 보기</button>
   {data.canManage&&source.status==='published'&&<button className="knowledge-retire" onClick={()=>setAction({source,kind:'retire',reason:''})}>게시 종료</button>}
  </div></details>
  {onAskAssistant&&source.status==='draft'&&<p className="knowledge-draft-note" role="status">초안은 AI 근거로 보내지 않습니다. 담당자의 게시 검토를 마친 자료로 질문해 주세요.</p>}
