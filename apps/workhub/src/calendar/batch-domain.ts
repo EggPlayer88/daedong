@@ -66,3 +66,15 @@ export function batchCommit(preview:BatchPreview,selected:string[],confirmedConf
 export function validateBatchCommit(raw:unknown):BatchCommit{const v=object(raw);exact(v,['kind','prepareId','previewHash','selections']);if(v.kind!=='calendar_batch_commit')invalid();id(v.prepareId);digest(v.previewHash);const selections=unique(array(v.selections,BATCH_LIMIT).map(raw=>{const s=object(raw);exact(s,['key','sourceId','sourceHash','eventId','expectedVersion','decision']);id(s.key);text(s.sourceId,160);digest(s.sourceHash);if(s.decision==='create'){if(s.eventId!==null||s.expectedVersion!==null)invalid()}else if(['update','replace_conflict'].includes(String(s.decision))){id(s.eventId);integer(s.expectedVersion)}else invalid();return s}),s=>String(s.key));unique(selections,s=>String(s.sourceId));if(!selections.length)invalid('저장할 일정을 직접 선택해 주세요.');return structuredClone(v) as unknown as BatchCommit}
 function audienceLabel(d:EventDraft,members:Membership[],labels?:RelationOptions):string{const a=d.audience,names=(ids:string[])=>ids.map(id=>members.find(m=>m.id===id)?.name??`이름 확인 필요 (${id})`).join(', '),relation=(key:keyof RelationOptions,ids:string[])=>ids.map(id=>labels?.[key].find(v=>v.id===id)?.name??`이름 확인 필요 (${id})`).join(', ');const groups=a.groups.map((g,index)=>`조건 ${index+1}: `+([['departmentIds','부서'],['gradeIds','학년'],['subjectIds','교과']] as const).filter(([key])=>g[key].length).map(([key,name])=>`${name} ${relation(key,g[key])}`).join(' 및 '));return [a.all?'모든 교사 대상':'조건에 맞는 교사 대상',...groups,a.includeMemberIds.length?'직접 포함: '+names(a.includeMemberIds):'',a.excludeMemberIds.length?'직접 제외 우선: '+names(a.excludeMemberIds):''].filter(Boolean).join(' / ')}
 export function comparisonFields(row:BatchPreviewRow,members:Membership[]=[],labels?:RelationOptions):{label:string;baseline:string;current:string;incoming:string}[]{const values=(d:EventDraft|null):string[]=>d?[d.title,d.description,d.location,d.startDate,d.endDate,d.allDay?'종일':'시간 지정',d.startTime,d.endTime,d.visibility==='school'?'학교 공개':d.visibility==='private'?'나만 보기':'대상 지정',audienceLabel(d,members,labels)]:Array(10).fill('없음');const before=values(row.baseline),current=values(row.current),incoming=values(row.incoming);return ['제목','설명','장소','시작일','종료일','시간 종류','시작 시간','종료 시간','공개 범위','대상 조건'].map((label,i)=>({label,baseline:before[i],current:current[i],incoming:incoming[i]}))}
+
+// 다시 비교한 원본과 사이트 판이 모두 같아야 이전 선택을 유지한다.
+// 충돌 행은 확인 동의와 선택을 함께 해제한다.
+export function retainBatchSelection(previous: BatchPreview | undefined, selected: readonly string[], next: BatchPreview) {
+  if (!previous || previous.sourceKey !== next.sourceKey || previous.fileHash !== next.fileHash) return []
+  return next.rows.flatMap(row => {
+    if (row.state !== 'new' && row.state !== 'changed') return []
+    const prior = previous.rows.find(item => item.sourceId === row.sourceId)
+    return prior && selected.includes(prior.key) && prior.sourceHash === row.sourceHash && prior.state === row.state &&
+      prior.eventId === row.eventId && prior.expectedVersion === row.expectedVersion ? [row.key] : []
+  })
+}
