@@ -61,6 +61,8 @@
 .ws-service-body{padding:24px;display:grid;gap:24px}.ws-service-body h3{margin:0 0 8px;font-size:16px}.ws-service-body p{margin:0;font-size:var(--ui-small-size);color:var(--ui-muted)}
 .ws-service-body summary{min-height:44px;align-content:center;cursor:pointer;font-size:var(--ui-small-size)}.ws-service-body pre{font-family:inherit;font-size:12px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
 .ws-shell .ws-service-body .connected-diagnostics{margin:0;color:var(--ui-muted);font:inherit}
+/* 비서 창에서 키보드로 이동할 때 고정된 제목과 초점 윤곽만큼 공간을 남긴다. */
+.ws-shell .ws-ai-dock:not(.ws-ai-full){scroll-padding-block:82px 8px}
 /* 전체 AI 화면은 대화 영역 자체가 중심이며 중첩 외곽 패널을 만들지 않는다. */
 .ws-shell .ws-ai-full{background:transparent;border:0;box-shadow:none;width:min(920px,calc(100% - 64px));margin:24px auto}
 .ws-shell .ws-ai-full .ws-ai-heading{position:static;padding:0 0 16px;background:transparent;border:0}
@@ -98,6 +100,7 @@
  .ws-shell .participant-timetable-mode{width:100%}
  .ws-shell .participant-timetable-mode button{padding-inline:6px}
  .ws-shell .ws-ai-heading{padding-block:9px}
+ .ws-shell .ws-ai-dock:not(.ws-ai-full){scroll-padding-block-start:68px}
  .ws-shell .ws-ai-context{padding:7px 16px;gap:4px 8px}
  .ws-shell .ws-ai-context>span{display:none}
  .ws-shell .ws-ai-context>small{width:auto;flex:1 1 auto;font-size:12px}
