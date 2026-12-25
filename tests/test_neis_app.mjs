@@ -90,4 +90,18 @@ await ck('같은 행사명도 원본과 사이트 판이 같은 선택만 남기
  assert.deepEqual(m.retainSelections({source:replacement},[row,{...taken,present:false}],[current],member),{source:replacement})
  assert.deepEqual(m.retainSelections({source:replacement},[row,taken],[current],member),{})
 })
+await ck('나이스 연결에 취소 상태가 생략돼도 활성 원본의 같은 판을 확인하고 교체·보류 중첩을 막는다',()=>{
+ const current={...m.incoming(row.data),id:'e',schoolId:'s',version:2}
+ const linked={...row,current,eventId:'e'}
+ for(const targets of [[],[{...current,status:'cancelled'}],[{...current,version:3}],[current,current]]){
+  const [checked]=m.checkedScheduleRows([linked],targets)
+  assert.equal(checked.current,null)
+  assert.equal(m.scheduleReview(checked,member).category,'held')
+ }
+ assert.equal(m.checkedScheduleRows([linked],[{...current,status:'active'}])[0].current.status,'active')
+ const old={id:'old',decision:'ignore'},next={id:'new',decision:'apply',replaces:'old'}
+ for(const choices of [[old,next],[next,old]])assert.equal(m.overlappingReplacement(choices),true)
+ assert.equal(m.overlappingReplacement([next]),false)
+ assert.equal(m.overlappingReplacement([old,{...next,decision:'ignore'}]),false)
+})
 console.log('전부 통과 ('+count+')')
