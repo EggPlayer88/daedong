@@ -40,11 +40,23 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   const weekReport=computeHours(weekRows,[{className:'1-1',subject:'국어',hours:9}],register.cutoff,date,2026)
   const syncReport=computeHours(register.rows,['수학','국어','과학'].map(subject=>({className:'1-1',subject,hours:1}))
     .concat({className:'3-1',subject:'수학',hours:1}),register.cutoff,date,2026)
+  // 9학급의 같은 날 1교시를 기준으로, 더 보기 뒤에 나오는 2-1 한 칸만 대조한다.
+  const classes=Array.from({length:9},(_,i)=>(1+Math.floor(i/3))+'-'+(1+i%3))
+  const earlier=Array.from({length:30},(_,i)=>['2026-12-'+String(Math.floor(i/2)+1).padStart(2,'0'),
+    2,'2-1',1+i%2,'국어','국어','수업·활동'])
+  const dayRows=[...earlier,...classes.map(c=>[date,2,c,1,'수학','수학','수업·활동'])]
+  const dayReport=computeHours(dayRows,['수학','역사'].map(subject=>({className:'2-1',subject,hours:17})),date,date,2026)
+  const oneSource={confirmedAt:'2026-12-17T04:00:00Z',received:{[date]:'2026-12-17T03:00:00Z'},
+    ranges:[{from:'2026-12-01',to:date,semester:2,count:dayRows.length}],
+    rows:[...earlier.map(([d,,c,p])=>[d,c,p,'국어','영어','국어','kept']),
+      [date,'1-1',1,'국어','수학','수학','adopted'],[date,'1-2',1,'수학','캠프','수학','kept'],
+      [date,'2-1',1,'수학','역사','수학','kept']]}
   const connection={info:()=>({basisDate:date,schools:[{id:'s'}],memberships:[member]}),
     getIdentity:async()=>({userId:'u',approved:true})}
   const request=async payload=>{
     window.calls.push(payload)
-    if(window.scenario==='impact'&&payload.kind==='class_hours'){
+    if(window.scenario==='retry-impact'&&payload.kind==='class_hours'&&!window.retryReady)throw new NeisError('QUERY_FAILED')
+    if(['impact','retry-impact'].includes(window.scenario)&&payload.kind==='class_hours'){
       // 검토 목록 밖에서 이미 수학 한 시간이 추가된 새 판
       return {data:{...scope,...register,contract:'class-hours.v1',internal:{version:4,confirmedAt:null,ranges:[],canConfirm:true},
         rows:[...register.rows,[tomorrow,2,'1-1',4,'수학','수학','수업·활동']]}}
@@ -79,7 +91,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       return {data:{...scope,...body,contract:'desk.window.v1',days}}
     }
     if(action==='inspect'||action==='refresh')return {data:{
-      ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:['stale','impact'].includes(window.scenario)?4:3,
+      ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:['stale','impact','retry-impact'].includes(window.scenario)?4:3,
       fetchedAt:'2026-12-17T05:17:00+00:00',refreshStatus:action==='refresh'?'updated':'none',
       publishedAt:'2026-12-16T04:15:00+00:00',published:[['2026-03-12',date]],approvedCount:3,
       ...(window.scenario==='through'?{sourceComparison:{confirmedAt:'2026-12-17T01:00:00Z',
@@ -90,8 +102,10 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         new Date(Date.UTC(2026,2,12+i)).toISOString().slice(0,10),'3-1',7,'수학','영어',
       ]):[['2026-03-12','3-1',7,'역사','수학'],[date,'1-1',1,'미술','수학'],
         [date,'1-1',4,'도덕',''],[date,'2-1',1,'','사회']],
-      subjects:['국어','수학','영어','사회','과학'],changes:[
-        ['2026-03-12','3-1',7,'수학','사회','excel',true],[date,'1-1',1,'수학','국어','manual',true],
+      ...(window.scenario==='single'?{sourceComparison:oneSource}:{}),
+      subjects:['국어','수학','영어','사회','과학','역사'],changes:window.scenario==='single'?[]:[
+        ['2026-03-12','3-1',7,'수학',window.scenario==='retry-impact'?'캠프':'사회','excel',true],
+        [date,'1-1',1,'수학','국어','manual',true],
         [date,'1-1',2,'영어','사회','exam',false],[tomorrow,'1-1',3,'과학','','manual',true],
       ],
     }}
@@ -107,7 +121,8 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   const root=createRoot(document.getElementById('root'))
   window.start=(initial,scenario)=>{
     window.calls=[];window.scenario=scenario;window.locked=false;window.closedDesk=''
-    const impact=scenario==='impact'?{report:syncReport,hoursStatus:'school',connection:{...connection,
+    const impact=scenario==='single'?{report:dayReport,hoursStatus:'school',register:{...register,rows:dayRows,cutoff:date}}
+      :['impact','retry-impact'].includes(scenario)?{report:syncReport,hoursStatus:'school',connection:{...connection,
       rpcVerified:async (name,params)=>{
         window.calls.push({name})
         if(name!=='workhub_timetable_course_hours')throw Error(name)
@@ -335,6 +350,77 @@ try{
   assert.deepEqual((await calls()).map(r=>r.action||r.name||r.kind),['refresh','class_hours','workhub_timetable_course_hours'])
   console.log('  ✓ 최신 판 재집계, 고사 보호, 대기 전체와 필터 밖 선택안 구분, 시수 확인만으로 저장·공개 없음')
   await page.setViewportSize({width:320,height:840})
+  await start({tab:'sync'},'single')
+  const source=page.getByRole('table',{name:'엑셀과 API 원본 차이'})
+  const oneCell=page.getByRole('dialog',{name:'2026-12-17 · 2-1반 1교시'})
+  await page.getByText('판단이 필요한 차이가 없습니다.').waitFor()
+  await page.getByLabel('원본 차이 학급').selectOption('2-1')
+  await page.getByLabel('원본 차이 월').selectOption('2026-12')
+  await page.getByLabel('원본 차이 처리 상태').selectOption('kept')
+  await by('원본 차이 더 보기').click()
+  const anchor=source.getByRole('button',{name:/2026-12-17 · 2-1반 1교시/})
+  await anchor.evaluate(e=>e.scrollIntoView({block:'center'}))
+  const position=()=>anchor.evaluate(e=>[e.closest('.hr-scroll').scrollTop,window.scrollY])
+  const beforeOpen=await position()
+  assert.ok(beforeOpen[0]>0)
+  await source.getByRole('cell',{name:'역사'}).click()
+  await oneCell.getByText('수학 -1시간').waitFor()
+  await oneCell.getByText('역사 +1시간').waitFor()
+  assert.deepEqual(await oneCell.locator('.hd-change span').allTextContents(),[
+    '누계 1 → 0','학년 말 1 → 0','목표 17 대비 -17','누계 0 → 1','학년 말 0 → 1','목표 17 대비 -16'])
+  assert.ok(await oneCell.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.getBoundingClientRect().right<=innerWidth))
+  await shot('single-mobile')
+  await by('목록으로 돌아가기').click()
+  await oneCell.waitFor({state:'detached'})
+  assert.equal(await anchor.evaluate(e=>e===document.activeElement),true)
+  assert.deepEqual(await position(),beforeOpen)
+  for(const [label,value] of [['학급','2-1'],['월','2026-12'],['처리 상태','kept']])
+    assert.equal(await page.getByLabel('원본 차이 '+label).inputValue(),value)
+  assert.equal(await source.locator('tbody tr').count(),31)
+  await anchor.press('Enter')
+  await oneCell.waitFor()
+  await page.keyboard.press('Escape')
+  await oneCell.waitFor({state:'detached'})
+  assert.deepEqual(await position(),beforeOpen)
+  await page.getByLabel('원본 차이 학급').selectOption('1-2')
+  await source.getByRole('cell',{name:'캠프'}).click()
+  const keptCamp=page.getByRole('dialog',{name:'2026-12-17 · 1-2반 1교시'})
+  await keptCamp.getByText('수학 -1시간').waitFor()
+  assert.equal(await keptCamp.locator('.hd-change').count(),1)
+  await page.keyboard.press('Escape')
+  await keptCamp.waitFor({state:'detached'})
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect'])
+  console.log('  ✓ 대기 0건에서도 9학급 중 한 칸만 시수 증감 대조, 320px에서 필터·더 보기·위치·키보드 초점 복원')
+  await start({tab:'sync'},'retry-impact')
+  await by('2026-12-17 1-1반 1교시 현재 유지').click()
+  await by('2026-12-17 1-1반 1교시 시수 증감').click()
+  const retryCell=page.getByRole('dialog')
+  await retryCell.getByText('최신 시간표·목표 또는 승인 내역 확인 필요').waitFor()
+  assert.equal(await retryCell.locator('.hd-change').count(),0)
+  await page.evaluate(()=>{window.retryReady=true})
+  await retryCell.getByRole('button',{name:'시수 다시 확인'}).click()
+  await retryCell.getByText('수학 -1시간').waitFor()
+  await retryCell.getByText('국어 +1시간').waitFor()
+  await by('목록으로 돌아가기').click()
+  await retryCell.waitFor({state:'detached'})
+  assert.equal(await by('2026-12-17 1-1반 1교시 현재 유지').getAttribute('aria-pressed'),'true')
+  await by('2026-12-17 1-1반 2교시 시수 증감').click()
+  await retryCell.getByText(/보호된 교시/).waitFor()
+  await page.keyboard.press('Escape')
+  await retryCell.waitFor({state:'detached'})
+  await by('2026-03-12 3-1반 7교시 시수 증감').click()
+  await retryCell.getByText('수학 -1시간').waitFor()
+  assert.equal(await retryCell.locator('.hd-change').count(),1)
+  await page.keyboard.press('Escape')
+  await retryCell.waitFor({state:'detached'})
+  await by('2026-03-12 3-1반 7교시 나이스 반영').click()
+  await by('2026-12-17 1-1반 1교시 나이스 반영').click()
+  await impact.getByText('선택안 · API 반영 2칸').waitFor()
+  assert.deepEqual(await projected.locator('tbody tr').evaluateAll(rows=>
+    rows.map(row=>[row.cells[0].textContent,row.cells[3].textContent])),[['1-1 · 국어','+1'],['1-1 · 수학','-1'],['3-1 · 수학','-1']])
+  assert.ok((await calls()).every(c=>c.action==='inspect'||c.kind==='class_hours'||c.name==='workhub_timetable_course_hours'))
+  console.log('  ✓ 캠프는 미결과 유지 모두 수학만 1시간 감소, 다른 반을 함께 선택해도 과목별 증감 유지')
+  console.log('  ✓ 최신 판 조회 실패 시 증감 보류, 재시도 후 계산·고사 보호·기존 선택 유지 및 쓰기 없음')
   await start({tab:'sync'},'annual')
   assert.deepEqual((await calls()).map(r=>r.action),['inspect'])
   await by('나이스 학년도 전체 갱신').click()

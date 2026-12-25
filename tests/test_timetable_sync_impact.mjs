@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { computeHours, syncHourImpact, refreshedBasis, keyAt, render } = await loadBrowserModule(`
+const { computeHours, syncHourImpact, singleHourImpact, refreshedBasis, keyAt, render } = await loadBrowserModule(`
   import {renderToStaticMarkup} from 'react-dom/server'
   import {useSyncImpact} from '../apps/workhub/src/timetable/studio/SyncImpact'
-  export {syncHourImpact,refreshedBasis} from '../apps/workhub/src/timetable/studio/sync-impact'
+  export {syncHourImpact,singleHourImpact,refreshedBasis} from '../apps/workhub/src/timetable/studio/sync-impact'
   export {computeHours} from '../apps/workhub/src/timetable/studio/analysis'
   export {keyAt} from '../apps/workhub/src/timetable/studio/desk'
-  function Panel({context,desk,choices,review}) { return useSyncImpact(context,desk,choices,review) }
+  function Panel({context,desk,choices,review}) { return useSyncImpact(context,desk,choices,review).summary }
   export const render = (context,desk,choices=new Map(),review=false) =>
     renderToStaticMarkup(<Panel {...{context,desk,choices,review}}/>)
 `)
@@ -65,6 +65,37 @@ assert.equal(refreshedBasis(register,report,{...approval,conflicts:1}),undefined
 assert.ok(syncHourImpact(basis,[[past,group,1,'수학','새 과목','excel',true]]).error)
 assert.ok(syncHourImpact(basis,[[past,group,1,'국어','영어','excel',true]]).error)
 console.log('  ✓ 자동 갱신분과 승인 보강을 재집계하고, 중복·충돌·낡은 교시·미분류 교과는 잘못 합산하지 않음')
+
+const classes=Array.from({length:9},(_,i)=>(1+Math.floor(i/3))+'-'+(1+i%3))
+const school=classes.map(c=>[past,2,c,1,'수학','수학','수업·활동'])
+const schoolBasis={report:computeHours(school,[],past,past),rows:school}
+const original=[past,'2-1',1,'수학','역사','수학','kept']
+const pending=[past,'2-1',1,'수학','역사','excel',true]
+const one=singleHourImpact(schoolBasis,original)
+assert.deepEqual(one.changes.map(c=>[c.group,c.subject,c.current-c.completed,c.after-c.before]),
+  [['2-1','수학',-1,-1],['2-1','역사',1,1]])
+assert.deepEqual(singleHourImpact(schoolBasis,undefined,pending),one)
+assert.deepEqual(singleHourImpact(basis,[past,group,1,'국어','','수학','kept']).changes.map(c=>[c.subject,c.after]),[['수학',1]])
+assert.equal(singleHourImpact(basis,[past,group,2,'수학','역사','수학','kept']).protectedCount,1)
+assert.deepEqual(singleHourImpact(basis,[past,group,1,'영어','수학','수학','adopted']).changes,[])
+assert.equal(singleHourImpact(fresh,undefined,math).matched,1)
+assert.match(singleHourImpact(basis,[past,group,1,'영어','역사','국어','kept']).error,/다시 확인/)
+console.log('  ✓ 9학급 중 한 칸만 수학 -1·역사 +1, 기존 유지·승인·고사·공란과 실제 관리실 기준 대조')
+
+const camp=[past,group,1,'수학','캠프','excel',true]
+const toCamp=singleHourImpact(basis,undefined,camp)
+assert.equal(toCamp.error,undefined)
+assert.deepEqual(toCamp.changes.map(c=>[c.group,c.subject,c.current-c.completed,c.after-c.before]),[[group,'수학',-1,-1]])
+assert.deepEqual(singleHourImpact(basis,[past,group,1,'수학','캠프','수학','kept']),toCamp)
+const mixed=syncHourImpact(basis,[camp,locked,insert,swap],new Map([
+  [keyAt(camp),'api'],[keyAt(locked),'keep'],[keyAt(insert),'api'],[keyAt(swap),'keep']]))
+assert.equal(mixed.count,2)
+assert.equal(mixed.protectedCount,1)
+assert.equal(mixed.kept,1)
+assert.deepEqual(mixed.changes.map(c=>[c.group,c.subject,c.current-c.completed,c.after-c.before]),
+  [[group,'수학',-1,-1],[other,'수학',0,1]])
+assert.deepEqual(syncHourImpact(basis,[camp],new Map([[keyAt(camp),'keep']])).changes,[])
+console.log('  ✓ 미결·유지·복수 선택의 캠프는 행사로 제외하고 다른 학급 선택과 고사 보호를 함께 계산')
 
 const context={register,report,current:true,hoursStatus:'school'}
 const desk={changes,version:3}
