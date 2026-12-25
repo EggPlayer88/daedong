@@ -17,12 +17,13 @@ interface Props {
   onReturnToSource?: () => void
   returnLabel?: string
   context?: 'citation' | 'history'
+  onReadDenied?: () => void
 }
 export function KnowledgeCitationPanel(props: Props) {
   if (!validKnowledgeOpenRequest(props.request, props.member)) return <section className="knowledge-citation" role="alert">현재 계정·학교와 맞지 않는 원문 요청은 열지 않습니다.</section>
   return <CitationScope key={`${recoveryScope(props.member)}:${props.request.key}:${props.request.sourceId}:${props.request.sourceVersion}`} {...props} />
 }
-function CitationScope({ connection, member, date, revision, request, onAskAssistant, onReturnToSource, returnLabel = '비서 답변으로 돌아가기', context = 'citation' }: Props) {
+function CitationScope({ connection, member, date, revision, request, onAskAssistant, onReturnToSource, returnLabel = '비서 답변으로 돌아가기', context = 'citation', onReadDenied }: Props) {
   const service = useMemo(() => createKnowledgeService(connection), [connection])
   const [reload, setReload] = useState(0), [handing, setHanding] = useState(false)
   const [handoffError, setHandoffError] = useState<{ key: object; message: string }>()
@@ -35,14 +36,17 @@ function CitationScope({ connection, member, date, revision, request, onAskAssis
   useEffect(() => {
     const epoch = ++generation.current
     setRead({ key: readKey, error: '', loading: true }); setHanding(false); setHandoffError(undefined)
-    if (!activeAt(member, date)) { setRead({ key: readKey, error: '현재 학교 소속을 확인한 뒤 원문을 열어 주세요.', loading: false }); return }
+    if (!activeAt(member, date)) { onReadDenied?.(); setRead({ key: readKey, error: '현재 학교 소속을 확인한 뒤 원문을 열어 주세요.', loading: false }); return }
     void service.get(member.id, request.sourceId, request.sourceVersion).then(value => {
       if (generation.current === epoch) setRead({ key: readKey, result: value, error: '', loading: false })
     }).catch(failure => {
-      if (generation.current === epoch) setRead({ key: readKey, error: failure instanceof ServiceError ? failure.message : '요청한 판의 원문을 확인하지 못했습니다. 다시 확인해 주세요.', loading: false })
+      if (generation.current !== epoch) return
+      if (failure instanceof ServiceError && ['NOT_FOUND', 'FORBIDDEN', 'INACTIVE_MEMBERSHIP', 'CANCELLED'].includes(failure.code))
+        onReadDenied?.()
+      setRead({ key: readKey, error: failure instanceof ServiceError ? failure.message : '요청한 판의 원문을 확인하지 못했습니다. 다시 확인해 주세요.', loading: false })
     })
     return () => { generation.current++ }
-  }, [readKey])
+  }, [readKey, onReadDenied])
   useEffect(() => { if (!loading) heading.current?.focus() }, [loading])
   const canAsk = !!result?.isCurrent && !!source && sourceEffective(source, date)
   async function ask() {
