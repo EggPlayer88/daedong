@@ -4,6 +4,14 @@ import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {launchBrowser} from './launch-browser.mjs'
 const bundle=buildSync({stdin:{contents:`
+import { syntheticBrowserWeek } from './tests/helpers/timetable-browser-week.mjs'
+window.week=()=>{
+  const b=syntheticBrowserWeek()
+  window.state.basis=b
+  window.state.placements=solveTimetable(b,{maxNodes:b.lessons.length}).placements
+  window.write([createSavedCandidate(b,solveTimetable(b).placements,'분산 후보','spread','2026-10-19T00:00:00.000Z')])
+  window.root.unmount();window.mount()
+}
 import React from'react';import{createRoot}from'react-dom/client';import{TimetableCandidateLibrary}from'./apps/workhub/src/timetable/TimetableCandidateLibrary';import{EditDraftsProvider,createEditDrafts}from'./apps/workhub/src/app/edit-drafts';import{recoveryScope}from'./apps/workhub/src/app/pending-requests';import{timetablePracticeSnapshot}from'./apps/workhub/src/timetable/sample';import{solveTimetable}from'./packages/timetable/src/solver';import{createSavedCandidate}from'./apps/workhub/src/timetable/candidate-library';
 import css from'./apps/workhub/src/timetable/timetable.css';const style=document.createElement('style');style.textContent=css;document.head.append(style);
 window.state={basis:timetablePracticeSnapshot('2026-10-19').basis,placements:null,disabled:false};window.state.placements=solveTimetable(window.state.basis).placements;window.original=structuredClone(window.state);window.store=createEditDrafts();window.adoptions=[];window.member={id:'m',schoolId:window.state.basis.schoolId,userId:'u',name:'합성교사',role:'superadmin',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};window.rpcCalls=[];
@@ -38,5 +46,32 @@ await check('55개 변경을 20개씩 모두 보고 동명이인 교사·학급�
 await check('손상 후보 메모리만 비워 복구하며 작업 배치는 건드리지 않는다',async()=>{await page.evaluate(()=>{window.write([null]);window.root.unmount();window.mount()});await openLibrary();await page.getByRole('alert').waitFor();const working=await page.evaluate(()=>window.state.placements);await page.getByRole('button',{name:'검증하지 못한 후보 보관함 비우기',exact:true}).click();await page.getByRole('button',{name:'현재 배치를 후보로 보관',exact:true}).waitFor();assert.deepEqual(await page.evaluate(()=>window.state.placements),working);assert.equal(await page.evaluate(()=>window.adoptions.length),0)})
 await check('휴대폰 폭에서 비교표는 자체 가로 스크롤이고 주요 입력은 화면 안에 있다',async()=>{await page.setViewportSize({width:390,height:844});await capture();await page.evaluate(()=>window.other());await page.getByText('바뀌는 수업 자세히 · 6개',{exact:true}).click();for(const label of ['보관 후보 이름','검토할 보관 후보','후보 변경 검색']){const box=await page.getByLabel(label,{exact:true}).boundingBox();assert.ok(box.x>=0&&box.x+box.width<=391,label)}assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));await page.setViewportSize({width:1280,height:900})})
 if(process.env.WORKHUB_QA_OUTPUT){await start();await page.evaluate(()=>window.many());await openLibrary();await page.getByText('바뀌는 수업 자세히 · 55개',{exact:true}).click();await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'candidate-library-desktop.png'),fullPage:true});await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'candidate-library-mobile.png'),fullPage:true})}
+await check('320px 어두운 화면에서 9학급의 부담 증감과 실제 이동 교시를 확인하되 후보를 채택하지 않는다',async()=>{
+  await page.setViewportSize({width:320,height:850})
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.evaluate(()=>{document.documentElement.style.colorScheme='dark';window.week()})
+  await openLibrary()
+  const summary=page.getByRole('region',{name:'같은 조건의 후보 영향'})
+  await summary.getByText('교사·학급별 영향과 이동 교시',{exact:true}).click()
+  const teachers=summary.getByRole('region',{name:'교사 부담 비교표'})
+  const classes=summary.getByRole('region',{name:'학급 강좌 비교표'})
+  const filter=summary.getByLabel('영향 범위')
+  await filter.selectOption('all')
+  assert.equal(await teachers.locator('tbody tr').count(),22)
+  assert.equal(await classes.locator('tbody tr').count(),72)
+  assert.match(await teachers.innerText(),/교시 → /)
+  assert.match(await classes.innerText(),/감소/)
+  await filter.selectOption('up')
+  assert.match(await classes.innerText(),/증가/)
+  await filter.selectOption('down')
+  assert.match(await teachers.innerText(),/감소/)
+  await summary.getByLabel('영향 검색').fill('없는교사')
+  await summary.getByText('조건에 맞는 교사가 없습니다.').waitFor()
+  await summary.getByLabel('영향 검색').fill('')
+  await teachers.waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  assert.equal(await page.evaluate(()=>window.adoptions.length),0)
+  assert.ok(await adopt().isDisabled())
+})
 assert.deepEqual(errors,[]);console.log(`시간표 후보 보관 브라우저 검사: ${passed.length}개 통과`)
 }catch(error){console.log(await page.locator('body').innerText());throw error}finally{await browser.close()}

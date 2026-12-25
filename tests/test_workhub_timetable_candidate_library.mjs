@@ -46,4 +46,32 @@ check('후보 하나의 직렬화 크기가 8MiB를 넘으면 접수하지 않�
 check('개수 미만이라도 후보 전체 용량 한도를 넘으면 기존 후보를 유지한다',()=>{const {b,p}=largeBasis(20);let entries=[];for(let i=0;i<3;i++){const c=structuredClone(b);c.revision=i+1;entries=m.appendCandidate(entries,create(c,p,'large-'+i))}const c=structuredClone(b);c.revision=4;assert.throws(()=>m.appendCandidate(entries,create(c,p,'large-4')),/탭 후보 보관 용량/);assert.equal(entries.length,3)})
 check('선택 후보가 손상되면 예전에 보관했던 번호라도 채택하지 않는다',()=>{const c=create();c.placements.pop();assert.throws(()=>m.adoptSavedCandidate(c,basis));assert.equal(m.candidateMatchesBasis(c,basis),false)})
 check('수업 추가·제거는 같은 이름이어도 ID로 구별한다',()=>{const b=structuredClone(basis);const old=b.lessons[0].id;b.lessons[0].id='new-lesson';const p=placements.map(x=>({...x,lessonId:x.lessonId===old?'new-lesson':x.lessonId}));const c=m.compareSavedCandidates(create(),create(b,p,'new'));assert.equal(c.counts.added,1);assert.equal(c.counts.removed,1);assert.equal(m.filterCandidateChanges(c.changes,old,'').length,1);assert.equal(m.filterCandidateChanges(c.changes,'new-lesson','').length,1)})
+check('동명이인·공동 수업·점심·블록을 구별하고 교사 공강과 학급별 같은 날 쏠림의 원인을 찾는다', () => {
+  const b = structuredClone(basis)
+  b.resources = ['t1','t2','c1','c2'].map(id => ({id,kind:id[0]==='t'?'teacher':'class',label:id[0]==='t'?'교사':id,capacity:1}))
+  b.slots = [540,595,700,540].map((startMinute,i) => ({id:'s'+i,label:(i%3+1)+'교시',day:i===3?2:1,startMinute,endMinute:startMinute+45,periods:1}))
+  b.slots.push({...b.slots[0],id:'block',label:'연속',periods:2,endMinute:640},{...b.slots[1],id:'alias'})
+  b.lessons = [['a','math',['c1','t1','t2']],['b','math',['c1','t1']],['c','eng',['c2','t2']]].map(([id,courseId,resourceIds]) =>
+    ({id,courseId,label:id,resourceIds,periods:1,allowedSlotIds:['s0','s1','s2','s3']}))
+  b.courseLoads = [{courseId:'math',periods:2},{courseId:'eng',periods:1}]
+  b.fixed=[]; b.preferences=[]; b.unavailable=[]
+  const saved = (ids,id) => create(b,ids.map((slotId,i)=>({lessonId:b.lessons[i].id,slotId})),id)
+  const compare = () => m.compareSavedCandidates(saved(['s0','s2','s1'],'a'),saved(['s0','s3','s2'],'b')).impact
+  const result=compare(), [x,y]=result.teachers, [math,eng]=result.classes
+  assert.deepEqual([result.before.missing,result.after.missing],[0,0])
+  assert.deepEqual([x.before.gaps,x.after.gaps,y.before.gaps,y.after.gaps],[1,0,0,1])
+  assert.deepEqual([x.before.range,x.after.range,y.before.peak,y.after.peak],[2,0,2,1])
+  assert.notEqual(x.label,y.label)
+  assert.deepEqual(x.moves,[{id:'b',label:'b',from:'월 3교시',to:'화 1교시'}])
+  assert.deepEqual([math.before.pairs,math.after.pairs,math.after.adjacent,eng.after.pairs],[1,0,1,0])
+  b.slots.push({...b.slots[1],id:'overlap',startMinute:600})
+  assert.equal(compare().teachers[0].before.gaps,null)
+  b.slots.pop()
+  b.lessons[0].periods=2; b.lessons[0].allowedSlotIds=['block']; b.courseLoads[0].periods=3
+  const block=m.compareSavedCandidates(saved(['block','s2','s3'],'a'),saved(['block','s3','s2'],'b')).impact
+  assert.equal(block.teachers[0].before.peak,3)
+  assert.equal(block.classes[0].before.pairs,1)
+  assert.equal(block.classes[0].after.pairs,0)
+  assert.equal(m.compareSavedCandidates(create(),create(nextBasis(),placements,'b')).impact,null)
+})
 console.log(`시간표 후보 보관·비교 검사: ${count}개 통과`)

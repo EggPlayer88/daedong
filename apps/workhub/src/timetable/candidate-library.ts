@@ -4,6 +4,7 @@ import { canonicalTimetableJson } from '../../../../packages/timetable/src/cpSat
 import { validatePlacements } from '../../../../packages/timetable/src/validate'
 import { evaluateTimetableQuality } from '../../../../packages/timetable/src/quality'
 import { reviewCandidate, type CandidateChange } from './candidate-review'
+import { candidateImpact } from './candidate-impact'
 export { policy as candidateLibraryPolicy }
 
 /** 현재 탭의 비교 자료다. 서버 초안 번호나 계산기의 최적성 주장을 보관하지 않는다. */
@@ -61,7 +62,8 @@ export function compareSavedCandidates(before: SavedCandidate, after: SavedCandi
   const comparable = candidateBasisKey(before.basis) === candidateBasisKey(after.basis)
   const first = evaluateTimetableQuality(before.basis, before.placements), second = evaluateTimetableQuality(after.basis, after.placements)
   if (!first.valid || !second.valid) return fail('후보 품질을 독립 검증하지 못했습니다.')
-  return { ...reviewed, comparable, scores: comparable ? {
+  const impact = comparable ? candidateImpact(before.basis, before.placements, after.placements) : null
+  return { ...reviewed, comparable, impact, scores: comparable ? {
     beforePenalty: first.preferencePenalty, afterPenalty: second.preferencePenalty,
     beforePeak: Math.max(0, ...first.teacherLoads.map(row => row.maxDailyPeriods)), afterPeak: Math.max(0, ...second.teacherLoads.map(row => row.maxDailyPeriods)),
   } : null }
