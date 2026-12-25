@@ -12,6 +12,7 @@ import {
   makeField,
   planError,
   readPlan,
+  rowMatch,
   withPlan,
   type Field,
   type Plan,
@@ -20,7 +21,9 @@ import {
 import guided from '../../../main/api/workhub-documents/_assets/guided-limits.json'
 import { inspectForm } from './form-package'
 
+type Roster = readonly { id: string; name: string }[]
 interface Props {
+  members: Roster
   editor: Editor
   disabled: boolean
   server: CollectionServer
@@ -32,6 +35,7 @@ interface Props {
   change: (input: CollectionInput) => void
 }
 export function FormSetup({
+  members,
   editor,
   disabled,
   server,
@@ -109,12 +113,7 @@ export function FormSetup({
   }
   function start(s: QuestionSource) {
     const rows =
-      s.format === 'xlsx'
-        ? input.units.map((u) => {
-            const matches = s.rows.filter((r) => r.label === u.label)
-            return matches.length === 1 ? matches[0].id : 0
-          })
-        : []
+      s.format === 'xlsx' ? input.units.map((u) => rowMatch(u, input.units, s, members).id ?? 0) : []
     update({ hash: s.hash, format: s.format, fields: s.fields, rows })
   }
   function add() {
@@ -499,66 +498,111 @@ export function FormSetup({
 export function FormRows({
   input,
   source,
+  members,
   change,
 }: {
   input: CollectionInput
   source?: QuestionSource
+  members: Roster
   change: (input: CollectionInput) => void
 }) {
+  const [mode, setMode] = useState<'all' | 'missing' | 'manual'>('all')
   const plan = readPlan(input)
   if (plan?.format !== 'xlsx' || !input.units.length) return null
-  const choices = source?.hash === plan.hash ? source.rows : []
-  const free = choices.filter((c) => !plan.rows.includes(c.id))
+  const original = source?.hash === plan.hash ? source : undefined
+  const choices = original?.rows ?? []
   const missing = input.units.filter((_, i) => !plan.rows[i]).length
-  function assign(rows: number[]) {
-    const names = rows.map((id) => choices.find((c) => c.id === id)?.label ?? '')
-    change(withPlan(input, { ...plan!, rows, names }))
+  const people = new Set(
+    input.units.flatMap((u) => [u.responsibleMemberId, ...u.contributorMemberIds]).filter(Boolean),
+  ).size
+  const matches = input.units.map((unit) => original && rowMatch(unit, input.units, original, members))
+  const manual = input.units.filter((_, i) => plan.rows[i] && matches[i]?.id !== plan.rows[i]).length
+  function assign(index: number, id: number) {
+    if (!plan || (id && (!choices.some((c) => c.id === id) || plan.rows.includes(id)))) return
+    const rows = input.units.map((_, j) => (j === index ? id : plan.rows[j] || 0))
+    const names = rows.map((n) => choices.find((c) => c.id === n)?.label ?? '')
+    change(withPlan(input, { ...plan, rows, names }))
   }
   return (
-    <section className="qf-panel" aria-label="엑셀 행 연결">
+    <section className="qf-panel qf-mapping" aria-label="엑셀 행 연결">
+      <strong>
+        엑셀 행 연결 · {people}명 / 제출 {input.units.length}부
+      </strong>
       <div className="qf-inline">
-        <strong>누구의 답을 어느 행에 넣을까요?</strong>
-        {missing > 1 && free.length === missing && (
-          <button
-            type="button"
-            onClick={() => {
-              let index = 0
-              assign(input.units.map((_, i) => plan.rows[i] || free[index++].id))
-            }}
-          >
-            남은 {missing}개 행을 선택 순서로 연결
+        <span role="status">
+          {missing ? '직접 연결할 항목 ' + missing + '개' : '모든 제출 단위를 연결했습니다.'}
+        </span>
+        {mode !== 'all' && (
+          <button type="button" onClick={() => setMode('all')}>
+            전체 보기
+          </button>
+        )}
+        {mode === 'all' && !!missing && (
+          <button type="button" onClick={() => setMode('missing')}>
+            미연결만 보기
+          </button>
+        )}
+        {mode === 'all' && !!manual && (
+          <button type="button" onClick={() => setMode('manual')}>
+            직접 연결 {manual}개 확인
           </button>
         )}
       </div>
-      {input.units.map((unit, i) => (
-        <label className="qf-link" key={i}>
-          {unit.label}
-          <select
-            aria-label={unit.label + ' 엑셀 행'}
-            value={plan.rows[i] || 0}
-            disabled={!choices.length}
-            onChange={(e) =>
-              assign(input.units.map((_, j) => (i === j ? Number(e.target.value) : (plan.rows[j] ?? 0))))
-            }
-          >
-            <option value={0}>행 선택</option>
-            {!choices.length && !!plan.rows[i] && (
-              <option value={plan.rows[i]}>
-                {plan.rows[i]}행 {plan.names?.[i]}
-              </option>
-            )}
-            {choices.map((row) => (
-              <option
-                key={row.id}
-                value={row.id}
-                disabled={plan.rows.some((id, j) => id === row.id && j !== i)}
+      {missing > 0 && (
+        <small>
+          {choices.some((c) => c.label)
+            ? '이름이 한 번만 일치하는 개인 제출만 자동으로 연결합니다.'
+            : '원본에 이름이 없습니다.'}{' '}
+          원본을 확인하고 행을 선택하세요.
+        </small>
+      )}
+      <div aria-hidden="true" className="qf-mapping-head">
+        <span>제출 단위</span>
+        <span>엑셀 행</span>
+        <span>원본 이름</span>
+      </div>
+      {input.units.map((unit, i) => {
+        const row = plan.rows[i] || 0
+        const match = matches[i]
+        if ((mode === 'missing' && row) || (mode === 'manual' && (!row || match?.id === row))) return null
+        const reason = row ? (match?.id === row ? '이름 일치' : '직접 연결') : match?.reason || '행 선택 필요'
+        return (
+          <div className="qf-mapping-row" key={i}>
+            <div>
+              <small className="qf-key">제출 단위</small>
+              <strong>{unit.label}</strong>
+              <small>
+                {reason}
+                {unit.contributorMemberIds.length > 0
+                  ? ' · ' + (unit.contributorMemberIds.length + 1) + '명'
+                  : ''}
+              </small>
+            </div>
+            <label>
+              <small className="qf-key">엑셀 행</small>
+              <select
+                aria-label={unit.label + ' 엑셀 행'}
+                value={row}
+                disabled={!choices.length}
+                onChange={(e) => assign(i, Number(e.target.value))}
               >
-                {row.id}행 {row.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
+                <option value={0}>행 선택</option>
+                {!choices.length && !!row && <option value={row}>{row}행</option>}
+                {choices.map((c) => (
+                  <option key={c.id} value={c.id} disabled={plan.rows.some((r, j) => r === c.id && i !== j)}>
+                    {c.id}행 · {c.label || '이름 없음'}
+                    {c.duplicate ? ' (중복)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <small className="qf-key">원본 이름</small>
+              {row ? plan.names?.[i] || '이름 없음' : '미연결'}
+            </div>
+          </div>
+        )
+      })}
       {!!choices.length && input.units.length > choices.length && (
         <p role="alert">빈 행보다 제출 대상이 많습니다. 원본에 행을 추가하거나 파일로 받으세요.</p>
       )}

@@ -1,4 +1,5 @@
 import { aliases, exclusions, subjects, year } from '../../../../main/api/neis/_assets/class-hours-profile.json'
+import internalEvents from '../../../../main/api/neis/_assets/internal-events.json'
 import type { HoursReport, HoursRow } from './analysis'
 import { slotKey } from './comparison'
 import { contains, keyAt, type Correction, type Span } from './desk'
@@ -7,7 +8,7 @@ import { keyOf } from './register'
 
 export const rawSubject = new Map([
   ...subjects.map(s => [s, s] as const), ...Object.entries(aliases),
-  ...Object.values(exclusions).flat().map(s => [s, ''] as const), ['', ''] as const,
+  ...[...Object.values(exclusions).flat(), ...internalEvents, ''].map(s => [s, ''] as const),
 ])
 type Change = {
   group:string; subject:string; before:number; after:number; completed:number; current:number; target:number|null

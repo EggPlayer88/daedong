@@ -67,12 +67,13 @@ export function SyncImpact({basis,changes,choices,custom,review}:{
 }
 
 // 대조 화면과 최종 확인이 한 판의 결과를 공유한다. 선택·필터 조작으로 재조회하지 않는다.
-export function useSyncImpact(context:Context, desk:Desk|undefined, choices:ReadonlyMap<string,Choice>, review:boolean) {
+function useSyncBasis(context:Context, desk:Desk|undefined) {
   const {member,server,register,report,connection,current,hoursStatus,onAccessLost} = context
   const clear = useRef(onAccessLost)
   clear.current = onAccessLost
   const [attempt, retry] = useState(0)
-  const eligible = !!desk?.changes.length && current && register.internal?.canConfirm && report?.year===register.year
+  const eligible = !!(desk?.changes.length || desk?.sourceComparison?.rows.length) &&
+    current && register.internal?.canConfirm && report?.year===register.year
   const same = register.internal?.version===desk?.version
   const ready = eligible && hoursStatus!=='pending'
   const local = useMemo(()=>ready && same && report ? {rows:register.rows,report} : undefined,
@@ -102,13 +103,22 @@ export function useSyncImpact(context:Context, desk:Desk|undefined, choices:Read
     })
     return ()=>{active=false}
   },[request])
-  if (!eligible || !desk) return null
-  if (!ready) return <small>승인 내역 확인 전 · 시수 영향 미산출</small>
-  if (request && response?.request!==request) return <small role="status">최신 시수 확인 중…</small>
+  if (!eligible || !desk) return {}
+  if (!ready) return {notice:<small>승인 내역 확인 전 · 시수 영향 미산출</small>}
+  if (request && response?.request!==request) return {notice:<small role="status">최신 시수 확인 중…</small>}
   const basis = local ?? (request && response?.request===request ? response.basis : undefined)
-  if (!basis) return <div className="hr-line">
+  if (!basis) return {notice:<div className="hr-line">
     <small className="hr-attention">최신 시간표·목표 또는 승인 내역 확인 필요</small>
     {request && <button type="button" onClick={()=>retry(i=>i+1)}>시수 다시 확인</button>}
-  </div>
-  return <SyncImpact basis={basis} changes={desk.changes} choices={choices} custom={hoursStatus==='custom'} review={review}/>
+  </div>}
+  return {basis}
+}
+
+export function useSyncImpact(context:Context, desk:Desk|undefined, choices:ReadonlyMap<string,Choice>, review:boolean) {
+  const {basis,notice} = useSyncBasis(context,desk)
+  const custom = context.hoursStatus==='custom'
+  const summary = !desk?.changes.length ? null : basis
+    ? <SyncImpact basis={basis} changes={desk.changes} choices={choices} custom={custom} review={review}/>
+    : notice
+  return {basis,notice,custom,summary}
 }

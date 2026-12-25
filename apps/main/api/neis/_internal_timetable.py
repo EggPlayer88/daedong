@@ -1,8 +1,10 @@
 """관리자가 확인한 내부 시간표. 공개 원본은 그대로 두고 확정 범위의 빈 교시까지 보호한다."""
 import base64
 from datetime import datetime, timedelta, timezone
+import json
 import re
 
+from _class_hours import ASSETS
 from _provider import NeisError, day, hash_value
 from _hwpx_basic import CheckError
 
@@ -15,9 +17,10 @@ def school_key(school_id, config):
 
 
 def import_profile(config):
-    # 공개 시수 원본의 검증 지문을 바꾸지 않는다.
+    # 공개 시수 원본의 검증 지문을 유지하고 관리실의 시수 미리보기와 같은 추가 행사를 제외한다.
     exclusions = config["exclusions"]
-    return {**config, "exclusions": {**exclusions, "행사": [*exclusions["행사"], "캠프"]}}
+    events = json.loads((ASSETS / "internal-events.json").read_text("utf-8"))
+    return {**config, "exclusions": {**exclusions, "행사": [*exclusions["행사"], *events]}}
 
 
 def _check(ok):

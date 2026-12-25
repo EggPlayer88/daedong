@@ -1,4 +1,5 @@
-import { planError, answerError, readPlan, isQuick } from './quick-form'
+import { planError, answerError, readPlan, isQuick, remapUnits } from './quick-form'
+import { inspectForm } from './form-package'
 import { inputOf } from './collection-editor-model'
 import { type CollectionStatuses } from './presentation'
 import type { CollectionOperationsState } from './operations'
@@ -686,7 +687,16 @@ export function useCollectionEditor({
       const input = structuredClone(inputOf(source))
       input.dueDate = ''
       input.fileCollection = { policy:newCollectionPolicy, required:source.fileCollection?.required ?? false, templates:[] }
-      setSession({editor:{input,staged}})
+      // 과거에 선택 순서로 연결된 초안이라도 새 수합에는 현재 명단의 유일한 일치만 가져온다.
+      const plan = readPlan(input)
+      if (plan?.format === 'xlsx') {
+        const original = await inspectForm(files[0], 'xlsx')
+        if (!stillHere(epoch)) return
+        if (original.source.hash !== plan.hash) throw new Error()
+        const checked = remapUnits({ ...input, units: [] }, input.units, original.source, allowedMembers)
+        input.instructions = checked.instructions
+      }
+      setSession({ editor: { input, staged } })
       focusNext('editor')
       setNotice('새 초안입니다. 이전 답변은 가져오지 않았습니다. 제출 대상과 새 기한을 확인하세요.')
     } catch {
@@ -759,11 +769,19 @@ export function useCollectionEditor({
       }
     }
   }
+  // 재연결 때 상세·초안이 목록과 파일 정책보다 먼저 복원될 수 있다.
+  function canUploadFile(parent: CollectionFileParent) {
+    return Boolean(
+      enabled && !parked && !busy && !loading && !restoring && !readError &&
+      readiness?.available && policy &&
+      (parent.kind !== 'draft' || canWriteSubmission(parent.unitId)),
+    )
+  }
   async function uploadFile(initial: Upload) {
-    if (operation.current || !policy || !enabled) return
+    if (operation.current || !canUploadFile(initial.parent)) return
     const epoch = life.current
     operation.current = true
-    setBusy('HWPX 파일을 확인 중…')
+    setBusy('파일을 확인 중…')
     setError('')
     let job = initial
     const keep = (next: Upload) => {
@@ -838,6 +856,21 @@ export function useCollectionEditor({
             },
           })
         } else if (job.parent.kind === 'draft' && current.answer?.unitId === job.parent.unitId) {
+          const files = current.answer.input.files ?? []
+          // 새 파일의 검사가 완료된 뒤 해당 자리만 바꾼다. 저장된 초안과 접수 이력은 그대로 둔다.
+          const old = files.find((f) => f.id === job.replaceId)
+          if (
+            job.replaceId &&
+            (!old ||
+              old.name.normalize('NFC') !== ref.name.normalize('NFC') ||
+              current.answer.requestId !== job.parent.requestId ||
+              (current.answer.original?.version ?? 0) !== job.parent.version ||
+              ref.id !== job.intent?.fileId ||
+              files.some((f) => f.id === ref.id))
+          ) {
+            throw new CollectionServerError('CONFLICT', '교체할 초안이 바뀌었습니다.')
+          }
+          if (old) focusNext('draft-picker')
           setSession({
             ...current,
             upload: undefined,
@@ -845,10 +878,9 @@ export function useCollectionEditor({
               ...current.answer,
               input: {
                 ...current.answer.input,
-                files: [
-                  ...(current.answer.input.files ?? []).filter((file) => file.id !== ref.id),
-                  ref,
-                ],
+                files: old
+                  ? files.map((f) => (f.id === old.id ? ref : f))
+                  : [...files.filter((f) => f.id !== ref.id), ref],
               },
             },
           })
@@ -856,6 +888,7 @@ export function useCollectionEditor({
         setNotice(
           job.stagedId
             ? '양식 검사를 통과했습니다. 남은 파일과 초안 저장을 이어갑니다.'
+            : job.replaceId ? '새 파일로 바꿨습니다. 초안을 저장한 뒤 최종 제출하세요. 이전 제출본은 보관됩니다.'
             : '파일 준비가 완료되었습니다. 아래 저장 버튼을 눌러 문서에 연결해 주세요. 아직 최종 제출된 상태는 아닙니다.',
         )
       } else {
@@ -875,7 +908,7 @@ export function useCollectionEditor({
             ? '서버가 파일을 거부했습니다. 다른 파일을 선택해 주세요.'
             : status.state === 'awaiting_upload'
               ? '파일 전송이 아직 확인되지 않았습니다. 같은 파일을 다시 전송할 수 있습니다.'
-              : '서버에서 HWPX 파일의 기본 형식을 확인하고 있습니다. 잠시 뒤 같은 파일 상태 다시 확인을 눌러 주세요. 완료된 파일만 저장·제출할 수 있습니다.',
+              : '서버에서 파일의 기본 형식을 확인하고 있습니다. 잠시 뒤 같은 파일 상태 다시 확인을 눌러 주세요. 완료된 파일만 저장·제출할 수 있습니다.',
         )
       }
     } catch (failure) {
@@ -883,6 +916,7 @@ export function useCollectionEditor({
         if (accessDenied(failure)) hideDenied()
         else if (knownRejection(failure) || failure instanceof FileError)
           keep({ ...job, rejected: true, cancelable: true })
+        else if (job.replaceId) keep({ ...job, cancelable: true })
         setError(failureMessage(failure))
       }
     } finally {
@@ -919,18 +953,16 @@ export function useCollectionEditor({
       )
       return
     }
-    if (existing.some((value) => value.name.normalize('NFC') === file.name.normalize('NFC'))) {
+    const duplicates = existing.filter((value) => value.name.normalize('NFC') === file.name.normalize('NFC'))
+    const replaceId = parent.kind === 'draft' && duplicates.length === 1 ? duplicates[0].id : undefined
+    if (duplicates.length && !replaceId) {
       pauseTemplateSave()
-      setError(
-        '같은 이름의 파일이 이미 첨부되어 있습니다. 교체하려면 기존 첨부 선택을 제거한 뒤 다시 선택해 주세요. 이전 제출본과 원본 파일은 삭제되지 않습니다.',
-      )
+      setError('같은 이름의 파일이 있습니다. 파일 이름을 구분해 주세요.')
       return
     }
-    if (existing.length >= checkedPolicy.maxFiles) {
+    if (existing.length + (replaceId ? 0 : 1) > checkedPolicy.maxFiles) {
       pauseTemplateSave()
-      setError(
-        `파일은 최대 ${checkedPolicy.maxFiles}개입니다. 기존 파일을 제거한 뒤 선택해 주세요.`,
-      )
+      setError(`파일은 최대 ${checkedPolicy.maxFiles}개입니다. 기존 파일을 제거한 뒤 선택해 주세요.`)
       return
     }
     const job: Upload = {
@@ -940,10 +972,16 @@ export function useCollectionEditor({
       policy: checkedPolicy,
       prepareKey: crypto.randomUUID(),
       completeKey: crypto.randomUUID(),
-      phase: 'prepare',
+      replaceId,
+      phase: replaceId ? 'confirm' : 'prepare',
+      cancelable: Boolean(replaceId),
     }
     setSession({ ...sessionRef.current, upload: job })
-    void uploadFile(job)
+    if (replaceId) {
+      setError('')
+      setNotice('')
+      focusNext('replace-confirm')
+    } else void uploadFile(job)
     return true
   }
   function pauseTemplateSave() {
@@ -1250,6 +1288,7 @@ export function useCollectionEditor({
     canShowAnswer,
     canShowEditor,
     canStartEditor,
+    canUploadFile,
     offeredCompose,
     finishCompose,
     startEditor,

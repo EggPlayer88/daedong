@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isTimetableInternalId } from '../display-labels'
+import { chainApprovalGuide } from '../exchange-inbox'
 import type { EditContext } from './EditImpact'
 import type { Register } from './register'
 import type { HoursReport, HoursRow } from './analysis'
@@ -117,7 +118,7 @@ function ChainComparison({choices,report,register,onDesk,context,pair,request,ch
       <ChainReview choice={choice}/>
       <small>{choice.status==='reference'?'기본표 참고안 · 운영 수업 확인 필요':
         !handoff?'학급표 원본과 배정을 다시 확인해 주세요.':
-        draft?'참여 교사 전원 동의 후, 교환에 참여하지 않은 관리자가 승인하면 운영표에 한 번에 반영돼요.':
+        draft?chainApprovalGuide:
         '참여 교사가 직접 신청해야 해요. 교사용 협의문을 전달해 주세요.'}</small>
       {handoff&&<small>주간 편집기에서는 학급표 초안만 작성해요.</small>}
     </>}

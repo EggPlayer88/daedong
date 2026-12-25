@@ -5,6 +5,8 @@ type Live = {
   items: UnreadThread[]
   status: 'waiting' | 'connected'
   refresh: () => void
+  showUnread: boolean
+  consumeUnread: () => void
   sound: boolean
   toggle: () => void
 }

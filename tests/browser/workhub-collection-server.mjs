@@ -14,7 +14,8 @@ import{CollectionServerError}from'./apps/workhub/src/collections/contracts';
 import{createEditDrafts,EditDraftsProvider}from'./apps/workhub/src/app/edit-drafts';
 import{createPendingRequests,PendingRequestsProvider,recoveryScope}from'./apps/workhub/src/app/pending-requests';
 import {inspectForm} from './apps/workhub/src/collections/form-package';
-window.inspectForm=inspectForm;window.prompts=[];
+import {rowMatch} from './apps/workhub/src/collections/quick-form';
+window.rowMatch=rowMatch;window.inspectForm=inspectForm;window.prompts=[];
 const ai={async ask(member,input,requestKey){
   window.prompts.push(input);
   const writing=input.prompt.includes('교사 답변');
@@ -23,8 +24,29 @@ const ai={async ask(member,input,requestKey){
 }};
 const clone=value=>structuredClone(value),memory=createEditDrafts(),pending=createPendingRequests();
 const members=['담당교사','검토교사','다른학교 교사','공동교사','관리교사'].map((name,index)=>({id:'member-'+index,userId:'user-'+index,schoolId:index===2?'school-other':'school',name,role:'calendar_manager',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]}));
-const policy={extensions:['xlsx','lifecycle'].includes(window.initial)?['hwpx','xlsx']:['hwpx'],maxFileBytes:1024*1024,maxFiles:3},state={request:null,unit:null,draft:null,submissions:[],reviews:[],supplements:[],withdrawals:[]},receipts=new Map(),uploads=new Map(),gates=[];
+const policy={extensions:['xlsx','lifecycle','roster'].includes(window.initial)?['hwpx','xlsx']:['hwpx'],maxFileBytes:1024*1024,maxFiles:3},state={request:null,unit:null,draft:null,submissions:[],reviews:[],supplements:[],withdrawals:[]},receipts=new Map(),uploads=new Map(),gates=[];
 if(window.initial==='lifecycle'){members[1].role='teacher';members[1].name='일반교사';}
+if(window.initial==='roster'){
+  members.splice(1)
+  for(let id=1;id<=22;id++) members.push({...members[0],role:'teacher',id:'member-'+id,userId:'user-'+id,name:id>20?'공동교사'+id:id<3?'개인동명':'개인'+String(id).padStart(2,'0')})
+  window.seedResults=()=>{
+    const request=state.request
+    state.units=request.units.map(u=>{
+      const n=Number(u.responsibleMemberId.slice(7)),id='unit-'+n
+      const unit={...state.unit,id,label:u.label,responsibleMemberId:u.responsibleMemberId,members:members.filter(m=>[u.responsibleMemberId,...u.contributorMemberIds].includes(m.id)).map(({id,userId,name})=>({id,userId,name}))}
+      for(let revision=1;revision<=(n===1?2:1);revision++){
+        const submissionId=id+'-s'+revision
+        state.submissions.push({id:submissionId,unitId:id,revision,submittedBy:u.responsibleMemberId,receiptAt:now,receiptDate:'2026-10-15',dueSnapshot:request.dueDate,initiallyLate:false,correctionReason:revision===1?'':'수정',previousSubmissionId:unit.currentSubmissionId,reviewMode:'required',requestKey:'key-'+submissionId,text:JSON.stringify([String(n),revision===1?'활동'+n:'수정본']),number:null,files:[]})
+        unit.currentSubmissionId=submissionId
+        if(n!==2&&revision===1){
+          unit.effectiveSubmissionId=submissionId
+          state.reviews.push({id:'r-'+n,unitId:id,submissionId,reviewerMemberId:'member-0',decision:'accepted',note:'',recordedAt:now})
+        }
+      }
+      return unit
+    }).reverse()
+  }
+}
 window.mode='normal';window.fileMode='ready';window.calls=[];window.uploadCalls=[];window.applied=0;window.release=()=>{while(gates.length)gates.shift()()};
 const wait=()=>new Promise(resolve=>gates.push(resolve));const now='2026-10-15T08:00:00Z';
 function seed(){state.request={id:'request-1',schoolId:'school',managerMemberId:'member-0',status:'published',version:2,publishedAt:now,title:'서버 수합',instructions:'안내',dueDate:'2026-10-31',reviewMode:'required',reviewerMemberId:'member-1',textLabel:'',textRequired:false,numberLabel:'',numberRequired:false,units:[{label:'담당교사',responsibleMemberId:'member-0',contributorMemberIds:[]}],fileCollection:{policy:{...policy,maxFiles:1},required:true,templates:[]}};state.unit={id:'unit-1',requestId:'request-1',schoolId:'school',label:'담당교사',responsibleMemberId:'member-0',members:[{id:'member-0',userId:'user-0',name:'담당교사'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''}}
@@ -33,9 +55,15 @@ if(window.initial==='review'){const file={id:'file-seed',name:'제출.pdf',exten
 if(window.initial==='duplicate')members[1].name='담당교사';
 window.operationPhase=window.initial==='lifecycle'?'open':window.initial;window.state=state;window.members=members;window.draftCalls=0;window.pendingCount=()=>pending.count();window.operationVersion=1;window.operationCalls=[];
 const server={
-async readiness(){return window.readinessReason?{available:false,reason:window.readinessReason,policy:null}:window.initial==='missing'?{available:false,reason:'database_missing',policy:null}:{available:true,reason:'ready',policy}},
-async list(member,cursor){if(member==='member-2')return{items:[],nextCursor:null};return{items:state.request?[clone(state.request)]:[],nextCursor:null}},
-async detail(member,id){if(window.failDetail)throw new CollectionServerError('QUERY_FAILED','detail-failure');if(window.mode==='read-denied'||member==='member-2')throw new CollectionServerError('FORBIDDEN','private-secret');if(window.mode==='detail-delay')await wait();if(!state.request)throw new CollectionServerError('NOT_FOUND','missing');return clone({request:state.request,units:state.unit?[state.unit]:[],submissions:state.submissions,reviews:state.reviews,supplements:state.supplements,withdrawals:state.withdrawals})},
+async readiness(){
+ if(window.holdRead==='readiness')await wait()
+ if(window.holdRead==='failed')throw new CollectionServerError('QUERY_FAILED','readiness')
+ return window.readinessReason?{available:false,reason:window.readinessReason,policy:null}:window.initial==='missing'?{available:false,reason:'database_missing',policy:null}:{available:true,reason:'ready',policy}},
+async list(member,cursor){
+ if(window.holdRead==='list')await wait()
+ if(window.holdRead==='list-failed')throw new CollectionServerError('QUERY_FAILED','list')
+ if(member==='member-2')return{items:[],nextCursor:null};return{items:state.request?[clone(state.request)]:[],nextCursor:null}},
+async detail(member,id){if(window.failDetail)throw new CollectionServerError('QUERY_FAILED','detail-failure');if(window.mode==='read-denied'||member==='member-2')throw new CollectionServerError('FORBIDDEN','private-secret');if(window.mode==='detail-delay')await wait();if(!state.request)throw new CollectionServerError('NOT_FOUND','missing');return clone({request:state.request,units:state.units??(state.unit?[state.unit]:[]),submissions:state.submissions,reviews:state.reviews,supplements:state.supplements,withdrawals:state.withdrawals})},
 async draft(){window.draftCalls++;if(window.mode==='draft-denied')throw new CollectionServerError('FORBIDDEN','private-secret');return clone(state.draft)},
 async mutate(member,command,key){window.calls.push(clone({member,command,key}));if(window.mode==='delay')await wait();if(window.mode==='idempotency-conflict')throw new CollectionServerError('IDEMPOTENCY_CONFLICT','private-trace');if(window.mode==='not-ready')throw new CollectionServerError('NOT_READY','private-trace');if(receipts.has(key)){if(window.mode==='unknown-always')throw new CollectionServerError('RESULT_UNKNOWN','secret-trace');return clone(receipts.get(key));}if(window.mode==='conflict'){window.mode='normal';state.request={...state.request,version:state.request.version+1,instructions:'다른 교사의 최신 안내'};throw new CollectionServerError('CONFLICT','version');}let version=1,id='request-1';
 if(command.kind==='create'){state.request={...clone(command.input),id,schoolId:'school',managerMemberId:member,status:'draft',version:1,publishedAt:null};}
@@ -48,7 +76,7 @@ if(command.kind==='open_correction'){if(command.expectedVersion!==state.unit.ver
 if(command.kind==='withdraw'){if(command.expectedVersion!==state.unit.version||command.submissionId!==state.unit.currentSubmissionId)throw new CollectionServerError('CONFLICT','version');state.unit.withdrawnSubmissionIds.push(command.submissionId);state.withdrawals.push({id:'withdrawal-'+(state.withdrawals.length+1),unitId:command.unitId,submissionId:command.submissionId,actorMemberId:member,reason:command.reason,recordedAt:now});for(const item of state.supplements)if(item.fulfilledSubmissionId===command.submissionId){item.fulfilledSubmissionId=null;item.fulfilledAt=null;}state.unit.currentSubmissionId=state.request.reviewMode==='required'?state.unit.effectiveSubmissionId:null;if(state.request.reviewMode==='none')state.unit.effectiveSubmissionId=null;state.unit.version++;id=state.unit.id;version=state.unit.version;}
 window.applied++;const receipt={requestId:'request-1',resourceId:id,resourceVersion:version,recordedAt:now,requestKey:key};receipts.set(key,receipt);if(window.mode==='draft-after-receipt'&&command.kind==='save_draft'){window.mode='normal';state.draft={...state.draft,version:state.draft.version+1,text:'기존 메모',files:[{id:'receipt-race-file',name:'접수 후 다른 교사의 파일.pdf',extension:'pdf',bytes:23,sha256:'d'.repeat(64)}]};}if(window.mode==='unknown'||window.mode==='unknown-always'){if(window.mode==='unknown')window.mode='normal';throw new CollectionServerError('RESULT_UNKNOWN','secret-trace')}return clone(receipt)},
 async prepareUpload(member,parent,file,filePolicy,key){window.uploadCalls.push(clone({kind:'prepare',member,parent,policy:filePolicy,key}));if(window.fileMode==='prepare-delay')await wait();let found=[...uploads.values()].find(value=>value.key===key);if(!found){const id='file-'+(uploads.size+1),digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer()),sha256=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');found={key,parent,file:{id,name:file.name,extension:file.name.split('.').at(-1).toLowerCase(),bytes:file.size,sha256},blob:file,state:'awaiting_upload'};uploads.set(id,found)}return{fileId:found.file.id,bucket:'private',path:found.file.id,expiresAt:'2099-01-01T00:00:00Z',state:found.state}},
-async upload(member,intent,file){window.uploadCalls.push({kind:'upload',id:intent.fileId});uploads.get(intent.fileId).blob=file},
+async upload(member,intent,file){window.uploadCalls.push({kind:'upload',id:intent.fileId});if(window.fileMode==='upload-failed')throw new CollectionServerError('FILE_FAILED','private-trace');uploads.get(intent.fileId).blob=file},
 async completeUpload(member,id,key,extension){window.uploadCalls.push({kind:'complete',id,key,extension});if(extension!==uploads.get(id).file.extension)throw Error('검사 형식 불일치');if(window.fileMode==='reject')throw new CollectionServerError('FILE_FAILED','private-trace');const entry=uploads.get(id);entry.state=window.fileMode==='pending'?'pending_verification':'ready';if(window.fileMode==='unknown'){window.fileMode='ready';throw new CollectionServerError('RESULT_UNKNOWN','private-trace')}return{fileId:id,state:entry.state,file:entry.state==='ready'?clone(entry.file):null}},
 async fileStatus(member,id){const entry=uploads.get(id);if(window.fileMode==='ready')entry.state='ready';return{fileId:id,state:entry.state,file:entry.state==='ready'?clone(entry.file):null}},
 async download(member,parent,file){window.downloadParent=clone(parent);if(window.delayDownload)await wait();return uploads.get(file.id).blob}
@@ -215,20 +243,166 @@ try {
     assert.ok(result)
     assert.match(strFromU8(unzipSync(new Uint8Array(result))[path]),/charPrIDRef="7"><hp:t>교무부<hp:lineBreak\/>교육부/)
   },'lifecycle')
-  await test('간편 수합 여러 교사의 엑셀 행을 한 번에 연결하고 이미 배정된 행은 중복 선택하지 않는다', async()=>{
+  await test('간편 수합 인원과 행이 같아도 순서로 연결하지 않고 수동 지정한 행은 중복을 막는다', async()=>{
     const button=name=>page.getByRole('button',{name,exact:true})
     await button('새 수합 만들기').click()
     await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('교내 체험.xlsx'),buffer:formFile('xlsx')})
     await button('간편 작성으로 받기').click()
     for(const name of ['일반교사','공동교사'])await page.getByRole('checkbox',{name,exact:true}).check()
-    await button('남은 2개 행을 선택 순서로 연결').click()
+    assert.equal(await page.getByRole('button',{name:/선택 순서로 연결/}).count(),0)
     const first=page.getByLabel('일반교사 엑셀 행'),second=page.getByLabel('공동교사 엑셀 행')
+    assert.deepEqual([await first.inputValue(),await second.inputValue()],['0','0'])
+    await first.selectOption('3');await second.selectOption('2')
     const row=await first.inputValue()
     assert.deepEqual([row,await second.inputValue()].sort(),['2','3'])
     assert.equal(await second.locator('option[value="'+row+'"]').evaluate(option=>option.disabled&&option.matches(':disabled')),true)
     await page.getByRole('checkbox',{name:'공동교사',exact:true}).uncheck()
     assert.equal(await first.inputValue(),row)
   },'lifecycle')
+  await test('성명 열에서 작성이 끝난 행과 후보 한도 밖 행까지 동명이인을 확인한다',async()=>{
+    const key='xl/worksheets/sheet1.xml'
+    const cases=[]
+    for(const beyond of [false,true]){
+      const files=unzipSync(formFile('xlsx'))
+      const line=(i,name,filled=false)=>'<row r="'+i+'"><c r="A'+i+'" t="inlineStr"><is><t>'+name+'</t></is></c><c r="B'+i+'" s="0">'+(filled?'<v>3</v>':'')+'</c></row>'
+      const body=beyond?line(2,'김하늘')+Array.from({length:99},(_,i)=>line(i+3,'교사'+i)).join('')+line(102,'김하늘'):line(2,'김하늘',true)+line(3,'김하늘')
+      const header='<row r="1"><c r="A1" t="inlineStr"><is><t>성명</t></is></c><c r="B1" t="inlineStr"><is><t>인원</t></is></c></row>'
+      files[key]=strToU8(strFromU8(files[key]).replace(/<sheetData>.*<\/sheetData>/,'<sheetData>'+header+body+'</sheetData>'))
+      cases.push(Array.from(zipSync(files)))
+    }
+    const results=await page.evaluate(async cases=>{
+      const unit={label:'김하늘',responsibleMemberId:'one',contributorMemberIds:[]}
+      return Promise.all(cases.map(async data=>{
+        const {source}=await window.inspectForm(new Blob([new Uint8Array(data)]),'xlsx')
+        const match=window.rowMatch(unit,[unit],source,[{id:'one',name:unit.label}])
+        return [source.rows.length,source.rows[0].id,match.id??null,match.reason]
+      }))
+    },cases)
+    assert.deepEqual(results,[[1,3,null,'동명이인·중복 이름'],[100,2,null,'동명이인·중복 이름']])
+  },'lifecycle')
+  await test('기존 공개 엑셀은 가운데 안내 행을 배정하지 않고 원본의 2행과 4행만 채운다',async()=>{
+    const key='xl/worksheets/sheet1.xml'
+    const files=unzipSync(formFile('xlsx'))
+    for(const middle of ['<c r="B3" t="inlineStr"><is><t>안내</t></is></c>','<c r="B3" s="0"/>']){
+      const name=(n,t)=>'<c r="A'+n+'" t="inlineStr"><is><t>'+t+'</t></is></c>'
+      const body='<row r="1">'+name(1,'성명')+'<c r="B1" t="inlineStr"><is><t>인원</t></is></c></row>'+
+        '<row r="2">'+name(2,'가상교사1')+'<c r="B2" s="0"/></row>'+
+        '<row r="3"><c r="A3" s="0"/>'+middle+'</row>'+
+        '<row r="4">'+name(4,'가상교사2')+'<c r="B4" s="0"/></row>'
+      files[key]=strToU8(strFromU8(files[key]).replace(/<sheetData>.*<\/sheetData>/,'<sheetData>'+body+'</sheetData>'))
+      const result=await page.evaluate(async data=>{
+        const doc=await window.inspectForm(new Blob([new Uint8Array(data)]),'xlsx')
+        const old={hash:doc.source.hash,format:'xlsx',rows:[2,4],names:['가상교사1','가상교사2'],fields:[{id:'B',label:'인원',kind:'count',required:true}]}
+        const answers=[{row:2,values:['3']},{row:4,values:['6']}]
+        const rejects=(plan,items)=>{try{doc.render(plan,items);return false}catch{return true}}
+        const wrong=rejects({...old,hash:'0'.repeat(64)},answers)
+        const overwritten=rejects({...old,fields:[{...old.fields[0],id:'A'}]},answers)
+        const protectedRow=rejects(old,[{row:3,values:['9']}])
+        const payload=await doc.render(old,answers).arrayBuffer()
+        return {wrong,overwritten,protectedRow,rows:doc.source.rows,output:Array.from(new Uint8Array(payload))}
+      },Array.from(zipSync(files)))
+      const isBlank=middle.includes('s="0"')
+      assert(result.wrong&&result.overwritten)
+      assert.equal(result.protectedRow,!isBlank)
+      assert.equal(result.rows.some(r=>r.id===3),isBlank)
+      const xml=strFromU8(unzipSync(new Uint8Array(result.output))[key])
+      assert(xml.includes(middle));assert.match(xml,/r="B2" s="0" t="n"><v>3<.*r="B4" s="0" t="n"><v>6</)
+    }
+  },'lifecycle')
+  await test('합성 22명 공동 제출과 뒤섞인 엑셀 21행을 연결하고 판별 결과 파일과 대조한다',async()=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const label=name=>page.getByLabel(name,{exact:true})
+    const idle=()=>page.waitForFunction(()=>document.querySelector('[data-lock]').textContent==='false')
+    const names=await page.evaluate(()=>window.members.slice(1).map(m=>m.name))
+    const ids=Array.from({length:21},(_,i)=>1+(i*8)%21)
+    const rows=ids.map((id,i)=>{
+      const name=id===3?'':id===4?'전임교사':id===21?'공동부':names[id-1]
+      return '<row r="'+(i+2)+'"><c r="A'+(i+2)+'" t="inlineStr"><is><t>'+name+'</t></is></c><c r="B'+(i+2)+'" s="0"/></row>'
+    })
+    const files=unzipSync(formFile('xlsx')),key='xl/worksheets/sheet1.xml'
+    files[key]=strToU8(strFromU8(files[key]).replace('학급','성명').replace(/<row r="2">.*<\/sheetData>/,rows.join('')+'</sheetData>'))
+    await page.setViewportSize({width:1200,height:850})
+    await button('새 수합 만들기').click()
+    await label('양식 파일 선택').setInputFiles({...file('합성 엑셀.xlsx'),buffer:Buffer.from(zipSync(files))})
+    await page.getByText('기존 내용이 있는 원본 사용',{exact:true}).click()
+    await button('공유할 내용 확인 후 원본 사용').click()
+    await button('간편 작성으로 받기').click()
+    await label('제출 기한').fill('2026-10-31')
+    await label('안내 내용').fill('가상 교사 검증')
+    await label('교사 찾기').fill('개인')
+    await button('검색 결과 중 20명 추가').click()
+    await button('공동 제출 단위 추가').click()
+    await label('제출 단위 21 이름').fill('공동부')
+    await label('책임 교사 21').selectOption('member-21')
+    await label('공동교사22 · 공동 작성자 21').check()
+    const panel=page.getByRole('region',{name:'엑셀 행 연결'})
+    assert.match(await panel.innerText(),/22명 \/ 제출 21부/)
+    assert(await button('수합 초안 저장').isDisabled())
+    for(let id=5;id<=20;id++)assert.equal(await label(names[id-1]+' 엑셀 행').inputValue(),String(ids.indexOf(id)+2))
+    await button('미연결만 보기').click()
+    assert.equal(await panel.locator('select').count(),5)
+    await page.setViewportSize({width:320,height:740})
+    await page.evaluate(()=>{document.documentElement.style.fontSize='19px';document.documentElement.style.colorScheme='dark'})
+    await panel.scrollIntoViewIfNeeded()
+    assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    if(output)await panel.screenshot({path:join(output,'row-check-mobile.png')})
+    for(const id of [2,1,3,4,21]){
+      const name=id<=2?'개인동명 · 동명이인 '+id:id===21?'공동부':names[id-1]
+      await label(name+' 엑셀 행').selectOption(String(ids.indexOf(id)+2))
+    }
+    assert.equal(await panel.locator('select').count(),0)
+    await button('전체 보기').click()
+    await page.evaluate(()=>{document.documentElement.style.fontSize='';document.documentElement.style.colorScheme=''})
+    await page.setViewportSize({width:1200,height:900})
+    await button('직접 연결 5개 확인').click()
+    assert.equal(await panel.locator('select').count(),5)
+    if(output)await panel.screenshot({path:join(output,'row-check.png')})
+    await button('전체 보기').click()
+    await page.getByText('제출 후 검토 · 검토 없이 완료',{exact:true}).click()
+    await label('제출 후 검토').selectOption('member-0')
+    await button('수합 초안 저장').click()
+    await button('대상 교사에게 공개').click()
+    await button('예시 파일 확인').waitFor()
+    await button('대상·양식 확인 후 공개').click();await idle()
+    await page.evaluate(()=>{window.seedResults();window.refresh()})
+    const review=page.getByRole('region',{name:'내려받기 전 확인'})
+    await review.getByText(/검토 완료본 · 전체 22명/).waitFor()
+    assert.match(await review.innerText(),/포함 20부 · 제외 1부/)
+    await review.locator('summary').click()
+    assert.match(await review.innerText(),/이전 완료본 포함/)
+    const download=async name=>{const done=page.waitForEvent('download');await button(name).click();return readFileSync(await(await done).path())}
+    for (const mode of ['effective','current']){
+      await label('받을 응답 기준').selectOption(mode)
+      const csv=(await download('응답표 CSV 받기')).toString()
+      assert.match(csv,mode==='current'?/최신 제출본/:/검토 완료본/)
+      assert.equal(csv.includes('이전 완료본 포함'),mode==='effective')
+      const payload=unzipSync(await download('취합 엑셀 받기'))
+      const xml=strFromU8(payload[key])
+      const result=await page.evaluate(xml=>{
+        const parsed=new DOMParser().parseFromString(xml,'application/xml')
+        return Object.fromEntries([...parsed.querySelectorAll('c')].map(c=>[c.getAttribute('r'),c.textContent]))
+      },xml)
+      for(const [index,id] of ids.entries()){
+        const missing=mode==='effective'&&id===2
+        const answer=id===1&&mode==='current'?'수정본':'활동'+id
+        assert.equal(result['C'+(index+2)],missing?undefined:answer)
+        assert.equal(result['B'+(index+2)],missing?'':String(id))
+        assert.equal(result['A'+(index+2)],id===3?'':id===4?'전임교사':id===21?'공동부':names[id-1])
+        if(!missing)assert(csv.includes('"'+answer+'"'))
+      }
+    }
+    const downloads=[]
+    const track=file=>downloads.push(file)
+    page.on('download',track)
+    await page.evaluate(()=>{window.delayDownload=true;window.downloadParent=null})
+    await button('취합 엑셀 받기').click()
+    await page.waitForFunction(()=>window.downloadParent)
+    await page.evaluate(()=>{window.state.units[0].version++;window.release()})
+    await page.getByText(/원본이나 제출 상태가 변경/).waitFor()
+    assert.equal(downloads.length,0)
+    page.off('download',track)
+    await page.setViewportSize({width:390,height:844})
+  },'roster')
   for(const format of ['xlsx','hwpx','form'])await test('간편 수합 '+format+' 양식에서 교사 답변과 담당자 완성본까지',async()=>{
     const button=name=>page.getByRole('button',{name,exact:true})
     const idle=()=>page.waitForFunction(()=>document.querySelector('[data-lock]')?.textContent==='false')
@@ -343,6 +517,7 @@ try {
     await button('같은 양식으로 새 수합').click()
     await page.getByLabel('수합 제목',{exact:true}).waitFor()
     assert.equal(await page.getByLabel('제출 기한',{exact:true}).inputValue(),'')
+    if(format==='xlsx')assert.equal(await page.getByLabel('일반교사 엑셀 행').inputValue(),'0')
     assert.equal(await page.getByLabel('안내 내용',{exact:true}).inputValue(),'우리 반만 입력')
     assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command.kind==='create').length),1)
     await page.setViewportSize({width:390,height:844})
@@ -354,7 +529,7 @@ try {
     const targetTitle='학급 운영 자료 연속 수합'
     const templates=[file('학급 운영계획 양식.hwpx'),file('학급 예산 양식.xlsx')]
     const firstFiles=[file('일반교사 운영계획.hwpx'),file('일반교사 예산 초안.xlsx')]
-    const corrected=file('일반교사 예산 보완.xlsx')
+    const corrected={...firstFiles[1],buffer:Buffer.concat([firstFiles[1].buffer,Buffer.from('합성 보완 내용')])}
     const actor=async value=>{await waitIdle();await page.evaluate(value=>window.setActor(value),value);await page.getByRole('button',{name:new RegExp(targetTitle)}).click();await page.getByRole('region',{name:'수합 상세',exact:true}).waitFor();await waitIdle()}
     await button('새 수합 만들기').click()
     await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles(templates)
@@ -393,8 +568,25 @@ try {
     assert.equal(await page.evaluate(()=>window.state.supplements[0].submissionId),first.id)
     await actor(1);await button('내 제출 파일 작성').click()
     assert.equal(await button(firstFiles[0].name+' 제거').count(),1)
-    await button(firstFiles[1].name+' 제거').click()
-    await page.getByLabel('제출 파일 선택',{exact:true}).setInputFiles(corrected);await button(corrected.name+' 제거').waitFor()
+    const picker=page.getByLabel('제출 파일 선택',{exact:true})
+    const before=await page.evaluate(()=>structuredClone(window.state.draft))
+    for(const mode of ['cancel','upload-failed','reject','pending','ready']){
+      await page.evaluate(mode=>window.fileMode=mode,mode)
+      await picker.setInputFiles(corrected)
+      await button('새 파일로 교체').waitFor()
+      assert(await button('제출 초안 저장').isDisabled())
+      if(mode==='cancel')await button('첨부 선택 취소').click()
+      else{
+        await button('새 파일로 교체').click()
+        if(mode==='pending')await button('첨부 선택 취소').click()
+        else if(mode!=='ready')await button('거부된 파일 선택 해제').click()
+        else await page.getByText(/새 파일로 바꿨습니다/).waitFor()
+      }
+      assert.deepEqual(await page.evaluate(()=>window.state.draft),before)
+      assert.deepEqual(await page.evaluate(()=>window.state.submissions[0]),first)
+      assert.equal(await button(corrected.name+' 제거').count(),1)
+      assert.equal(await button(firstFiles[0].name+' 제거').count(),1)
+    }
     await page.getByLabel('재제출 사유',{exact:true}).fill('예산 산출 근거를 보완했습니다.')
     await page.getByLabel('응답할 보완 요청',{exact:true}).selectOption('supplement-1')
     await button('제출 초안 저장').click();await button('저장한 파일 다시 제출').waitFor()
@@ -417,7 +609,8 @@ try {
     const entries=unzipStored(readFileSync(await downloaded.path())),csv=entries.find(e=>e.name.endsWith('제출현황.csv')).bytes.toString('utf8')
     assert.equal(entries.length,3);assert.match(csv,/일반교사/);assert.match(csv,/v2/);assert.match(csv,/검토 완료/)
     for(const expected of [firstFiles[0],corrected]){const entry=entries.find(e=>e.name.endsWith(expected.name));assert.ok(entry);assert.deepEqual(entry.bytes,expected.buffer);assert.ok(csv.includes(entry.name))}
-    assert.equal(entries.some(e=>e.name.endsWith(firstFiles[1].name)),false)
+    assert.equal(entries.some(e=>e.bytes.equals(firstFiles[1].buffer)),false)
+    assert.notEqual(recovered.state.submissions[1].files[1].id,first.files[1].id)
     assert.deepEqual(await page.evaluate(()=>window.state.submissions[0]),first)
     assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command.kind==='publish').length),1)
     assert.equal(await page.evaluate(()=>window.pendingCount()),0)
@@ -502,8 +695,8 @@ try {
     await page.getByText(/공개됨 · 기한 지남/).waitFor();
     assert.equal(await page.getByRole('button',{name:'내 제출 파일 작성',exact:true}).isDisabled(),false);
   },'published');
-  await test('같은 이름 파일 재선택은 두 번째 업로드 없이 교체 방법을 안내한다',async()=>{
-    await page.evaluate(()=>{window.state.request.fileCollection.policy.maxFiles=3});await openRequest();
+  await test('첨부 한도에서도 같은 이름은 확인 후 교체하고 다른 파일은 거절한다',async()=>{
+    await openRequest();
     await page.getByRole('button',{name:'내 제출 파일 작성',exact:true}).click();
     const file={name:'시험.hwpx',mimeType:'application/hwp+zip',buffer:Buffer.from('synthetic-hwpx')};
     await page.getByLabel('제출 파일 선택',{exact:true}).setInputFiles(file);
@@ -511,7 +704,16 @@ try {
     const before=await page.evaluate(()=>window.uploadCalls.length);
     await page.getByLabel('제출 파일 선택',{exact:true}).setInputFiles(file);
     await page.getByText(/같은 이름의 파일이 이미 첨부되어 있습니다/).waitFor();
-    assert.equal(await page.evaluate(()=>window.uploadCalls.length),before);
+    assert.equal(await page.evaluate(()=>window.uploadCalls.length),before)
+    await page.getByRole('button',{name:'첨부 선택 취소'}).click()
+    const picker=page.getByLabel('제출 파일 선택',{exact:true})
+    await picker.setInputFiles({...file,name:'추가.hwpx'})
+    await page.getByText(/파일은 최대 1개입니다/).waitFor()
+    assert.equal(await page.evaluate(()=>window.uploadCalls.length),before)
+    await picker.setInputFiles({...file,buffer:Buffer.from('합성 교체 파일')})
+    await page.getByRole('button',{name:'새 파일로 교체'}).click()
+    await page.getByText(/새 파일로 바꿨습니다/).waitFor()
+    assert.equal(await page.getByRole('button',{name:'시험.hwpx 제거'}).count(),1)
   },'published');
   await test('미확정 정정 요청 중 파일을 내려받아도 저장 재시도 중으로 표시하지 않는다',async()=>{
     await openRequest();await page.getByRole('button',{name:'정정 기간 설정',exact:true}).click();
@@ -638,13 +840,76 @@ try {
     assert.equal(await page.evaluate(() => window.uploadCalls.find(call => call.kind === 'prepare').policy.maxFiles), 1, '기본 정책 대신 현재 수합 정책을 사용')
     await page.getByRole('button', { name: '첨부 선택 취소' }).click(); assert.equal(await page.getByRole('button', { name: '제출 초안 저장', exact: true }).isDisabled(), false)
   }, 'published')
-  await test('업로드 응답 유실은 같은 intent·완료 키로 확인하고 화면 재연결 뒤에도 복구한다', async () => {
-    await openRequest(); await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.evaluate(() => { window.fileMode = 'unknown' })
-    await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(file('응답유실.hwpx')); await page.getByRole('button', { name: '같은 파일 상태 다시 확인' }).waitFor()
-    assert.equal(await page.getByRole('button', { name: '첨부 선택 취소' }).count(), 0)
-    await remount(); await page.getByRole('button', { name: '같은 파일 상태 다시 확인' }).click(); await page.getByRole('button', { name: '응답유실.hwpx 제거', exact: true }).waitFor()
-    const calls = await page.evaluate(() => window.uploadCalls); assert.equal(calls.filter(call => call.kind === 'prepare').length, 1); assert.equal(calls.filter(call => call.kind === 'upload').length, 1)
-    assert.deepEqual(calls.filter(call => call.kind === 'complete')[0], calls.filter(call => call.kind === 'complete')[1])
+  for (const [scenario, description] of [
+    ['normal', '업로드 응답 유실은 같은 intent·완료 키로 확인하고 화면 재연결 뒤에도 복구한다'],
+    ['readiness', '업로드 응답 유실 후 상세가 먼저 와도 준비 확인 전에는 재시도할 수 없다'],
+    ['list', '업로드 응답 유실 후 상세가 먼저 와도 목록 확인 전에는 재시도할 수 없다'],
+    ['list-failed', '업로드 응답 유실 후 목록 조회가 실패해도 입력을 보관하고 연결을 다시 확인한다'],
+    ['failed', '업로드 응답 유실 후 준비 확인이 계속 실패해도 입력을 보관하고 다시 열어 복구한다'],
+  ]) await test(description, async () => {
+    const button = name => page.getByRole('button', { name, exact: true })
+    const retry = button('같은 파일 상태 다시 확인')
+    const remove = button('응답유실.hwpx 제거')
+    const note = page.getByLabel('제출 메모', { exact: true })
+    await page.evaluate(() => { window.state.request.textLabel = '제출 메모' })
+    await openRequest()
+    await button('내 제출 파일 작성').click()
+    await note.fill('미저장 메모')
+    await page.evaluate(() => { window.fileMode = 'unknown' })
+    await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(file('응답유실.hwpx'))
+    await retry.waitFor()
+    assert.equal(await button('첨부 선택 취소').count(), 0)
+    await page.evaluate(value => { window.holdRead = value }, scenario)
+    await remount()
+    // 상세와 초안이 먼저 복원된 상태에서만 검사한다. 타이머로 응답 순서를 추정하지 않는다.
+    await note.waitFor()
+    assert.equal(await note.inputValue(), '미저장 메모')
+    if (scenario === 'readiness' || scenario === 'list') {
+      await page.getByText('수합 연결과 목록을 확인 중…', { exact: true }).waitFor({ state: 'attached' })
+      assert.equal(await retry.isDisabled(), true)
+      await page.evaluate(() => { window.holdRead = ''; window.release() })
+    }
+    if (scenario === 'list-failed') {
+      await button('연결과 원본 다시 확인').waitFor()
+      assert.equal(await retry.isDisabled(), true)
+      assert.equal(await button('입력 보관하고 다른 메뉴 이용').isEnabled(), true)
+      await page.evaluate(() => { window.holdRead = '' })
+      await button('연결과 원본 다시 확인').click()
+    }
+    if (scenario === 'failed') {
+      await button('준비 상태 다시 확인').waitFor()
+      assert.equal(await retry.isDisabled(), true)
+      await page.evaluate(() => { window.holdRead = ''; window.readinessReason = 'verification_missing' })
+      await button('준비 상태 다시 확인').click()
+      await page.getByText('파일 확인 기능이 아직 연결되지 않았습니다.', { exact: true }).waitFor()
+      assert.equal(await retry.isDisabled(), true)
+      await button('입력 보관하고 다른 메뉴 이용').click()
+      await page.getByRole('region', { name: '보관한 수합 작업' }).waitFor()
+      assert.equal(await page.locator('[data-lock]').innerText(), 'false')
+      await remount()
+      await button('보관한 입력과 요청 다시 열기').click()
+      await note.waitFor()
+      await button('준비 상태 다시 확인').waitFor()
+      assert.equal(await note.inputValue(), '미저장 메모')
+      assert.equal(await retry.isDisabled(), true)
+      await page.evaluate(() => { window.readinessReason = '' })
+      await button('준비 상태 다시 확인').click()
+    }
+    assert.equal(await page.evaluate(() => window.uploadCalls.length), 3)
+    await retry.click()
+    await remove.waitFor()
+    assert.equal(await remove.count(), 1)
+    assert.equal(await retry.count(), 0)
+    const calls = await page.evaluate(() => window.uploadCalls)
+    assert.deepEqual(calls.map(c => c.kind), ['prepare', 'upload', 'complete', 'complete'])
+    assert.equal(calls[1].id, calls[2].id)
+    assert.ok(calls[2].key)
+    assert.deepEqual(calls[2], calls[3])
+    assert.equal(await note.inputValue(), '미저장 메모')
+    await button('제출 초안 저장').click()
+    await button('저장한 파일 최종 제출').waitFor()
+    const saved = await page.evaluate(() => ({ files: window.state.draft.files.map(f => f.id), text: window.state.draft.text, saved: window.applied }))
+    assert.deepEqual(saved, { files: [calls[1].id], text: '미저장 메모', saved: 1 })
   }, 'published')
   await test('예약 후 서버의 확정 파일 거절은 선택 해제가 가능하며 화면을 잠그지 않는다', async () => {
     await openRequest(); await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.evaluate(() => { window.fileMode = 'reject' })

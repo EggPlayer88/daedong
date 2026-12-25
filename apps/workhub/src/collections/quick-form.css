@@ -45,10 +45,51 @@
 .collection-coherent .qf-question > label:first-child {
   flex: 1 1 220px;
 }
-.collection-coherent .qf-link {
+.collection-coherent :is(.qf-mapping-row, .qf-mapping-head) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
   align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--dd-line, var(--ui-line, #d8e1ed));
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+.collection-coherent .qf-mapping-row > :is(label, div) {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.collection-coherent .qf-mapping .qf-mapping-row select {
+  min-height: var(--dd-hit, 44px);
+  min-width: 0;
+  max-width: 100%;
+}
+.collection-coherent .qf-mapping :is(strong, small) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.collection-coherent .qf-mapping-head {
+  font-weight: 600;
+}
+@container (min-width: 400.01px) {
+  .collection-coherent .qf-mapping-row .qf-key {
+    display: none;
+  }
+}
+@container (max-width: 400px) {
+  .collection-coherent .qf-mapping-head {
+    display: none;
+  }
+  .collection-coherent .qf-mapping-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .collection-coherent .qf-mapping-row > label {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
+.collection-coherent .qf-mapping {
+  container-type: inline-size;
 }
 .collection-coherent .qf-question select {
   flex: 1 1 130px;
@@ -276,4 +317,31 @@
   .collection-coherent .qf-context {
     padding: 14px 16px 0;
   }
+}
+.collection-coherent .cs-download-review {
+  min-width: 0;
+  border-inline-start: 3px solid var(--dd-brand, var(--ui-accent));
+  padding-inline: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.collection-coherent .cs-download-review p {
+  margin: 4px 0;
+}
+.collection-coherent .cs-download-review summary {
+  padding: 10px 0;
+  min-height: var(--dd-hit, 44px);
+  cursor: pointer;
+}
+.collection-coherent .cs-download-review ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.collection-coherent .cs-download-review li {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--dd-line, var(--ui-line));
 }

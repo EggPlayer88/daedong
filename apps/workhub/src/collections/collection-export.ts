@@ -8,10 +8,71 @@ import { collectionDetail } from './validation'
 import { summarizeCollectionSubmission } from './submission-summary'
 
 export type CollectionExportMode = 'effective' | 'current'
+export const modeLabel = (mode: CollectionExportMode) =>
+  mode === 'effective' ? '검토 완료본' : '최신 제출본'
+export interface ExportLine {
+  label: string
+  included: boolean
+  previous: boolean
+  pending: boolean
+  needsChanges: boolean
+  status: string
+  reason: string
+  revision: string
+}
+export interface ExportReview {
+  people: number
+  lines: ExportLine[]
+}
+
+// 첨부와 질문지는 같은 접수판을 선택한다. 파일 유무만 첨부 전용 판정이다.
+export function exportSelection(
+  detail: CollectionDetail,
+  unit: CollectionDetail['units'][number],
+  date: string,
+  mode: CollectionExportMode,
+  requireFile: boolean,
+) {
+  const summary = summarizeCollectionSubmission(detail, unit, date)
+  if (summary.reviewState === 'unavailable') throw fail('INVALID_RESPONSE')
+  const selected = mode === 'effective' ? summary.effective : summary.current
+  const latest = summary.current
+  const included = !!selected && (!requireFile || !!selected.files?.length)
+  const previous = included && !!latest && selected?.id !== latest.id
+  const pending = summary.reviewState === 'pending'
+  const status = latest
+    ? '최신 v' + latest.revision + ' ' + states[summary.reviewState]
+    : summary.withdrawals.length
+      ? '철회 후 제출 없음'
+      : '미제출'
+  const reason = included
+    ? previous
+      ? '이전 완료본 포함'
+      : '포함'
+    : selected
+      ? '제외 · 첨부 파일 없음'
+      : !latest
+        ? '제외 · ' + status + (mode === 'effective' ? ' · 완료본 없음' : '')
+        : '제외 · ' + states[summary.reviewState] + ' · 완료본 없음'
+  const line: ExportLine = {
+    label: unit.label,
+    included,
+    previous,
+    pending,
+    needsChanges: summary.reviewState === 'changes_requested',
+    status,
+    reason,
+    revision: selected ? 'v' + selected.revision : '',
+  }
+  return { selected, line }
+}
+export function exportReview(detail: CollectionDetail, lines: ExportLine[]): ExportReview {
+  return { people: new Set(detail.units.flatMap((unit) => unit.members.map((m) => m.id))).size, lines }
+}
 export interface CollectionExportJob { unitId: string; submissionId: string; revision: number; unitLabel: string; file: FileReference; name: string }
 export interface CollectionExportPlan {
   requestId: string; title: string; mode: CollectionExportMode; fingerprint: string
-  jobs: CollectionExportJob[]; csv: string; totalUnits: number; includedUnits: number; totalBytes: number
+  review: ExportReview; jobs: CollectionExportJob[]; csv: string; totalUnits: number; includedUnits: number; totalBytes: number
   part?: { index: number; count: number; totalFiles: number; totalFileBytes: number }
 }
 export interface CollectionExportBatch { plan: CollectionExportPlan; blobs: Map<string, Blob>; failed: string[]; zip?: Blob }
@@ -47,7 +108,7 @@ const byId = <T extends { id: string }>(values: readonly T[]) => [...values].sor
 export function collectionExportJobKey(job: CollectionExportJob): string { return JSON.stringify([job.unitId, job.submissionId, job.file.id]) }
 
 interface ExportRow { common: (string | number)[]; job?: CollectionExportJob }
-interface ExportData { requestId: string; title: string; mode: CollectionExportMode; fingerprint: string; jobs: CollectionExportJob[]; rows: ExportRow[]; totalUnits: number }
+interface ExportData { review:ExportReview; requestId: string; title: string; mode: CollectionExportMode; fingerprint: string; jobs: CollectionExportJob[]; rows: ExportRow[]; totalUnits: number }
 const csvHeader = ['제출 단위', '다운로드 기준', '포함 여부', '선택한 제출판', '현재 제출 상태', '원본 파일명', '묶음 안 파일명', 'SHA-256']
 function csvRows(rows: (string | number)[][]): string { return '\ufeff' + [csvHeader, ...rows].map(row => row.map(cell).join(',')).join('\r\n') }
 function collect(raw: CollectionDetail, member: Membership, date: string, mode: CollectionExportMode): ExportData {
@@ -60,13 +121,12 @@ function collect(raw: CollectionDetail, member: Membership, date: string, mode: 
   const actual = detail.units.map(unit => ({ label: unit.label, responsibleMemberId: unit.responsibleMemberId, members: unit.members.map(value => value.id) }))
   if (canonical(expected) !== canonical(actual)) throw fail('INVALID_RESPONSE')
   const jobs: CollectionExportJob[] = [], rows: ExportRow[] = []
+  const lines:ExportLine[]=[]
   for (const [index, unit] of byId(detail.units).entries()) {
-    const summary = summarizeCollectionSubmission(detail, unit, date)
-    if (summary.reviewState === 'unavailable') throw fail('INVALID_RESPONSE')
-    const selected = mode === 'effective' ? summary.effective : summary.current
-    const files = byId(selected?.files ?? [])
-    const omitted = selected ? '첨부 파일 없음' : mode === 'effective' ? '완료본 없음' : summary.withdrawals.length ? '철회 후 제출 없음' : '미제출'
-    const common = [unit.label, mode === 'effective' ? '완료본' : '최신 제출본', files.length ? '포함' : omitted, selected ? 'v' + selected.revision : '', states[summary.reviewState]]
+    const {selected,line}=exportSelection(detail,unit,date,mode,true)
+    lines.push(line)
+    const files=byId(selected?.files ?? [])
+    const common=[line.label,modeLabel(mode),line.reason,line.revision,line.status]
     if (!files.length) rows.push({ common })
     for (const file of files) {
       const name = String(index + 1).padStart(3, '0') + '_' + unit.label + '_v' + selected!.revision + '_' + file.name
@@ -75,7 +135,7 @@ function collect(raw: CollectionDetail, member: Membership, date: string, mode: 
     }
   }
   const fingerprint = canonical({ detail, mode, member: { id: member.id, userId: member.userId, schoolId: member.schoolId, active: member.active, validFrom: member.validFrom, validThrough: member.validThrough }, date })
-  return { requestId: request.id, title: request.title, mode, fingerprint, jobs, rows, totalUnits: detail.units.length }
+  return { requestId: request.id, title: request.title, mode, fingerprint, jobs, rows, totalUnits: detail.units.length, review:exportReview(detail,lines) }
 }
 function planFrom(data: ExportData, jobs: CollectionExportJob[], part?: CollectionExportPlan['part']): CollectionExportPlan {
   if (jobs.length + 1 > FILE_TECHNICAL_LIMITS.zipEntries) throw new FileError('FILE_ZIP_LIMIT')
@@ -87,7 +147,7 @@ function planFrom(data: ExportData, jobs: CollectionExportJob[], part?: Collecti
   })
   const csv = csvRows(rows), totalBytes = jobs.reduce((sum, job) => sum + job.file.bytes, 0) + new TextEncoder().encode(csv).length
   if (!Number.isSafeInteger(totalBytes) || totalBytes > FILE_TECHNICAL_LIMITS.memoryBytes) throw new FileError('FILE_ZIP_LIMIT')
-  return freeze({ requestId: data.requestId, title: data.title, mode: data.mode, fingerprint: data.fingerprint, jobs, csv, totalUnits: data.totalUnits, includedUnits: new Set(jobs.map(job => job.unitId)).size, totalBytes, ...(part ? { part } : {}) })
+  return freeze({ review:data.review, requestId: data.requestId, title: data.title, mode: data.mode, fingerprint: data.fingerprint, jobs, csv, totalUnits: data.totalUnits, includedUnits: new Set(jobs.map(job => job.unitId)).size, totalBytes, ...(part ? { part } : {}) })
 }
 export function collectionExportPlan(raw: CollectionDetail, member: Membership, date: string, mode: CollectionExportMode): CollectionExportPlan {
   const data = collect(raw, member, date, mode)

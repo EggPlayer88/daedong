@@ -15,6 +15,9 @@
 .ws-shell .messaging-workspace .messaging-empty{display:grid;gap:8px;padding:24px 18px;border:1px dashed var(--ui-line);border-radius:12px;background:var(--ui-surface-muted);color:var(--ui-text);line-height:1.8;overflow-wrap:anywhere}
 .ws-shell .messaging-workspace .messaging-empty strong{font-weight:650}
 .ws-shell .messaging-workspace .messaging-empty p{font-size:var(--ui-small-size);color:var(--ui-text)}
+.messaging-inbox .messaging-notice-group{display:grid;gap:8px;min-width:0;border:1px solid var(--ui-line);background:var(--ui-surface-muted);padding:12px;border-radius:14px;overflow-wrap:anywhere}
+.messaging-inbox .messaging-notice-group summary{cursor:pointer;line-height:1.6;padding:10px 4px;color:var(--ui-accent);font-weight:600}
+.messaging-inbox .messaging-notice-group details article+article{margin-top:8px}
 @media(max-width:600px){
  .ws-shell .messaging-inbox .messaging-notice{padding:15px}
  .ws-shell .messaging-notice-meta time{width:100%;margin:0}

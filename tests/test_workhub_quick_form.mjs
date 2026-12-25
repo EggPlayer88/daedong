@@ -8,6 +8,7 @@ const {
   readPlan,
   withPlan,
   remapUnits,
+  rowMatch,
   instructionsOf,
   isQuick,
   readableAnswer,
@@ -66,6 +67,25 @@ test('원본이 달라지거나 준비한 파일이 사라진 경우를 구분�
   assert.match(planError(bare), /원본/)
   assert.equal(planError(bare, true), '')
   assert.match(planError(withPlan(input, { ...plan, hash: 'b'.repeat(64) })), /원본/)
+})
+test('교사 22명을 섞고 공동 제출·동명이인·빈 행·이름 불일치만 직접 연결한다',()=>{
+  const members=Array.from({length:22},(_,i)=>({id:'m'+i,name:i<2?'동명':'가상교사'+i}))
+  const targets=members.slice(0,21).map((m,i)=>({label:i<2?m.name+' · 동명이인 '+(i+1):m.name,responsibleMemberId:m.id,contributorMemberIds:i===20?['m21']:[]}))
+  const source={hash,rows:members.slice(0,21).reverse().map((m,i)=>({id:i+2,label:i===1?'':i===2?'전임교사':m.name}))}
+  const draft=withPlan({...input,units:[]},{...plan,rows:[],names:[]})
+  const mapped=remapUnits(draft,targets,source,members),p=readPlan(mapped)
+  assert.deepEqual(p.rows,targets.map((_,i)=>i<2||i>=18?0:22-i))
+  assert.match(planError(mapped),/행/)
+  assert.equal(rowMatch(targets[0],targets,source,members).reason,'동명이인·중복 이름')
+  assert.equal(rowMatch(targets[20],targets,source,members).reason,'공동 제출')
+  const assigned=withPlan(mapped,{...p,rows:targets.map((_,i)=>22-i),names:source.rows.map(r=>r.label).reverse()})
+  assert.equal(planError(assigned),'')
+  assert.deepEqual(readPlan(remapUnits(assigned,[...targets].reverse(),source,members)).rows,source.rows.map(r=>r.id))
+  assert.equal(readPlan(remapUnits(assigned,targets.map((u,i)=>i===20?{...u,contributorMemberIds:[]}:u),source,members)).rows[20],0)
+  const blank={hash,rows:source.rows.map(r=>({...r,label:''}))}
+  assert(readPlan(remapUnits(draft,targets,blank,members)).rows.every(n=>n===0))
+  const duplicate={hash,rows:[{id:2,label:targets[7].label},{id:3,label:targets[7].label}]}
+  assert.equal(rowMatch(targets[7],targets,duplicate,members).id,undefined)
 })
 test('깨진 매핑이나 중복 ID를 일반 텍스트로 표시하지 않는다', () => {
   const bad = { ...saved, instructions: saved.instructions + '?' }

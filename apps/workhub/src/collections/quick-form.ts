@@ -28,7 +28,7 @@ export type QuestionSource = {
   // 기존 응답이나 이름을 포함하지 않고 질문으로 전환할 수 있는 열 제목만 둔다.
   headings?: Field[]
   fields: Field[]
-  rows: { id: number; label: string }[]
+  rows: { id: number; label: string; duplicate?: boolean }[]
   format: 'xlsx' | 'hwpx'
   hash: string
   title: string
@@ -196,27 +196,52 @@ export function planError(input: CollectionInput, staged = false): string {
     return '제출 대상마다 서로 다른 엑셀 행을 지정해 주세요.'
   return fieldError(p.fields)
 }
-export function remapUnits(input: CollectionInput, units: UnitInput[], source?: QuestionSource) {
+type Roster = readonly { id: string; name: string }[]
+const normalized = (name: string) => name.trim().normalize('NFC')
+export function rowMatch(unit: UnitInput, units: UnitInput[], source: QuestionSource, members: Roster) {
+  const label = normalized(unit.label)
+  const teacher = members.find((m) => m.id === unit.responsibleMemberId)
+  const rows = source.rows.filter((r) => label && normalized(r.label) === label)
+  if (unit.contributorMemberIds.length) return { reason: '공동 제출' }
+  if (
+    rows.length > 1 ||
+    rows[0]?.duplicate ||
+    (teacher && members.filter((m) => normalized(m.name) === normalized(teacher.name)).length > 1)
+  )
+    return { reason: '동명이인·중복 이름' }
+  if (!source.rows.some((r) => r.label.trim())) return { reason: '원본 이름 없음' }
+  if (
+    !teacher ||
+    normalized(teacher.name) !== label ||
+    rows.length !== 1 ||
+    units.filter((u) => normalized(u.label) === label).length !== 1
+  )
+    return { reason: '이름 불일치' }
+  return { id: rows[0].id, reason: '' }
+}
+
+// 책임 교사나 공동 작성자가 바뀌면 예전의 수동 연결을 승계하지 않는다.
+export function remapUnits(
+  input: CollectionInput,
+  units: UnitInput[],
+  source?: QuestionSource,
+  members: Roster = [],
+) {
   const p = readPlan(input)
   const updated = { ...input, units }
   if (p?.format !== 'xlsx') return updated
-  const rows = units.map(
-    (unit) =>
-      p.rows[
-        input.units.findIndex(
-          (old) => old.label === unit.label && old.responsibleMemberId === unit.responsibleMemberId,
-        )
-      ] || 0,
-  )
-  // 새로 선택한 대상과 원본 표시명이 정확히 하나씩 일치할 때만 연결한다.
-  if (source?.hash === p.hash)
+  const original = source?.hash === p.hash ? source : undefined
+  const key = (u: UnitInput) =>
+    JSON.stringify([u.label, u.responsibleMemberId, [...u.contributorMemberIds].sort()])
+  const rows = units.map((unit) => p.rows[input.units.findIndex((old) => key(old) === key(unit))] || 0)
+  if (original)
     units.forEach((unit, i) => {
       if (rows[i] || input.units.some((old) => old.label === unit.label)) return
-      const matches = source.rows.filter((r) => r.label === unit.label)
-      if (matches.length === 1 && !rows.includes(matches[0].id)) rows[i] = matches[0].id
+      const row = rowMatch(unit, units, original, members).id
+      if (row && !rows.includes(row)) rows[i] = row
     })
   const names = rows.map((row) =>
-    row ? (p.names?.[p.rows.indexOf(row)] ?? source?.rows.find((r) => r.id === row)?.label ?? '') : '',
+    row ? (original?.rows.find((r) => r.id === row)?.label ?? p.names?.[p.rows.indexOf(row)] ?? '') : '',
   )
   return withPlan(updated, { ...p, rows, names })
 }

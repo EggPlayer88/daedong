@@ -38,7 +38,7 @@ const connection = {
   },
 }
 const stream=watchMessageStream(connection,member,{
-  status(){},update(rows,newest){updates.push(rows); if (newest) arrivals.push(newest.sequence)},
+  status(){},update(rows,newest){updates.push(rows); arrivals.push(...newest.map(item=>item.sequence))},
 },(t,onSignal,onState)=>{
   assert.equal(t,topic);wake=onSignal;state=onState;state(true)
   return ()=>closed++
@@ -73,6 +73,16 @@ await check('진행 중인 조회에 새 신호가 오면 조회를 마친 다�
   await until(()=>arrivals.at(-1)===12)
   assert.deepEqual(arrivals,[4,8,11,12])
 })
+await check('동시 수신은 모든 대화를 전달하고 감소와 반복 조회는 다시 알리지 않는다',async()=>{
+  items=[{...row,sequence:13},{...row,threadId:'second'},{...row,threadId:'third',sequence:9}]
+  wake()
+  await until(()=>updates.at(-1).length===3)
+  assert.deepEqual(arrivals,[4,8,11,12,13,3,9])
+  items=[{...items[0],count:1}]
+  stream.refresh()
+  await until(()=>updates.at(-1).length===1)
+  assert.deepEqual(arrivals,[4,8,11,12,13,3,9])
+})
 await check('소속 무효화 뒤 지연 응답과 과거 신호를 버리고 채널을 한 번만 닫는다',async()=>{
   let resolve
   pending=new Promise(r=>{resolve=r})
@@ -80,7 +90,7 @@ await check('소속 무효화 뒤 지연 응답과 과거 신호를 버리고 �
   await until(()=>reads>n)
   invalid();wake();stream.stop();resolve(snapshot([{...row,sequence:20}]))
   await wait(510)
-  assert.equal(closed,1);assert.equal(reads,n+1);assert.deepEqual(updates.at(-1),[]);assert.equal(arrivals.at(-1),12)
+  assert.equal(closed,1);assert.equal(reads,n+1);assert.deepEqual(updates.at(-1),[]);assert.equal(arrivals.at(-1),9)
 })
 await check('수신 중 범위가 바뀐 응답은 이전 알림과 구독까지 지운다',async()=>{
   let response=snapshot([row]),last,signal,off=false,stopped=0

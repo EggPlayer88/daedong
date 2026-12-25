@@ -51,6 +51,6 @@ export function MessagingPilotWorkspace({ access, connection: provided }: { acce
         : <p role="status">시험 계정의 학교 소속 확인 중…</p>}
   </section>
   return <div ref={host}>{root ? createPortal(<EditDraftsProvider store={drafts}><PendingRequestsProvider store={pending}><style>{theme.replaceAll(':root', ':host').replace(/(^|[}\s,])body(?=\s*[{,])/g, '$1.messaging-pilot')}{`:host{display:block}.messaging-pilot{padding:20px;min-height:65vh}.messaging-pilot>header{margin-bottom:20px}`}</style><MessageLiveProvider connection={connection} member={!error ? scope?.member : undefined} locked={locked || pendingCount > 0}
-    open={id => { if (!scope || locked) return false; setRequest({ id, key: crypto.randomUUID(), scope: recoveryScope(scope.member) }); return true }}>
+    open={id => { if (!scope || locked) return false; setRequest(id ? { id, key: crypto.randomUUID(), scope: recoveryScope(scope.member) } : undefined); return true }}>
     <WorkspaceShell participant mode="connected" page="messages" schoolName={scope?.schoolName ?? '학교 업무'} memberName={scope?.member.name ?? '선생님'} navigationModules={enabledModules('connected').filter(item => item.id === 'messages')} locked={locked} onNavigate={() => { navigation.requestNavigate('messages') }}>{content}</WorkspaceShell></MessageLiveProvider></PendingRequestsProvider></EditDraftsProvider>, root) : <p role="status">메신저 준비 중…</p>}</div>
 }

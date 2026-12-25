@@ -38,7 +38,7 @@ function classify(row:Request, memberId:string, mode:InboxItem['mode']):InboxAct
 }
 
 // 강좌명은 자유 입력이다. 명부·사유·시각을 그대로 옮기지 않고 학급과 확인한 교과명만 보여 준다.
-function detail(row:Request) {
+function detail(row:Request, action:InboxAction) {
   const pick = 'input' in row && row.input.kind==='replace_course' ? row.input.pick : undefined
   const changes = row.changes
   const group = (name:string) => {
@@ -53,7 +53,8 @@ function detail(row:Request) {
   const classes = first.groupNames.map(group).filter(Boolean)
   if (row.kind==='chain') {
     const {accepted,total} = exchangeConsentSummary(row)
-    return [classes[0],'수업 '+changes.length+'개','동의 '+accepted+'/'+total+'명'].filter(Boolean).join(' · ')
+    return [classes[0],'수업 '+changes.length+'개','동의 '+accepted+'/'+total+'명',
+      action==='approval' && row.canSelfApprove===true && '본인 참여'].filter(Boolean).join(' · ')
   }
   const subjects = changes.slice(0,2).map(c=>rawSubject.get((c.before??c.after).label.trim()))
   const subject = row.kind==='swap' && subjects.every(Boolean) ? subjects.join(' ↔ ') : subjects[0]
@@ -86,8 +87,9 @@ export function inboxRows(memberId:string, date:string, t2:OperationsView, t3:In
         }
       }
       if (!target) continue
-      result.push({requestId:row.id,date:target,expires,mode,action:classify(row,memberId,mode),
-        label:labels[row.kind],detail:detail(row)})
+      const action = classify(row,memberId,mode)
+      result.push({requestId:row.id,date:target,expires,mode,action,
+        label:labels[row.kind],detail:detail(row,action)})
     }
   }
   append(t2,'exchange')
