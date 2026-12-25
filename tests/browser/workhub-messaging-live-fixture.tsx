@@ -44,8 +44,12 @@ const connection:any = {
         return envelope({topic,items:[thread,...others].filter(t=>t.unreadCount).map(t=>({threadId:t.id,sequence:t.latestSequence,count:t.unreadCount}))})
       case 'workhub_messaging_readiness':
         return envelope({available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:50},attachments:'not_configured'})
-      case 'workhub_message_threads':
-        return envelope({items:structuredClone([thread,...others].filter(t=>!args.p_unread_only||t.unreadCount)),nextCursor:null})
+      case 'workhub_message_threads': {
+        // 새 글이 온 세 대화 외에 필터 적용 전까지 보이는 읽은 대화도 함께 둔다.
+        const list=[thread,...others]
+        if(idx===6 && others.length)list.push({...thread,id:'seen',title:'이미 읽은 대화',readSequence:thread.latestSequence,unreadCount:0})
+        return envelope({items:structuredClone(list.filter(t=>!args.p_unread_only||t.unreadCount)),nextCursor:null})
+      }
       case 'workhub_inbox_list':
         return envelope({items:[],nextCursor:null})
       case 'workhub_message_get':
