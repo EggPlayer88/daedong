@@ -1,4 +1,4 @@
-"""POST /api/messages/check-hwpx — 직접 업로드한 HWPX의 최소 확인."""
+"""POST /api/messages/check-hwpx — 기존 경로를 유지하고 예약한 메시지 첨부 형식에 맞춰 확인."""
 import json
 import sys
 from http.server import BaseHTTPRequestHandler
