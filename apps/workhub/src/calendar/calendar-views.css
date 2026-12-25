@@ -4,3 +4,16 @@
 
 /* 복구 안내는 현재 스킨의 키보드 강조색을 따른다. */
 [aria-label="보관한 일정 저장 요청"]:focus{outline:3px solid var(--ui-accent,#147c72);outline-offset:3px}
+
+.calendar-followups{min-width:0;overflow-wrap:anywhere;margin-block:18px;border-block:1px solid var(--dd-line,var(--border));padding-block:14px}
+.calendar-followups h3,.calendar-followups p{margin:0 0 8px}
+.calendar-followups p,.calendar-followups details{font-size:var(--dd-small,.9rem);color:var(--dd-muted,inherit)}
+.calendar-followups ul{list-style:none;padding:0;margin:8px 0}
+.calendar-followups li,.calendar-followup-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.calendar-followups li{justify-content:space-between;border-top:1px solid var(--dd-line,var(--border));padding-block:10px}
+.calendar-followups li>div{flex:1 1 11rem;min-width:0}
+.calendar-followups .dd-tag{white-space:normal;max-width:100%;height:auto}
+.calendar-followups input{display:block;width:100%;min-width:0;box-sizing:border-box}
+.calendar-followups [aria-pressed=true]{color:var(--dd-brand);border-color:currentColor}
+.calendar-followups summary{cursor:pointer}
+.calendar-followup-actions{margin-block:8px}
