@@ -5,14 +5,14 @@ import type { useMessagingWorkspace } from './useMessagingWorkspace'
 import styles from './message-search.css?inline'
 
 type SearchModel = Pick<ReturnType<typeof useMessagingWorkspace>,
-  'threads' | 'loadingThreads' | 'locked' | 'readMessagePage' | 'openThread' | 'report'>
+  'threads' | 'unavailableThread' | 'loadingThreads' | 'locked' | 'readMessagePage' | 'openThread' | 'report'>
 type Filter = { text: string; from: string; to: string }
 type PageRequest = { id: string; cursor?: string }
 type Hit = { thread: string; message: Message }
 type Results = {
   pending: PageRequest[]
   hits: Hit[]
-  checked: number
+  checked: Map<string, number>
   limited: boolean
 }
 const batchSize = 6
@@ -37,6 +37,20 @@ export function MessageSearch({ model }: { model: SearchModel }) {
   const [busy, setBusy] = useState(false)
   const generation = useRef(0)
   useEffect(() => () => { generation.current++ }, [])
+  useEffect(() => {
+    const id = model.unavailableThread?.id
+    if (!id) return
+    // 원본을 다시 열 수 없으면 해당 대화만 지운다. 늦게 끝난 검색이 발췌를 되살리지 않도록 한다.
+    generation.current++
+    setBusy(false)
+    setResult(previous => {
+      if (!previous || (!previous.checked.has(id) && !previous.pending.some(page => page.id === id))) return previous
+      const checked = new Map(previous.checked)
+      checked.delete(id)
+      return { ...previous, checked, pending: previous.pending.filter(page => page.id !== id),
+        hits: previous.hits.filter(hit => hit.message.threadId !== id) }
+    })
+  }, [model.unavailableThread])
   function change(next: Filter) {
     generation.current++
     setBusy(false)
@@ -53,7 +67,7 @@ export function MessageSearch({ model }: { model: SearchModel }) {
     const token = ++generation.current
     const pending: PageRequest[] = previous ? [...previous.pending] : threads.items.map(({ id }) => ({ id }))
     const hits = previous ? [...previous.hits] : []
-    let checked = previous?.checked ?? 0
+    const checked = new Map(previous?.checked)
     setError('')
     setBusy(true)
     try {
@@ -65,7 +79,7 @@ export function MessageSearch({ model }: { model: SearchModel }) {
         if (page.nextCursor && (!page.items.length || page.nextCursor === cursor)) throw new MessagingError('INVALID_RESPONSE')
         pending.shift()
         if (page.nextCursor) pending.push({ id, cursor: page.nextCursor })
-        checked += page.items.length
+        checked.set(id, (checked.get(id) ?? 0) + page.items.length)
         for (const message of [...page.items].reverse()) {
           if (matches(message, filter)) hits.push({ message, thread: page.thread.title || '대화' })
         }
@@ -101,7 +115,7 @@ export function MessageSearch({ model }: { model: SearchModel }) {
     {busy && <p role="status">메시지를 찾는 중…</p>}
     {result && <>
       <p role="status">
-        검색 시점의 메시지 {result.checked}건 중 {result.hits.length}건 일치
+        검색 시점의 메시지 {[...result.checked.values()].reduce((sum, count) => sum + count, 0)}건 중 {result.hits.length}건 일치
         {result.pending.length > 0 && ' · 일부만 검색했습니다. 더 검색할 메시지가 있습니다.'}
         {result.limited && ' · 목록에 아직 불러오지 않은 대화는 제외했습니다.'}
       </p>
