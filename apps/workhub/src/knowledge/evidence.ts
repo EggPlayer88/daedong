@@ -57,6 +57,16 @@ export function differentClauses(first: KnowledgeSource, second: KnowledgeSource
 
 export interface TextRange { start: number; end: number }
 
+// 추출기는 각 셀을 새 줄에서 '[시트 / 주소] 값'으로 시작한다.
+// 값 중간의 다른 셀 언급이나 편집 후 값 경계가 없어진 주소는 자동 이동에 쓰지 않는다.
+function cellStart(body: string, marker: string) {
+  const start = body.indexOf(marker)
+  if (start < 0 || start !== body.lastIndexOf(marker) || (start !== 0 && body[start - 1] !== '\n')) return
+  const value = start + marker.length
+  if (body[value] !== ' ' || !body[value + 1] || /\s/.test(body[value + 1])) return
+  return start
+}
+
 // 서버 발췌는 유니코드 문자 기준(첫 글자 1, 끝 포함)이다. JS 문자열 인덱스로 변환해 원문을 보존한다.
 export function citationRange(source: KnowledgeSource, locator: string): TextRange | undefined {
   const { body } = source
@@ -73,15 +83,16 @@ export function citationRange(source: KnowledgeSource, locator: string): TextRan
     return
   }
   // 추출 후 편집한 본문은 파일과 달라질 수 있다. 문단 순번·빈 행·생략한 셀을 복원하지 않는다.
-  const cell = /^([^\r\n\]]{1,31}) \/ ([A-Z]{1,3}[1-9]\d{0,6})(?::([A-Z]{1,3}[1-9]\d{0,6}))?$/.exec(locator)
+  const address = locator.startsWith('[') && locator.endsWith(']') ? locator.slice(1, -1) : locator
+  const cell = /^([^\r\n\]]{1,31}) \/ ([A-Z]{1,3}[1-9]\d{0,6})(?::([A-Z]{1,3}[1-9]\d{0,6}))?$/.exec(address)
   const marker = cell ? '[' + cell[1] + ' / ' + cell[2] + ']' : locator
-  const start = body.indexOf(marker)
-  if (!marker.trim() || start < 0 || start !== body.lastIndexOf(marker)) return
+  const start = cell ? cellStart(body, marker) : body.indexOf(marker)
+  if (start === undefined || !marker.trim() || start < 0 || start !== body.lastIndexOf(marker)) return
   if (cell?.[3]) {
     if (cell[2].match(/\d+$/)?.[0] !== cell[3].match(/\d+$/)?.[0]) return
     const last = '[' + cell[1] + ' / ' + cell[3] + ']'
-    const end = body.indexOf(last)
-    if (end <= start || end !== body.lastIndexOf(last) || /\r?\n\r?\n/.test(body.slice(start, end))) return
+    const end = cellStart(body, last)
+    if (end === undefined || end <= start || /\r?\n\r?\n/.test(body.slice(start, end))) return
     return { start, end: end + last.length }
   }
   // 제3조의2·문단 10 등 일부 글자만 같은 위치는 자동으로 선택하지 않는다.

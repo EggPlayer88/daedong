@@ -11,17 +11,17 @@ function answerText(text: string) {
   return text.split(section).map((piece, i) => i % 3 === 2 ? <strong key={i}>{piece}</strong> : piece)
 }
 
-export function KnowledgeAnswer({ segment, first }: { segment: AnswerSegment; first: boolean }) {
-  const sources = segment.citations.filter(row => row.reference.kind === 'knowledge')
-  const documents = new Set(sources.map(row => JSON.stringify(row.reference)))
-  const explicit = /(?:^|\n)[ \t]*적용\s*(?:조건|대상)[ \t]*[:：]/.test(segment.text)
+// 안내는 첫 학교 자료 인용 옆에 한 번만 둔다. 인용에 시행일과 대상은 들어 있지 않다.
+export function knowledgeEvidence(segments: AnswerSegment[]) {
+  const first = segments.findIndex(segment => segment.citations.some(row => row.reference.kind === 'knowledge'))
+  const sources = segments.flatMap(segment => segment.citations.filter(row => row.reference.kind === 'knowledge'))
+  return { first, multiple: new Set(sources.map(row => JSON.stringify(row.reference))).size > 1 }
+}
+
+export function KnowledgeAnswer({ segment, first, multiple }: { segment: AnswerSegment; first: boolean; multiple: boolean }) {
   return <>
-    {first && sources.length > 0 && !/^\s*(?:결론|적용\s*(?:조건|대상)|예외|근거)/.test(segment.text) && <strong>결론</strong>}
     <p className="assistant-text">{answerText(segment.text)}</p>
-    {!sources.length
-      ? <p className="assistant-hint assistant-no-source"><strong>확인 필요</strong> · 이 문단에 학교 자료 인용이 없어 학교 규정으로 확정할 수 없습니다.</p>
-      : documents.size > 1
-        ? <p className="assistant-hint"><strong>적용 조건 확인</strong> · 이 문단의 원문별 시행일과 대상을 대조해 주세요. 내용이 다르면 해당 항목은 확인이 필요합니다.</p>
-        : !explicit && <p className="assistant-hint"><strong>적용 조건</strong> · 원문에서 해당 판의 적용 기간과 대상을 확인해 주세요.</p>}
+    {!segment.citations.length && <p className="assistant-hint assistant-no-source">확인 필요 · 인용 없음</p>}
+    {first && <p className="assistant-hint"><strong>적용 조건 확인</strong> · 인용한 판이 시행 전이거나 만료됐을 수 있습니다. 원문에서 시행일과 적용 대상을 확인해 주세요.{multiple && ' 자료마다 내용이 다르면 해당 항목을 대조해 주세요.'}</p>}
   </>
 }
