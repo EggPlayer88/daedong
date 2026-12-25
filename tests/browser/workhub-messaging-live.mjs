@@ -170,7 +170,12 @@ try {
   await race.evaluate(()=>{window.burst();window.update(6)})
   wake(6)
   await race.getByText('3개 대화에 새 메시지',{exact:true}).waitFor()
+  // 새 대화는 알림을 열기 전에도 표시된다. 필터 갱신과 실제 목록 응답을 각각 기다린다.
+  const seen=race.getByText('이미 읽은 대화',{exact:true})
+  await seen.waitFor()
   await button(race,'읽지 않은 대화 보기').click()
+  await race.getByRole('checkbox',{name:'읽지 않은 항목만',checked:true}).waitFor()
+  await seen.waitFor({state:'detached'})
   await race.getByText('합성 대화 third',{exact:true}).waitFor()
   assert(await race.getByRole('checkbox',{name:'읽지 않은 항목만'}).isChecked())
   assert.equal(await race.locator('.messaging-list li').count(),3)
