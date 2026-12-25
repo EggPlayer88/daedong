@@ -1,4 +1,5 @@
 import policy from '../_assets/browser-policy.json'
+import { evaluateBalancedQuality } from './balanced'
 import type { Placement, SolveOptions, SolveResult, TimetableBasis, TimetableIssue, TimetableLesson, TimetableSlot } from './types'
 import { validateBasis, validatePlacements } from './validate'
 export type { Placement, SolveOptions, SolveResult, TimetableBasis } from './types'
@@ -6,7 +7,19 @@ export type { Placement, SolveOptions, SolveResult, TimetableBasis } from './typ
 const clock = () => typeof performance !== 'undefined' ? performance.now() : Date.now()
 const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
-/** 한정 탐색으로 첫 유효안을 만든다. 품질 최적성이나 전국 학교 지원을 주장하지 않는다. */
+/** 고정 수업도 원래 허용 시간을 전부 사용하는 품질 평가의 비용을 제한한다. */
+export function withinBrowserQualityBudget(basis: TimetableBasis) {
+  const teachers = new Set(basis.resources.filter(r => r.kind === 'teacher').map(r => r.id))
+  let calendars = 0, comparisons = 0
+  for (const lesson of basis.lessons) {
+    calendars += lesson.allowedSlotIds.length * lesson.resourceIds.filter(id => teachers.has(id)).length
+    comparisons += lesson.allowedSlotIds.length * basis.unavailable.length * lesson.resourceIds.length
+    if (Math.max(calendars, comparisons) > policy.maxDomainEntries) return false
+  }
+  return true
+}
+
+/** 첫 유효안을 보존하고 남은 한도에서 분산 배치를 비교한다. 최적성은 주장하지 않는다. */
 export function solveTimetable(value: unknown, options: SolveOptions = {}): SolveResult {
   const started = clock()
   let nodes = 0, cutoff = false
@@ -56,6 +69,12 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     domains.set(lesson.id, allowed)
   }
   const assigned = new Map<string, TimetableSlot>(), occupied = new Map<string, TimetableSlot[]>()
+  const users = new Map<string, TimetableLesson[]>()
+  for (const lesson of lessons) for (const id of lesson.resourceIds) {
+    const row = users.get(id) ?? []
+    row.push(lesson)
+    users.set(id, row)
+  }
   // 후보 검사에는 탐색용 점유만 사용한다. 최종 검증기는 배치 전체를 별도로 재집계한다.
   const fits = (lesson: TimetableLesson, slot: TimetableSlot): boolean => {
     for (const id of lesson.resourceIds) {
@@ -71,27 +90,60 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     }
     return true
   }
+  // 두 번째 탐색에서만 같은 강좌의 같은 날 반복과 교사의 요일 쏠림을 피한다.
+  // 동점이면 처음의 선호·시각·ID 순서를 유지한다.
+  const spread = (lesson: TimetableLesson, choices: TimetableSlot[]) => {
+    const teachers = lesson.resourceIds.filter(id => resources.get(id)!.kind === 'teacher')
+    const counts = new Map<number, number>()
+    for (const other of lessons) {
+      const slot = assigned.get(other.id)
+      if (slot && other.courseId === lesson.courseId) counts.set(slot.day, (counts.get(slot.day) ?? 0) + 1)
+    }
+    const load = new Map<number, number>()
+    for (const id of teachers) for (const slot of occupied.get(id) ?? []) {
+      load.set(slot.day, (load.get(slot.day) ?? 0) + slot.periods)
+    }
+    return [...choices].sort((a, b) => penalty(lesson.id, a.id) - penalty(lesson.id, b.id)
+      || (counts.get(a.day) ?? 0) - (counts.get(b.day) ?? 0)
+      || (load.get(a.day) ?? 0) - (load.get(b.day) ?? 0))
+  }
+  let improve = false, nodeLimit = maxNodes
   const visit = (): boolean => {
     if (assigned.size === lessons.length) return true
     if (timedOut()) return false
     let chosen: TimetableLesson | undefined, choices: TimetableSlot[] = []
     for (const lesson of lessons) {
       if (assigned.has(lesson.id)) continue
-      const possible: TimetableSlot[] = []
-      for (const slot of domains.get(lesson.id)!) {
-        if (timedOut()) return false
-        if (fits(lesson, slot)) possible.push(slot)
-      }
+      const possible = domains.get(lesson.id)!
       if (!possible.length) return false
       if (!chosen || possible.length < choices.length) { chosen = lesson; choices = possible; if (choices.length === 1) break }
     }
     if (!chosen) return false
-    for (const slot of choices) {
-      if (nodes >= maxNodes || timedOut()) { cutoff = true; return false }
+    const affected = new Set<TimetableLesson>()
+    for (const id of chosen.resourceIds) for (const next of users.get(id)!) {
+      if (next !== chosen && !assigned.has(next.id)) affected.add(next)
+    }
+    for (const slot of improve && choices.length > 1 ? spread(chosen, choices) : choices) {
+      if (nodes >= nodeLimit || timedOut()) { cutoff = true; return false }
       nodes += 1
       assigned.set(chosen.id, slot)
       for (const id of chosen.resourceIds) { const row = occupied.get(id) ?? []; row.push(slot); occupied.set(id, row) }
-      if (visit()) return true
+      // 이번 배정과 자원·시각이 겹치는 경우만 재검사한다. 다른 가지로 갈 때 원래 순서까지 복원한다.
+      const restore = new Map<string, TimetableSlot[]>()
+      let viable = true
+      for (const next of affected) {
+        if (timedOut()) { viable = false; break }
+        const previous = domains.get(next.id)!
+        const legal = previous.filter(s => s.day !== slot.day || s.endMinute <= slot.startMinute || slot.endMinute <= s.startMinute || fits(next, s))
+        if (!legal.length) { viable = false; break }
+        if (previous.length !== legal.length) {
+          restore.set(next.id, previous)
+          domains.set(next.id, legal)
+        }
+      }
+      const solved = viable && visit()
+      for (const [id, previous] of restore) domains.set(id, previous)
+      if (solved) return true
       for (const id of chosen.resourceIds) occupied.get(id)!.pop()
       assigned.delete(chosen.id)
       if (cutoff) return false
@@ -101,8 +153,68 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
   if (!visit()) return cutoff
     ? result('unknown', [], [{ code: 'SEARCH_LIMIT', message: '탐색 한도 안에 유효안을 찾지 못했습니다. 편성 불가능으로 확정하지 않습니다.', path: 'options' }])
     : result('infeasible', [], [{ code: 'SEARCH_EXHAUSTED', message: '입력된 모든 허용 배치를 확인했지만 조건을 함께 만족하는 안이 없습니다.', path: 'basis' }], null, true)
-  const placements = lessons.map(l => ({ lessonId: l.id, slotId: assigned.get(l.id)!.id }))
+  const snapshot = () => lessons.map(l => ({ lessonId: l.id, slotId: assigned.get(l.id)!.id }))
+  let placements = snapshot()
   const validated = validatePlacements(basis, placements)
   if (!validated.valid) return result('invalid', [], [{ code: 'INTERNAL_VALIDATION_FAILED', message: '계산 결과의 독립 검증에 실패했습니다. 이 후보는 사용할 수 없습니다.', path: 'placements' }, ...validated.issues])
+  // 불가시간 대조 비용이 큰 입력은 첫 유효안을 바로 반환한다. 추가 탐색의 실패·한도는 첫 안을 무효화하지 않는다.
+  if (nodes + lessons.length <= maxNodes && !timedOut() && withinBrowserQualityBudget(basis)
+    && new Set(basis.slots.map(s => s.day)).size > 1 && lessons.some(l => domains.get(l.id)!.length > 1)) {
+    // 각 수업의 선호 벌점도 첫 안보다 나빠지지 않는 교시만 남긴다.
+    for (const p of placements) domains.set(p.lessonId, domains.get(p.lessonId)!.filter(s => penalty(p.lessonId, s.id) <= penalty(p.lessonId, p.slotId)))
+    improve = true
+    nodeLimit = Math.min(maxNodes, nodes + 2 * lessons.length)
+    assigned.clear()
+    occupied.clear()
+    if (visit() && !timedOut()) {
+      // 같은 학급·요일의 두 교시를 바꿔 교사의 첫 수업~끝 수업 사이를 좁힌다.
+      // 시각 폭은 탐색 순서용이다. 최종 선택은 실제 가능 시간 기반의 기존 벌점으로 한다.
+      const span = (slots: TimetableSlot[]) => Math.max(...slots.map(s => s.endMinute)) - Math.min(...slots.map(s => s.startMinute))
+      let changed = true
+      const compact = (a: TimetableLesson, b: TimetableLesson) => {
+        const x = assigned.get(a.id)!, y = assigned.get(b.id)!
+        if (x.day !== y.day || x === y || !domains.get(a.id)!.includes(y) || !domains.get(b.id)!.includes(x)) return
+        nodes++
+        const changes = new Map<string, TimetableSlot[]>()
+        let gain = 0
+        for (const [lesson, other, from, to] of [[a, b, x, y], [b, a, y, x]] as const) {
+          for (const id of lesson.resourceIds) {
+            if (other.resourceIds.includes(id)) continue
+            const row = occupied.get(id)!
+            // 여유 용량이 있어도 다른 수업과 겹치는 이동은 이 선택적 개선에서 생략한다.
+            if (row.some(s => s !== from && s.day === to.day && s.startMinute < to.endMinute && to.startMinute < s.endMinute)) return
+            const updated = [...row]
+            updated[updated.indexOf(from)] = to
+            if (resources.get(id)!.kind === 'teacher') gain += span(row.filter(s => s.day === x.day)) - span(updated.filter(s => s.day === x.day))
+            changes.set(id, updated)
+          }
+        }
+        if (gain <= 0) return
+        for (const [id, row] of changes) occupied.set(id, row)
+        assigned.set(a.id, y)
+        assigned.set(b.id, x)
+        changed = true
+      }
+      const orderedGroups = [...users].filter(([id]) => ['class', 'student_group'].includes(resources.get(id)!.kind))
+        .sort(([a], [b]) => order(a, b))
+      groups: while (changed) {
+        changed = false
+        for (const [, group] of orderedGroups) {
+          for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+            if (nodes >= maxNodes || timedOut()) break groups
+            compact(group[i], group[j])
+          }
+        }
+      }
+      const alternate = snapshot()
+      if (validatePlacements(basis, alternate).valid && !timedOut()) {
+        const first = evaluateBalancedQuality(basis, placements)
+        if (!timedOut()) {
+          const second = evaluateBalancedQuality(basis, alternate)
+          if (second.preferencePenalty <= first.preferencePenalty && second.totalPenalty < first.totalPenalty) placements = alternate
+        }
+      }
+    }
+  }
   return result('feasible', placements, [], placements.reduce((sum, p) => sum + penalty(p.lessonId, p.slotId), 0))
 }

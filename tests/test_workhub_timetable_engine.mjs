@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
-const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';`)
+import { syntheticBrowserWeek } from './helpers/timetable-browser-week.mjs'
+const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';`)
 let count = 0
 function check(name, fn) { fn(); count++; console.log('  ✓ ' + name) }
 const clone = structuredClone
@@ -13,8 +14,60 @@ function basis() {
 }
 const options = { maxMs: 5000, maxNodes: 50000 }
 const ok = b => { const r = m.solveTimetable(b, options); assert.equal(r.status, 'feasible', JSON.stringify(r)); assert.equal(m.validatePlacements(b, r.placements).valid, true); return r }
+check('두 수강 집단을 겸한 수업도 자원 배열을 뒤집으면 같은 교환과 공강을 얻는다', () => {
+  const b = basis()
+  b.resources = Object.entries({ X:'teacher', Y:'teacher', Z:'teacher', G1:'student_group', G2:'student_group', G3:'class', R:'room' })
+    .map(([id, kind]) => ({ id, kind, label:id, capacity:1 }))
+  b.slots = Array.from({length:5}, (_,i) => ({id:'s'+(i+1), label:(i+1)+'교시', day:i===4?2:1, startMinute:540+50*i, endMinute:585+50*i, periods:1}))
+  b.lessons = Object.entries({a:['X','G1','G2'], b:['Y','G1','R'], c:['Z','G2','R'], d:['X','G3']})
+    .map(([id, resourceIds]) => ({id, resourceIds, courseId:id, label:id, periods:1,
+      allowedSlotIds:id==='d'?['s4','s5']:id==='c'?['s1','s3','s4']:['s1','s2','s3']}))
+  b.courseLoads = b.lessons.map(({courseId})=>({courseId,periods:1}))
+  b.fixed = [{lessonId:'d',slotId:'s4'}]
+  const result = ok(b)
+  assert.deepEqual(result.placements.map(p => p.slotId), ['s2','s1','s3','s4'])
+  for (const lesson of b.lessons) lesson.resourceIds.reverse()
+  b.resources.reverse()
+  assert.deepEqual(ok(b).placements, result.placements)
+})
+check('고정 수업의 허용 교시와 공동 교사가 많으면 추가 평가 없이 검증한 첫 안을 유지한다', () => {
+  const b = basis()
+  b.slots = Array.from({length:600}, (_,i) => ({...b.slots[i%2],id:'s'+(i+1),day:i===599?2:1}))
+  for (let i=0; i<500; i++) {
+    b.resources.push({id:'extra'+i, label:'협력'+i, kind:'teacher', capacity:1})
+    b.lessons[0].resourceIds.push('extra'+i)
+  }
+  b.lessons[0].allowedSlotIds = b.slots.map(s => s.id)
+  b.lessons[1].allowedSlotIds.push('s600')
+  b.fixed = [{lessonId:'l1',slotId:'s1'}]
+  assert.equal(m.withinBrowserQualityBudget(b), false)
+  assert.equal(ok(b).stats.nodes, 2)
+})
 const invalid = (b, code) => { const r = m.validateBasis(b); assert.equal(r.valid, false); assert.ok(r.issues.some(x => x.code === code), JSON.stringify(r)); assert.equal(m.solveTimetable(b, options).status, 'invalid') }
 check('모든 수업을 시수에 맞게 배치하고 독립 검증을 통과한다', () => { const b = basis(), original = clone(b), r = ok(b); assert.equal(r.placements.length, 2); assert.equal(r.optimal, false); assert.equal(r.stats.exhausted, false); assert.deepEqual(b, original) })
+check('22명·9학급 주 288교시에서 선호·고정·협력교사·공용실을 지키고 첫 유효안보다 분산한다', () => {
+  const b = syntheticBrowserWeek(), original = clone(b)
+  const initial = m.solveTimetable(b, { ...options, maxNodes: b.lessons.length })
+  const chosen = ok(b)
+  for (const r of [initial, chosen]) {
+    assert.equal(m.validateSolveResult(b, r), true)
+    assert.equal(r.placements.length, 288)
+    const actual = new Map(r.placements.map(p => [p.lessonId, p.slotId])), occupied = new Set()
+    for (const p of b.fixed) assert.equal(actual.get(p.lessonId), p.slotId)
+    for (const lesson of b.lessons) for (const id of lesson.resourceIds) {
+      const cell = id + ':' + actual.get(lesson.id)
+      assert.ok(!occupied.has(cell), cell)
+      occupied.add(cell)
+    }
+  }
+  const before = m.evaluateBalancedQuality(b, initial.placements), after = m.evaluateBalancedQuality(b, chosen.placements)
+  assert.ok(after.totalPenalty < before.totalPenalty)
+  assert.ok(after.preferencePenalty <= before.preferencePenalty)
+  assert.ok(after.teacherGapMinutes <= before.teacherGapMinutes)
+  assert.ok(after.courseDailyPairs < before.courseDailyPairs)
+  assert.ok(after.teacherDailyExcess < before.teacherDailyExcess)
+  assert.deepEqual(b, original)
+})
 check('교시 이름이 달라도 실제 시각이 겹치면 교사 중복을 거절한다', () => { const b = basis(); b.slots[1].startMinute = 560; b.fixed = [{ lessonId: 'l1', slotId: 's1' }, { lessonId: 'l2', slotId: 's2' }]; const r = m.solveTimetable(b, options); assert.equal(r.status, 'infeasible'); assert.equal(r.stats.exhausted, true); assert.ok(m.validatePlacements(b, b.fixed).issues.some(i => i.code === 'RESOURCE_COLLISION')) })
 check('실제 종료와 시작이 같은 경계는 서로 겹치지 않는다', () => { const b = basis(); b.fixed = [{ lessonId: 'l1', slotId: 's1' }, { lessonId: 'l2', slotId: 's2' }]; ok(b); assert.equal(m.overlaps(b.slots[0], b.slots[1]), false) })
 check('날짜별 교시 수가 다른 초등 학급도 명시한 활동만 배치한다', () => { const b = basis(); b.schoolLevel = 'primary'; b.resources.push({ id: 'c2', kind: 'class', label: '저학년', capacity: 1 }, { id: 't2', kind: 'teacher', label: '담임2', capacity: 1 }); b.lessons.push({ id: 'l3', courseId: 'course3', label: '저학년 통합', periods: 1, resourceIds: ['t2', 'c2'], allowedSlotIds: ['s1'] }); b.courseLoads.push({ courseId: 'course3', periods: 1 }); const r = ok(b); assert.equal(r.placements.filter(p => p.lessonId === 'l3').length, 1) })
