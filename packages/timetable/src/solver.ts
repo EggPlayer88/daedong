@@ -38,13 +38,15 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     return result('invalid', [], [{ code: 'INVALID_OPTIONS', message: '브라우저 탐색 시간·횟수 한도를 확인해 주세요.', path: 'options' }])
   }
   const basis = value as TimetableBasis, deadline = started + maxMs
-  const timedOut = () => { if (clock() >= deadline) cutoff = true; return cutoff }
+  let stopAt = deadline
+  const timedOut = () => { if (clock() >= stopAt) cutoff = true; return cutoff }
   const slots = new Map(basis.slots.map(s => [s.id, s])), resources = new Map(basis.resources.map(r => [r.id, r]))
   const fixed = new Map(basis.fixed.map(f => [f.lessonId, f.slotId]))
   const weights = new Map<string, Map<string, number>>()
   for (const preference of basis.preferences) { const row = weights.get(preference.lessonId) ?? new Map<string, number>(); row.set(preference.slotId, preference.weight); weights.set(preference.lessonId, row) }
   const penalty = (lessonId: string, slotId: string) => weights.get(lessonId)?.get(slotId) ?? 0
   const lessons = [...basis.lessons].sort((a, b) => order(a.id, b.id))
+  let searchOrder = lessons
   const domains = new Map<string, TimetableSlot[]>()
   const unavailable = new Map<string, TimetableBasis['unavailable']>(), availability = new Map<string, Map<string, boolean>>()
   for (const row of basis.unavailable) { const rows = unavailable.get(row.resourceId) ?? []; rows.push(row); unavailable.set(row.resourceId, rows) }
@@ -113,7 +115,7 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     if (assigned.size === lessons.length) return true
     if (timedOut()) return false
     let chosen: TimetableLesson | undefined, choices: TimetableSlot[] = []
-    for (const lesson of lessons) {
+    for (const lesson of searchOrder) {
       if (assigned.has(lesson.id)) continue
       const possible = domains.get(lesson.id)!
       if (!possible.length) return false
@@ -161,7 +163,25 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     }
     return false
   }
-  if (!visit()) return cutoff
+  // 같은 우선순위를 반복하거나 전체 수업도 놓지 못할 만큼 작은 한도는 쪼개지 않는다.
+  // 첫 탐색에서 한도에 걸린 경우만 남은 예산으로 재시도한다. 성공 경로의 동점 순서는 보존한다.
+  const reserve = Math.floor(maxNodes / 5)
+  const load = new Map(basis.courseLoads.map(row => [row.courseId, row.periods]))
+  const retry = reserve >= lessons.length && lessons.some((l, i) => i > 0 && load.get(l.courseId)! > load.get(lessons[i - 1].courseId)!)
+  if (retry) {
+    nodeLimit -= reserve
+    stopAt -= Math.max(0, deadline - clock()) / 5
+  }
+  let found = visit()
+  stopAt = deadline
+  nodeLimit = maxNodes
+  if (!found && retry && cutoff && clock() < deadline) {
+    // 실패한 가지의 점유와 허용 교시는 visit에서 이미 복원했다. 노드 수·전체 시한은 초기화하지 않는다.
+    cutoff = false
+    searchOrder = [...lessons].sort((a, b) => load.get(b.courseId)! - load.get(a.courseId)! || order(a.id, b.id))
+    found = visit()
+  }
+  if (!found) return cutoff
     ? result('unknown', [], [{ code: 'SEARCH_LIMIT', message: '탐색 한도 안에 유효안을 찾지 못했습니다. 편성 불가능으로 확정하지 않습니다.', path: 'options' }])
     : result('infeasible', [], [{ code: 'SEARCH_EXHAUSTED', message: ('입력된 모든 허용 배치를 확인했지만 조건을 함께 만족하는 안이 없습니다.' + conflictExample).slice(0, 2000), path: 'basis' }], null, true)
   const snapshot = () => lessons.map(l => ({ lessonId: l.id, slotId: assigned.get(l.id)!.id }))

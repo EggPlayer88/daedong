@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
-import { syntheticBrowserWeek } from './helpers/timetable-browser-week.mjs'
+import { mixedBrowserWeek, syntheticBrowserWeek } from './helpers/timetable-browser-week.mjs'
+import { makeQualitySchool } from './helpers/timetable-quality-fixtures.mjs'
 const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';`)
 let count = 0
 function check(name, fn) { fn(); count++; console.log('  ✓ ' + name) }
@@ -44,6 +45,41 @@ check('고정 수업의 허용 교시와 공동 교사가 많으면 추가 평�
   assert.equal(ok(b).stats.nodes, 2)
 })
 const invalid = (b, code) => { const r = m.validateBasis(b); assert.equal(r.valid, false); assert.ok(r.issues.some(x => x.code === code), JSON.stringify(r)); assert.equal(m.solveTimetable(b, options).status, 'invalid') }
+// 슬롯 이름이나 블록 길이가 달라도 같은 분에 실제로 쓰는 자원 수를 독립 계산한다.
+function verifySchoolWeek(b, result, { penalty, preference }) {
+  assert.equal(result.status, 'feasible', b.id)
+  assert.ok(result.stats.nodes <= options.maxNodes, b.id)
+  assert.equal(m.validateSolveResult(b, result), true)
+  const slots = new Map(b.slots.map(s => [s.id, s]))
+  const assignments = new Map(result.placements.map(p => [p.lessonId, p.slotId]))
+  const capacity = new Map(b.resources.map(r => [r.id, r.capacity]))
+  const occupied = new Map(), hours = new Map()
+  assert.equal(result.placements.length, b.lessons.length)
+  assert.equal(assignments.size, b.lessons.length)
+  for (const f of b.fixed) assert.equal(assignments.get(f.lessonId), f.slotId, f.lessonId)
+  for (const lesson of b.lessons) {
+    const slot = slots.get(assignments.get(lesson.id))
+    assert.ok(slot && lesson.allowedSlotIds.includes(slot.id), lesson.id)
+    assert.equal(slot.periods, lesson.periods, lesson.id)
+    hours.set(lesson.courseId, (hours.get(lesson.courseId) ?? 0) + slot.periods)
+    for (const id of lesson.resourceIds) {
+      const key = id + '/' + slot.day
+      if (!occupied.has(key)) occupied.set(key, new Uint16Array(24 * 60))
+      const row = occupied.get(key)
+      for (let t = slot.startMinute; t < slot.endMinute; t++) assert.ok(++row[t] <= capacity.get(id), key)
+    }
+  }
+  for (const u of b.unavailable) {
+    const row = occupied.get(u.resourceId + '/' + u.day)
+    if (row) assert.ok(row.subarray(u.startMinute, u.endMinute).every(n => !n), u.resourceId)
+  }
+  for (const load of b.courseLoads) assert.equal(hours.get(load.courseId), load.periods, load.courseId)
+  const score = b.preferences.reduce((sum, p) => sum + (assignments.get(p.lessonId) === p.slotId ? p.weight : 0), 0)
+  assert.equal(result.score, score)
+  assert.ok(score <= preference, b.id + ' 선호 벌점 ' + score)
+  const quality = m.evaluateBalancedQuality(b, result.placements)
+  if (penalty !== null) assert.ok(quality.totalPenalty <= penalty, b.id + ' 균형 벌점 ' + quality.totalPenalty)
+}
 check('모든 수업을 시수에 맞게 배치하고 독립 검증을 통과한다', () => { const b = basis(), original = clone(b), r = ok(b); assert.equal(r.placements.length, 2); assert.equal(r.optimal, false); assert.equal(r.stats.exhausted, false); assert.deepEqual(b, original) })
 check('22명·9학급 주 288교시에서 선호·고정·협력교사·공용실을 지키고 첫 유효안보다 분산한다', () => {
   const b = syntheticBrowserWeek(), original = clone(b)
@@ -66,7 +102,40 @@ check('22명·9학급 주 288교시에서 선호·고정·협력교사·공용�
   assert.ok(after.teacherGapMinutes <= before.teacherGapMinutes)
   assert.ok(after.courseDailyPairs < before.courseDailyPairs)
   assert.ok(after.teacherDailyExcess < before.teacherDailyExcess)
+  verifySchoolWeek(b, chosen, { penalty: 5744, preference: 0 })
   assert.deepEqual(b, original)
+})
+// #196의 동일 입력과 기존 균형 벌점으로 대조한다. 회전 2는 이전 엔진이 5만 회 한도에서 중단됐다.
+const mixedPenalties = [4940, 5291, null, 4918, 5472, 4886]
+for (const [rotation, penalty] of mixedPenalties.entries()) {
+  check('주 2~5회 혼합 9학급의 고정·공동교사·실험실·시수·선호·품질을 지킨다 · 순서 ' + rotation, () => {
+    const b = mixedBrowserWeek(rotation), original = clone(b)
+    assert.equal(b.lessons.length, 288)
+    assert.equal(b.fixed.length, 9)
+    for (const id of ['lab', 't21']) assert.equal(b.lessons.filter(l => l.resourceIds.includes(id)).length, 9)
+    if (penalty === null) {
+      const interrupted = m.solveTimetable(b, { ...options, maxNodes: b.lessons.length - 1 })
+      assert.equal(interrupted.status, 'unknown')
+      assert.equal(interrupted.stats.exhausted, false)
+      assert.ok(interrupted.stats.nodes < b.lessons.length)
+      assert.equal(interrupted.issues[0].code, 'SEARCH_LIMIT')
+      assert.deepEqual(interrupted.placements, [])
+      assert.deepEqual(b, original)
+    }
+    verifySchoolWeek(b, m.solveTimetable(b, options), { penalty, preference: rotation === 4 ? 3 : 0 })
+    assert.deepEqual(b, original)
+  })
+}
+check('3·6학급의 공동 수업, 학생 집단, 실험실 수용량과 2교시 블록을 부분 동결 전후에 지킨다', () => {
+  for (const [classes, full, partial] of [[3, [1810, 2], [1966, 38]], [6, [4468, 7], [4463, 86]]]) {
+    const { basis: b, witness } = makeQualitySchool({ classes, complex: true })
+    verifySchoolWeek(b, m.solveTimetable(b, options), { penalty: full[0], preference: full[1] })
+    const fixed = new Set(b.fixed.map(f => f.lessonId))
+    b.fixed.push(...witness.filter((p, i) => i % 5 !== 0 && !fixed.has(p.lessonId)))
+    const original = clone(b)
+    verifySchoolWeek(b, m.solveTimetable(b, options), { penalty: partial[0], preference: partial[1] })
+    assert.deepEqual(b, original)
+  }
 })
 check('교시 이름이 달라도 실제 시각이 겹치면 교사 중복을 거절한다', () => { const b = basis(); b.slots[1].startMinute = 560; b.fixed = [{ lessonId: 'l1', slotId: 's1' }, { lessonId: 'l2', slotId: 's2' }]; const r = m.solveTimetable(b, options); assert.equal(r.status, 'infeasible'); assert.equal(r.stats.exhausted, true); assert.ok(m.validatePlacements(b, b.fixed).issues.some(i => i.code === 'RESOURCE_COLLISION')) })
 check('실제 종료와 시작이 같은 경계는 서로 겹치지 않는다', () => { const b = basis(); b.fixed = [{ lessonId: 'l1', slotId: 's1' }, { lessonId: 'l2', slotId: 's2' }]; ok(b); assert.equal(m.overlaps(b.slots[0], b.slots[1]), false) })
