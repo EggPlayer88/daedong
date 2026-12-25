@@ -14,6 +14,8 @@ const member = { id:'m-'+idx, schoolId:'school', userId:'u-'+idx, name:'합성�
 const sender = {memberId:'m-0',schoolId:'school',name:'발신 교사',department:'교무부',version:1}
 const thread = {id:'room', schoolId:'school',kind:'direct',title:'가상 교무 대화', participants:[sender,{...sender,memberId:member.id,name:member.name}],
   version:1, latestSequence:1, readSequence:1, unreadCount:0, updatedAt:'2026-12-17T09:00:00+09:00',canSend:true}
+const others: (typeof thread)[] = []
+w.burst=()=>{ for (const id of ['second','third']) others.push({...thread,id,title:'합성 대화 '+id,latestSequence:2,unreadCount:1,readSequence:1}) }
 const envelope = (data:unknown) => ({contractVersion:1,userId:member.userId,schoolId:member.schoolId,memberId:member.id,ok:true,data})
 const info = { memberships:[member], schools:[{id:member.schoolId}], basisDate:'2026-12-17' }
 const topic='wh-msg:'+idx.toString(16).padStart(32,'0')
@@ -33,11 +35,11 @@ const connection:any = {
     if(args.p_member_id!==member.id)throw Error('잘못된 소속')
     switch(name){
       case 'workhub_message_stream':
-        return envelope({topic,items:thread.unreadCount?[{threadId:'room',sequence:thread.latestSequence,count:thread.unreadCount}]:[]})
+        return envelope({topic,items:[thread,...others].filter(t=>t.unreadCount).map(t=>({threadId:t.id,sequence:t.latestSequence,count:t.unreadCount}))})
       case 'workhub_messaging_readiness':
         return envelope({available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:50},attachments:'not_configured'})
       case 'workhub_message_threads':
-        return envelope({items:[structuredClone(thread)],nextCursor:null})
+        return envelope({items:structuredClone([thread,...others].filter(t=>!args.p_unread_only||t.unreadCount)),nextCursor:null})
       case 'workhub_inbox_list':
         return envelope({items:[],nextCursor:null})
       case 'workhub_message_get':
@@ -48,6 +50,8 @@ const connection:any = {
       case 'workhub_message_mutate':{
         const cmd=args.p_command
         if(cmd.kind!=='read_thread')throw Error('발송 금지')
+        w.read=structuredClone(cmd)
+        if(w.race)w.update(thread.latestSequence+1)
         thread.readSequence=cmd.throughSequence
         thread.unreadCount=thread.latestSequence-thread.readSequence
         return envelope({kind:'read_thread',requestKey:args.p_request_key,threadId:thread.id,throughSequence:cmd.throughSequence,
@@ -81,7 +85,7 @@ function App(){
     open={id=>{ setRequest({key:crypto.randomUUID(),id});return true }}>
     <nav>메시지 <MessageBadge /></nav>
     {request?<MessagingWorkspace member={member} connection={connection} date={info.basisDate}
-      openRequest={request} onNavigationLockChange={setLocked} />:<><MessageLiveOptions />
+      openRequest={request.id?request:undefined} onNavigationLockChange={setLocked} />:<><MessageLiveOptions />
       <label>현재 업무 입력<input onChange={()=>setLocked(true)}/></label></>}
   </MessageLiveProvider>
 }

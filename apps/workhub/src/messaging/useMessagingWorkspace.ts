@@ -306,6 +306,15 @@ export function useMessagingWorkspace({
     }
   }, [server, usable, composing, draft.thread?.id, recipientSearch, recipientRefresh])
   useEffect(() => {
+    if (!usable || !live?.showUnread || presentation !== 'page' || navigationLocked) return
+    closeThread()
+    setQuery('')
+    setSearch('')
+    setTab('messages')
+    setUnreadOnly(true)
+    live.consumeUnread()
+  }, [usable, live?.showUnread, presentation, navigationLocked])
+  useEffect(() => {
     // 홈의 선택은 한 번만 처리한다. 재렌더·배경 조회가 사용자의 다른 대화 선택을 되돌리지 않는다.
     if (!usable || !openRequest || openRequest.key === handledOpenKey || navigationLocked) return
     setHandledOpenKey(openRequest.key)
@@ -876,6 +885,12 @@ export function useMessagingWorkspace({
   }
   const liveItems = live?.items
   const incoming = liveItems?.find(row => row.threadId === openedId)?.sequence ?? 0
+  const lastInbox = useRef(liveItems)
+  useEffect(() => {
+    if (!usable || !liveItems || loadingInbox || tab !== 'inbox' || lastInbox.current === liveItems) return
+    lastInbox.current = liveItems
+    void loadInbox(false)
+  }, [usable, liveItems, loadingInbox, tab])
   const lastList = useRef(liveItems)
   useEffect(() => {
     if (!usable || !liveItems || loadingThreads || lastList.current === liveItems ||

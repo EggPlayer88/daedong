@@ -26,7 +26,7 @@ export function parseSnapshot(raw: unknown, member: Membership): StreamSnapshot 
 }
 
 export type StreamEvents = {
-  update: (rows: UnreadThread[], incoming?: UnreadThread) => void
+  update: (rows: UnreadThread[], incoming: UnreadThread[], topic?: string) => void
   status: (state: 'off' | 'waiting' | 'connected') => void
 }
 
@@ -40,6 +40,7 @@ export function watchMessageStream(connection: Pick<SupabaseConnection, 'rpcVeri
   let timer: ReturnType<typeof setTimeout> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
+  let reads: BroadcastChannel | undefined
   let detach = () => {}
   const disconnect = () => {
     channelEpoch++
@@ -54,6 +55,7 @@ export function watchMessageStream(connection: Pick<SupabaseConnection, 'rpcVeri
     clearTimeout(retry)
     clearTimeout(deadline)
     disconnect()
+    reads?.close()
     detach()
     window.removeEventListener('online', resume)
     window.removeEventListener('focus', resume)
@@ -61,7 +63,7 @@ export function watchMessageStream(connection: Pick<SupabaseConnection, 'rpcVeri
   }
   function disable() {
     stop()
-    events.update([])
+    events.update([], [])
     events.status('off')
   }
   function recover() {
@@ -98,13 +100,21 @@ export function watchMessageStream(connection: Pick<SupabaseConnection, 'rpcVeri
       if (!next) { disable(); return }
       const baseline = previous?.topic === next.topic ? previous : undefined
       const before = new Map(baseline?.items.map(row => [row.threadId, row]))
-      const arrived = baseline && next.items.find(row => row.sequence > (before.get(row.threadId)?.sequence ?? 0))
+      const arrived = baseline ? next.items.filter(row => row.sequence > (before.get(row.threadId)?.sequence ?? 0)) : []
       if (!baseline || next.items.length !== before.size || next.items.some(row => {
         const prior = before.get(row.threadId)
         return !prior || prior.sequence !== row.sequence || prior.count !== row.count
-      })) events.update(next.items, arrived)
+      })) events.update(next.items, arrived, next.topic)
       previous = next
-      if (!baseline) disconnect()
+      if (!baseline) {
+        disconnect()
+        reads?.close()
+        // 다른 탭에 읽음 결과나 식별자를 넘기지 않고 본인 요약을 다시 확인하라는 신호만 보낸다.
+        if (typeof window.BroadcastChannel !== 'undefined') {
+          reads = new BroadcastChannel('workhub:read:' + next.topic)
+          reads.onmessage = refresh
+        }
+      }
       if (!leave) {
         const listen = subscribe ?? sharedListener((await import('../connection/legacy-client')).listenForMessages)
         if (disposed) return
@@ -140,5 +150,9 @@ export function watchMessageStream(connection: Pick<SupabaseConnection, 'rpcVeri
   window.addEventListener('focus', resume)
   document.addEventListener('visibilitychange', visible)
   void read()
-  return { stop, refresh }
+  return { stop, refresh() {
+    if (disposed) return
+    refresh()
+    reads?.postMessage('refresh')
+  } }
 }
