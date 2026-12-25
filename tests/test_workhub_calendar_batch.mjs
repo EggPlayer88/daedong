@@ -9,6 +9,12 @@ function preview(){const r=row();delete r.draft;return {...env(),prepareId:'prep
 function existing(state='changed'){const p=preview(),r=p.rows[0],baseline={...r.incoming,title:state==='duplicate'?r.incoming.title:'예전 제목'};r.state=state;r.baseline=baseline;r.eventId='event-1';r.expectedVersion=2;r.current={...baseline,id:'event-1',schoolId:'s1',version:2,authorMemberId:'m1',updatedAt:now};if(state==='conflict')r.current.description='사이트에서 바꾼 설명';return p}
 function connection(response){const calls=[];return {calls,info:()=>({memberships:[member],schools:[{id:'s1'}],basisDate:'2026-10-16'}),getIdentity:async()=>({userId:'u1',approved:true,profile:{id:'u1',role:'teacher',is_active:true,department_id:null,extra_permissions:[]}}),rpcVerified:async(name,args)=>{calls.push({name,args});return typeof response==='function'?response(name,args):response}}}
 let count=0;const check=async(name,fn)=>{await fn();count++;console.log('  ✓ '+name)}
+await check('선택한 원본·지문·연결·판이 같은 행만 다시 선택하고 충돌은 해제한다',()=>{
+ const first=existing(),original=first.rows[0]
+ function retained(patch){return m.retainBatchSelection(first,[original.key],{...first,rows:[{...original,key:'next',...patch}]})}
+ assert.deepEqual(retained({}),['next'])
+ for(const patch of [{state:'conflict'},{sourceId:'other'},{sourceHash:'c'.repeat(64)},{eventId:'other'},{expectedVersion:3}])assert.deepEqual(retained(patch),[])
+})
 await check('기존 일정 CSV 파서로 학교 날짜·시간과 고정 원본 ID를 읽는다',()=>{assert.equal(built.input.rows[0].sourceId,'A-001');assert.equal(built.input.rows[0].draft.startDate,'2026-10-20');assert.equal(built.input.rows[0].draft.startTime,'09:00');assert.equal(built.input.rows[0].draft.visibility,'private')})
 await check('학교 공개는 명시 선택하고 변경 내용 지문에 포함된다',async()=>{const p=await input(csv,{visibility:'school'});assert.equal(p.input.rows[0].draft.visibility,'school');assert.notEqual(p.input.rows[0].sourceHash,built.input.rows[0].sourceHash);assert.equal(p.input.fileHash,built.input.fileHash)})
 await check('반복 가져오기는 원본 ID 열이 필요하고 없는 행은 보류한다',async()=>{await assert.rejects(()=>input(csv.replace('원본 ID','알 수 없음')),/원본 ID/);const r=await input(csv+'\n,이름없는 ID,2026-10-21,2026-10-21,9:00,10:00,실,내용');assert.equal(r.held.length,1);assert.equal(r.input.rows.length,1);assert.match(r.held[0].errors[0],/원본 ID/)})

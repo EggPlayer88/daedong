@@ -13,6 +13,9 @@ import styles from './knowledge.css?inline'
 import {KnowledgeImport,KnowledgeSourceFile} from './KnowledgeImport'
 import {KnowledgeCitationPanel} from './KnowledgeCitationPanel'
 import {KnowledgeHistoryPanel} from './KnowledgeHistoryPanel'
+import {KnowledgeComparison} from './KnowledgeComparison'
+import {KnowledgeBody} from './KnowledgeBody'
+import {applicationLabel,sameTitleNote} from './evidence'
 import {knowledgeAssistantRequest,validKnowledgeOpenRequest,type KnowledgeAssistantRequest,type KnowledgeOpenRequest} from './assistant-links'
 interface SourceAction{source:KnowledgeSource;kind:'publish'|'retire';reason:string}
 interface Draft{base?:{id:string;version:number};recoveredAction?:Extract<KnowledgeCommand,{reason:string}>;input:SourceInput;original?:KnowledgeSource;action?:SourceAction;pending?:{command:KnowledgeCommand;key:string}}
@@ -25,21 +28,29 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
  const[importing,setImporting]=useState(Boolean(importRecovery.request||importMemory.dirty)),[importLocked,setImportLocked]=useState(false)
  const[importedSource,setImportedSource]=useState<string>(),importedHeading=useRef<HTMLHeadingElement>(null)
  const onImportLock=useCallback((locked:boolean)=>setImportLocked(locked),[])
- const[draft,setDraftState]=useState<Draft|undefined>(()=>{if(memory.initial)return memory.initial;try{if(recovery.request){const command=knowledgeCommand(recovery.request.command);return {input:'input'in command?command.input:blankSource(),base:command.kind==='update'?{id:command.id,version:command.expectedVersion}:undefined,recoveredAction:'reason'in command?command:undefined,pending:{command,key:recovery.request.key}}}}catch{}return undefined}),[data,setData]=useState<KnowledgeList>(),[query,setQuery]=useState(''),[applied,setApplied]=useState(''),[cursor,setCursor]=useState<string|null>(null),[history,setHistory]=useState<(string|null)[]>([])
+ const[draft,setDraftState]=useState<Draft|undefined>(()=>{if(memory.initial)return memory.initial;try{if(recovery.request){const command=knowledgeCommand(recovery.request.command);return {input:'input'in command?command.input:blankSource(),base:command.kind==='update'?{id:command.id,version:command.expectedVersion}:undefined,recoveredAction:'reason'in command?command:undefined,pending:{command,key:recovery.request.key}}}}catch{}return undefined}),[response,setResponse]=useState<{key:object;value:KnowledgeList}>(),[query,setQuery]=useState(''),[applied,setApplied]=useState(''),[cursor,setCursor]=useState<string|null>(null),[history,setHistory]=useState<(string|null)[]>([])
  const[reload,setReload]=useState(0),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const[handing,setHanding]=useState<string>(),handoff=useRef(false)
- const[historySource,setHistorySource]=useState<{id:string;title:string}>()
+ const[historySource,setHistorySource]=useState<string>()
+ // 거절된 판을 재시도하지 않고 목록·비교·이력만 새 응답으로 교체한다.
+ const[readRefresh,setReadRefresh]=useState(0)
+ const refreshResults=useCallback(()=>{setLoading(true);setResponse(undefined);setReadRefresh(value=>value+1)},[])
+ // 이력에서 열었던 원문은 이력 갱신 시 선택이 해제된다. 함께 열어 둔 별도 인용도 다시 조회한다.
+ const refreshFromHistory=useCallback(()=>{setLoading(true);setResponse(undefined);setReload(value=>value+1);setNotice('선택한 판을 열 수 없어 목록과 이력을 다시 확인합니다.')},[])
  const epoch=useRef(0),writing=useRef(false),heading=useRef<HTMLHeadingElement>(null),lifetime=useRef({service,date})
  // 새 연결·기준일이 렌더된 순간부터 이전 저장 응답과 결과 전달을 분리한다.
  if(lifetime.current.service!==service||lifetime.current.date!==date){lifetime.current={service,date};epoch.current++}
  const setDraft=(value:Draft|undefined)=>{memory.save(value);setDraftState(value)}
  const action=draft?.action
+ // 연결이나 조회 범위가 바뀐 첫 렌더에서 이전 비교 원문이 남지 않도록 한다.
+ const listKey=useMemo(()=>({}),[service,member.id,date,applied,cursor,reload,revision,readRefresh])
+ const data=response?.key===listKey?response.value:undefined
  const draftSourceId=draft?.original?.id??draft?.base?.id
  const draftAllowed=!!data&&!loading&&(!draftSourceId||data.items.some(x=>x.id===draftSourceId&&x.status==='draft'&&(data.canManage||x.authorMemberId===member.id)))&&(!action||(data.canManage&&data.items.some(x=>x.id===action.source.id)))
  const setAction=(value:SourceAction|undefined)=>setDraft(value?{input:blankSource(),action:value}:undefined)
  useEffect(()=>{writing.current=false;setBusy(false);handoff.current=false;setHanding(undefined);return()=>{epoch.current++}},[service,member.id,date])
  useEffect(()=>{onNavigationLockChange?.(!!draft||busy||!!action||importLocked);return()=>onNavigationLockChange?.(false)},[draft,busy,action,importLocked,onNavigationLockChange])
- useEffect(()=>{let live=true;setLoading(true);setError('');setData(undefined);void service.list(member.id,applied,cursor).then(value=>{if(live)setData(value)}).catch(failure=>{if(live)setError(failure instanceof ServiceError?failure.message:'학교 자료를 불러오지 못했습니다.')}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[service,member.id,applied,cursor,reload,revision])
+ useEffect(()=>{let live=true;setLoading(true);setError('');setResponse(undefined);void service.list(member.id,applied,cursor).then(value=>{if(live)setResponse({key:listKey,value})}).catch(failure=>{if(live)setError(failure instanceof ServiceError?failure.message:'학교 자료를 불러오지 못했습니다.')}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[listKey])
  useEffect(()=>{if(draft)heading.current?.focus()},[!!draft])
  useEffect(()=>{if(!importing&&!loading&&data?.items.some(source=>source.id===importedSource))importedHeading.current?.focus()},[importing,loading,data,importedSource])
  async function save(command:KnowledgeCommand,key:string=crypto.randomUUID()){
@@ -48,7 +59,7 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
   const snapshot={...draft,input:draft?.input??('input'in command?command.input:blankSource()),original:draft?.original,pending:{command,key}}
   recovery.put({command,key});writing.current=true;setBusy(true);setError('');setNotice('');setDraft(snapshot);const started=epoch.current,report=onWorkflowResult
   try{const receipt=knowledgeReceipt(await service.mutate(member.id,command,key),key,command);if(command.kind==='create'&&receipt.version!==1)throw new ServiceError('RESULT_UNKNOWN');if(started!==epoch.current)return;recovery.remove(key);setDraft(undefined);setNotice(`서버에 ${receipt.version}판으로 저장했습니다.`);reportKnowledgeResult(report,member,command.kind,receipt);setReload(value=>value+1)}
-  catch(failure){if(started!==epoch.current)return;if(failure instanceof ServiceError&&['CANCELLED','FORBIDDEN','INACTIVE_MEMBERSHIP'].includes(failure.code))setData(undefined);setError(failure instanceof ServiceError?failure.message:'저장 결과를 확인하지 못했습니다. 원래 요청으로 다시 확인해 주세요.');if(failure instanceof ServiceError&&['INVALID_INPUT','CONFLICT','FORBIDDEN','NOT_FOUND','INACTIVE_MEMBERSHIP'].includes(failure.code)){recovery.remove(key);setDraft({...snapshot,pending:undefined})}}
+  catch(failure){if(started!==epoch.current)return;if(failure instanceof ServiceError&&['CANCELLED','FORBIDDEN','INACTIVE_MEMBERSHIP'].includes(failure.code))setResponse(undefined);setError(failure instanceof ServiceError?failure.message:'저장 결과를 확인하지 못했습니다. 원래 요청으로 다시 확인해 주세요.');if(failure instanceof ServiceError&&['INVALID_INPUT','CONFLICT','FORBIDDEN','NOT_FOUND','INACTIVE_MEMBERSHIP'].includes(failure.code)){recovery.remove(key);setDraft({...snapshot,pending:undefined})}}
   finally{if(started===epoch.current){writing.current=false;setBusy(false)}}
  }
  function edit(source?:KnowledgeSource){setAction(undefined);setError('');setNotice('');setDraft({input:source?{title:source.title,kind:source.kind,body:source.body,locator:source.locator,effectiveFrom:source.effectiveFrom,effectiveThrough:source.effectiveThrough}:{...blankSource(),effectiveFrom:date},original:source})}
@@ -63,8 +74,8 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
  return <section className="knowledge document-library-ui" aria-label="학교 지식 자료"><style>{styles}</style><style>{libraryStyles}</style>
  <header className="ws-page-intro"><div><h2>학교 자료</h2></div><div className="knowledge-actions"><button type="button" className="knowledge-primary" disabled={busy||!!draft||!!action} onClick={()=>setImporting(true)}>파일에서 자료 가져오기</button><button type="button" disabled={busy||!!draft||!!action||!data} onClick={()=>edit()}>자료 초안 등록</button></div></header>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
- {openRequest&&(draft||busy||importLocked)?<section className="knowledge-citation" role="status"><p>{validKnowledgeOpenRequest(openRequest,member)?'비서 답변에서 선택한 인용 원문 확인을 기다리고 있습니다. 작성 중인 입력과 기존 요청 번호를 먼저 마무리해 주세요.':'현재 계정·학교와 맞지 않는 인용 요청은 열지 않습니다.'}</p></section>:openRequest&&<KnowledgeCitationPanel connection={connection} member={member} date={date} revision={revision+reload} request={openRequest} onAskAssistant={onAskAssistant} onReturnToSource={onReturnToSource} returnLabel={returnLabel}/>}
- {historySource&&!draft&&!busy&&!importLocked&&<KnowledgeHistoryPanel connection={connection} member={member} date={date} revision={revision+reload} sourceId={historySource.id} title={historySource.title} onClose={()=>setHistorySource(undefined)} onAskAssistant={onAskAssistant}/>}
+ {openRequest&&(draft||busy||importLocked)?<section className="knowledge-citation" role="status"><p>{validKnowledgeOpenRequest(openRequest,member)?'비서 답변에서 선택한 인용 원문 확인을 기다리고 있습니다. 작성 중인 입력과 기존 요청 번호를 먼저 마무리해 주세요.':'현재 계정·학교와 맞지 않는 인용 요청은 열지 않습니다.'}</p></section>:openRequest&&<KnowledgeCitationPanel connection={connection} member={member} date={date} revision={revision+reload} request={openRequest} onReadDenied={refreshResults} onAskAssistant={onAskAssistant} onReturnToSource={onReturnToSource} returnLabel={returnLabel}/>}
+ {historySource&&!draft&&!busy&&!importLocked&&<KnowledgeHistoryPanel connection={connection} member={member} date={date} revision={revision+reload+readRefresh} sourceId={historySource} title={data?.items.find(item=>item.id===historySource)?.title} onReadDenied={refreshFromHistory} onClose={()=>setHistorySource(undefined)} onAskAssistant={onAskAssistant}/>}
  {draft?.pending&&<section role="status"><p>이전 요청의 결과를 먼저 확인합니다. 같은 요청으로 재확인하며 새 저장을 만들지 않습니다.</p><button disabled={busy} onClick={()=>void save(draft.pending!.command,draft.pending!.key)}>원래 요청 결과 확인</button></section>}
  {draft&&!draftAllowed&&<section role="status"><p>현재 권한과 자료를 다시 확인할 때까지 편집 내용을 숨겼습니다. 입력과 이전 요청 번호는 이 탭에 보관됩니다.</p><button disabled={loading||busy} onClick={()=>setReload(value=>value+1)}>연결 다시 확인</button>{!draft.pending&&<button disabled={busy} onClick={()=>setDraft(undefined)}>작성 취소</button>}</section>}
  {draft?.recoveredAction&&!draft.pending&&draftAllowed&&<section role="status"><p>이전 변경 요청은 처리되지 않았습니다. 보관한 사유: {draft.recoveredAction.reason}</p><button onClick={()=>setDraft(undefined)}>최신 자료에서 다시 검토</button></section>}
@@ -80,15 +91,19 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
  </fieldset><div className="knowledge-actions"><button className="knowledge-primary" disabled={busy||!!draft.pending}>초안 저장</button><button type="button" disabled={busy||!!draft.pending} onClick={()=>{setDraft(undefined);setError('')}}>작성 취소</button></div></form>}
  {action&&draftAllowed&&<form aria-label="자료 게시 상태 변경" onSubmit={event=>{event.preventDefault();if(busy||draft?.pending||!draftAllowed)return;void save({kind:action.kind,id:action.source.id,expectedVersion:action.source.version,reason:action.reason})}}><h3>{action.source.title} · {action.kind==='publish'?'게시 확인':'게시 종료'}</h3><p>확인한 {action.source.version}판에 적용합니다. 최신 판이 다르면 변경을 멈춥니다.</p><label>확인 근거 또는 사유<textarea aria-label="확인 근거 또는 사유" required maxLength={1000} disabled={busy||!!draft?.pending} value={action.reason} onChange={e=>setAction({...action,reason:e.target.value})}/></label><div className="knowledge-actions"><button className="knowledge-primary" disabled={busy||!!draft?.pending}>확인한 변경 적용</button><button type="button" disabled={busy||!!draft?.pending} onClick={()=>setAction(undefined)}>취소</button></div></form>}
  {!draft&&!action&&<><form role="search" onSubmit={event=>{event.preventDefault();setApplied(query.trim());setCursor(null);setHistory([])}}><label>학교 자료 검색<input type="search" placeholder="규정·업무 안내 검색" maxLength={200} value={query} onChange={e=>setQuery(e.target.value)}/></label><button>검색</button></form>
- {loading?<p role="status">학교 자료를 불러오는 중…</p>:data?<><div className="library-list-heading"><h3>학교 자료 목록</h3><span>현재 쪽 {data.items.length}개</span></div><div className="knowledge-list">{data.items.map(source=><article key={source.id}><header><div><h3 ref={source.id===importedSource?importedHeading:undefined} tabIndex={source.id===importedSource?-1:undefined}>{source.title}</h3><p className="knowledge-muted">{sourceLabels[source.kind]} · {source.status==='draft'?'초안':source.status==='retired'?'게시 종료':sourceEffective(source,date)?'현재 적용':'적용 기간 밖'} · {source.version}판</p></div></header><div className="library-source-meta"><span>근거 · {source.locator}</span><span>적용 · {source.effectiveFrom}~{source.effectiveThrough||'종료일 없음'}</span></div><details><summary>원문 확인</summary><p className="knowledge-muted">저장된 {source.version}판 본문입니다. 연결된 원본 파일은 아래에서 따로 확인할 수 있습니다.</p><div className="knowledge-body">{source.body}</div></details><KnowledgeSourceFile key={`${source.id}:${source.version}`} connection={connection} member={member} sourceId={source.id} sourceVersion={source.version}/><div className="knowledge-actions library-source-actions">
+ {loading?<p role="status">학교 자료를 불러오는 중…</p>:data?<><div className="library-list-heading"><h3>학교 자료 목록</h3><span>{date} 기준 · <span>현재 쪽 {data.items.length}개</span></span></div>
+ <KnowledgeComparison items={data.items} date={date}/>
+ <div className="knowledge-list">{data.items.map(source=>{const note=sameTitleNote(source,data.items,date);return <article key={source.id}><header><div><h3 ref={source.id===importedSource?importedHeading:undefined} tabIndex={source.id===importedSource?-1:undefined}>{source.title}</h3><p className="knowledge-muted">{sourceLabels[source.kind]} · {applicationLabel(source,date)} · {source.version}판</p></div>{source.status==='published'&&<span className="knowledge-published">게시 중</span>}</header>
+ {note&&<p className="knowledge-note">{note}</p>}
+ <div className="library-source-meta"><span>근거 · {source.locator}</span><span>적용 · {source.effectiveFrom}~{source.effectiveThrough||'종료일 없음'}</span></div><details><summary>원문 확인</summary><p className="knowledge-muted">저장된 {source.version}판 본문입니다. 연결된 원본 파일은 아래에서 따로 확인할 수 있습니다.</p><KnowledgeBody source={source}/></details><KnowledgeSourceFile key={`${source.id}:${source.version}`} connection={connection} member={member} sourceId={source.id} sourceVersion={source.version}/><div className="knowledge-actions library-source-actions">
  {onAskAssistant&&<button className="knowledge-primary" type="button" disabled={!!handing||!sourceEffective(source,date)} onClick={()=>void askAbout(source)}>{handing===source.id?'자료 전달 중…':'이 자료로 질문'}</button>}
  {(data.canManage||source.authorMemberId===member.id)&&source.status==='draft'&&<button onClick={()=>edit(source)}>초안 수정</button>}
  {data.canManage&&source.status==='draft'&&<button onClick={()=>setAction({source,kind:'publish',reason:''})}>게시 검토</button>}
  <details className="library-more-actions knowledge-more-actions"><summary>자료 더보기</summary><div className="knowledge-actions">
-  <button type="button" onClick={()=>setHistorySource({id:source.id,title:source.title})}>이전 판 보기</button>
+  <button type="button" onClick={()=>setHistorySource(source.id)}>이전 판 보기</button>
   {data.canManage&&source.status==='published'&&<button className="knowledge-retire" onClick={()=>setAction({source,kind:'retire',reason:''})}>게시 종료</button>}
  </div></details>
  {onAskAssistant&&source.status==='draft'&&<p className="knowledge-draft-note" role="status">초안은 AI 근거로 보내지 않습니다. 담당자의 게시 검토를 마친 자료로 질문해 주세요.</p>}
- </div></article>)}{!data.items.length&&<p>검색 조건에 맞는 학교 자료가 없습니다.</p>}</div><nav aria-label="학교 자료 페이지"><button disabled={!history.length} onClick={()=>{setCursor(history.at(-1)!);setHistory(history.slice(0,-1))}}>이전</button><span>{history.length+1}쪽</span><button disabled={!data.nextCursor} onClick={()=>{setHistory([...history,cursor]);setCursor(data.nextCursor)}}>다음</button></nav></>:<button onClick={()=>setReload(value=>value+1)}>연결 다시 확인</button>}</>}
+ </div></article>})}{!data.items.length&&<p>검색 조건에 맞는 학교 자료가 없습니다.</p>}</div><nav aria-label="학교 자료 페이지"><button disabled={!history.length} onClick={()=>{setCursor(history.at(-1)!);setHistory(history.slice(0,-1))}}>이전</button><span>{history.length+1}쪽</span><button disabled={!data.nextCursor} onClick={()=>{setHistory([...history,cursor]);setCursor(data.nextCursor)}}>다음</button></nav></>:<button onClick={()=>setReload(value=>value+1)}>연결 다시 확인</button>}</>}
  </section>
 }

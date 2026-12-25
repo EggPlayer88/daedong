@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
-const m=await loadBrowserModule("export * from '../apps/workhub/src/neis/contracts';export * from '../apps/workhub/src/neis/server';export {renderToStaticMarkup} from 'react-dom/server';export {createElement} from 'react';export {NeisCalendar} from '../apps/workhub/src/neis/NeisCalendar';export {NeisTimetable} from '../apps/workhub/src/neis/NeisTimetable'")
+const m=await loadBrowserModule("export * from '../apps/workhub/src/neis/contracts';export * from '../apps/workhub/src/neis/schedule-review';export * from '../apps/workhub/src/neis/server';export {renderToStaticMarkup} from 'react-dom/server';export {createElement} from 'react';export {NeisCalendar} from '../apps/workhub/src/neis/NeisCalendar';export {NeisTimetable} from '../apps/workhub/src/neis/NeisTimetable'")
 let count=0;const ck=async(n,f)=>{await f();count++;console.log('  ✓ '+n)}
 const member={id:'m',schoolId:'s',userId:'u',name:'합성',role:'calendar_manager',active:true,validFrom:'2026-01-01',validThrough:'2027-12-31',departmentIds:[],gradeIds:[],subjectIds:[]}
 const range=m.range('schedule','2026-11-08'),meta={identity:'a'.repeat(64),contentHash:'b'.repeat(64),loadedOn:'2026-11-08'}
@@ -65,5 +65,43 @@ await ck('시간초과 뒤 늦게 끝난 신원 조회는 새 HTTP나 RPC를 보
  const c=connection(async()=>{sent++;return response});c.getIdentity=async()=>{await new Promise(r=>setTimeout(r,15));return id}
  await assert.rejects(m.createNeisServer(c,async()=>{},2).read(member,range))
  await new Promise(r=>setTimeout(r,30));assert.equal(sent,0)
+})
+await ck('같은 행사명도 원본과 사이트 판이 같은 선택만 남기고 교체 동의는 다시 받는다',()=>{
+ const baseline=m.incoming(row.data),current={...baseline,description:'직접 적은 설명',id:'e',version:3}
+ const linked={...row,eventId:'e',current,baseline,data:{...row.data,date:'2026-11-22'}}
+ const review=m.scheduleReview(linked,member)
+ assert.equal(review.category,'changed')
+ assert.ok(review.fields.some(f=>f.key==='startDate'&&f.current==='2026-11-20'&&f.incoming==='2026-11-22'))
+ assert.ok(review.fields.some(f=>f.key==='description'&&f.edited&&f.keep))
+ assert.equal(m.scheduleReview({...linked,data:row.data},member).category,'kept')
+ assert.equal(m.scheduleReview({...linked,present:false},member).category,'held')
+ assert.equal(m.scheduleReview({...linked,current:{...current,status:'cancelled'}},member).blocked,true)
+ const pick={id:linked.id,version:1,eventId:'e',eventVersion:3,replaces:null,decision:'apply',overwrite:true}
+ const keep=(sources,events=[current])=>m.retainSelections({source:pick},sources,events,member)
+ assert.deepEqual(keep([linked]),{source:{...pick,overwrite:false}})
+ for(const patch of [{id:'other'},{version:2},{present:false}])assert.deepEqual(keep([{...linked,...patch}]),{})
+ assert.deepEqual(keep([linked],[{...current,version:4}]),{})
+ assert.deepEqual(keep([]),{})
+ const manual={...pick,overwrite:false}
+ const taken={...linked,id:'second'}
+ assert.deepEqual(m.retainSelections({source:manual},[row,taken],[current],member),{})
+ assert.deepEqual(m.retainSelections({source:manual},[row],[current],member),{source:manual})
+ const replacement={...manual,replaces:taken.id}
+ assert.deepEqual(m.retainSelections({source:replacement},[row,{...taken,present:false}],[current],member),{source:replacement})
+ assert.deepEqual(m.retainSelections({source:replacement},[row,taken],[current],member),{})
+})
+await ck('나이스 연결에 취소 상태가 생략돼도 활성 원본의 같은 판을 확인하고 교체·보류 중첩을 막는다',()=>{
+ const current={...m.incoming(row.data),id:'e',schoolId:'s',version:2}
+ const linked={...row,current,eventId:'e'}
+ for(const targets of [[],[{...current,status:'cancelled'}],[{...current,version:3}],[current,current]]){
+  const [checked]=m.checkedScheduleRows([linked],targets)
+  assert.equal(checked.current,null)
+  assert.equal(m.scheduleReview(checked,member).category,'held')
+ }
+ assert.equal(m.checkedScheduleRows([linked],[{...current,status:'active'}])[0].current.status,'active')
+ const old={id:'old',decision:'ignore'},next={id:'new',decision:'apply',replaces:'old'}
+ for(const choices of [[old,next],[next,old]])assert.equal(m.overlappingReplacement(choices),true)
+ assert.equal(m.overlappingReplacement([next]),false)
+ assert.equal(m.overlappingReplacement([old,{...next,decision:'ignore'}]),false)
 })
 console.log('전부 통과 ('+count+')')

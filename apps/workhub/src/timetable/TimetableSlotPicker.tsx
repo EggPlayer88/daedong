@@ -20,11 +20,16 @@ export function TimetableSlotPicker({ basis, placements, locks, selected, select
   const groups = useMemo(() => [...new Set(slots.map(s => s.day))].map(day => ({ day, slots: slots.filter(s => s.day === day) })), [slots])
   const options = checked?.key === selectionKey ? checked.results : undefined
   const result = options?.get(picked)
+  // 충돌로 이동할 수 없는 교시도 선택해 상대 수업과 시수 영향을 확인할 수 있다.
+  function blockedAttempt(id: string): AdjustmentCommand | undefined {
+    if (!basis.lessons.find(row => row.id === selected)?.allowedSlotIds.includes(id)) return
+    return { kind: placements.some(row => row.lessonId === selected) ? 'move' : 'assign', lessonId: selected, slotId: id }
+  }
   const choice = result?.command?.kind === 'swap'
     ? (active?.kind === 'swap' && active.otherLessonId === result.command.otherLessonId ? result : undefined)
     : result?.command
       ? (active && active.kind !== 'swap' && active.slotId === result.command.slotId ? result : undefined)
-      : active ? undefined : result
+      : active && !(result?.status === 'blocked' && active.kind !== 'swap' && active.slotId === picked) ? undefined : result
   useEffect(() => {
     setPicked('')
     if (disabled) return
@@ -77,7 +82,7 @@ export function TimetableSlotPicker({ basis, placements, locks, selected, select
           title={result?.detail} onClick={() => {
             if (!result || disabled) return
             setPicked(slot.id)
-            onPreview(result.command)
+            onPreview(result.status === 'blocked' ? blockedAttempt(slot.id) : result.command)
           }}>
           <span>{periods.get(slot.id)}{result?.status === 'swap' ? ' · '+result.detail : ''}</span><b>{label}</b>
         </button>

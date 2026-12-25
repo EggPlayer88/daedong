@@ -14,7 +14,7 @@ async function test(name,run){await page.setViewportSize({width:1000,height:850}
 async function open(){await page.evaluate(()=>window.qa.open({},true));await citation().getByText('인용한 7판의 확인된 원문',{exact:true}).waitFor()}
 try{
 await test('게시 원문은 질문 근거만 명시 전달하고 자동 저장이나 AI 요청을 만들지 않는다',async()=>{assert.deepEqual(await page.evaluate(()=>window.qa.asks),[]);await page.getByRole('button',{name:'이 자료로 질문',exact:true}).click();assert.deepEqual(await page.evaluate(()=>window.qa.asks),[{schoolId:'school-one',memberId:'member-one',sourceId:'source-one',sourceVersion:7,title:'학교 자료 원본',locator:'제3조'}]);assert.equal(await page.evaluate(()=>window.qa.calls.filter(c=>c.name.endsWith('_mutate')).length),0)})
-for(const state of ['draft','retired','expired'])await test('현재 근거로 쓸 수 없는 자료의 질문 전달을 막는다: '+state,async()=>{await page.evaluate(state=>{if(state==='expired')window.qa.source.effectiveThrough='2026-10-18';else window.qa.source.status=state;window.qa.refresh()},state);await page.getByText(state==='draft'?'업무 안내 · 초안 · 7판':state==='retired'?'업무 안내 · 게시 종료 · 7판':'업무 안내 · 적용 기간 밖 · 7판',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'이 자료로 질문',exact:true}).isDisabled(),true);assert.deepEqual(await page.evaluate(()=>window.qa.asks),[])})
+for(const state of ['draft','retired','expired','future'])await test('현재 근거로 쓸 수 없는 자료의 질문 전달을 막는다: '+state,async()=>{await page.evaluate(state=>{if(state==='expired')window.qa.source.effectiveThrough='2026-10-18';else if(state==='future')window.qa.source.effectiveFrom='2026-10-20';else window.qa.source.status=state;window.qa.refresh()},state);await page.getByText(state==='draft'?'업무 안내 · 초안 · 7판':state==='retired'?'업무 안내 · 게시 종료 · 7판':state==='expired'?'업무 안내 · 기간 만료 · 7판':'업무 안내 · 시행 예정 · 7판',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'이 자료로 질문',exact:true}).isDisabled(),true);assert.deepEqual(await page.evaluate(()=>window.qa.asks),[])})
 await test('인용 번호와 판이 모두 같을 때만 원문을 표시하고 복귀 콜백을 제공한다',async()=>{await open();await citation().getByRole('button',{name:'비서 답변으로 돌아가기'}).click();assert.equal(await page.evaluate(()=>window.qa.returns),1);await citation().getByRole('button',{name:'이 자료로 질문',exact:true}).click();assert.equal(await page.evaluate(()=>window.qa.asks[0].sourceVersion),7)})
 await test('비서 전달 실패 뒤 확인한 원문·원본 파일·재시도를 유지하며 원문 조회를 다시 요구하지 않는다',async()=>{
  await open();await page.evaluate(()=>window.qa.askFailure=true)
@@ -93,6 +93,120 @@ for(const code of ['NOT_FOUND','NOT_READY'])await test('권한 또는 미설치�
  await citation().getByRole('alert').waitFor()
  assert.doesNotMatch(await citation().innerText(),/인용한 7판의 확인된 원문/)
  assert.equal(await citation().getByRole('button',{name:'이 자료로 질문',exact:true}).count(),0)
+})
+await test('같은 제목의 두 적용 자료만 비교하고 차이가 난 기한만 표시한다',async()=>{
+ await page.evaluate(()=>{
+  const first={...window.qa.source,body:'대상: 전체\n제출 기한: 7일',locator:'제3조'}
+  const second={...first,id:'other',version:2,body:'대상: 전체\n제출 기한: 5일',locator:'제4조'}
+  const expired={...first,id:'past',version:10,effectiveThrough:'2026-10-18'}
+  const future={...first,id:'future',version:11,effectiveFrom:'2026-10-20'}
+  window.qa.pages={first:{items:[first,second,expired,future],nextCursor:null,canManage:false}}
+  window.qa.refresh()
+ })
+ await page.getByText(/현재 적용 자료 비교/).click()
+ assert.equal(await page.getByRole('button',{name:'이 자료로 질문',exact:true,disabled:false}).count(),2)
+ assert.equal(await page.getByRole('button',{name:'이 자료로 질문',exact:true,disabled:true}).count(),2)
+ await page.getByText('업무 안내 · 기간 만료 · 10판',{exact:true}).waitFor()
+ await page.getByText('업무 안내 · 시행 예정 · 11판',{exact:true}).waitFor()
+ const compare=page.locator('.knowledge-compare')
+ assert.equal(await compare.getByLabel('첫째 자료').locator('option').count(),3)
+ await compare.getByLabel('첫째 자료').selectOption('source-one')
+ await compare.getByLabel('둘째 자료').selectOption('other')
+ const difference=compare.locator('.knowledge-difference')
+ assert.equal(await difference.count(),1)
+ assert.match(await difference.innerText(),/제출 기한[\s\S]+확인 필요[\s\S]+7일[\s\S]+5일/)
+ assert.doesNotMatch(await difference.innerText(),/대상/)
+ for(const width of [1024,320]){
+  await page.setViewportSize({width,height:740})
+  await page.evaluate(()=>{const root=document.getElementById('root');root.className='ws-shell';root.dataset.theme='dark';root.dataset.textSize='large'})
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+  assert.equal(await compare.evaluate(el=>getComputedStyle(el).colorScheme),'dark')
+ }
+ assert.deepEqual(await page.evaluate(()=>window.qa.asks),[])
+ assert.equal(await page.evaluate(()=>window.qa.calls.some(c=>c.name!=='workhub_knowledge_list')),false)
+ await page.evaluate(()=>{window.qa.deferred=true;window.qa.syncChange('revision')})
+ assert.equal(await page.locator('.knowledge-compare').count(),0)
+})
+await test('정확한 문단 주소로 이동한 뒤 원문 검색 실패와 권한 철회를 구분하고 같은 판으로 복구한다',async()=>{
+ const locator='Contents/section0.xml / 문단 3 / 표 2행 1열'
+ await page.evaluate(locator=>{window.qa.source.body='첫 줄\n['+locator+'] 합성 규정';window.qa.open({locator})},locator)
+ const panel=citation()
+ await panel.getByRole('button',{name:'인용 위치로 이동'}).click()
+ assert.equal(await panel.locator('mark').innerText(),locator)
+ assert.equal(await panel.locator('mark').evaluate(el=>el===document.activeElement),true)
+ await panel.getByLabel('원문에서 찾기').fill('누락된 근거')
+ await page.keyboard.press('Enter')
+ await panel.getByText(/일치하는 문구가 없습니다/).waitFor()
+ await panel.getByLabel('원문에서 찾기').fill('합성 규정')
+ await page.keyboard.press('Enter')
+ assert.equal(await panel.locator('mark').innerText(),'합성 규정')
+ await page.evaluate(()=>{window.qa.readError='NOT_FOUND';window.qa.refresh()})
+ await panel.getByRole('alert').waitFor()
+ assert.doesNotMatch(await panel.innerText(),/합성 규정|문단 3|학교 자료 원본/)
+ assert.equal(await panel.getByRole('button',{name:'이 자료로 질문'}).count(),0)
+ await page.evaluate(()=>window.qa.readError=null)
+ await panel.getByRole('button',{name:'원문 다시 확인'}).click()
+ await panel.getByRole('button',{name:'인용 위치로 이동'}).waitFor()
+ assert.equal(await panel.locator('mark').count(),0)
+ assert.ok(await page.evaluate(()=>window.qa.calls.filter(c=>c.name==='workhub_knowledge_get').every(c=>c.args.p_source_version===7)))
+})
+for (const [code, origin] of [['NOT_FOUND','citation'],['FORBIDDEN','history'],['INACTIVE_MEMBERSHIP','citation'],['CANCELLED','history']]) {
+ await test('원문 재확인 거절 시 목록·비교·이력의 이전 자료를 즉시 숨기고 다시 읽는다 · '+code,async()=>{
+  await page.setViewportSize({width:320,height:740})
+  await page.evaluate(()=>{
+   const qa=window.qa
+   qa.source.body='철회될 최신 본문\n기한: 7일'
+   qa.revisions=[qa.source,{...qa.source,version:2,title:'이전 자료 제목',body:'철회될 과거 본문'}]
+   qa.pages={first:{items:[qa.source,{...qa.source,id:'other',title:'비교 문서',body:'기한: 3일'}],nextCursor:null,canManage:true}}
+   qa.refresh()
+  })
+  await page.getByText(/현재 적용 자료 비교/).click()
+  const compare=page.locator('.knowledge-compare')
+  await compare.getByLabel('첫째 자료').selectOption('source-one')
+  await compare.getByLabel('둘째 자료').selectOption('other')
+  await compare.getByText('확인 필요',{exact:true}).waitFor()
+  const row=page.locator('.knowledge-list article').first()
+  await row.getByText('원문 확인',{exact:true}).click()
+  await row.getByText('자료 더보기',{exact:true}).click()
+  await row.getByRole('button',{name:'이전 판 보기'}).click()
+  const history=page.getByRole('region',{name:'학교 자료 이전 판',exact:true})
+  await history.getByRole('button',{name:'2판 · 이전 자료 제목'}).click()
+  await history.getByText('철회될 과거 본문',{exact:true}).waitFor()
+  if(origin==='citation'){
+   await page.evaluate(()=>window.qa.open())
+   await citation().getByText(/철회될 최신 본문/).waitFor()
+  }
+  await page.evaluate(code=>{
+   const qa=window.qa
+   qa.calls.splice(0);qa.readError=code;qa.deferLists=true
+   qa.pages={first:{items:[{...qa.source,id:'allowed',title:'재확인된 공개 자료',body:'새 조회에서 허용된 본문'}],nextCursor:null,canManage:false}}
+  },code)
+  await (origin==='citation'?citation():history).getByRole('button',{name:'원문 다시 확인'}).click()
+  await page.waitForFunction(()=>window.qa.releases.length>=2)
+  // 닫힌 details에 들어 있는 본문도 남지 않아야 한다.
+  assert.doesNotMatch(await page.locator('body').textContent(),/철회될|이전 자료 제목|학교 자료 원본|비교 문서|기한: 7일/)
+  assert.equal(await compare.count(),0)
+  assert.equal(await page.getByRole('button',{name:'이 자료로 질문'}).count(),0)
+  await page.evaluate(()=>{window.qa.deferLists=false;window.qa.releases.splice(0).forEach(fn=>fn())})
+  await page.getByRole('heading',{name:'재확인된 공개 자료'}).waitFor()
+  await history.getByRole('alert').waitFor()
+  assert.doesNotMatch(await page.locator('body').textContent(),/철회될|이전 자료 제목|학교 자료 원본|비교 문서/)
+  assert.deepEqual(await page.evaluate(()=>window.qa.calls.filter(c=>c.name.endsWith('_get')).map(c=>c.args.p_source_version)),[origin==='citation'?7:2])
+  assert.equal(await page.evaluate(()=>window.qa.calls.filter(c=>c.name.endsWith('_list')).length),1)
+  assert.equal(await page.evaluate(()=>window.qa.calls.filter(c=>c.name.endsWith('_history')).length),1)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+  assert.deepEqual(await page.evaluate(()=>window.qa.asks),[])
+ })
+}
+await test('셀 값 안의 주소 언급은 이동 대상으로 만들지 않고 원문 검색을 제공한다',async()=>{
+ await page.setViewportSize({width:320,height:740})
+ await page.evaluate(()=>{window.qa.source.body='[출장 / A1] 담당자는 [출장 / B1] 참고';window.qa.open({locator:'출장 / B1'})})
+ await citation().getByText(/정확한 인용 위치를 찾지 못했습니다/).waitFor()
+ assert.equal(await citation().getByRole('button',{name:'인용 위치로 이동'}).count(),0)
+ await citation().getByLabel('원문에서 찾기').fill('담당자')
+ await page.keyboard.press('Enter')
+ assert.equal(await citation().locator('mark').innerText(),'담당자')
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
 })
 assert.deepEqual(errors,[]);assert.deepEqual(external,[]);if(process.env.WORKHUB_QA_OUTPUT)writeFileSync(join(process.env.WORKHUB_QA_OUTPUT,'knowledge-assistant-results.json'),JSON.stringify({passed,errors,external},null,2));console.log('학교 자료·인용 원문 브라우저 '+passed.length+'건 통과')
 }finally{await browser.close()}

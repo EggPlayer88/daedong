@@ -509,16 +509,26 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
         return true
       },
     }
-    if (item.kind === 'meeting' && (screen === 'calendar' || screen === 'home') && meetingFollowup) return {
+    if (item.kind !== 'meeting' || (screen !== 'calendar' && screen !== 'home') || !meetingFollowup) return
+    // 일정 상세와 같은 소속·행사의 준비 이력을 사용한다. 다시 준비하려면 원본에서 기존 업무를 확인한다.
+    const prepared = () => editDrafts.bind<boolean>(currentScope, 'calendar-prepared-event-' + item.event.id)
+    const started = () => prepared().initial ||
+      !!editDrafts.bind<unknown[]>(currentScope, 'calendar-event-links-' + item.event.id).initial?.length
+    if (started()) return
+    return {
       kind: 'meeting', day: item.event.startDate, current: original.current,
       async prepare() {
-        if (!original.current() || !canFollowUp() || homeQuestion || assistantContext || deliveryDraftActive) return
+        if (!original.current() || !canFollowUp() || started() || homeQuestion || assistantContext || deliveryDraftActive) return
         const [value, helper] = await Promise.all([
           adapter.get(member.id, item.event.id), import('../assistant/meeting-followup'),
         ])
-        if (!original.current()) return
+        if (!original.current() || !canFollowUp() || started()) return
         const prompt = helper.meetingFollowup(item.event, value, member, context.memberships, context.basisDate)
         if (!prompt) original.forget()
+        else {
+          prepared().save(true, false)
+          editDrafts.bind(currentScope, 'calendar-followup-return').save({ id: item.event.id, date: context.basisDate }, false)
+        }
         return prompt
       },
     }
@@ -842,7 +852,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     return <AssistantCalendarWorkspace
       returnAction={returnToReport && !deliveryDraftActive &&
         <button type="button" className="secondary" onClick={() => changeReport(returnToReport)}>{returnLabel(returnToReport)}</button>}
-      onMeetingFollowup={meetingFollowup} onWorkflowResult={activeDelivery?.onResult} key={`${resetKey}:${activeDelivery?.key}`} connection={connection} adapter={adapter}
+      followupSources={meetingFollowup ? { tasks: taskAdapter, collections: collectionServer } : undefined} onMeetingFollowup={meetingFollowup} onWorkflowResult={activeDelivery?.onResult} key={`${resetKey}:${activeDelivery?.key}`} connection={connection} adapter={adapter}
       member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} revision={refreshEpoch}
       relationOptions={context.schoolLabels[school.id] ?? context.relationLabels} openRequest={activeDelivery?.request}
       onNavigationLockChange={setDeliveryLocked} onPageChange={next => { if (next === 'home') navigate('home') }}
@@ -1016,7 +1026,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
 
           </Suspense></main> : page === 'collections' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>자료 수합</h1></div></header><Suspense fallback={<p role="status">자료 수합 화면을 준비하고 있습니다…</p>}>{renderCollections(false)}</Suspense></main> : page === 'tasks' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>내 업무</h1></div></header><TaskPanel {...messageWork.taskProps} key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setTaskNavigationLocked} openRequest={assistantTask?.scope === currentScope ? {key:assistantTask.request.key, taskId:assistantTask.request.taskId, change:assistantTask.request} : requested?.kind === 'task' ? { key: requested.key, taskId: requested.id, dueFilter: requested.dueFilter } : undefined} onAssistantTaskHandled={key => setAssistantTask(current => current?.request.key === key ? undefined : current)} /></main> :
             page === 'calendar' && batchOpen ? <main id="main-content" className="main-content"><header className="page-header"><h1 tabIndex={-1}>시트에서 일정 가져오기</h1></header><Suspense fallback={<p role="status">일괄 가져오기를 준비하고 있습니다…</p>}><CalendarBatchImport connection={connection} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setBatchNavigationLocked} onClose={() => setBatchOpen(false)} onSaved={() => setRefreshEpoch(value => value + 1)} /></Suspense></main> :
-            <CalendarPanel onOpenDaily={homeReportsAvailable() ? openHomeReport : undefined} onMeetingFollowup={meetingFollowup} onOpenAssistant={connectedPages.includes('assistant') ? openHomeAssistant : undefined} key={resetKey} member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} adapter={adapter} revision={refreshEpoch}
+            <CalendarPanel onOpenDaily={homeReportsAvailable() ? openHomeReport : undefined} followupSources={meetingFollowup ? { tasks: taskAdapter, collections: collectionServer } : undefined} onMeetingFollowup={meetingFollowup} onOpenAssistant={connectedPages.includes('assistant') ? openHomeAssistant : undefined} key={resetKey} member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} adapter={adapter} revision={refreshEpoch}
               page={page === 'calendar' ? 'calendar' : 'home'} onPageChange={navigate} onNavigationLockChange={setCalendarNavigationLocked} onOpenBatchImport={() => setBatchOpen(true)}
               assistantDraftRequest={assistantCalendar?.scope === currentScope ? assistantCalendar.request : undefined}
               onAssistantDraftHandled={(id,accepted) => {

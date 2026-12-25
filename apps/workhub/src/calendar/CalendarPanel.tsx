@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useViewedEvent } from '../app/current-work'
 import type { CalendarEvent, EventDraft, Membership } from '../contracts'
-import { activeAt, canEdit, homeItems } from '../domain'
+import { activeAt, canEdit, canRead, homeItems } from '../domain'
 import { dateLabel, EventEditor, visibilityLabels, type Adapter, type EventEditorSnapshot } from './EventEditor'
 import { validateAssistantCalendarDraftRequest, type AssistantCalendarDraftRequest } from './assistant-draft'
 import type { RelationOptions } from './contracts'
@@ -13,6 +13,8 @@ import { DailyOverviewLayout } from '../home/DailyOverviewLayout'
 import { Glyph } from '../design/Symbol'
 import { Action } from '../design/Primitives'
 import type { ResourceOpenRequest } from '../search/contracts'
+import { EventFollowups } from './EventFollowups'
+import type { FollowupSources } from './followup-review'
 import { MeetingFollowup, type MeetingFollowupAction } from './MeetingFollowup'
 import { CalendarImport } from './CalendarImport'
 import { CalendarCancellation, type CalendarCancelDraft } from './CalendarCancellation'
@@ -23,7 +25,7 @@ import type { WorkflowResultListener } from '../app/workflow-results'
 import { HomeWelcome, type OpenHomeAssistant, type OpenHomeDaily } from '../home/HomeWelcome'
 interface CalendarSession { editor?: { original?: CalendarEvent; initialDraft?: EventDraft; audienceQueries?: string[] }; importing: boolean; importedCount: number }
 interface MessageEditor { composeId: string; clipped: boolean; pendingKey?: string }
-interface CalendarBrowseState { search: string; view: CalendarView; anchor: string; relation: CalendarRelation; allDates: boolean }
+interface CalendarBrowseState { search: string; view: CalendarView; anchor: string; relation: CalendarRelation; allDates: boolean; history?: boolean }
 const Icon = ({ name }: { name: 'arrow' | 'plus' }) => <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d={name === 'plus' ? 'M12 5v14M5 12h14' : 'M5 12h14m-5-5 5 5-5 5'} /></svg>
 
 export function CalendarPanel(props: Parameters<typeof CalendarPanelScope>[0]) {
@@ -31,7 +33,7 @@ export function CalendarPanel(props: Parameters<typeof CalendarPanelScope>[0]) {
   return <PendingRequestsProvider store={recovery}><CalendarPanelScope key={recoveryScope(props.member)} {...props} /></PendingRequestsProvider>
 }
 
-function CalendarPanelScope({ detailReturn, member, members, schoolName, date, adapter, revision, page, onPageChange, relationOptions, demo = false, homePriority, homeExtras, homeSupplementary, homeFollowUp, storageLabel, onNavigationLockChange, onWorkflowResult, openRequest, onOpenBatchImport, renderLessonAgenda, assistantDraftRequest, onAssistantDraftHandled, onOpenRequestHandled, onOpenAssistant, onOpenDaily, onMeetingFollowup, presentation = 'page' }: { detailReturn?: { id: string; action: ReactNode }; presentation?: 'page' | 'assistant'; member: Membership; members: Membership[]; schoolName: string; date: string; adapter: Adapter; revision: number; page: 'home' | 'calendar'; onPageChange: (page: 'home' | 'calendar') => void; onOpenAssistant?: OpenHomeAssistant; onOpenDaily?: OpenHomeDaily; onMeetingFollowup?: MeetingFollowupAction; relationOptions?: RelationOptions; demo?: boolean; homePriority?: ReactNode; homeExtras?: ReactNode; homeSupplementary?: ReactNode; homeFollowUp?: ReactNode; storageLabel?: string; onNavigationLockChange?: (locked: boolean) => void; onWorkflowResult?: WorkflowResultListener; openRequest?: ResourceOpenRequest; onOpenRequestHandled?: (key: string) => void; onOpenBatchImport?: () => void; renderLessonAgenda?: (date: string) => ReactNode; assistantDraftRequest?: AssistantCalendarDraftRequest; onAssistantDraftHandled?: (id: string, accepted: boolean) => void }) {
+function CalendarPanelScope({ detailReturn, member, members, schoolName, date, adapter, revision, page, onPageChange, relationOptions, demo = false, homePriority, homeExtras, homeSupplementary, homeFollowUp, storageLabel, onNavigationLockChange, onWorkflowResult, openRequest, onOpenBatchImport, renderLessonAgenda, assistantDraftRequest, onAssistantDraftHandled, onOpenRequestHandled, onOpenAssistant, onOpenDaily, followupSources, onMeetingFollowup, presentation = 'page' }: { detailReturn?: { id: string; action: ReactNode }; presentation?: 'page' | 'assistant'; member: Membership; members: Membership[]; schoolName: string; date: string; adapter: Adapter; revision: number; page: 'home' | 'calendar'; onPageChange: (page: 'home' | 'calendar') => void; onOpenAssistant?: OpenHomeAssistant; onOpenDaily?: OpenHomeDaily; followupSources?: FollowupSources; onMeetingFollowup?: MeetingFollowupAction; relationOptions?: RelationOptions; demo?: boolean; homePriority?: ReactNode; homeExtras?: ReactNode; homeSupplementary?: ReactNode; homeFollowUp?: ReactNode; storageLabel?: string; onNavigationLockChange?: (locked: boolean) => void; onWorkflowResult?: WorkflowResultListener; openRequest?: ResourceOpenRequest; onOpenRequestHandled?: (key: string) => void; onOpenBatchImport?: () => void; renderLessonAgenda?: (date: string) => ReactNode; assistantDraftRequest?: AssistantCalendarDraftRequest; onAssistantDraftHandled?: (id: string, accepted: boolean) => void }) {
   const Frame = presentation === 'assistant' ? 'section' : 'main'
   const Heading = presentation === 'assistant' ? 'h2' : 'h1'
   const recovery = usePendingRequest(member, 'calendar')
@@ -40,11 +42,18 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
   const pendingCancelId = (() => { try { return cancelRecovery.request ? cancelCommand(cancelRecovery.request.command).eventId : undefined } catch { return undefined } })()
   const [cancelling, setCancelling] = useState<string | undefined>(() => pendingCancelId ?? cancelMemory.initial?.eventId)
   const [cancelLocked, setCancelLocked] = useState(false)
-  const [history, setHistory] = useState(false)
+  const browse = useEditDraft<CalendarBrowseState>(member, 'calendar-browse')
+  const [history, setHistory] = useState(browse.initial?.history ?? false)
+  const returnMemory = useEditDraft<{ id: string; date: string }>(member, 'calendar-followup-return')
+  const [returnSource, setReturnSource] = useState(returnMemory.initial)
+  function rememberSource(id: string) {
+    const source = { id, date }
+    setReturnSource(source)
+    returnMemory.save(source, false)
+  }
   const showCancelled = page === 'calendar' && history
   const pendingWrite = Boolean(recovery.request || cancelRecovery.request)
   const draft = useEditDraft<CalendarSession>(member, 'calendar-panel')
-  const browse = useEditDraft<CalendarBrowseState>(member, 'calendar-browse')
   const editorMemory = useEditDraft<EventEditorSnapshot>(member, 'calendar-editor')
   const restoredEditor = useRef(editorMemory.initial)
   const handledMemory = useEditDraft<string[]>(member, 'calendar-assistant-handled')
@@ -109,7 +118,8 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
   const recoveryMessage = useRef<HTMLElement>(null)
   const focusRecovery = useRef(false)
   // 시간표 등 다른 메뉴에 다녀와도 보던 날짜·필터로 돌아온다. 현재 탭·소속 안에서만 기억하며 미저장 입력으로 세지 않는다.
-  useLayoutEffect(() => { browse.save({ search, view, anchor, relation, allDates }, false) }, [browse, search, view, anchor, relation, allDates])
+  // 기본 목록은 기존 복구 형식을 유지하고 취소 이력을 선택했을 때만 표시 상태를 추가한다.
+  useLayoutEffect(() => { browse.save({ search, view, anchor, relation, allDates, ...(history ? { history: true } : {}) }, false) }, [browse, search, view, anchor, relation, allDates, history])
   useLayoutEffect(() => {
     if (focusRecovery.current && !editor && recovery.request && recoveryMessage.current) {
       recoveryMessage.current.focus(); focusRecovery.current = false
@@ -209,6 +219,9 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
     {recovery.request && !editor && !importing && <section ref={recoveryMessage} tabIndex={-1} className="notice-box" aria-label="보관한 일정 저장 요청"><h2>확인이 필요한 일정 저장이 있습니다</h2><p>이전 요청은 현재 탭에 보관되어 있습니다. 새로 등록하기 전에 같은 요청으로 저장 결과를 확인하세요.</p><button type="button" className="secondary" onClick={resumeEditor}>보관한 일정 확인</button></section>}
     {pendingCancelId && !cancelling && <section className="notice-box" aria-label="보관한 일정 취소 요청"><h2>일정 취소 결과를 확인해 주세요</h2><p>원래 요청을 보관했습니다.</p><button className="secondary" onClick={() => setCancelling(pendingCancelId)}>보관한 취소 요청 확인</button></section>}
     {message && <div ref={successMessage} className="success-box" role="status" tabIndex={-1}>{message}</div>}
+    {page === 'calendar' && followupSources && returnSource?.date === date && !editor && !importing && !cancelling && !pendingWrite &&
+      <div className="calendar-followup-actions"><Action kind="soft" onClick={() => setDetail(returnSource.id)}>후속 업무의 일정 원본 보기</Action>
+        <Action kind="plain" onClick={() => { returnMemory.remove(); setReturnSource(undefined) }}>돌아가기 숨기기</Action></div>}
     {page === 'calendar' && <section className="cv-controls" aria-label="일정 보기 설정">
       {adapter.lifecycle && <label>일정 상태<select aria-label="일정 상태" value={history ? 'cancelled' : 'active'} onChange={e => { setHistory(e.target.value === 'cancelled'); setHasLoaded(false) }}><option value="active">진행 예정·진행 중</option><option value="cancelled">취소한 일정</option></select></label>}
       <div className="cv-toolbar"><div className="cv-switch" role="group" aria-label="일정 보기 방식">{(['list', 'week', 'month'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}>{({ list: '목록', week: '주', month: '월' })[mode]}</button>)}</div><div className="cv-period"><h2 id={`${id}-period`} aria-live="polite">{activeRange ? rangeLabel(period, view) : '모든 날짜'}</h2><div className="cv-period-buttons"><button type="button" className="secondary" aria-label={view === 'week' ? '이전 주' : '이전 달'} disabled={!activeRange} onClick={() => move(-1)}>←</button><button type="button" className="secondary" onClick={() => { setAnchor(date); setAllDates(false) }}>오늘로</button><button type="button" className="secondary" aria-label={view === 'week' ? '다음 주' : '다음 달'} disabled={!activeRange} onClick={() => move(1)}>→</button></div></div></div>
@@ -241,7 +254,7 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
     </section>}
     {page === 'calendar' && <details className="home-display-help"><summary>일정 도움말</summary><p>{demo ? '합성 기준일' : '한국 시간'} {date} 기준으로 내 업무·학년·교과와 관련된 일정을 표시합니다. 종일 일정은 종료일까지 포함하며, 진행 중인 일정은 오늘에 표시합니다. 전체 일정에서는 현재 소속으로 열람 가능한 다른 일정도 확인할 수 있습니다.</p></details>}
     {demo && <footer className="workspace-footer">{storageLabel ?? '합성 자료 · 개발 저장소'}</footer>}
-  </Frame>{importing && activeAt(member, date) && <CalendarImport key={`${member.schoolId}:${member.id}:${member.userId}`} member={member} members={members} date={date} adapter={adapter} onNavigationLockChange={setImportLocked} relationOptions={relationOptions} demo={demo} storageLabel={storageLabel} onClose={() => { setImporting(false); if (importedCount) setMessage(`시트에서 확인한 일정 ${importedCount}개를 등록했습니다. 등록한 원본은 학교 일정에서 확인할 수 있습니다.`) }} onSaved={() => { setImportedCount(value => value + 1); setReload(value => value + 1) }} />}{detail && <EventDetail key={detail} returnAction={detailReturn?.id === detail ? detailReturn.action : undefined} members={members} onMeetingFollowup={onMeetingFollowup} id={detail} member={member} date={date} adapter={adapter} editingBlocked={pendingWrite} onCancelEvent={adapter.lifecycle ? event => { if(pendingWrite)return; setDetail(undefined); setCancelling(event.id) } : undefined} onClose={() => setDetail(undefined)} onEdit={event => { if (pendingWrite) return; setDetail(undefined); setEditor({ original: event }) }} />}{cancelling && <CalendarCancellation key={cancelling} eventId={cancelling} member={member} date={date} adapter={adapter} onWorkflowResult={onWorkflowResult} onNavigationLockChange={setCancelLocked} onClose={() => setCancelling(undefined)} onCancelled={event => { setCancelling(undefined); setMessage(`‘${event.title}’ 일정을 취소했습니다. 취소한 일정에서 원본과 사유를 확인할 수 있습니다.`); setReload(n => n + 1) }} />}
+  </Frame>{importing && activeAt(member, date) && <CalendarImport key={`${member.schoolId}:${member.id}:${member.userId}`} member={member} members={members} date={date} adapter={adapter} onNavigationLockChange={setImportLocked} relationOptions={relationOptions} demo={demo} storageLabel={storageLabel} onClose={() => { setImporting(false); if (importedCount) setMessage(`시트에서 확인한 일정 ${importedCount}개를 등록했습니다. 등록한 원본은 학교 일정에서 확인할 수 있습니다.`) }} onSaved={() => { setImportedCount(value => value + 1); setReload(value => value + 1) }} />}{detail && <EventDetail key={JSON.stringify([detail,revision,date])} followupSources={followupSources} rememberSource={() => rememberSource(detail)} returnAction={detailReturn?.id === detail ? detailReturn.action : undefined} members={members} onMeetingFollowup={onMeetingFollowup} id={detail} member={member} date={date} adapter={adapter} editingBlocked={pendingWrite} onCancelEvent={adapter.lifecycle ? event => { if(pendingWrite)return; setDetail(undefined); setCancelling(event.id) } : undefined} onClose={() => setDetail(undefined)} onEdit={event => { if (pendingWrite) return; setDetail(undefined); setEditor({ original: event }) }} />}{cancelling && <CalendarCancellation key={cancelling} eventId={cancelling} member={member} date={date} adapter={adapter} onWorkflowResult={onWorkflowResult} onNavigationLockChange={setCancelLocked} onClose={() => setCancelling(undefined)} onCancelled={event => { setCancelling(undefined); setMessage(`‘${event.title}’ 일정을 취소했습니다. 취소한 일정에서 원본과 사유를 확인할 수 있습니다.`); setReload(n => n + 1) }} />}
   {editor && <EventEditor onWorkflowResult={composeId && onWorkflowResult
     ? receipt => onWorkflowResult({ ...receipt, composeId }) : onWorkflowResult}
     clippedMessage={messageEditor.current?.clipped} relationLabels={relationOptions} demo={demo} storageLabel={storageLabel}
@@ -262,22 +275,40 @@ function EventCard({ event, reason, onOpen, compact = false, summary = false, to
 
 function Empty({ title, text }: { title: string; text: string }) { return <div className="empty-state"><span aria-hidden="true">○</span><h3>{title}</h3><p>{text}</p></div> }
 
-function EventDetail({ id, returnAction, member, members, onMeetingFollowup, date, adapter, onClose, onEdit, onCancelEvent, editingBlocked = false }: { id: string; returnAction?: ReactNode; member: Membership; members: Membership[]; onMeetingFollowup?: MeetingFollowupAction; date: string; adapter: Adapter; onClose: () => void; onEdit: (event: CalendarEvent) => void; onCancelEvent?: (event: CalendarEvent) => void; editingBlocked?: boolean }) {
+function EventDetail({ id, followupSources, rememberSource, returnAction, member, members, onMeetingFollowup, date, adapter, onClose, onEdit, onCancelEvent, editingBlocked = false }: { id: string; followupSources?: FollowupSources; rememberSource: () => void; returnAction?: ReactNode; member: Membership; members: Membership[]; onMeetingFollowup?: MeetingFollowupAction; date: string; adapter: Adapter; onClose: () => void; onEdit: (event: CalendarEvent) => void; onCancelEvent?: (event: CalendarEvent) => void; editingBlocked?: boolean }) {
   const [event, setEvent] = useState<CalendarEvent>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [attempt, setAttempt] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
   const remember = useViewedEvent(id, attempt)
+  const linked = useEditDraft<unknown[]>(member, 'calendar-event-links-' + id)
+  const prepared = useEditDraft<boolean>(member, 'calendar-prepared-event-' + id)
+  const pendingTask = usePendingRequest(member, 'task')
+  const pendingCollection = usePendingRequest(member, 'collection')
+  const [additional, setAdditional] = useState(false)
+  const [started, setStarted] = useState(Boolean(linked.initial?.length || prepared.initial))
+  const canPrepare = onMeetingFollowup && !editingBlocked && !pendingTask.request && !pendingCollection.request &&
+    event?.id === id && event.status !== 'cancelled' && canRead(event, member, date)
   function closeDetail() {
-    if (onMeetingFollowup && !editingBlocked && !loading && !error) remember(event)
+    if (canPrepare && !started && !loading && !error) remember(event)
     onClose()
   }
   useEffect(() => { const element = dialog.current; const root = element?.getRootNode(); const previous = (root instanceof ShadowRoot ? root.activeElement : document.activeElement) as HTMLElement | null; element?.showModal(); return () => { element?.close(); if (previous?.isConnected) previous.focus() } }, [])
   useEffect(() => { let active = true; setLoading(true); setEvent(undefined); setError(''); adapter.get(member.id, id).then(result => { if (active) setEvent(result) }).catch(failure => { if (active) setError(failure.message) }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [adapter, id, member.id, member.active, attempt])
   return <dialog ref={dialog} className="detail-dialog" aria-labelledby="detail-title" onCancel={event => { event.preventDefault(); closeDetail() }}><header className="dialog-header"><div><p className="eyebrow">학교 일정 · 원본 보기</p><h2 id="detail-title">{event?.title ?? '일정 상세'}</h2></div><button className="icon-button" aria-label="일정 상세 닫기" onClick={closeDetail}>✕</button></header><div className="dialog-body">{loading ? <p role="status">원본을 불러오는 중…</p> : error ? <div role="alert" className="error-box"><p>{error}</p><button className="secondary" onClick={() => setAttempt(value => value + 1)}>다시 불러오기</button></div> : event && <><div className="detail-tags"><span className="reason-tag">{visibilityLabels[event.visibility]}</span><span className="version-tag">원본 v{event.version}</span>{event.status === 'cancelled' && <span className="reason-tag">취소됨</span>}</div><dl className="event-detail">{event.status === 'cancelled' && <div><dt>취소 사유</dt><dd>{event.cancelReason}</dd></div>}<div><dt>일정</dt><dd>{dateLabel(event.startDate)}{event.endDate !== event.startDate ? ` ~ ${dateLabel(event.endDate)}` : ''}<br />{eventTiming(event).description}</dd></div><div><dt>장소</dt><dd>{event.location || '장소 미지정'}</dd></div><div><dt>안내</dt><dd className="description">{event.description || '등록된 안내가 없습니다.'}</dd></div></dl><details><summary>일정 식별 정보</summary><span className="mono">{event.id}</span></details>
-    {onMeetingFollowup && !editingBlocked && event.id === id && <MeetingFollowup event={event}
-      member={member} members={members} date={date} adapter={adapter} onPrepare={onMeetingFollowup}
+    {canPrepare && started && <label><input type="checkbox" checked={additional} onChange={e => setAdditional(e.target.checked)} />
+      이 탭에서 준비하거나 연결한 업무를 확인했고 추가로 준비합니다.</label>}
+    {canPrepare && (!started || additional) && <MeetingFollowup event={event}
+      member={member} members={members} date={date} adapter={adapter} onPrepare={prompt => {
+        if (!onMeetingFollowup(prompt)) return false
+        prepared.save(true, false)
+        rememberSource()
+        return true
+      }}
       onRefresh={() => setAttempt(value => value + 1)} onClose={onClose} />}
+    {followupSources && !editingBlocked && event.id === id && event.schoolId === member.schoolId && canRead(event, member, date) &&
+      <EventFollowups key={event.id + ':' + attempt} sources={followupSources} member={member} date={date} event={event} remember={() => { setStarted(true); setAdditional(false); rememberSource() }}
+        onRefresh={() => { setLoading(true); setEvent(undefined); setAttempt(value => value + 1) }} />}
     </>}</div><footer className="dialog-footer">{!editingBlocked && returnAction}{editingBlocked && <p className="hint">보관한 일정의 저장 결과를 확인한 뒤 수정할 수 있습니다.</p>}<button className="secondary" onClick={closeDetail}>닫기</button>{event && canEdit(event, member, date) && onCancelEvent && <button className="secondary" disabled={editingBlocked} onClick={() => onCancelEvent(event)}>일정 취소</button>}{event && canEdit(event, member, date) && <button className="primary" disabled={editingBlocked} onClick={() => onEdit(event)}>일정 수정</button>}</footer></dialog>
 }
