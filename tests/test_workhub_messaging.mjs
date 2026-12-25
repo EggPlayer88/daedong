@@ -23,13 +23,13 @@ const ready = () => ({ available: true, reason: 'ready', limits: { bodyCharacter
 const envelope = data => ({ contractVersion: 1, ...scope, ok: true, data })
 const start = () => ({ kind: 'start', mode: 'direct', recipients: [{ memberId: 'member-two', expectedVersion: 1 }], title: '', body: '확인 부탁드립니다.', attachmentIds: [] })
 const receipt = (sent, key = 'request-one') => ({ requestKey: key, kind: sent.kind, recordedAt: '2026-10-16T12:00:00+09:00', deliveries: sent.kind === 'start' ? sent.mode === 'individual' ? sent.recipients.map((r, index) => ({ threadId: `thread-${index}`, messageId: `message-${index}`, recipientMemberIds: [r.memberId], sequence: 1 })) : [{ threadId: 'thread-one', messageId: 'message-one', recipientMemberIds: sent.recipients.map(r => r.memberId), sequence: 1 }] : sent.kind === 'reply' ? [{ threadId: sent.threadId, messageId: 'message-three', recipientMemberIds: [...sent.recipientMemberIds], sequence: 3 }] : [], threadId: ['reply', 'read_thread'].includes(sent.kind) ? sent.threadId : null, throughSequence: sent.kind === 'read_thread' ? sent.throughSequence : null, noticeId: sent.kind === 'read_notice' ? sent.noticeId : null, version: sent.kind === 'read_notice' ? sent.expectedVersion + 1 : null })
-function harness(handler) {
+function harness(handler, readiness = ready()) {
   let context = { memberships: [structuredClone(member)], schools: [{ id: scope.schoolId, name: '학교' }], basisDate: '2026-10-16' }
   let identity = { userId: scope.userId, approved: true }
   const calls = []
   const connection = { info: () => structuredClone(context), getIdentity: async () => structuredClone(identity), rpcVerified: async (name, args) => {
     calls.push({ name, args: structuredClone(args) })
-    if (name === 'workhub_messaging_readiness') return envelope(ready())
+    if (name === 'workhub_messaging_readiness') return envelope(readiness)
     return handler ? handler(name, args) : envelope({ items: [], nextCursor: null })
   } }
   return { connection, calls, setContext(value) { context = value }, setIdentity(value) { identity = value }, context: () => structuredClone(context), server: m.createSupabaseMessagingServer(connection, { timeoutMs: 100 }) }
@@ -37,6 +37,25 @@ function harness(handler) {
 let count = 0
 async function check(name, run) { await run(); count++; console.log(`  ✓ ${name}`) }
 const rejects = (run, code) => assert.rejects(run, error => error instanceof m.MessagingError && error.code === code)
+await check('전체 메시지 검색은 승인된 기능과 학교·참여자·원본·연속 위치를 확인한다', async () => {
+  const filter = { text: '확인', sender: '김교사', from: '', to: '', file: '' }
+  const hit = { thread: thread(), message: message(), before: null }
+  let result = { items: [hit], nextCursor: 'older' }
+  const h = harness(() => envelope(result), { ...ready(), search: 'message_search_v1' })
+  const server = m.createSupabaseMessagingServer(h.connection)
+  await rejects(() => server.searchMessages(member.id, filter), 'NOT_READY')
+  await server.readiness(member.id)
+  const page = await server.searchMessages(member.id, filter)
+  assert.equal(page.items[0].message.id, 'message-one')
+  assert.equal(h.calls.at(-1).name, 'workhub_message_search')
+  await rejects(() => server.searchMessages(member.id, filter, 'older'), 'INVALID_RESPONSE')
+  for (const bad of [{ thread: { ...thread(), participants: [person(), person('other')] } },
+    { message: { ...message(), schoolId: 'foreign' } }, { message: { ...message(), threadId: 'other' } },
+    { message: { ...message(), senderMemberId: 'unknown' } }]) {
+    result = { items: [{ ...hit, ...bad }], nextCursor: null }
+    await rejects(() => server.searchMessages(member.id, filter), 'INVALID_RESPONSE')
+  }
+})
 
 await check('학교·회원·사용자·계약 버전을 모두 대조한다', () => {
   for (const changed of [{ schoolId: 'other-school' }, { memberId: 'other-member' }, { userId: 'other-user' }, { contractVersion: 2 }, { token: 'unexpected' }]) assert.throws(() => m.validation.envelope({ ...envelope({}), ...changed }, scope), /서버 응답/)

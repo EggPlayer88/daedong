@@ -4,6 +4,7 @@ export interface MessagingReadiness {
   available: boolean
   reason: 'ready' | 'database_missing' | 'policy_missing' | 'disabled'
   limits: { bodyCharacters: number; titleCharacters: number; recipients: number } | null
+  search?: 'message_search_v1'
   attachments: 'not_configured' | 'hwpx_basic_v1'
 }
 export interface Recipient { memberId: string; schoolId: string; name: string; department: string; version: number }
@@ -13,7 +14,7 @@ export interface ThreadSummary {
   participants: Recipient[]; version: number; latestSequence: number; readSequence: number
   unreadCount: number; updatedAt: string; canSend: boolean
 }
-export interface MessageAttachment { id: string; name: string; bytes: number; sha256: string; profile: 'hwpx_basic_v1' }
+export interface MessageAttachment { id: string; name: string; bytes: number; sha256: string; profile: 'hwpx_basic_v1' | 'xlsx_structure_v1' | 'pdf_structure_v1' | 'image_structure_v1' }
 export interface Message {
   id: string; schoolId: string; threadId: string; senderMemberId: string; senderName: string
   sequence: number; body: string; createdAt: string; attachments: MessageAttachment[]
@@ -52,7 +53,10 @@ const errorMessages: Record<MessagingFailureCode, string> = {
 export class MessagingError extends Error {
   constructor(readonly code: MessagingFailureCode) { super(errorMessages[code]); this.name = 'MessagingError' }
 }
+export interface MessageFilter { text: string; from: string; to: string; sender: string; file: string }
+export interface MessageHit { thread: string; message: Message; before?: string }
 export interface MessagingServer {
+  searchMessages?(memberId: string, filter: MessageFilter, cursor?: string): Promise<Page<MessageHit>>
   readiness(memberId: string): Promise<MessagingReadiness>
   recipients(memberId: string, query: string, cursor?: string): Promise<Page<Recipient>>
   threads(memberId: string, query: string, unreadOnly: boolean, cursor?: string): Promise<Page<ThreadSummary>>

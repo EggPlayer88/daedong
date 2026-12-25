@@ -3,10 +3,10 @@ import { ContractError } from '../contracts'
 import { activeAt } from '../domain'
 import { recoveryScope } from '../services/recovery-scope'
 import type { FilePolicy } from '../files/contracts'
-import { hwpxCollectionPolicy } from '../files/hwpx-basic-policy'
-import { fileOperation, normalizeFilePolicy, readBlobBytes, validateFileMetadata, validateSignature } from '../files/validation'
+import { checkMetadata, checkSignature, extensionOf, messagePolicy } from './attachment-policy'
+import { fileOperation, readBlobBytes } from '../files/validation'
 import { MessagingError, type MessageAttachment, type MessagingScope } from './contracts'
-import { canonical, envelope, exact, identifier, integer, text } from './validation'
+import { canonical, envelope, exact, identifier, checkedAttachment } from './validation'
 import { messageOperation } from './deadline'
 
 export interface MessageFileReadiness { available: boolean; reason: 'ready' | 'database_missing' | 'storage_missing' | 'verification_missing' | 'disabled'; policy: FilePolicy | null }
@@ -31,35 +31,28 @@ export interface MessageFilePort {
 }
 const invalid = (): never => { throw new MessagingError('INVALID_RESPONSE') }
 export function messageFileReadiness(value: unknown): MessageFileReadiness {
-  const v = exact(value, ['available', 'reason', 'policy'])
+  const expanded = value !== null && typeof value === 'object' && 'formats' in value && value.formats === 'message_files_v2'
+  const v = exact(value, expanded ? ['available', 'reason', 'policy', 'formats'] : ['available', 'reason', 'policy'])
   if (!['ready', 'database_missing', 'storage_missing', 'verification_missing', 'disabled'].includes(String(v.reason)) || v.available !== (v.reason === 'ready')) return invalid()
   let policy: FilePolicy | null = null
   if (v.policy !== null) {
-    policy = normalizeFilePolicy(v.policy)
-    if (policy.extensions.length !== 1 || policy.extensions[0] !== 'hwpx' || canonical(policy) !== canonical(hwpxCollectionPolicy(policy))) return invalid()
+    policy = messagePolicy(v.policy, expanded)
   }
-  if (v.available && !policy) return invalid()
+  if (v.available !== Boolean(policy) || (expanded && !v.available)) return invalid()
   return { available: v.available as boolean, reason: v.reason as MessageFileReadiness['reason'], policy }
 }
-function location(value: unknown, scope: MessagingScope, fileId: string): { bucket: 'workhub-message-files'; path: string } {
+function location(value: unknown, scope: MessagingScope, fileId: string, name: string): { bucket: 'workhub-message-files'; path: string } {
   const v = exact(value, ['bucket', 'path'])
   // 문서 수합과 메시지 첨부는 다른 권한 원장이다. 서버가 발급한 전용 경로만 받는다.
-  if (v.bucket !== 'workhub-message-files' || v.path !== `${scope.schoolId}/${scope.memberId}/${fileId}/original.hwpx`) return invalid()
+  if (v.bucket !== 'workhub-message-files' || v.path !== `${scope.schoolId}/${scope.memberId}/${fileId}/original.${extensionOf(name)}`) return invalid()
   return { bucket: v.bucket, path: v.path as string }
 }
-function intent(value: unknown, scope: MessagingScope): MessageFileIntent {
+function intent(value: unknown, scope: MessagingScope, name: string): MessageFileIntent {
   const v = exact(value, ['fileId', 'bucket', 'path', 'expiresAt', 'state']), fileId = identifier(v.fileId)
   if (!['awaiting_upload', 'pending_basic', 'ready'].includes(String(v.state)) || typeof v.expiresAt !== 'string' || !Number.isFinite(Date.parse(v.expiresAt))) return invalid()
-  return { fileId, ...location({ bucket: v.bucket, path: v.path }, scope, fileId), expiresAt: v.expiresAt, state: v.state as MessageFileIntent['state'] }
+  return { fileId, ...location({ bucket: v.bucket, path: v.path }, scope, fileId, name), expiresAt: v.expiresAt, state: v.state as MessageFileIntent['state'] }
 }
-export function messageAttachment(value: unknown): MessageAttachment {
-  const v = exact(value, ['id', 'name', 'bytes', 'sha256', 'profile'])
-  if (v.profile !== 'hwpx_basic_v1' || typeof v.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(v.sha256)) return invalid()
-  const policy = hwpxCollectionPolicy({ extensions: ['hwpx'], maxFileBytes: 30 * 1024 * 1024, maxFiles: 1 })
-  const name = text(v.name, 240), bytes = integer(v.bytes, 1, policy.maxFileBytes)
-  if (!/\.hwpx$/i.test(name) || /[<>:"/\\|?*\u202a-\u202e\u2066-\u2069]/u.test(name)) return invalid()
-  return { id: identifier(v.id), name, bytes, sha256: v.sha256, profile: 'hwpx_basic_v1' }
-}
+export const messageAttachment = checkedAttachment
 export function messageFileStatus(value: unknown, fileId: string): MessageFileStatus {
   const v = exact(value, ['fileId', 'state', 'storageObjectId', 'file'])
   if (v.fileId !== fileId || !['awaiting_upload', 'pending_basic', 'ready', 'rejected'].includes(String(v.state))) return invalid()
@@ -126,9 +119,9 @@ export function createMessageFileServer(connection: SupabaseConnection, options:
   }
   async function metadata(file: File, policy: FilePolicy) {
     try {
-      validateFileMetadata(file, hwpxCollectionPolicy(policy))
+      const ext = checkMetadata(file, policy)
       return await fileOperation(undefined, timeoutMs, async operation => {
-        const bytes = await readBlobBytes(file, policy.maxFileBytes, operation); validateSignature(bytes, 'hwpx')
+        const bytes = await readBlobBytes(file, policy.maxFileBytes, operation); checkSignature(bytes, ext)
         const hash = await crypto.subtle.digest('SHA-256', bytes); operation.guard()
         return { name: file.name, claimedBytes: bytes.byteLength, claimedSha256: [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('') }
       })
@@ -156,7 +149,7 @@ export function createMessageFileServer(connection: SupabaseConnection, options:
           if (error instanceof MessagingError && error.code === 'CONFLICT') throw new MessageFileReservationEndedError()
           throw error
         }
-        return intent(data, scope)
+        return intent(data, scope, claimed.name)
       }, true), previous = issued.get(result.fileId)
       if (previous && (canonical(previous.scope) !== canonical(scope) || canonical(previous.metadata) !== canonical(claimed) || previous.intent.bucket !== result.bucket || previous.intent.path !== result.path)) throw new MessagingError('RESULT_UNKNOWN')
       issued.set(result.fileId, { scope, intent: structuredClone(result), metadata: claimed }); return result
@@ -164,7 +157,7 @@ export function createMessageFileServer(connection: SupabaseConnection, options:
     async upload(memberId, reservation, file) {
       const scope = scopeFor(memberId), saved = issued.get(reservation.fileId)
       if (!saved || canonical(saved.scope) !== canonical(scope) || canonical(saved.intent) !== canonical(reservation) || reservation.state !== 'awaiting_upload' || Date.parse(reservation.expiresAt) <= Date.now()) throw new MessagingError('INVALID_INPUT')
-      const claimed = await run(scope, () => metadata(file, { extensions: ['hwpx'], maxFileBytes: saved.metadata.claimedBytes, maxFiles: 1 }), false)
+      const claimed = await run(scope, () => metadata(file, { extensions: [extensionOf(saved.metadata.name)], maxFileBytes: saved.metadata.claimedBytes, maxFiles: 1 }), false)
       if (canonical(claimed) !== canonical(saved.metadata)) throw new MessagingError('INVALID_INPUT')
       await run(scope, async guard => {
         const files = await port(); guard(); current(scope)
@@ -197,7 +190,7 @@ export function createMessageFileServer(connection: SupabaseConnection, options:
         const v = exact(value, ['threadId', 'messageId', 'file', 'bucket', 'path', 'ownerMemberId', 'storageObjectId'])
         if (v.threadId !== threadId || v.messageId !== messageId || canonical(messageAttachment(v.file)) !== canonical(expected)) return invalid()
         const ownerMemberId = identifier(v.ownerMemberId), storageObjectId = identifier(v.storageObjectId)
-        return { ...location({ bucket: v.bucket, path: v.path }, { ...scope, memberId: ownerMemberId }, expected.id), storageObjectId }
+        return { ...location({ bucket: v.bucket, path: v.path }, { ...scope, memberId: ownerMemberId }, expected.id, expected.name), storageObjectId }
       }
       const locationBefore = await rpc(scope, 'workhub_message_file_access', args, access)
       const blob = await run(scope, async guard => {

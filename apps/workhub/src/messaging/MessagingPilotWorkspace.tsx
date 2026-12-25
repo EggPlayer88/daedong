@@ -44,7 +44,7 @@ export function MessagingPilotWorkspace({ access, connection: provided }: { acce
     const timer = setTimeout(stop, Math.min(2147483647, Math.max(0, Date.parse(access.expiresAt) - Date.now())))
     return () => { alive = false; unsub(); clearTimeout(timer); clearTimeout(deadline) }
   }, [connection, drafts, pending, access.userId, access.schoolId, access.memberId, access.expiresAt, access.revision, attempt])
-  const content = <section className="messaging-pilot"><header><h1>업무실 · 메신저 시험</h1><p>{scope?.schoolName} · 일반 교사 권한으로 메시지와 HWPX 첨부를 시험합니다.</p></header>
+  const content = <section className="messaging-pilot"><header><h1>업무실 · 메신저 시험</h1><p>{scope?.schoolName} · 일반 교사 권한으로 메시지와 학교에서 허용한 파일 첨부를 시험합니다.</p></header>
     {navigation.announcement && <p role="status">{navigation.announcement}</p>}
     {error ? <div role="alert"><p>{error}</p><button onClick={() => setAttempt(v => v + 1)}>다시 확인</button></div>
       : scope ? <MessagingWorkspace openRequest={request?.scope === recoveryScope(scope.member) ? request : undefined} key={`${access.userId}:${access.memberId}:${access.revision}`} connection={connection} member={scope.member} date={scope.date} onNavigationLockChange={setLocked} />

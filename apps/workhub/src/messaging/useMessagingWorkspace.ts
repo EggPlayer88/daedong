@@ -130,6 +130,7 @@ export function useMessagingWorkspace({
   const focusThread = useRef(false),
     threadHeading = useRef<HTMLHeadingElement>(null)
   const requestedMessage = useRef<string>()
+  const requestedBefore = useRef<string>()
   const threadOrigin = useRef<{ button: HTMLButtonElement; top: number; search: boolean }>()
   const [highlightedMessageId, setHighlightedMessageId] = useState<string>()
   const originalMessage = useRef<HTMLLIElement>(null)
@@ -387,7 +388,7 @@ export function useMessagingWorkspace({
     if (draft.thread) resumeReply(draft.thread.id)
     setFolded(false)
   }
-  function openThread(threadId: string, messageId?: string, result?: HTMLButtonElement) {
+  function openThread(threadId: string, messageId?: string, result?: HTMLButtonElement, before?: string) {
     threadOrigin.current = result ? { button: result, top: result.getBoundingClientRect().top, search: messageId !== undefined } : undefined
     if (threadId !== draft.thread?.id) leaveReply()
     messageGeneration.current++
@@ -398,6 +399,7 @@ export function useMessagingWorkspace({
     setMessageCursor(null)
     setMessageError('')
     requestedMessage.current = messageId
+    requestedBefore.current = before
     setHighlightedMessageId(undefined)
     focusThread.current = true
     // 같은 대화를 다시 요청한 경우에도 현재 권한과 내용을 다시 확인한다.
@@ -570,6 +572,7 @@ export function useMessagingWorkspace({
   async function loadMessages(threadId: string, more: boolean, liveUpdate = false) {
     const generation = ++messageGeneration.current
     const target = requestedMessage.current
+    const before = requestedBefore.current
     const previousFailure = retry.current
     retry.current = undefined
     const current = () => alive.current && generation === messageGeneration.current
@@ -581,11 +584,14 @@ export function useMessagingWorkspace({
     setLoadingMessages(true)
     setMessageError('')
     try {
-      const result = target !== undefined ? await locateMessage(target, read)
+      // 검색에서 받은 원문 위치도 기존 대화 조회로 재검증한다. 검색 발췌를 원문으로 쓰지 않는다.
+      const result = target !== undefined
+        ? before ? await read(before) : await locateMessage(target, read)
         : await read(more ? (messageCursor ?? undefined) : undefined)
       if (!current()) return
       if (target !== undefined) {
-        requestedMessage.current = undefined
+        if (!result.items.some(message => message.id === target)) throw new MessagingError('NOT_FOUND')
+        requestedMessage.current = requestedBefore.current = undefined
         setHighlightedMessageId(target)
       }
       // 같은 대화의 최신 쪽과 이어지는 경우에만 이전에 펼친 글과 그 위치를 보존한다.
@@ -1038,6 +1044,7 @@ export function useMessagingWorkspace({
       return
     }
     if (!threadMatches) return
+    if (highlightedMessageId && selected && selectedSequence < selected.latestSequence) return
     if (incoming <= selectedSequence && (!pending || selected?.unreadCount === unread)) {
       observed.current.pending = false
       checked.current = undefined
@@ -1048,8 +1055,11 @@ export function useMessagingWorkspace({
     checked.current = { id: openedId, sequence: incoming, count: unread }
     void loadMessages(openedId, false, true)
   }, [usable, openedId, liveItems, threadMatches, tab, incoming, unread, selectedSequence, selected?.unreadCount,
-    loadingMessages, busy, messageError, preview, fileLocked, reconnect])
-  const canRead = threadMatches && selected && selected.unreadCount > 0 && selectedSequence > selected.readSequence
+    loadingMessages, busy, messageError, preview, fileLocked, reconnect, highlightedMessageId, selected?.latestSequence])
+  // 검색으로 과거의 내 글만 열었을 때 뒤에 온 미읽음은 이 화면에서 처리할 수 없다.
+  const canRead = threadMatches && selected && selected.unreadCount > 0 && selectedSequence > selected.readSequence &&
+    (selectedSequence === selected.latestSequence || Boolean(messageCursor && messages[0]?.sequence > selected.readSequence + 1) ||
+      messages.some(item => item.sequence > selected.readSequence && item.senderMemberId !== member.id))
   const hasNewMessages = Boolean(selected && Math.max(incoming, selected.latestSequence,
     threads.items.find(row => row.id === openedId)?.latestSequence ?? 0) > selectedSequence)
   // 서버는 지정한 순번 이하 전체를 읽음 처리한다. 내가 쓴 글은 미읽음 수에 포함되지 않는다.
@@ -1122,8 +1132,10 @@ export function useMessagingWorkspace({
     messageList,
     unavailableThread,
     readMessagePage,
+    searchMessages: readiness?.search === 'message_search_v1' && server.searchMessages
+      ? server.searchMessages.bind(server, member.id) : undefined,
     report,
-    searchScope: JSON.stringify([revision, search, unreadOnly]),
+    searchScope: JSON.stringify([revision, search, unreadOnly, readiness?.search]),
     fromSearch: Boolean(threadOrigin.current?.search && threadOrigin.current.button.isConnected),
     workChoices,
     workBlocked,

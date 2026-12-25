@@ -81,6 +81,42 @@ await check('첨부 처리 중 사용자·역할 변경은 이전 파일 응답�
   await rejects(() => h.server.prepare(scope.memberId, file(), policy, 'prepare-one'), 'CANCELLED')
 })
 const access = () => ({ threadId: 'thread', messageId: 'message', file: ref, bucket: 'workhub-message-files', path: 'school/sender/message-file/original.hwpx', ownerMemberId: 'sender', storageObjectId: 'object-one' })
+await check('승인된 확장 형식은 원본명·전용 경로·검사 결과가 일치해야 업로드와 다운로드를 허용한다', async () => {
+  const formats = [
+    ['pdf', 'pdf_structure_v1', [37,80,68,70,45]],
+    ['xlsx', 'xlsx_structure_v1', [80,75,3,4]],
+    ['png', 'image_structure_v1', [137,80,78,71,13,10,26,10]],
+    ['jpg', 'image_structure_v1', [255,216,255]],
+    ['jpeg', 'image_structure_v1', [255,216,255]],
+  ]
+  const approved = { ...policy, extensions: ['hwpx', ...formats.map(([ext]) => ext)] }
+  const state = { available: true, reason: 'ready', policy: approved, formats: 'message_files_v2' }
+  assert.deepEqual(m.messageFileReadiness(state).policy, approved)
+  assert.throws(() => m.messageFileReadiness({ ...state, available: false, reason: 'disabled' }))
+  assert.throws(() => m.messageFileReadiness({ ...state, available: false, reason: 'disabled', policy: null }))
+  for (const extension of ['html', 'svg', 'exe', 'zip', 'xlsm']) {
+    assert.throws(() => m.messageFileReadiness({ ...state, policy: { ...policy, extensions: ['hwpx', extension] } }))
+  }
+  for (const [ext, profile, raw] of formats) {
+    const bytes = new Uint8Array(raw)
+    const item = { ...ref, profile, bytes: bytes.length, name: '자료.' + ext.toUpperCase(), sha256: createHash('sha256').update(bytes).digest('hex') }
+    const file = new File([bytes], item.name)
+    const h = harness(name => {
+      if (name.endsWith('_access')) return envelope({ ...access(), file: item, path: access().path.replace('hwpx', ext) })
+      if (name.endsWith('_prepare')) return envelope({ ...intent(), path: intent().path.replace('hwpx', ext) })
+      return envelope(status('pending_basic'))
+    }, { async download() { return file }, async check() { return envelope({ ...status('ready'), file: item }) } })
+    const reservation = await h.server.prepare(scope.memberId, file, approved, 'm6-prepare')
+    await h.server.upload(scope.memberId, reservation, file)
+    assert.equal(h.uploads.length, 1)
+    assert.deepEqual((await h.server.complete(scope.memberId, ref.id, 'm6-complete')).file, item)
+    assert.equal((await h.server.download(scope.memberId, 'thread', 'message', item)).size, bytes.length)
+    await rejects(() => h.server.prepare(scope.memberId, file, policy, 'm6-off'), 'INVALID_INPUT')
+    await rejects(() => h.server.prepare(scope.memberId, new File([bytes], item.name, { type: 'text/html' }), approved, 'm6-bad'), 'INVALID_INPUT')
+    await rejects(() => h.server.prepare(scope.memberId, new File(['wrong'], item.name), approved, 'm6-fake'), 'INVALID_INPUT')
+    assert.throws(() => m.messageFileStatus({ ...status('ready'), file: { ...item, profile: ref.profile } }, ref.id))
+  }
+})
 await check('내려받기는 실제 메시지·원본 메타데이터·전후 권한을 확인한다', async () => {
   const h = harness(() => envelope(access()))
   const blob = await h.server.download(scope.memberId, 'thread', 'message', ref)
