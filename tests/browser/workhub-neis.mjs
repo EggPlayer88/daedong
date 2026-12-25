@@ -18,7 +18,7 @@ const old={...incoming(data),title:'학교 행사',description:'내 메모',star
 window.calls=[];window.pending=createPendingRequests();let saved=false;
 const server={
  read:async(m,r)=>({...base,...r,rows:!base.configured?[]:r.kind==='schedule'?[row]:[{identity:'c'.repeat(64),contentHash:'d'.repeat(64),loadedOn:'2026-11-08',date:'2026-11-02',grade:1,className:'1',session:'주간',period:1,semester:2,subject:'국어'}]}),
- refresh:async(m,r)=>{window.calls.push({op:'refresh'});return server.read(m,r)},
+ refresh:async(m,r)=>{window.calls.push({op:'refresh'});if(window.refreshFailure)throw new NeisError(window.refreshFailure);return server.read(m,r)},
  events:async()=>window.scenario==='existing'?[old]:[],
  apply:async(m,command,key)=>{window.calls.push({op:'apply',command,key});if(window.scenario==='unknown'&&!saved){saved=true;throw new NeisError('RESULT_UNKNOWN')}if(window.scenario==='conflict')throw new NeisError('CONFLICT');row.eventId='e';row.current={...old,...incoming(data),version:3};row.baseline=incoming(data);row.version++;return{items:command.map(s=>({sourceId:s.id,decision:s.decision==='ignore'?'ignored':'applied',event:row.current}))}},
  close:async(m,command,key)=>{window.calls.push({op:'close',command,key});return{outcome:saved?'applied':'closed'}}
@@ -54,7 +54,30 @@ try{
  await page.getByRole('button',{name:'같은 요청의 결과 확인'}).click();await page.getByText('1건 반영 · 0건 보류',{exact:true}).waitFor()
  const calls=await page.evaluate(()=>window.calls.filter(x=>x.op==='apply'));assert.deepEqual(calls[1],first)
  },'unknown')
+ await test('선택한 일정에서 다시 수신한 뒤 확인한 선택만 유지하고 교체 동의는 해제한다',async()=>{
+ await select();await page.getByLabel('학교 행사 기존 일정').selectOption('e')
+ const overwrite=page.getByLabel('충돌한 제목·설명·날짜를 나이스 값으로 바꾸는 것을 확인했습니다.')
+ await overwrite.check();await page.getByLabel('선택한 변경과 공개 범위를 확인했습니다.').check()
+ await page.getByRole('button',{name:'나이스 최신 자료 가져오기'}).click()
+ await page.getByText(/선택 유지 1건/).waitFor()
+ assert.equal(await overwrite.isChecked(),false)
+ assert.equal(await page.getByLabel('학교 행사 기존 일정').inputValue(),'e')
+ assert.equal(await page.getByLabel('선택한 변경과 공개 범위를 확인했습니다.').isChecked(),false)
+ assert.equal(await page.evaluate(()=>window.calls.filter(x=>x.op==='apply').length),0)
+ },'existing')
+ for(const code of ['FORBIDDEN','CANCELLED','QUERY_FAILED'])await test('재수신 오류별 원본 보호와 재확인 · '+code,async()=>{
+ await select()
+ await page.evaluate(code=>window.refreshFailure=code,code)
+ await page.getByRole('button',{name:'나이스 최신 자료 가져오기'}).click()
+ await page.getByRole('alert').waitFor()
+ assert.equal(await page.locator('.neis-schedule').count(),code==='QUERY_FAILED'?1:0)
+ if(code==='QUERY_FAILED')assert.equal(await page.getByRole('button',{name:'선택 1건 반영·보류'}).isDisabled(),true)
+ await page.getByRole('button',{name:'비교 다시 확인'}).click()
+ await page.getByLabel('학교 행사',{exact:true}).waitFor()
+ assert.equal(await page.getByLabel('학교 행사',{exact:true}).isChecked(),code==='QUERY_FAILED')
+ })
  await test('원본 누락은 기존 일정 삭제 없이 보류만 허용',async()=>{
+ await page.getByText(/일부만 수신했을 수 있어 취소로 보지 않습니다/).waitFor()
  await select();assert.equal(await page.getByLabel('학교 행사 처리').inputValue(),'ignore');assert.equal(await page.getByRole('option',{name:'일정에 반영'}).isDisabled(),true)
  await confirm();await page.getByText('0건 반영 · 1건 보류',{exact:true}).waitFor()
  },'missing')

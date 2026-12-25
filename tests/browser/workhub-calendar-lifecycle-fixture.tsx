@@ -34,12 +34,33 @@ const connection:any={info:()=>({...fixtureData,memberships:fixtureData.membersh
   if(qa.failAfter){qa.failAfter=false;throw Error('합성 응답 유실')}
   return copy(response)
  }}
+const task = {id:'task-case-100100',schoolId:member.schoolId,ownerMemberId:member.id,status:'doing',version:1,
+ title:'회의 자료',dueDate:'2026-10-24',notes:'회의장에서 사용할 자료'}
+const collection = {id:'collect-case-200200',schoolId:member.schoolId,title:'회의 자료',instructions:'회의 자료 수합',status:'published',version:1,dueDate:'2026-10-24'}
+const sources = {
+ tasks:{
+  async list(){return [task,{...task,id:'task-case-200200',notes:'이미 끝낸 업무',status:'done'}]},
+  async get(_:string,id:string){if(qa.failRead)throw Error();return {...task,id,status:id===task.id?'doing':'done',dueDate:qa.nextDue||task.dueDate}}
+ },
+ collections:{
+  async list(){return {items:[collection],nextCursor:null}},
+  async detail(){return {request:collection}},
+  async statuses(){return {today:fixtureData.basisDate,items:[{...collection,phase:qa.closed?'closed':'open',requestId:collection.id}]}}
+ }
+}
+qa.changeEvent=(mode:string)=>{
+ const prior=events.find(e=>e.id==='fixture-event-morning')!
+ const base=fixtureData.events.find(e=>e.id===prior.id)!
+ const next={...base,version:prior.version+1,...(mode==='delay'?{startDate:'2026-10-21',endDate:'2026-10-21'}:
+  mode==='cancel'?{status:'cancelled',cancelledAt:stamp,cancelReason:'시험 취소',updatedAt:stamp}:{})}
+ events=events.map(e=>e.id===prior.id?next:e)
+}
 function App(){
  const [generation,setGeneration]=useState(0),[service,setService]=useState(0),[date,setDate]=useState(fixtureData.basisDate),[current,setCurrent]=useState(member),[page,setPage]=useState<'calendar'|'home'>('calendar')
  const adapter=useMemo(()=>createSupabaseCalendarAdapter({...connection}),[service])
  qa.remount=()=>setGeneration(n=>n+1);qa.changeDate=()=>setDate('2026-10-20');qa.changeService=()=>setService(n=>n+1);qa.home=()=>setPage('home')
  qa.changeScope=()=>{active=fixtureData.memberships.find(m=>m.id==='nuri-harin')!;setCurrent(active)}
- return <EditDraftsProvider store={drafts}><PendingRequestsProvider store={pending}><style>{styles}</style><CalendarPanel key={generation} member={current} members={fixtureData.memberships} schoolName="합성 학교" date={date} adapter={adapter} revision={0} page={page} onPageChange={setPage}
+ return <EditDraftsProvider store={drafts}><PendingRequestsProvider store={pending}><style>{styles}</style><CalendarPanel key={generation} followupSources={sources} onMeetingFollowup={()=>true} member={current} members={fixtureData.memberships} schoolName="합성 학교" date={date} adapter={adapter} revision={0} page={page} onPageChange={setPage}
   homePriority={<section aria-label="시험 확인할 일">확인할 일</section>} homeExtras={<section aria-label="시험 내 업무">내 업무</section>}
   renderLessonAgenda={day=><section aria-label="시험 날짜별 수업">{day} 수업</section>}
   onWorkflowResult={result=>{qa.results.push(copy(result));if(qa.resultThrows)throw Error('표시 오류')}} /></PendingRequestsProvider></EditDraftsProvider>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
 const api=await loadBrowserModule(`
 export * from '../apps/workhub/src/calendar/lifecycle.ts'
+export * from '../apps/workhub/src/calendar/followup-review.ts'
 export * from '../apps/workhub/src/calendar/event-response.ts'
 export * from '../apps/workhub/src/domain.ts'
 export * from '../apps/workhub/src/app/workflow-results.ts'
@@ -20,6 +21,18 @@ function fixture(response){let current=structuredClone(member), revoked=false; c
  getIdentity:async()=>({userId:current.userId,approved:!revoked,profile:{id:current.userId,is_active:!revoked,role:'teacher',extra_permissions:[],department_id:null}}),
  rpcVerified:async(name,args)=>{calls.push(structuredClone({name,args}));return response(name,args)}
  };return {server:api.createCalendarLifecycleAdapter(connection,300),calls,change:()=>{current={...current,userId:'other-user'}},revoke:()=>{revoked=true}}}
+await test('행사와 업무의 이름이 같아도 직접 고른 원본만 비교하며 주말·연기·복원 때 기한은 유지한다',()=>{
+ const source={...event,startDate:'2026-10-23',endDate:'2026-10-23'}
+ const item={kind:'task',title:event.title,id:'one',dueDate:'2026-10-24',open:true}
+ const linked=api.linkToEvent(source,item),later={...source,startDate:'2026-10-25',endDate:'2026-10-25'}
+ assert.equal(api.reviewReason({...later,id:'another'},linked,item),'')
+ assert.equal(api.reviewReason(later,linked,{...item,id:'two'}),'')
+ assert.equal(api.reviewReason(later,linked,{...item,open:false}),'')
+ assert.match(api.reviewReason(later,linked,item),/2일 연기/)
+ assert.match(api.dateWithDay(item.dueDate),/토/)
+ assert.match(api.reviewReason(source,{...linked,cancelled:true},item),/재개/)
+ assert.equal(item.dueDate,'2026-10-24')
+})
 await test('취소 명령은 원본·판·사유만 허용하고 빈 사유·범위 초과·제어 문자는 거부한다',()=>{
  assert.deepEqual(api.cancelCommand(command),command)
  for(const bad of [{...command,eventId:''},{...command,expectedVersion:0},{...command,extra:true},...['',' ', '가'.repeat(501),'x\u0000'].map(reason=>({...command,reason}))])assert.throws(()=>api.cancelCommand(bad))
