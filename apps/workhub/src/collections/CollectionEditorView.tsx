@@ -247,10 +247,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           type="file"
           aria-label={label}
           aria-describedby={descriptionId}
+          data-cs-focus={parent.kind==='draft'?'draft-picker':undefined}
           disabled={
             blocked ||
             (parent.kind === 'draft' && !canWriteSubmission(parent.unitId)) ||
-            files.length >= filePolicy.maxFiles
+            (parent.kind === 'template' && files.length >= filePolicy.maxFiles)
           }
           accept={collectionFileAccept(filePolicy)}
           onChange={(event) => {
@@ -263,7 +264,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           {collectionFileLabel(filePolicy)} · 파일당 {formatFileBytes(filePolicy.maxFileBytes)} · 첨부 {files.length}/
           {filePolicy.maxFiles}개
           {filePolicy.extensions.includes('xlsx') && filePolicy.maxFileBytes > COLLECTION_XLSX_MAX_BYTES && ` · Excel은 ${formatFileBytes(COLLECTION_XLSX_MAX_BYTES)}까지`}
-          {files.length >= filePolicy.maxFiles
+          {parent.kind==='draft' && files.length
+            ? files.length >= filePolicy.maxFiles
+              ? ' · 같은 이름은 검사 후 교체합니다. 다른 이름은 기존 첨부를 제거한 뒤 선택하세요.'
+              : ' · 같은 이름의 파일을 선택하면 검사 후 교체할 수 있습니다.'
+            : files.length >= filePolicy.maxFiles
             ? ' · 다른 파일을 올리려면 기존 첨부 선택을 먼저 제거해 주세요.'
             : ''}
         </small>
@@ -581,12 +586,17 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           )}
           {session.upload && (
             <section className="cs-warning" aria-label="서버 파일 확인">
-              <h3>{session.upload.file.name}</h3>
+              <h3 tabIndex={-1} data-cs-focus="replace-confirm">{session.upload.file.name}</h3>
               <p>
-                {session.upload.rejected
+                {session.upload.replaceId
+                  ? session.upload.phase==='confirm'
+                    ? '같은 이름의 파일이 이미 첨부되어 있습니다. 새 파일로 교체할까요?'
+                    : session.upload.rejected?'새 파일을 사용할 수 없습니다.':'교체할 파일을 확인하고 있습니다.'
+                  : session.upload.rejected
                   ? '이 파일은 사용할 수 없습니다.'
                   : '파일을 확인하고 있습니다. 완료되면 이어서 저장합니다.'}
               </p>
+              {session.upload.replaceId && <p>검사를 통과하기 전에는 기존 첨부가 유지됩니다. 이미 제출한 파일은 바뀌지 않습니다.</p>}
               {session.upload.rejected ? (
                 <button
                   type="button"
@@ -613,16 +623,16 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <>
                   <button
                     type="button"
-                    disabled={!!busy || restoring}
+                    disabled={!!busy || restoring || (session.upload.parent.kind==='draft' && answerClosed)}
                     onClick={() => {
-                      void uploadFile(session.upload!)
+                      void uploadFile(session.upload!.phase==='confirm'?{...session.upload!,phase:'prepare'}:session.upload!)
                     }}
                   >
-                    {session.upload.phase === 'upload'
+                    {session.upload.phase==='confirm'?'새 파일로 교체':session.upload.phase === 'upload'
                       ? '같은 파일 전송 재시도'
                       : '같은 파일 상태 다시 확인'}
                   </button>
-                  {session.upload.cancelable && (
+                  {(session.upload.cancelable || session.upload.replaceId) && (
                     <button
                       type="button"
                       disabled={!!busy}
@@ -640,6 +650,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                               }
                             : undefined,
                         })
+                        if (session.upload?.replaceId) focusNext('draft-picker')
                         setNotice('이 파일의 첨부 선택을 취소했습니다.')
                       }}
                     >
@@ -774,7 +785,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                         [],
                     )}
                   </section>
-                  <FormSetup onSource={setRowSource} onFileCheck={setFileCheck}
+                  <FormSetup members={allowedMembers} onSource={setRowSource} onFileCheck={setFileCheck}
                   onQuestions={input=>setSession({...session,editor:{...session.editor!,input,staged:[]}})} editor={session.editor!} disabled={blocked} server={server} memberId={member.id} ai={model.ai}
                   change={input=>setSession({...session,editor:{...session.editor!,input}})}/>
                 </div>
@@ -847,13 +858,13 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                         ...session,
                         editor: {
                           ...session.editor!,
-                          input: remapUnits(session.editor!.input,units,rowSource),
+                          input: remapUnits(session.editor!.input,units,rowSource,allowedMembers),
                         },
                       })
                     }
                   />
                 </div>
-                {quickEdit&&<FormRows input={session.editor!.input} source={rowSource}
+                {quickEdit&&<FormRows members={allowedMembers} input={session.editor!.input} source={rowSource}
                   change={input=>setSession({...session,editor:{...session.editor!,input}})}/>}
                 <ComposerOptions
                   className="cs-optional"
@@ -1208,12 +1219,12 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   {instructionsOf(publishReview) && <p className="cs-instructions">{instructionsOf(publishReview)}</p>}
                   {isQuick(publishReview)&&<FormProof request={publishReview} server={server} memberId={member.id} onReady={setVerified}/>}
                   <dl>
-                    <dt>제출 {publishReview.units.length}부</dt>
+                    <dt>제출 {publishReview.units.length}부 · {new Set(publishReview.units.flatMap(u=>[u.responsibleMemberId,...u.contributorMemberIds])).size}명</dt>
                     <dd><ul>
                       {publishReview.units.map((unit, index) => {
                         const teacher = teacherName(unit.responsibleMemberId)
                         return <li key={index}>{unit.label}
-                          {activePlan?.format==='xlsx' && <span> · {activePlan.rows[index]}행 {activePlan.names?.[index]}</span>}
+                          {activePlan?.format==='xlsx' && <span> · {activePlan.rows[index]}행 · 원본 {activePlan.names?.[index]||'이름 없음'}</span>}
                           {(teacher !== unit.label || unit.contributorMemberIds.length > 0) &&
                             <span> · 책임 {teacher}</span>}
                           {unit.contributorMemberIds.length > 0 &&

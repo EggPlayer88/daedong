@@ -66,9 +66,14 @@ async function receive() { const wait = page.waitForEvent('download'); await zip
 try {
   await test('완료본 ZIP의 원본 바이트·한글 이름·CSV 제외 현황·정확한 제출 부모가 일치한다', async () => {
     await prepare().click(); await zipButton().waitFor(); const result = await receive()
-    assert.match(result.name, /완료본\.zip$/); assert.equal(result.entries.length, 3)
+    assert.match(result.name, /검토 완료본\.zip$/); assert.equal(result.entries.length, 3)
     assert.deepEqual(result.entries.slice(1).map(entry => entry.bytes), [Buffer.from(bodies[0]), Buffer.from(bodies[2])])
     const csv = result.entries[0].bytes.toString('utf8'); assert.equal(csv.charCodeAt(0), 0xfeff); assert.match(csv, /미제출 교사/); assert.match(csv, /완료본 없음/); assert.match(csv, /"'=1반"/)
+    const info=page.getByRole('region',{name:'내려받기 전 확인'})
+    assert.match(await info.innerText(),/최신판 검토 대기 1부 · 이전 완료본 포함 1부/)
+    await info.locator('summary').click()
+    for (const value of ['v1 이전 완료본 포함','최신 v2 검토 대기','제외 · 미제출'])assert((await info.innerText()).includes(value))
+    for (const value of ['검토 완료본','이전 완료본 포함','최신 v2 검토 대기','제외 · 미제출'])assert(csv.includes(value))
     for (const entry of result.entries.slice(1)) assert.ok(csv.includes(entry.name))
     const calls = await page.evaluate(() => window.calls)
     assert.equal(calls.length, 4); assert.deepEqual(calls.map(call => call.parent.submissionId), ['submission-0', 'submission-2', 'submission-0', 'submission-2'])
@@ -77,7 +82,7 @@ try {
   await test('최신 제출본 선택은 검토 중인 정정판을 포함하고 이전 ZIP을 버린다', async () => {
     await prepare().click(); await zipButton().waitFor(); await page.getByLabel('모을 파일 기준', { exact: true }).selectOption('current'); assert.equal(await zipButton().count(), 0)
     await prepare().click(); await zipButton().waitFor(); const result = await receive()
-    assert.match(result.name, /현재 제출본\.zip$/); assert.deepEqual(result.entries.slice(1).map(entry => entry.bytes), [Buffer.from(bodies[1]), Buffer.from(bodies[2])]); assert.match(result.entries[0].bytes.toString('utf8'), /검토 대기/)
+    assert.match(result.name, /최신 제출본\.zip$/); assert.deepEqual(result.entries.slice(1).map(entry => entry.bytes), [Buffer.from(bodies[1]), Buffer.from(bodies[2])]); assert.match(result.entries[0].bytes.toString('utf8'), /검토 대기/)
   })
   await test('파일 하나 실패하면 ZIP을 제공하지 않고 실패 파일만 다시 준비한다', async () => {
     await page.evaluate(() => { window.failIds = ['file-2'] }); await prepare().click(); const retry = page.getByRole('button', { name: '실패한 파일 다시 확인', exact: true }); await retry.waitFor()

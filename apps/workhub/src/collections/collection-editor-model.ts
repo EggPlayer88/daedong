@@ -98,7 +98,8 @@ export type Upload = {
   prepareKey: string
   completeKey: string
   intent?: CollectionUpload
-  phase: 'prepare' | 'upload' | 'complete' | 'status'
+  replaceId?: string
+  phase: 'confirm' | 'prepare' | 'upload' | 'complete' | 'status'
   rejected?: boolean
   cancelable?: boolean
 }

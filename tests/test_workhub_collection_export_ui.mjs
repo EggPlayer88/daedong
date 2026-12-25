@@ -19,7 +19,7 @@ test('서버 ZIP 화면은 기본 접힌 상세 안에 완료본 기준과 키�
   const html = render(), body = stripStyles(html)
   assert.match(body, /<details class="cs-file-export"><summary>제출 파일 모아 받기<\/summary>/)
   assert.doesNotMatch(body, /<details[^>]*\bopen(?:=|\s|>)/)
-  assert.match(body, /<option value="effective" selected="">완료본/)
+  assert.match(body, /<option value="effective" selected="">검토 완료본/)
   assert.match(body, /<label for="([^"]+)">모을 파일 기준<\/label><select id="\1"/)
   assert.match(html, /:focus-visible/)
 })

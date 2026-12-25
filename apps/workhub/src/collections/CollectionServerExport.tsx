@@ -3,7 +3,8 @@ import type { Membership } from '../contracts'
 import { FILE_TECHNICAL_LIMITS, FileError } from '../files/contracts'
 import { requestBlobDownload } from '../files/download'
 import { CollectionServerError, type CollectionFailureCode, type CollectionServer } from './contracts'
-import { collectionExportJobKey, prepareCollectionExport, recheckCollectionExport, releaseCollectionExport, type CollectionExportBatch, type CollectionExportMode } from './collection-export'
+import { DownloadReview } from './ExportReview'
+import { modeLabel, collectionExportJobKey, prepareCollectionExport, recheckCollectionExport, releaseCollectionExport, type CollectionExportBatch, type CollectionExportMode } from './collection-export'
 import styles from './collection-export.css?inline'
 
 interface Props {
@@ -29,7 +30,6 @@ function failureMessage(error: unknown): string {
   // 서버나 시험 도구가 Error.message에 경로·SQL 원문을 넣어도 화면에 전달하지 않는다.
   return (error instanceof CollectionServerError ? serverMessages[error.code] : error instanceof FileError ? new FileError(error.code).message : '') || '묶음 파일을 준비하지 못했습니다. 다시 시도해 주세요.'
 }
-const modeLabel = (mode: CollectionExportMode) => mode === 'effective' ? '완료본' : '현재 제출본'
 const sizeLabel = (bytes: number) => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024).toLocaleString('ko-KR')} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`
 
 export function CollectionServerExport({ server, member, requestId, date, disabled = false, onBusyChange }: Props) {
@@ -132,10 +132,11 @@ export function CollectionServerExport({ server, member, requestId, date, disabl
       <div className="csfe-choice"><label htmlFor={id}>모을 파일 기준</label><select id={id} value={mode} disabled={busy || disabled} onChange={event => {
         setMode(event.target.value as CollectionExportMode); clearBatch(); setSequence(undefined); setRequested([]); setError(''); setNotice('')
       }}>
-        <option value="effective">완료본 · 검토가 끝난 제출</option>
-        <option value="current">현재 제출본 · 검토 대기 포함</option>
+        <option value="effective">검토 완료본</option>
+        <option value="current">최신 제출본 · 검토 대기 포함</option>
       </select></div>
-      <p className="csfe-hint">{mode === 'effective' ? '검토가 필요한 수합은 검토 완료된 제출판을, 검토 없는 수합은 접수된 완료본을 모읍니다. 새 제출을 검토 중이면 이전 완료본이 포함될 수 있습니다.' : '검토 대기·보완 요청 상태인 현재 제출판도 모읍니다. 완료본과 다를 수 있습니다.'} 미제출 초안과 철회한 제출판은 포함하지 않습니다.</p>
+      <p className="csfe-hint">{mode === 'effective' ? '검토가 필요한 수합은 검토 완료된 제출판을, 검토 없는 수합은 접수된 완료본을 모읍니다. 새 제출을 검토 중이면 이전 완료본이 포함될 수 있습니다.' : '검토 대기·보완 요청 상태인 최신 제출판도 모읍니다. 완료본과 다를 수 있습니다.'} 미제출 초안과 철회한 제출판은 포함하지 않습니다.</p>
+      {batch && <DownloadReview mode={batch.plan.mode} review={batch.plan.review}/>}
       <div className="csfe-actions">
         <button type="button" disabled={busy || disabled} onClick={() => void prepare()}>최신 현황으로 묶음 준비</button>
         {!!batch?.failed.length && <button type="button" disabled={busy || disabled} onClick={() => void prepare(true)}>실패한 파일 다시 확인</button>}

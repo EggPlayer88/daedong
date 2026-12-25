@@ -146,14 +146,17 @@ function spreadsheet(parts: Package): Parsed {
   checkTitle(cells.map(value).filter(Boolean).join(' '))
   const identity = headings.find((h) => new RegExp(limits.identityHint).test(h.label))
   const targets: QuestionSource['rows'] = []
+  const blankRows: QuestionSource['rows'] = []
   const body = rows.slice(rows.indexOf(header) + 1)
   // 이름이 있는 명부 뒤의 서식용 빈 행은 대상이 아니다. 일반 빈 양식에는 첫 행부터 배정한다.
-  const hasRoster =
-    identity &&
-    body.some((r) => {
+  let lastNameRow = 0
+  const counts = new Map<string, number>()
+  if (identity)
+    for (const r of body) {
       const c = byRef.get(identity.id + attr(r, 'r'))
-      return c && value(c) && !new RegExp(limits.stopHint).test(value(c))
-    })
+      if (c && value(c) && !new RegExp(limits.stopHint).test(value(c))) lastNameRow = Number(attr(r, 'r'))
+    }
+  const hasRoster = lastNameRow > 0
   let priorEntries = Boolean(identity && hasRoster && new RegExp(limits.nameHint).test(identity.label))
   // 드롭다운의 참조 수식이나 명단은 읽지 않고 한 열에 공통으로 지정한 짧은 이항 선택지만 사용한다.
   const choices = new Map<string, string[]>()
@@ -179,13 +182,27 @@ function spreadsheet(parts: Package): Parsed {
     if (data.some((c) => position(attr(c, 'r')).name !== identity?.id && value(c))) priorEntries = true
     const labelCell = identity ? byRef.get(identity.id + n) : undefined
     const title = labelCell ? value(labelCell) : ''
+    // 작성된 행과 후보 상한 뒤의 행도 같은 명단이므로 쓰기 가능 여부를 보기 전에 센다.
+    const normalized = title.normalize('NFC')
+    if (normalized) counts.set(normalized, (counts.get(normalized) ?? 0) + 1)
     if (data.some((c) => all(c, 'f').some((f) => attr(f, 'ref')))) return fail()
     if (!data.length || (!title && data.some((c) => all(c, 'f').length) && !data.some((c) => value(c))))
       continue
-    if (hasRoster && !title) continue
-    if (targets.length < limits.maxRows && headings.some((h) => writable(h.id, n)))
-      targets.push({ id: n, label: title })
+    // 기존 명단의 안내·수식 행이 공통 입력 열을 가리거나 배정된 행을 밀어내지 않게 한다.
+    const unnamed = hasRoster && !title
+    if (unnamed && (n > lastNameRow || data.some((c) => value(c) || all(c, 'f').length))) continue
+    const candidates = unnamed ? blankRows : targets
+    if (candidates.length < limits.maxRows && headings.some((h) => writable(h.id, n)))
+      candidates.push({ id: n, label: title })
   }
+  // 기존 공개 계획의 쓰기 가능 열을 보존할 수 있는 빈 행만 추가한다.
+  const originalColumns = headings.filter((h) => targets.every((r) => writable(h.id, r.id)))
+  for (const row of blankRows) {
+    if (targets.length >= limits.maxRows) break
+    if (originalColumns.every((h) => writable(h.id, row.id))) targets.push(row)
+  }
+  targets.sort((a, b) => a.id - b.id)
+  for (const row of targets) if ((counts.get(row.label.normalize('NFC')) ?? 0) > 1) row.duplicate = true
   const reusable =
     priorEntries &&
     headings.length <= guided.maxQuestions &&
