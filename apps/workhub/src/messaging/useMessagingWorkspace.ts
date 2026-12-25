@@ -909,7 +909,9 @@ export function useMessagingWorkspace({
     onStartWork(destination, messageWorkSource(message))
   }
   const liveItems = live?.items
-  const incoming = liveItems?.find(row => row.threadId === openedId)?.sequence ?? 0
+  const liveThread = liveItems?.find(row => row.threadId === openedId)
+  const incoming = liveThread?.sequence ?? 0
+  const unread = liveThread?.count ?? 0
   const lastInbox = useRef(liveItems)
   useEffect(() => {
     if (!usable || !liveItems || loadingInbox || tab !== 'inbox' || lastInbox.current === liveItems) return
@@ -923,18 +925,30 @@ export function useMessagingWorkspace({
     lastList.current = liveItems
     void loadThreads(false)
   }, [usable, liveItems, loadingThreads, tab, presentation, showThreadList])
-  // 새 글은 작성·읽음·업무실 전체 갱신과 분리한다. 조회 중 도착한 신호도 완료 후 한 번 더 확인한다.
-  const checked = useRef<{ id: string; sequence: number }>()
+  // 다른 탭이 읽으면 새 순번 없이도 미읽음이 줄거나 사라진다. 순번을 추정하지 않고
+  // 해당 대화만 재조회한다. 입력·조회 중 바뀐 요약은 대기가 끝날 때까지 기억한다.
+  const observed = useRef<{ id: string; count: number; pending: boolean }>()
+  const checked = useRef<{ id: string; sequence: number; count: number }>()
   useEffect(() => {
-    if (!usable || !openedId || !threadMatches || tab !== 'messages' || incoming <= selectedSequence) {
+    if (!usable || !openedId || !liveItems || tab !== 'messages') {
+      observed.current = checked.current = undefined
+      return
+    }
+    const prior = observed.current
+    const pending = prior?.id === openedId && (prior.pending || unread < prior.count)
+    observed.current = { id: openedId, count: unread, pending }
+    if (!threadMatches || loadingMessages || busy || messageError || preview || fileLocked) return
+    if (incoming <= selectedSequence && (!pending || selected?.unreadCount === unread)) {
+      observed.current.pending = false
       checked.current = undefined
       return
     }
-    if (loadingMessages || busy || messageError || preview || fileLocked ||
-        (checked.current?.id === openedId && checked.current.sequence === incoming)) return
-    checked.current = { id: openedId, sequence: incoming }
+    if (checked.current?.id === openedId && checked.current.sequence === incoming && checked.current.count === unread) return
+    observed.current.pending = false
+    checked.current = { id: openedId, sequence: incoming, count: unread }
     void loadMessages(openedId, false, true)
-  }, [usable, openedId, threadMatches, tab, incoming, selectedSequence, loadingMessages, busy, messageError, preview, fileLocked])
+  }, [usable, openedId, liveItems, threadMatches, tab, incoming, unread, selectedSequence, selected?.unreadCount,
+    loadingMessages, busy, messageError, preview, fileLocked])
   const canRead = threadMatches && selected && selectedSequence > selected.readSequence
   const hasNewMessages = Boolean(selected && Math.max(incoming, selected.latestSequence,
     threads.items.find(row => row.id === openedId)?.latestSequence ?? 0) > selectedSequence)

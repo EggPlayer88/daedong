@@ -33,8 +33,14 @@ const connection:any = {
   async rpcVerified(name:string,args:any) {
     w.calls.push(name)
     if(args.p_member_id!==member.id)throw Error('잘못된 소속')
+    // 두 탭에서 직접 읽은 순번만 합성 서버 상태로 공유한다.
+    if (idx===5) {
+      thread.readSequence=await w.readThrough(topic)
+      thread.unreadCount=Math.max(0,thread.latestSequence-thread.readSequence)
+    }
     switch(name){
       case 'workhub_message_stream':
+        if(w.delay)await new Promise(resolve=>{ w.release=()=>{w.delay=false;resolve(null)} })
         return envelope({topic,items:[thread,...others].filter(t=>t.unreadCount).map(t=>({threadId:t.id,sequence:t.latestSequence,count:t.unreadCount}))})
       case 'workhub_messaging_readiness':
         return envelope({available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:50},attachments:'not_configured'})
@@ -46,12 +52,13 @@ const connection:any = {
         return envelope({thread:structuredClone(thread),items:Array.from({length:thread.latestSequence},(_,i)=>({
           id:'message-'+i,schoolId:'school',threadId:'room',senderMemberId:'m-0',senderName:'발신 교사',
           sequence:i+1,body:'전달 자료 '+(i+1),createdAt:thread.updatedAt,attachments:[],
-        })),nextCursor:null})
+        })).slice(w.latestOnly ? -1 : 0),nextCursor:w.latestOnly?'earlier':null})
       case 'workhub_message_mutate':{
         const cmd=args.p_command
         if(cmd.kind!=='read_thread')throw Error('발송 금지')
         w.read=structuredClone(cmd)
         if(w.race)w.update(thread.latestSequence+1)
+        if (idx===5) await w.readThrough(topic,cmd.throughSequence)
         thread.readSequence=cmd.throughSequence
         thread.unreadCount=thread.latestSequence-thread.readSequence
         return envelope({kind:'read_thread',requestKey:args.p_request_key,threadId:thread.id,throughSequence:cmd.throughSequence,

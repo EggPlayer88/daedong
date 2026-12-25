@@ -27,6 +27,7 @@ export function parseSnapshot(raw: unknown, member: Membership): StreamSnapshot 
 
 export type StreamEvents = {
   update: (rows: UnreadThread[], incoming: UnreadThread[], topic?: string) => void
+  captureChime?: () => (() => void) | undefined
   status: (state: 'off' | 'waiting' | 'connected') => void
 }
 
@@ -90,6 +91,7 @@ export function watchMessageStream(connection: Pick<SupabaseConnection, 'rpcVeri
     if (disposed) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { recover(); return }
     busy = true
+    const chime = events.captureChime?.()
     try {
       const raw = await Promise.race([
         connection.rpcVerified('workhub_message_stream', { p_member_id: member.id }),
@@ -105,6 +107,7 @@ export function watchMessageStream(connection: Pick<SupabaseConnection, 'rpcVeri
         const prior = before.get(row.threadId)
         return !prior || prior.sequence !== row.sequence || prior.count !== row.count
       })) events.update(next.items, arrived, next.topic)
+      if (arrived.length) chime?.()
       previous = next
       if (!baseline) {
         disconnect()

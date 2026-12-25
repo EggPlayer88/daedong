@@ -81,6 +81,11 @@ function LiveSession({ children, member, connection, locked, open, services }: P
       },
     }, member, {
       status: setStatus,
+      // 인계 전에 시작된 조회는 응답이 늦어도 새 담당자가 다시 울리지 않는다.
+      captureChime() {
+        const owner = chime.current
+        if (owner?.active()) return () => { if (owner.active()) ring() }
+      },
       update(rows, incoming, nextTopic) {
         setTopic(nextTopic)
         setItems(rows)
@@ -88,7 +93,6 @@ function LiveSession({ children, member, connection, locked, open, services }: P
           const visible = new Set([...old, ...incoming].map(row => row.threadId))
           return rows.filter(row => visible.has(row.threadId))
         })
-        if (incoming.length && chime.current?.active()) ring()
       },
     })
     return () => { stream.current?.stop(); silence() }
