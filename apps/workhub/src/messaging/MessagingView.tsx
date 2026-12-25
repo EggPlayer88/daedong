@@ -5,6 +5,7 @@ import { SentDeliveryPanel } from './SentDeliveryPanel'
 import { recipientLabel, sortedRecipients } from './deliveries'
 import { MessageAttachments } from './MessageAttachments'
 import { NoticeGroups } from './NoticeGroups'
+import { MessageSearch } from './MessageSearch'
 import { MessageList } from './MessageList'
 import { MessageRecipientPicker } from './MessageRecipientPicker'
 import messagingStyles from './messaging.css?inline'
@@ -572,6 +573,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   <button type="submit">검색</button>
                 </form>
                 {listFilters}
+                {!assistant && <MessageSearch key={model.searchScope} model={model} />}
                 </div>
                 {threadError && <p role="alert">{threadError}</p>}
                 {loadingThreads && <p className={liveActive && threads.items.length ? 'messaging-sr-only' : undefined} role="status">대화를 불러오는 중…</p>}
@@ -624,7 +626,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 {openedId && (
                   <div className="messaging-actions">
                     <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}>
-                      {assistant ? '발송 결과로 돌아가기' : '대화 목록으로 돌아가기'}
+                      {assistant ? '발송 결과로 돌아가기' : model.fromSearch ? '검색 결과로 돌아가기' : '대화 목록으로 돌아가기'}
                     </button>
                   </div>
                 )}

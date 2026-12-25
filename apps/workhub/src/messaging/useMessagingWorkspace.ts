@@ -128,6 +128,7 @@ export function useMessagingWorkspace({
   const focusThread = useRef(false),
     threadHeading = useRef<HTMLHeadingElement>(null)
   const requestedMessage = useRef<string>()
+  const searchOrigin = useRef<{ button: HTMLButtonElement; top: number }>()
   const [highlightedMessageId, setHighlightedMessageId] = useState<string>()
   const originalMessage = useRef<HTMLLIElement>(null)
   const [selected, setSelected] = useState<ThreadSummary | null>(null),
@@ -307,6 +308,7 @@ export function useMessagingWorkspace({
   }, [server, usable, composing, draft.thread?.id, recipientSearch, recipientRefresh])
   useEffect(() => {
     if (!usable || !live?.showUnread || presentation !== 'page' || navigationLocked) return
+    searchOrigin.current = undefined
     closeThread()
     setQuery('')
     setSearch('')
@@ -356,7 +358,8 @@ export function useMessagingWorkspace({
     if (draft.thread) resumeReply(draft.thread.id)
     setFolded(false)
   }
-  function openThread(threadId: string, messageId?: string) {
+  function openThread(threadId: string, messageId?: string, result?: HTMLButtonElement) {
+    searchOrigin.current = result ? { button: result, top: result.getBoundingClientRect().top } : undefined
     if (threadId !== draft.thread?.id) leaveReply()
     messageGeneration.current++
     setTab('messages')
@@ -383,7 +386,25 @@ export function useMessagingWorkspace({
     focusThread.current = false
     requestedMessage.current = undefined
     setHighlightedMessageId(undefined)
-    heading.current?.focus()
+    const origin = searchOrigin.current
+    searchOrigin.current = undefined
+    if (!origin?.button.isConnected) { heading.current?.focus(); return }
+    // 결과 목록 자체의 스크롤은 유지하고, 좁은 화면에서 원본으로 이동한 거리만 되돌린다.
+    requestAnimationFrame(() => {
+      const { button, top } = origin
+      if (!button.isConnected) return
+      button.closest('details')?.setAttribute('open', '')
+      button.focus({ preventScroll: true })
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const delta = button.getBoundingClientRect().top - top
+      for (let parent = button.closest('details')?.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+          parent.scrollTop += delta
+          return
+        }
+      }
+      window.scrollBy(0, delta)
+    })
   }
   function returnToInbox() {
     if (navigationLocked) return
@@ -465,17 +486,21 @@ export function useMessagingWorkspace({
     }
     window.scrollBy(0, delta)
   }, [messages])
+  async function readMessagePage(threadId: string, cursor?: string) {
+    const page = await server.messages(member.id, threadId, cursor)
+    // 원본 조회와 검색 모두 같은 학교·참여자·대화 범위를 확인한다.
+    return provided ? checkedMessages(page, {
+      schoolId: member.schoolId, memberId: member.id, userId: member.userId,
+    }, threadId) : page
+  }
   async function loadMessages(threadId: string, more: boolean, liveUpdate = false) {
     const generation = ++messageGeneration.current
     const target = requestedMessage.current
     const current = () => alive.current && generation === messageGeneration.current
     const read = async (cursor?: string) => {
-      const page = await server.messages(member.id, threadId, cursor)
+      const page = await readMessagePage(threadId, cursor)
       if (!current()) throw new MessagingError('CANCELLED')
-      // 기본 서버가 이미 확인하는 학교·참여자·원문 범위를 주입한 서버에서도 대조한다.
-      return provided ? checkedMessages(page, {
-        schoolId: member.schoolId, memberId: member.id, userId: member.userId,
-      }, threadId) : page
+      return page
     }
     setLoadingMessages(true)
     setMessageError('')
@@ -979,6 +1004,10 @@ export function useMessagingWorkspace({
     messages,
     highlightedMessageId,
     originalMessage,
+    readMessagePage,
+    report,
+    searchScope: JSON.stringify([revision, search, unreadOnly]),
+    fromSearch: Boolean(searchOrigin.current?.button.isConnected),
     workChoices,
     workBlocked,
     startWork,
