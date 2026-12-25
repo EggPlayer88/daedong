@@ -4,8 +4,19 @@ import { keyAt, type ChangeView, type Choice, type Diff } from './desk'
 import { editImpact } from './edit-impact'
 import type { Register } from './register'
 import { mergeReplacements } from './replacements'
+import type { SourceRow } from './source-comparison'
 
 export type SyncBasis = {report: HoursReport; rows: HoursRow[]}
+
+// 확정 후 유지한 차이도 한 칸씩 가정할 수 있다. 원본 엑셀이 아니라 현재 관리실 값에서 출발한다.
+export function singleHourImpact(basis:SyncBasis, original?:SourceRow, pending?:Diff) {
+  if (pending) return syncHourImpact(basis,[pending])
+  if (!original || original[6]==='pending') return {error:'최신 차이 목록을 다시 확인해 주세요.'}
+  const [day,group,period,,api,working] = original
+  if (working===api) return syncHourImpact(basis,[])
+  const exam = basis.rows.some(r=>r[0]===day && r[2]===group && r[3]===period && r[6]==='고사')
+  return syncHourImpact(basis,[[day,group,period,working,api,exam?'exam':'excel',!exam]])
+}
 
 // 최신 조회로 판이 올라가면 원본 전체와 승인 보강을 다시 합친다.
 // 검토 목록에 없는 날도 갱신될 수 있어 이전 보고서에 차이만 더하면 안 된다.

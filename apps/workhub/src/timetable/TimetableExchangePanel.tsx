@@ -12,7 +12,7 @@ import styles from './timetable-exchanges.css?inline'
 import inboxStyles from './timetable-exchange-inbox.css?inline'
 import apiLimits from './operations-api-limits.json'
 import type { ExchangeRecommendations, OperationsExtensions } from './operations-next-contracts'
-import { activeExchange, exchangeAttention, exchangeConsentSummary, exchangeDeadline, exchangeFilters, exchangeNextStep, exchangeProgress, findExchangeRequest, selectExchangeRequests, visibleExchangeActions, type ExchangeFilter } from './exchange-inbox'
+import { activeExchange, chainApprovalGuide, exchangeAttention, exchangeConsentSummary, exchangeDeadline, exchangeFilters, exchangeNextStep, exchangeProgress, findExchangeRequest, selectExchangeRequests, visibleExchangeActions, type ExchangeFilter } from './exchange-inbox'
 import { timetableDateOffset } from './operations-calendar'
 import { operationTeacherLabels, selectOperationLessons } from './operation-review'
 import reviewStyles from './operation-review.css?inline'
@@ -367,7 +367,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
           <ol className="timetable-exchange-progress" aria-label="요청 처리 단계">{exchangeProgress(request, clock).map(step => <li key={step.label} data-state={step.state} aria-current={step.state === 'current' ? 'step' : undefined}><span>{step.label}</span><strong>{{ complete: '완료', current: '진행 중', waiting: '대기', stopped: '진행 안 함' }[step.state]}</strong></li>)}</ol>
           <p className="timetable-muted">동의 {summary.accepted}/{summary.total}명{summary.pending > 0 ? ` · 응답 대기 ${summary.pending}명` : ''}{summary.rejected > 0 ? ` · 동의하지 않음 ${summary.rejected}명` : ''}</p>
           <ExchangeRequestDetails request={request} timeZone={view.timeZone} selected={selected?.requestId === request.id} opened={opened?.id === request.id} />
-          {request.state === 'awaiting_approval' && Date.parse(request.expiresAt) > clock && (request.canSelfApprove === true && exchangeAttention(request, clock).approval
+          {request.kind !== 'chain' && request.state === 'awaiting_approval' && Date.parse(request.expiresAt) > clock && (request.canSelfApprove === true && attention.approval
             ? <p className="timetable-muted">관련 교사 모두가 동의했습니다. 지정 승인 담당자는 본인이 참여한 변경도 직접 확인하고 승인하거나 반려할 수 있습니다.</p>
             : request.requesterIsViewer && <p className="timetable-muted">본인이 요청한 변경은 다른 승인 담당자가 확인해야 합니다.</p>)}
           <div className="timetable-actions">{visibleExchangeActions(request).map(action => <button type="button" key={action} className={action === 'approve' || action === 'accept' ? undefined : 'secondary'} disabled={unavailable || Date.parse(request.expiresAt) <= clock} onClick={() => chooseAction(request, action)}>{actionText[action]}</button>)}</div>
@@ -423,7 +423,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
           {!previewCurrent && <p role="status" className="timetable-error">확인 기한이나 입력이 달라졌습니다. 변경 전후를 다시 확인해 주세요.</p>}
           <label className="timetable-exchange-check"><input type="checkbox" checked={confirmed} disabled={unavailable || !previewCurrent || shownPreview.blockers.length > 0} onChange={event => setConfirmed(event.target.checked)} />변경되는 수업·시간·관련 교사를 확인했으며 나는 이 변경안에 동의합니다</label>
           <button type="button" disabled={!canSubmit} onClick={() => void submit()}>내 동의와 변경 요청 보내기</button>
-          <p className="timetable-muted">{shownPreview.input.kind === 'chain' ? '제출하면 내 동의가 기록됩니다. 전원 동의 후 담당자가 승인하면 모든 수업이 한 번에 바뀝니다.' : '제출하면 내 동의만 기록됩니다. 관련 교사 동의와 담당자 최종 승인 후 시간표가 바뀝니다.'}</p>
+          <p className="timetable-muted">{shownPreview.input.kind === 'chain' ? '제출하면 내 동의가 기록됩니다. ' + chainApprovalGuide : '제출하면 내 동의만 기록됩니다. 관련 교사 동의와 담당자 최종 승인 후 시간표가 바뀝니다.'}</p>
         </section>}
       </section>
     </>}

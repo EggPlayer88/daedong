@@ -72,7 +72,12 @@ for(const size of [3,4]){
   ])
   const viewer=[...participants.slice(0,-1),mine[0]]
   assert.equal(rows([{...chain,participants:viewer}])[0].action,'waiting')
-  assert.equal(rows([{...chain,participants:viewer,canSelfApprove:true}])[0].action,'approval')
+  const ownApproval=rows([{...chain,participants:viewer,canSelfApprove:true}])
+  assert.equal(ownApproval[0].action,'approval')
+  assert.match(list({rows:ownApproval,partial:false,thisWeek:true}),/내 승인 12\/21 연쇄 교환[^"]*본인 참여/)
+  const waiting=rows([{...chain,participants:viewer,actions:[]}])
+  assert.equal(waiting[0].action,'waiting')
+  assert.doesNotMatch(waiting[0].detail,/본인 참여/)
   const consent=rows([{...chain,state:'awaiting_consent',actions:['accept','reject'],
     participants:[...participants.slice(0,-1),pending.participants[0]]}])
   assert.equal(consent[0].action,'consent')
@@ -81,7 +86,7 @@ for(const size of [3,4]){
   assert.match(html,/내 동의 12\/21 연쇄 교환/)
   assert.doesNotMatch(html,/internal-|시험 참여자|비공개 과목명|출장 사유|과학실/)
 }
-console.log('  ✓ 주간 승인함 · 연쇄 교환 하나로 연결, 참여자 승인 차단, 수업 수와 동의 진행만 표시')
+console.log('  ✓ 주간 승인함 · 연쇄 교환을 한 건으로 연결하고 지정 담당자가 승인할 본인 참여 건 구분')
 assert.deepEqual(rows(['expired','applied','rejected','withdrawn','stale'].map(state=>({...move,state}))),[])
 assert.deepEqual(rows([{...move,expiresAt:at(0)},{...move,expiresAt:at(-1)}]),[])
 assert.deepEqual(rows([{...move,changes:[{before:lesson('2026-12-20'),after:lesson(week.until)}]}]),[])

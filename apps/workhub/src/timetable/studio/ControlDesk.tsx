@@ -5,7 +5,7 @@ import type { Register } from './register'
 import { PublicationWarning, useEditImpact, type EditContext } from './EditImpact'
 import { localTime } from './internal'
 import { AnnualRefresh, RefreshProgress } from './AnnualRefresh'
-import { SourceDifferences } from './SourceDifferences'
+import { SourceDetail, SourceDifferences } from './SourceDifferences'
 import { useSyncImpact } from './SyncImpact'
 import {
   failedWindow, pendingWindows, readWindow, refreshDays, syncThrough, yearWindows, type AnnualProgress, type AnnualReport,
@@ -294,7 +294,7 @@ export function ControlDesk(props:Props) {
     :!desk?(!busy&&<button type="button" onClick={()=>void inspect(false)} disabled={!allowed}>다시 확인</button>)
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
       {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked&&!invalidBatch}
-        context={props} impact={tab==='sync'?syncImpact:impact}
+        context={props} impact={tab==='sync'?syncImpact.summary:impact}
         check={check} correct={correct} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
       :<>
         <div className="hr-line hd-tools">
@@ -333,7 +333,7 @@ function Dates({span,term,setSpan}:{span:Span;term:Span;setSpan:(value:Span)=>vo
 
 const pageSize=40
 type SyncProps={
-  impact:ReactNode
+  impact:ReturnType<typeof useSyncImpact>
   queried?:Span
   year:number;annual?:AnnualReport;through?:string;refreshYear:(retry:boolean)=>void
   desk:Desk;group:string;pick:(v:string)=>void;choices:Map<string,Choice>;select:(v:Map<string,Choice>)=>void
@@ -341,6 +341,8 @@ type SyncProps={
 }
 function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear,impact}:SyncProps){
   const [page,move]=useState(0), [filter,choose]=useState('all')
+  const [detail,show]=useState<{id:string;trigger:HTMLButtonElement}>()
+  const inspect=(id:string,trigger:HTMLButtonElement)=>show({id,trigger})
   const {changes,refreshStatus:status}=desk
   const classes=[...new Set(changes.map(r=>r[1]))].sort(sorted)
   const filtered=changes.filter(row=>(!group||row[1]===group)&&
@@ -377,8 +379,12 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
       </div>
       <AnnualRefresh year={year} through={through} report={annual} start={refreshYear} disabled={!!count}/>
     </div>
-    {impact}
-    {desk.sourceComparison&&<SourceDifferences key={desk.version} year={year} data={desk.sourceComparison}/>}
+    {impact.summary}
+    {desk.sourceComparison&&<SourceDifferences key={desk.version} year={year} data={desk.sourceComparison} inspect={inspect}/>}
+    {detail&&<SourceDetail desk={desk} id={detail.id} impact={impact} back={()=>{
+      detail.trigger.focus({preventScroll:true})
+      show(undefined)
+    }}/>}
     <h3>반영할 차이 검토 <small>· 선택한 교시만 관리실에 반영</small></h3>
     <div className="hr-line hd-filters">
       <div className="hr-controls">
@@ -404,7 +410,10 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
           const [day,c,p,before,after,source,available]=row, id=keyAt(row), action=choices.get(id)
           const basis=source==='exam'?'고사 보호':source==='excel'?'엑셀':'편집', label=day+' '+c+'반 '+p+'교시'
           return <tr key={id} data-active={!!action}>
-            <th scope="row">{when(day)} · {c}반 {p}교시</th>
+            <th scope="row"><button type="button" className="hd-inspect" aria-haspopup="dialog"
+              aria-label={label+' 시수 증감'} onClick={e=>inspect(id,e.currentTarget)}>
+              {when(day)} · {c}반 {p}교시 <span>시수 증감</span>
+            </button></th>
             <td data-caption="현재">{before||'빈칸'} <small className="hd-basis">{basis}</small></td>
             <td data-caption="나이스">{after||'빈칸'}</td>
             <td><div className="hr-controls">

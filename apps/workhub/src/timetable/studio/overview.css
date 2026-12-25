@@ -4,6 +4,12 @@
   gap: 24px;
   grid-template-columns: minmax(0,1fr);
 }
+.hr-studio .hr-overview-key {
+  display:flex;
+  flex-wrap:wrap;
+  gap:3px 20px;
+  word-break:keep-all;
+}
 .hr-studio .hr-grade {
   display:grid;
   align-items:start;
@@ -31,6 +37,7 @@
 .hr-studio .hr-class table th:first-child {width:35%;text-align:left;padding-left:12px;position:static}
 .hr-studio .hr-class table th:nth-child(3) {width:17%}
 .hr-studio .hr-class table thead th {font-size:12px;font-weight:620;word-break:keep-all;padding-block:7px}
+.hr-studio .hr-class table thead span {display:block}
 .hr-studio .hr-class table tbody th {padding-block:0}
 .hr-studio .hr-class table tr:last-child :is(th,td) {border-bottom:0}
 .hr-studio .hr-class table tbody tr:last-child th {border-bottom-left-radius:15px}

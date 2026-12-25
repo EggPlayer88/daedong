@@ -141,7 +141,7 @@ def views(config, base, state):
 
 
 def after_excel(config, current, proposed, review, actor):
-    if "desk" not in current:
+    if "desk" not in current and not review["difference"]:
         return proposed
     result = next_revision(config, current, proposed["school"], actor)
     result.update(proposed)
@@ -150,6 +150,11 @@ def after_excel(config, current, proposed, review, actor):
     for name in ("manual", "kept"):
         data = result["desk"][name]
         result["desk"][name] = {i: v for i, v in data.items() if _position(config, i)[0] not in dates}
+    # 확정 화면에서 대조한 원본(아직 수신 전이면 초기 기준표)을 빈칸까지 기억한다.
+    # 이후 수신에서 원본 값이 달라진 교시만 다시 검토한다.
+    for d, group, period, _, excel, api in review["changes"]:
+        if excel != api:
+            result["desk"]["kept"][_slot(config, (d, group, period))] = api
     return result
 
 

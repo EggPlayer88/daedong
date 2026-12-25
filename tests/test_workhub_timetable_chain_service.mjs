@@ -4,6 +4,7 @@ import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const m = await loadBrowserModule(`
   export * from '../apps/workhub/src/timetable/operations-server'
   export * from '../apps/workhub/src/timetable/operations-chain'
+  export * from '../apps/workhub/src/timetable/exchange-inbox'
   export * from '../apps/workhub/src/timetable/published-export'
 `)
 const from = '2024-04-01', until = '2024-04-08', zone = 'Asia/Seoul'
@@ -173,7 +174,7 @@ await check('차단 사유가 한 수업에만 있어도 전체 요청을 보내
   await assert.rejects(() => server.execute('member-0', m.exchangeCommand(preview), key), error('INVALID_INPUT'))
   assert.equal(calls.length, 2)
 })
-await check('요청자·참여자·권한 없는 관리자와 미동의·거절 상태의 승인을 막는다', () => {
+await check('지정 예외 없는 요청자·참여자, 권한 없는 관리자와 미동의·거절 상태의 승인을 막는다', () => {
   for (const member of ['member-0', 'member-1', 'member-2']) assert.throws(() => parse(fixture().approvalView, member), invalid)
   for (const edit of [
     f => { f.approvalView.canPublish = false }, f => { f.request.requester = f.view.lessons[1].teachers[0] },
@@ -186,6 +187,26 @@ await check('요청자·참여자·권한 없는 관리자와 미동의·거절 
     assert.throws(() => parse(f.approvalView), invalid)
   }
 })
+await check('동의 대기와 미지정 참여자의 승인 대기를 구분하고 임의 승인 명령을 보내지 않는다', async () => {
+  for (const pending of [true, false]) {
+    const { approvalView, request } = fixture()
+    request.actions = []
+    if (pending) {
+      request.state = 'awaiting_consent'
+      request.version--
+      Object.assign(request.participants[2], { response: 'pending', respondedAt: null })
+    }
+    const id = 'member-1'
+    const { server, calls } = service(id, () => approvalView)
+    const [row] = (await server.get(id, from, until)).requests
+    assert.deepEqual(m.exchangeAttention(row, now()), { consent: false, approval: false })
+    assert.match(m.exchangeNextStep(row, now()), pending ? /동의를 기다리고/ : /지정 승인자의 최종 승인을 기다리고/)
+    assert.throws(() => m.actionCommand(row, 'approve'), error('INVALID_INPUT'))
+    const forged = { kind: 'action', action: 'approve', requestId: row.id, expectedVersion: row.version, proposalHash: row.proposalHash }
+    await assert.rejects(() => server.execute(id, forged, key), error('FORBIDDEN'))
+    assert.equal(calls.some(c => c.name.endsWith('_execute')), false)
+  }
+})
 await check('연쇄 교환 지정 담당자는 요청자·참여자라도 전원 동의한 원래 판 전체를 승인한다', async () => {
   for (const id of ['member-0', 'member-1']) {
     const { approvalView, request, changedLessons } = fixture(4)
@@ -193,6 +214,8 @@ await check('연쇄 교환 지정 담당자는 요청자·참여자라도 전원
     request.canSelfApprove = true
     const { server } = service(id, (name, args) => name.endsWith('_get') ? approvalView : receipt(args, 'applied', changedLessons))
     const data = await server.get(id, from, until)
+    assert.deepEqual(m.visibleExchangeActions(data.requests[0]), ['approve', 'rejectApproval'])
+    assert.match(m.exchangeNextStep(data.requests[0], now()), /내가 참여한 교환도 승인하거나 반려/)
     const result = await server.execute(id, m.actionCommand(data.requests[0], 'approve'), key)
     assert.deepEqual(result.changedLessons, changedLessons)
     assert.throws(() => parse({ ...approvalView, canPublish: false }, id), invalid)
@@ -201,6 +224,25 @@ await check('연쇄 교환 지정 담당자는 요청자·참여자라도 전원
     Object.assign(request.participants[2], { response: 'pending', respondedAt: null })
     assert.throws(() => parse(approvalView, id), invalid)
   }
+})
+await check('전원 동의 후 한 수업이 달라지면 지정 참여자도 이전 승인 명령으로 반영하지 못한다', async () => {
+  const { approvalView, request } = fixture()
+  const id = 'member-1'
+  request.canSelfApprove = true
+  const { server, calls } = service(id, () => approvalView)
+  const [original] = (await server.get(id, from, until)).requests
+  const command = m.actionCommand(original, 'approve')
+  // 조회 시 원 수업 판이 달라진 요청에는 서버가 stale을 반환한다.
+  const lesson = approvalView.lessons[1]
+  approvalView.lessons[1] = { ...lesson, version: lesson.version + 1 }
+  request.state = 'stale'
+  request.actions = []
+  delete request.canSelfApprove
+  const [updated] = (await server.get(id, from, until)).requests
+  assert.equal(m.exchangeAttention(updated, now()).approval, false)
+  assert.match(m.exchangeNextStep(updated, now()), /최신 시간표를 확인하고 새 요청/)
+  await assert.rejects(() => server.execute(id, command, key), error('FORBIDDEN'))
+  assert.equal(calls.some(c => c.name.endsWith('_execute')), false)
 })
 await check('거절·반려·철회·만료·수업 판 변경은 승인 없이 종료 이력으로 보존한다', () => {
   for (const state of ['rejected', 'withdrawn', 'expired', 'stale']) {
