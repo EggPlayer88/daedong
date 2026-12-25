@@ -39,6 +39,8 @@ import {
   sourceLabels,
   mergePage,
 } from './workspace-model'
+import type { RecipientGroup } from './RecipientGroups'
+import { noticePrefix } from './notice-replies'
 import { useMessageLive } from './message-live-context'
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
@@ -157,6 +159,7 @@ export function useMessagingWorkspace({
   const [openingSource, setOpeningSource] = useState<string | null>(null),
     [sourceError, setSourceError] = useState<{ noticeId: string; message: string } | null>(null)
   const sourceInFlight = useRef(false)
+  const [groups, setGroups] = useState<RecipientGroup[]>([])
   const [recipientQuery, setRecipientQuery] = useState(''),
     [recipientSearch, setRecipientSearch] = useState(''),
     [recipientRefresh, setRecipientRefresh] = useState(0)
@@ -257,6 +260,7 @@ export function useMessagingWorkspace({
     setDraft(blankMessageDraft())
     setComposing(false)
     memory.remove()
+    setGroups([])
     setDenied(true)
     setDelivered(null)
     deliveryMemory.remove()
@@ -740,6 +744,11 @@ export function useMessagingWorkspace({
   function prepare(event: FormEvent) {
     event.preventDefault()
     if (locked || replyBlocked) return
+    if (draft.body.trim() === noticePrefix.trim()) {
+      setError('중요 공지에 전달할 내용을 적어 주세요.')
+      composerInput.current?.focus()
+      return
+    }
     try {
       if (
         !readiness?.limits ||
@@ -1149,6 +1158,8 @@ export function useMessagingWorkspace({
     send,
     setDelivered,
     setDraft,
+    groups,
+    setGroups,
     setFileLocked,
     setFolded,
     editPreview,

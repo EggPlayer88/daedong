@@ -7,6 +7,8 @@ import { MessageAttachments } from './MessageAttachments'
 import { NoticeGroups } from './NoticeGroups'
 import { MessageSearch } from './MessageSearch'
 import { MessageList } from './MessageList'
+import { RecipientGroups } from './RecipientGroups'
+import { confirmationPrefix, isNotice, noticePrefix } from './notice-replies'
 import { MessageRecipientPicker } from './MessageRecipientPicker'
 import messagingStyles from './messaging.css?inline'
 import composerStyles from '../app/composer-layout.css?inline'
@@ -135,6 +137,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
       if (next?.matches(':focus')) next.scrollIntoView({ block: 'nearest' })
     })
   }
+  const important = draft.body.startsWith(noticePrefix)
   const readDisabled = locked || !canRead || loadingMessages || Boolean(messageError)
   const markThroughOpened = () => {
     if (selected && !readDisabled) mark({ kind: 'read_thread', threadId: selected.id, throughSequence: selectedSequence })
@@ -246,6 +249,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         </button>
                       </div>
                       {loadingRecipients && <p role="status">교사 명단 확인 중…</p>}
+                      {!assistant && draft.mode !== 'direct' && !draft.reminder && <RecipientGroups model={model} />}
                       <ul className="messaging-recipient-list" aria-label="받는 사람 선택">
                         {sortedRecipients(recipients.items).map((recipient) => (
                           <li key={recipient.memberId}>
@@ -331,6 +335,15 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     <div>
                       <div className="wh-compose-label">
                         <label htmlFor={`${id}-body`}>메시지</label>
+                        {!assistant && !draft.thread && !draft.reminder && (
+                          <button type="button" className="messaging-important-toggle" aria-pressed={important}
+                            disabled={!important && draft.body.length + noticePrefix.length > (readiness?.limits?.bodyCharacters ?? 0)}
+                            onClick={() => {
+                              const body = important ? draft.body.slice(noticePrefix.length) : noticePrefix + draft.body
+                              setDraft({ ...draft, body })
+                              focusBody()
+                            }}>중요 공지</button>
+                        )}
                         <span id={`${id}-count`}>{draft.body.length.toLocaleString()} / {readiness?.limits?.bodyCharacters.toLocaleString()}자</span>
                       </div>
                       <textarea
@@ -347,6 +360,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         }
                       />
                     </div>
+                    {important && <p className="messaging-muted">첫 줄을 유지하면 받는 사람이 확인 답장을 작성할 수 있습니다.</p>}
+                    {draft.thread && draft.body.startsWith(confirmationPrefix) && (
+                      <p className="messaging-muted">확인 문구를 바꾸면 공지별 답장 수에 포함되지 않습니다.</p>
+                    )}
                   </fieldset>
                   <details className="messaging-attachment-editor" open={!assistant || fileLocked || draft.attachments.length > 0}>
                     <summary hidden={!assistant || fileLocked}>파일 첨부{draft.attachments.length > 0 ? ` · ${draft.attachments.length}개` : ''}</summary>
@@ -712,7 +729,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         </details>
                       )}
                     </div>
-                    {!assistant && selected.canSend && !composing && !locked && !messageError && messages.some(message => message.senderMemberId !== member.id) && (
+                    {!assistant && selected.canSend && !composing && !locked && !messageError && messages.some(message => message.senderMemberId !== member.id) &&
+                      !isNotice(messages[messages.length - 1]?.body ?? '') && (
                       <div className="messaging-short-replies" role="group" aria-label="간편 답장">
                         <span className="messaging-muted">간편 답장</span>
                         {['확인했습니다.', '검토 후 말씀드리겠습니다.'].map(text => (

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { picker, preview, delivery } = await loadBrowserModule(`
+const { picker, preview, delivery, confirmationSenders, confirmationFor } = await loadBrowserModule(`
+  export { confirmationSenders, confirmationFor } from '../apps/workhub/src/messaging/notice-replies'
   import { renderToStaticMarkup } from 'react-dom/server'
   import { MessageRecipientPicker } from '../apps/workhub/src/messaging/MessageRecipientPicker'
   import { MessagePreview } from '../apps/workhub/src/messaging/MessagePreview'
@@ -43,6 +44,16 @@ test('동명이인 구별 정보는 소속 상세를 접어도 확인 화면에 
   const same = people.map(person => ({ ...person, name: '김교사' }))
   const html = preview({ ...attempt, recipientNames: ['김교사', '김교사'], recipientSnapshots: same })
   assert.match(html, /<p class="messaging-recipient-disambiguation">같은 이름의 교사를 확인해 주세요: 김교사 · 교무부 \[kim\], 김교사 · 연구부 \[lee\]<\/p>/)
+})
+test('공지 확인은 같은 학교·대화에서 공지 뒤에 쓴 명시적 문구만 보낸 사람별로 한 번 집계한다', () => {
+  const origin = { schoolId: 's', threadId: 't', sequence: 5, senderMemberId: 'me', body: '[중요 공지]\n교직원 협의회' }
+  const reply = { ...origin, sequence: 7, senderMemberId: 'kim', body: confirmationFor(origin) }
+  const skip = { ...reply, senderMemberId: 'park' }
+  const messages = [reply, { ...reply, sequence: 8 }, { ...skip, body: '확인했습니다.' },
+    { ...skip, schoolId: 'x' }, { ...skip, threadId: 'x' }, { ...skip, senderMemberId: 'me' },
+    { ...skip, sequence: 4 }, { ...skip, body: confirmationFor({ sequence: 6 }) }]
+  assert.deepEqual([...confirmationSenders(origin, messages)], ['kim'])
+  assert.equal(confirmationSenders({ ...origin, body: '일반 안내' }, messages).size, 0)
 })
 test('깨진 명단·첨부·접수 응답은 렌더를 중단하지 않고 실행 버튼도 만들지 않는다', () => {
   assert.doesNotThrow(() => picker({ people: null, peers: 'wrong', mode: 'direct', disabled: true }))

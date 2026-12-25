@@ -3,11 +3,13 @@ import { Action, DesignSurface } from '../design/Primitives'
 import { Glyph } from '../design/Symbol'
 import type { Message } from './contracts'
 import type { useMessagingWorkspace } from './useMessagingWorkspace'
+import { isNotice, noticePrefix } from './notice-replies'
+import { NoticeReplies } from './NoticeReplies'
 import { timeLabel } from './workspace-model'
 
 type ListModel = Pick<ReturnType<typeof useMessagingWorkspace>,
   'messages' | 'selected' | 'openingMessage' | 'messageList' | 'member' | 'fromSearch' | 'closeThread' | 'navigationLocked' | 'highlightedMessageId' | 'originalMessage' | 'workChoices' |
-  'workBlocked' | 'startWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
+  'workBlocked' | 'start' | 'startWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
 
 export function MessageList({ model }: { model: ListModel }) {
   const { messages, member, highlightedMessageId, originalMessage, workChoices,
@@ -29,6 +31,7 @@ export function MessageList({ model }: { model: ListModel }) {
   return <Surface>
     <ol ref={model.messageList} className="messaging-messages" aria-label="메시지 내용">
       {messages.map(message => {
+        const important = isNotice(message.body)
         const original = highlightedMessageId === message.id
         const canConnect = workChoices.length > 0 && Boolean(message.body.trim())
         const open = canConnect && !workBlocked && expanded === message
@@ -69,13 +72,15 @@ export function MessageList({ model }: { model: ListModel }) {
               <p id={`${key}-hint`}>메시지 본문만 초안에 담습니다.</p>
             </div>}
           </div>
-          <p className="messaging-body">{message.body}</p>
+          {important && <strong className="messaging-notice-tag">중요 공지 · {message.sequence}번</strong>}
+          <p className="messaging-body">{important ? message.body.slice(noticePrefix.length) : message.body}</p>
           {message.attachments.map(file => (
             <button type="button" disabled={busy || readiness?.attachments !== 'hwpx_basic_v1'}
               key={file.id} onClick={() => void downloadMessageFile(message, file)}>
               {file.name} 내려받기
             </button>
           ))}
+          {important && <NoticeReplies model={model} notice={message} />}
         </li>
       })}
     </ol>
