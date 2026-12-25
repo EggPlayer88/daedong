@@ -89,6 +89,7 @@ for(const count of [3,4]){
     await preview()
     const region=page.getByRole('region',{name:'수업 변경 미리보기'})
     assert.equal(await region.locator('.ttops-changes > li').count(),count)
+    assert.match(await region.innerText(),/전원 동의 후 지정 승인자는 본인이 참여한 교환도 승인할 수 있습니다/)
     assert.equal(await button('내 동의와 변경 요청 보내기').isDisabled(),true)
     assert.deepEqual((await exchangeCalls()).map(c=>c.args.p_input),[draft])
     await page.setViewportSize({width:320,height:740})
@@ -112,7 +113,9 @@ for(const count of [3,4]){
     }
     await asViewer('m')
     assert.equal(await button('승인하고 시간표에 반영').count(),0)
+    await page.getByText(/지정 승인자의 최종 승인을 기다리고/).waitFor()
     await asViewer('manager')
+    await page.getByText(/변경 전후를 확인하고 승인 또는 반려/).waitFor()
     const approve='승인하고 시간표에 반영'
     await button(approve).click()
     const confirmation=page.getByRole('region',{name:'변경 요청 응답 확인'})
@@ -136,6 +139,42 @@ for(const count of [3,4]){
     assert.ok(writes.slice(1).every(c=>c.requestId===result.request.id&&c.proposalHash===result.request.proposalHash))
   })
 }
+await check('연쇄 교환 참여자는 지정 승인 응답이 있을 때만 승인할 수 있고 수업 변경 시 재검토한다',async()=>{
+  await composeChain(3);await preview();await submit()
+  await asViewer('other')
+  await action('변경안에 동의')
+  await page.getByText('동의 2/3명 · 응답 대기 1명',{exact:true}).waitFor()
+  assert.equal(await button('승인하고 시간표에 반영').count(),0)
+  await asViewer('teacher3')
+  await action('변경안에 동의')
+  await page.getByText('담당자 승인 대기',{exact:true}).waitFor()
+  await asViewer('other')
+  await page.getByText(/지정 승인자의 최종 승인을 기다리고/).waitFor()
+  assert.equal(await button('승인하고 시간표에 반영').count(),0)
+  await page.evaluate(()=>{
+    window.view.canPublish=true
+    Object.assign(window.view.requests[0],{canSelfApprove:true,actions:['approve','rejectApproval']})
+    window.refresh()
+  })
+  await button('내 승인 1건 보기').waitFor()
+  await page.getByText(/내가 참여한 교환도 승인하거나 반려/).waitFor()
+  await page.setViewportSize({width:320,height:740})
+  assert.equal(await button('승인하고 시간표에 반영').isEnabled(),true)
+  assert.equal(await button('승인하지 않음').isEnabled(),true)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+  await untouched()
+  await page.evaluate(()=>{
+    const request=window.view.requests[0]
+    window.view.lessons[1].version++
+    request.state='stale';request.actions=[];delete request.canSelfApprove
+    window.refresh()
+  })
+  await page.getByText('최신 수업으로 재검토 필요',{exact:true}).waitFor()
+  await page.getByText(/수업 정보가 달라졌습니다/).waitFor()
+  assert.equal(await button('승인하고 시간표에 반영').count(),0)
+  assert.equal(await button('승인하지 않음').count(),0)
+  assert.equal(await page.evaluate(()=>window.actualWrites),3)
+})
 await check('연쇄 교환을 사용할 수 없어도 한 번의 재조회로 입력을 보존하고 맞교환·이동을 이어간다',async()=>{
   await composeChain(3)
   const reads=()=>page.evaluate(()=>window.calls.filter(c=>c.name.endsWith('_get')).length)

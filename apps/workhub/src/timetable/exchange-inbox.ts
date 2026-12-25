@@ -1,5 +1,7 @@
 import type { ExchangeRequestView, RequestAction } from './operations-contracts'
 
+export const chainApprovalGuide = '참여 교사 전원 동의 후 지정 승인자는 본인이 참여한 교환도 승인할 수 있습니다. 승인하면 모든 수업이 한 번에 바뀝니다.'
+
 export const exchangeFilters = {
   all: '전체 요청', mine: '내 응답이 필요한 요청', consent: '내가 동의할 요청',
   approval: '내가 승인할 요청', requested: '내가 보낸 요청', active: '진행 중인 요청', finished: '끝난 요청',
@@ -66,6 +68,12 @@ export function exchangeNextStep(request: ExchangeRequestView, now: number) {
   if (activeExchange(request) && Date.parse(request.expiresAt) <= now) return '응답 기한이 지났습니다. 요청 상태를 새로 확인해 주세요.'
   const attention = exchangeAttention(request, now)
   if (attention.consent) return '내가 변경안을 확인하고 동의 여부를 응답할 차례입니다.'
+  if (request.kind === 'chain' && request.state === 'awaiting_approval') {
+    if (!attention.approval) return '전원 동의가 끝났습니다. 지정 승인자의 최종 승인을 기다리고 있습니다.'
+    return request.canSelfApprove === true
+      ? '전원 동의가 끝났습니다. 지정 승인자로서 내가 참여한 교환도 승인하거나 반려할 수 있습니다.'
+      : '전원 동의가 끝났습니다. 변경 전후를 확인하고 승인 또는 반려를 선택해 주세요.'
+  }
   if (attention.approval) return '담당자가 변경안을 최종 확인할 차례입니다.'
   if (request.state === 'awaiting_consent') return '아직 응답하지 않은 관련 교사의 동의를 기다리고 있습니다.'
   if (request.state === 'awaiting_approval') return '동의를 모두 모았습니다. 담당자의 최종 승인을 기다리고 있습니다.'
