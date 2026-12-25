@@ -113,7 +113,7 @@ export function HourGrid(props:Props) {
             })}
             <td className={gap?'hr-gap':'hr-muted'}>{gap??'—'}</td></tr>)}</tbody>
           <tfoot><tr><th scope="row">표시 합계</th>{totals.map((v,i)=><td key={columns[i]} data-boundary={boundary(i)}>{fmt(v,metric)}</td>)}<td/></tr></tfoot>
-        </table>:<table><thead><tr><th>학급 · 교과</th><th>1학기 누계</th><th>2학기 누계</th><th>누계</th><th>예정</th><th>예상</th><th>목표</th><th>목표 대비</th></tr></thead>
+        </table>:<table><thead><tr><th>학급 · 교과</th><th>1학기 누계</th><th>2학기 누계</th><th>현재 누계</th><th>예정</th><th>학년 말 예상</th><th>연간 목표</th><th>예상 과부족</th></tr></thead>
           <tbody>{ordered.map(i=>{
             const first=firstPast.get(idOf(i))??0
             return <tr key={idOf(i)} data-active={selected===i}>
@@ -151,7 +151,9 @@ function ItemReview({report,item,curriculum,beforeApproval,close,onEdit,onMakeup
   useEffect(()=>{panel.current?.focus({preventScroll:true});panel.current?.scrollIntoView({block:'nearest'})},[])
   const group=item.className, subject=item.subject
   const rows=report.rows.filter(r=>r[2]===group&&r[5]===subject)
-  const exams=rows.filter(r=>r[6]==='고사').length
+  const exams=rows.filter(r=>r[6]==='고사')
+  const pastExams=exams.filter(r=>r[0]<=report.cutoff).length
+  const goal=formula(curriculum,item)
   const months=new Map<string,number>()
   for (const [d] of rows) {const m=d.slice(0,7);months.set(m,(months.get(m)??0)+1)}
   const max=Math.max(1,...months.values())
@@ -161,8 +163,8 @@ function ItemReview({report,item,curriculum,beforeApproval,close,onEdit,onMakeup
     <div className="hr-controls"><b>누계 {item.completed} + 예정 {item.remaining} = 예상 {item.projected}시간</b>
       <button type="button" onClick={()=>onEdit(item)}>목표 {item.target===null?'설정':item.target+'시간 수정'}</button>
       {item.target!==null&&<strong className={'hr-'+item.status}>{balance(item)}</strong>}</div>
-    {formula(curriculum,item)&&<small>{formula(curriculum,item)}</small>}
-    {exams>0&&<small>지필고사 {exams}시간 포함 · 고사 교시는 교환하거나 보강으로 바꿀 수 없습니다.</small>}
+    {goal&&<small>{goal}</small>}
+    {exams.length>0&&<small>지필고사 {exams.length}시간 포함 (누계 {pastExams} · 예정 {exams.length-pastExams}) · 고사 교시는 교환하거나 보강으로 바꿀 수 없습니다.</small>}
     {!!rows.length&&<div className="hr-months" aria-label="월별 편성 시수">{Array.from(months,([m,v])=><button type="button" key={m}
       aria-label={m+' 수업 '+v+'시간'} aria-expanded={month===m} onClick={()=>pick(month===m?'':m)}>
       <b>{v}</b><span style={{height:Math.max(3,Math.round(44*v/max))+'px'}}/><small>{Number(m.slice(-2))}월</small></button>)}</div>}

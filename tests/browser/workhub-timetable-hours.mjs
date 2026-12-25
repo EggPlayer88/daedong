@@ -160,7 +160,8 @@ try{
   assert.equal(await matrix.locator('thead tr th').count(),5)
   await page.getByLabel('비교할 시수').selectOption('completed')
   await button('1-1 도덕 누계 67시간 상세').click()
-  await page.getByText(/지필고사 1시간 포함/).waitFor()
+  const pastExams=rows.filter(([d,,group,,,subject,kind])=>group==='1-1'&&subject==='도덕'&&kind==='고사'&&d<='2026-12-14').length
+  await page.getByText('지필고사 1시간 포함 (누계 '+pastExams+' · 예정 '+(1-pastExams)+')').waitFor()
   await page.locator('.hr-months button').first().click()
   await page.locator('.hr-slots').getByRole('button',{name:'주간표'}).first().click()
   await page.getByLabel('도덕 강조 해제').waitFor()
@@ -391,6 +392,8 @@ try{
   await width(1240)
   await visible('9,180')
   await button('내 설정으로 비교').click()
+  const myMath=page.locator('.hr-overview').getByRole('button',{name:/1-1 수학 누계/})
+  assert.match(await myMath.getAttribute('title'),/내 설정 · 목표 미설정 .*학교 목표 .*153시간/)
   await button('학교 기준으로 복귀').click()
   await visible('9,180')
   await page.getByText('집계 기준',{exact:true}).click()
@@ -409,6 +412,11 @@ try{
   await page.locator('.hr-overview').waitFor()
   const overview=page.locator('.hr-overview')
   assert.equal(await overview.locator('table').count(),9)
+  assert.deepEqual(await overview.locator('thead').first().locator('th').allTextContents(),
+    ['교과','현재 누계','학년 말 예상','연간 목표','예상 과부족'])
+  await overview.getByText('학급 편성 기준 · 교사별 실적과 별도').waitFor()
+  await overview.getByText('인정 지필고사 포함 · 집계 교과 공란 제외').waitFor()
+  await overview.getByText('예상 과부족 = 학년 말 예상 − 연간 목표').waitFor()
   assert.equal(await overview.locator('tbody tr').count(),144)
   assert.equal(await overview.locator('tr[data-status=short]').count(),7)
   assert.equal(await overview.locator('tr[data-status=met]').count(),54)
@@ -447,6 +455,30 @@ try{
   await button('필터').click()
   await width(320)
   assert.equal(await overview.locator('table').evaluateAll(t=>t.every(el=>el.scrollWidth<=el.clientWidth+1)),true)
+  // 합성 응답 한 칸만 바꿨다 복구해 9학급의 모든 표시값을 대조한다.
+  const snapshot=()=>overview.locator('tbody tr').evaluateAll(list=>list.map(tr=>
+    [tr.closest('table').getAttribute('aria-label'),...Array.from(tr.cells,cell=>cell.textContent)]))
+  const original=await snapshot()
+  const cell=rows.find(([d,,group,,,subject,kind])=>d<'2026-12-16'&&group==='2-1'&&subject==='수학'&&kind==='수업·활동')
+  assert.ok(cell)
+  data.rows=rows.map(r=>r===cell?[...r.slice(0,4),'역사','역사','수업·활동']:r)
+  await start('2026-12-16')
+  await overview.waitFor()
+  const expected=structuredClone(original)
+  for(const [subject,change] of [['수학',-1],['역사',1]]){
+    const item=expected.find(([table,s])=>table==='2학년 1반 교과별 누계와 목표'&&s===subject)
+    assert.ok(item)
+    item[2]=String(Number(item[2])+change)
+    item[3]=String(Number(item[3])+change)
+    const delta=Number(item[3])-Number(item[4])
+    item[5]=(delta>0?'+':'')+delta
+  }
+  assert.deepEqual(await snapshot(),expected)
+  data.rows=rows
+  await start('2026-12-16')
+  await overview.waitFor()
+  assert.deepEqual(await snapshot(),original)
+  console.log('  ✓ 320px에서 2-1 수학 한 칸을 역사로 바꿔 누계·학년 말·과부족 각각 −1·+1 및 원상 복구 확인')
   await width(1240)
   await page.getByText('집계 기준',{exact:true}).click()
   await page.getByText(/114개 목표 적용 중/).waitFor()
