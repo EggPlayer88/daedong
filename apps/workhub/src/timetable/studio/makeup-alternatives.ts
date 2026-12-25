@@ -16,12 +16,35 @@ export type Proposal<T> = {
   classes: number
   classPeak: number
   teacherPeak?: number
+  dailyPeak?: number
+  limited?: boolean
   result: T
 }
 const target = (p:MakeupPick) => keyOf(p.className,p.to)
 const donor = (p:MakeupPick) => keyOf(p.className,p.from)
 const classDay = (p:MakeupPick) => p.date + '/' + p.className
 const increment = (m:Map<string,number>, key:string, amount:number) => m.set(key,(m.get(key) ?? 0) + amount)
+
+// 교사별로 같은 날 넘긴 교시와 받은 교시를 상계한다. 한 건이라도 빠지면 0으로 추정하지 않는다.
+export function dailyBurden(rows:MakeupPick[], workload:Input['workload']) {
+  const net = new Map<string,number>(), baseline = new Map<string,number>()
+  for (const p of rows) {
+    const shift = workload?.(p)
+    if (!shift) return
+    const to = p.date + '/' + shift.to
+    baseline.set(to,shift.hours)
+    increment(net,p.date + '/' + shift.from,-1)
+    increment(net,to,1)
+  }
+  let peak = 0, increase = 0
+  for (const [id, before] of baseline) {
+    const extra = net.get(id)!
+    if (extra <= 0) continue
+    peak = Math.max(peak,before+extra)
+    increase += extra * (2*before + extra)
+  }
+  return {peak,increase}
+}
 
 // 이미 담아 둔 보강도 당일 부담에는 포함한다. 담당 교사가 확인되지 않으면 분산 수치를 추정하지 않는다.
 function loads(rows:MakeupPick[], teacher:Input['teacher'], workload?:Input['workload']) {
@@ -49,7 +72,7 @@ function loads(rows:MakeupPick[], teacher:Input['teacher'], workload?:Input['wor
 }
 
 // 추가 시수를 줄이지 않고 한 자리씩 교체한다. 교사 분산과 대체 교시는 기존 수혜 학급·과목도 보존한다.
-function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher,workload}:Input) {
+function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher,workload}:Input, onLimit:()=>void) {
   const next = [...base]
   const load = loads([...fixed,...base],teacher,goal==='교사 분산' ? workload : undefined)
   if (goal === '교사 분산' && !load.known) return next
@@ -89,7 +112,8 @@ function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher,
   }
   // 대규모 학기 자료에서도 대안 탐색량을 제한한다. 기본안의 시수는 항상 유지한다.
   let comparisons = 120000, checks = 2000
-  for (let i=0;i<base.length && comparisons>0 && checks>0;i++) {
+  for (let i=0;i<base.length;i++) {
+    if (comparisons<=0 || checks<=0) { onLimit(); break }
     const old = base[i]
     load.change(old,-1)
     days.get(old.date)!.delete(old)
@@ -98,13 +122,14 @@ function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher,
     let best = old, score = cost(old)
     const pool = goal === '학급 분산' ? all : choices.get(target(old))!
     for (const p of pool) {
-      if (score === 0 && goal !== '다른 교시' || --comparisons < 0) break
+      if (score === 0 && goal !== '다른 교시') break
+      if (--comparisons < 0) { onLimit(); break }
       if (p===old || !open.get(target(p)) || (used.get(donor(p)) ?? 0) >= surplus(p)) continue
       const value = cost(p)
       if (goal !== '다른 교시' && value >= score) continue
       const peers = [...(days.get(p.date) ?? [])]
       if (peers.some(q=>q.className === p.className && (q.period===p.period || q.to===p.to))) continue
-      if (--checks < 0) break
+      if (--checks < 0) { onLimit(); break }
       if (!fits(p,peers)) continue
       best=p
       score=value
@@ -121,7 +146,7 @@ function adjust(goal:Goal, base:MakeupPick[], {needs,fixed,surplus,fits,teacher,
 }
 
 export function proposals<T>(base:MakeupPick[], input:Input, verify:(rows:MakeupPick[])=>T | undefined,
-  compare:boolean): Proposal<T>[] {
+  compare:boolean, limited=false): Proposal<T>[] {
   const results:Proposal<T>[] = []
   const seen:Set<MakeupPick>[] = []
   function add(title:Proposal<T>['title'], rows:MakeupPick[]) {
@@ -129,15 +154,19 @@ export function proposals<T>(base:MakeupPick[], input:Input, verify:(rows:Makeup
     if (seen.some(set=>rows.every(p=>set.has(p)))) return
     const result = verify(rows)
     if (!result) return
-    const {group,daily,staff,known} = loads([...input.fixed,...rows], compare ? input.teacher : undefined)
+    const plan = [...input.fixed,...rows]
+    const {group,daily,staff,known} = loads(plan, compare ? input.teacher : undefined)
     results.push({title, result, classes:group.size, classPeak:Math.max(0,...daily.values()),
+      dailyPeak:compare ? dailyBurden(plan,input.workload)?.peak : undefined,
       teacherPeak:known?Math.max(0,...staff.values()):undefined})
     seen.push(new Set(rows))
   }
   add('부족 우선',base)
   if (compare && base.length && results.length) {
-    for (const goal of ['교사 분산','학급 분산'] as const) add(goal,adjust(goal,base,input))
-    if (results.length===1) add('다른 교시',adjust('다른 교시',base,input))
+    const onLimit = () => { limited = true }
+    for (const goal of ['교사 분산','학급 분산'] as const) add(goal,adjust(goal,base,input,onLimit))
+    if (results.length===1) add('다른 교시',adjust('다른 교시',base,input,onLimit))
   }
+  if (limited) for (const row of results) row.limited = true
   return results
 }

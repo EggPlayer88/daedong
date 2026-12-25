@@ -22,6 +22,8 @@ type Edge = { from: string; to: string; capacity: number; reverse: Edge }
 const available = (a?: Availability) =>
   a?.status === 'available' && a.teacherStatus === 'available' && a.roomStatus === 'available'
 const course = (p: MakeupPick) => keyOf(p.className, p.to)
+const issue = (a?: Availability) => a?.status === 'conflict' ? '제약 충돌' : '자료 부족'
+const explain = (a?: Availability) => issue(a)+' · '+(a?.reason || '담당 교사와 교실 확인이 필요합니다.')
 
 function validOptions(o: OptimizerOptions) {
   try {
@@ -40,19 +42,51 @@ function validOptions(o: OptimizerOptions) {
 function candidates(state: Simulation, item: MakeupChange, options: OptimizerOptions, weekly?: Fits): Need {
   const { fromDate, untilDate, excludeDates, excludePeriods, excludeWeekdays } = options
   const choices: MakeupPick[] = []
-  const reasons = new Set<string>()
+  // 한 종류의 사유가 많아도 다른 종류(제약 충돌·자료 부족)가 가려지지 않게 한다.
+  const reasons = new Map<string,string>()
   for (const {pick, sameDay, reserved, donor, condition} of state.candidates(item).choices) {
     if (reserved || donor.after <= donor.target) continue
     if (fromDate && pick.date < fromDate || untilDate && pick.date > untilDate ||
         excludeDates?.includes(pick.date) || excludePeriods?.includes(pick.period) ||
         excludeWeekdays?.includes(new Date(pick.date + 'T00:00:00Z').getUTCDay())) {
-      reasons.add('기간·제외 조건에 해당합니다.')
-    } else if (sameDay) reasons.add('같은 날 이미 해당 과목이 있습니다.')
-    else if (weekly ? !weekly(pick, []) : !available(condition)) reasons.add(condition?.reason || '담당 교사와 교실 확인이 필요합니다.')
-    else choices.push(pick)
+      reasons.set('scope','기간·제외 조건에 해당합니다.')
+    } else if (sameDay) reasons.set('duplicate','같은 날 이미 해당 과목이 있습니다.')
+    else if (weekly ? !weekly(pick, []) : !available(condition)) {
+      if (weekly) reasons.set('weekly','기본표로 배정을 확인한 교시만 검토합니다.')
+      else if (!reasons.has(issue(condition))) reasons.set(issue(condition), explain(condition))
+    } else choices.push(pick)
   }
-  const reason = [...reasons].slice(0, 2).join(' ') || '같은 반에 사용할 수 있는 초과 교시가 없습니다.'
+  const reason = [...reasons.values()].join(' ') || '같은 반에 사용할 수 있는 초과 교시가 없습니다.'
   return { item, count: item.target - item.after, choices, reason }
+}
+
+// 따로는 가능했던 교시도 다른 반 보강과 함께 넣으면 충돌할 수 있다.
+// 확정된 판정 한 사례만 설명하고, 다른 조합까지 불가능하다고 추정하지 않는다.
+export function unresolvedReason(n: Need, final: Simulation, capped: boolean, check?: AvailabilityCheck, limited=false) {
+  if (!n.choices.length) return n.reason
+  if (capped) return '추가 시수 한도에 도달했습니다.'
+  const remaining = n.choices.filter(p => {
+    const source = final.totals.get(keyOf(p.className,p.from))!
+    return source.after > source.target
+  })
+  if (!remaining.length) return '같은 반에서 사용할 수 있는 초과분을 모두 배정했습니다.'
+  if (limited) return '탐색 한도 도달 · 범위를 좁혀 다시 계산해 주세요.'
+  const selected = [...final.selected.values()]
+  const p = remaining.find(p=>!selected.some(q=>q.date===p.date && q.className===p.className &&
+    (q.period===p.period || q.to===p.to)))
+  if (!p) return '다른 보강과 교시가 겹치거나 같은 날 이미 해당 과목이 있습니다.'
+  if (check) {
+    const peers = selected.filter(q=>q.date===p.date)
+    let failure: Availability | undefined
+    compatible(p,peers,(row,others)=>{
+      const value = check(row,others)
+      if (available(value)) return true
+      failure = value
+      return false
+    })
+    if (failure) return '현재 안의 '+p.period+'교시 '+explain(failure)
+  }
+  return '현재 안에서 조건을 함께 충족하는 추가 교시를 찾지 못했습니다.'
 }
 
 // 부족 교과 → 교과별 날짜 → 학급별 교시 → 초과 교과 순서로 시수를 배분한다.
@@ -221,7 +255,8 @@ function search(needs: Need[], state: Simulation, plan: MakeupPick[], check: Fit
     for (const p of alternatives) queue.push(new Set([...skip, p]))
     if (refused.length > 1) queue.push(new Set([...skip, refused[0]]))
   }
-  return best.length < upper ? fill(needs,state,best,check,upper) : best
+  const rows = best.length < upper ? fill(needs,state,best,check,upper) : best
+  return { rows, limited:rows.length < upper && queue.length > 0 && visited.size >= attempts }
 }
 
 function inScope(state: Simulation, options: OptimizerOptions) {
@@ -260,7 +295,7 @@ function preferConsecutive(needs: Need[], state: Simulation, teachers: NonNullab
 
 function searchPlans<T>(needs:Need[], state:Simulation, fixed:MakeupPick[], check:AvailabilityCheck, fits:Fits,
   limit:number, weekly:boolean, compare:boolean, verify:(p:MakeupPick[])=>T | undefined) {
-  const base = search(needs,state,fixed,fits,limit)
+  const { rows:base, limited } = search(needs,state,fixed,fits,limit)
   return proposals(base, {
     needs, fixed, fits:(p,peers)=>compatible(p,peers,fits),
     teacher:check.assignee ? p=>check.assignee!(p,weekly) : undefined,
@@ -269,7 +304,7 @@ function searchPlans<T>(needs:Need[], state:Simulation, fixed:MakeupPick[], chec
       const donor = state.totals.get(keyOf(p.className,p.from))!
       return donor.after - donor.target
     },
-  },verify,compare)
+  },verify,compare,limited)
 }
 
 // 운영표가 한 건도 없는 날짜의 기본표만 따로 계산한다. 확정 판정·검토안·승인 입력은 생성하지 않는다.
@@ -325,13 +360,12 @@ export function makeupProposals(
       if (verified.errors.size || verified.selected.size !== next.length ||
           [...verified.conditions.values()].some(a => !available(a))) return
       const unresolved: Unresolved[] = []
-      for (const {item, choices, reason} of needs) {
-        const {className, subject} = item
+      for (const n of needs) {
+        const {className, subject} = n.item
         const after = verified.totals.get(keyOf(className,subject))!
         const hours = after.target - after.after
         if (hours > 0) unresolved.push({className, subject, hours,
-          reason: !choices.length ? reason : added.length >= limit ? '지정한 추가 시수에 도달했습니다.' :
-            '초과분과 날짜 분산, 교사·교실 조건을 모두 만족하는 추가 교시를 찾지 못했습니다.'})
+          reason: unresolvedReason(n,verified,added.length>=limit,check)})
       }
       return { plan:next, added, deficit, remaining:verified.remaining, blocked:'', unresolved }
     })

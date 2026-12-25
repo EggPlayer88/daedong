@@ -97,6 +97,28 @@ test('기본표만 조회한 후보는 오늘을 제외하고 승인 검토안�
   assert.deepEqual(live.next,[manual])
   assert.equal(live.reference,false)
   assert.match(live.unresolved[0].reason,/교실 미확인/)
+  assert.match(live.unresolved[0].reason,/자료 부족/)
+  assert.equal(live.comparison.shortage.dailyPeak,undefined)
+  assert.equal(live.comparison.teacher.dailyPeak,undefined)
+})
+
+test('자료 부족과 실제 제약 충돌을 구분하고 조회 복구 후 기존 교시만 다시 검토한다',()=>{
+  const r=report([row(wed),row(thu),row(fri)],goals('1-1'))
+  const blocked=p=>p.date===wed?unknown:busy
+  const a=yearAdjustment(r,[],blocked)
+  assert.match(a.unresolved[0].reason,/자료 부족 · 교실 미확인/)
+  assert.match(a.unresolved[0].reason,/제약 충돌 · 교사 충돌/)
+  assert.equal(a.limited,false)
+  assert.equal(a.next,undefined)
+  assert.equal(a.comparison,undefined)
+  const props={intent:{priority:'teacher',options:{}},report:r,plan:[],allow:true}
+  assert.match(render({...props,resources:{check:blocked,failed:true}}),/다시 확인/)
+  assert.match(render({...props,resources:{check:blocked}}),/자료 부족.*제약 충돌/)
+  const recovered=p=>p.date===wed?free:busy
+  const b=yearAdjustment(r,[],recovered)
+  assert.deepEqual(b.added,[{...manual,date:wed}])
+  assert.deepEqual(b.comparison.teacher.different,[])
+  assert.match(render({...props,resources:{check:recovered}}),/같은 교시를 골랐습니다/)
 })
 
 test('기존안 중복·자료 오류·조회 실패·권한 확인 전에는 변경을 전부 보류', () => {
@@ -135,6 +157,18 @@ test('교시가 달라도 교실 사용 구간이 겹치는 앞선 선택을 역
   assert.equal(a.next.find(p=>p.period===2).date,thu)
 })
 
+test('각각 가능한 두 학급이 동시에 보강할 때 발생한 충돌과 정보 누락을 구별한다',()=>{
+  const r=report([row(wed),row(wed,'1-2')],[...goals('1-1'),...goals('1-2')])
+  for(const [reason,condition] of [[/제약 충돌 · 교사 충돌/,busy],[/자료 부족 · 교실 미확인/,unknown]]){
+    const check=(p,peers)=>[...peers].length?condition:free
+    for(const a of [yearAdjustment(r,[],check),makeupProposals(r,[],check)[0].result]){
+      assert.equal(a.added.length,1)
+      assert.equal(a.remaining,1)
+      assert.match(a.unresolved[0].reason,reason)
+    }
+  }
+})
+
 test('전 학년 만여 칸 중 남은 두 주만으로 9학급을 조정하고 후보·검사량을 제한한다', () => {
   const groups = Array.from({length:9},(_,i) => [1+Math.floor(i/3),1+i%3].join('-'))
   const past = Array.from({length:180},(_,i) =>
@@ -145,9 +179,15 @@ test('전 학년 만여 칸 중 남은 두 주만으로 9학급을 조정하고 
   let checks = 0
   const a = yearAdjustment(r,[],(p,peers) => { checks++; return review(p,peers) })
   assert.deepEqual([a.before,a.remaining,a.added.length,a.classes],[36,9,27,9])
+  assert.equal(a.limited,true)
+  assert.equal(a.comparison.shortage.remaining,9)
+  assert.equal(a.comparison.teacher.remaining,9)
   assert.equal(a.unresolved.reduce((n,c) => n+c.hours,0),9)
   assert.equal(simulateMakeup(r,a.next,review).errors.size,0)
   assert.ok(checks < 50000, '공강 확인 횟수 '+checks)
+  const html=render({intent:{priority:'shortage',options:{}},report:r,plan:[],allow:true,resources:{check:review}})
+  assert.match(html,/탐색 한도 도달/)
+  assert.doesNotMatch(html,/불가능|배정할 수 없/)
 })
 test('6교시와 2교시 중 하루 총 수업이 적은 날을 일반·학년 말 보강 모두 우선한다',()=>{
   const r=report([row(wed),row(thu),row(fri)],goals('1-1'))
@@ -158,6 +198,7 @@ test('6교시와 2교시 중 하루 총 수업이 적은 날을 일반·학년 �
   assert.deepEqual([result.added[0].date,result.dailyPeak,result.teacherPeak],[thu,3,1])
   const ordinary=makeupProposals(r,[],check).find(c=>c.title==='교사 분산')
   assert.equal(ordinary.result.added[0].date,thu)
+  assert.equal(ordinary.dailyPeak,3)
   const props={intent,report:r,plan:[],allow:true,resources:{check},onIntent:()=>{}}
   const html=render(props)
   assert.match(html,/학년 말 조정 기준/)
@@ -183,6 +224,16 @@ test('추가 한도 내에서 부족 우선·교사 부담 최소·선호 학급
   const choose=(priority,preferredClass,options={limit:1})=>yearAdjustment(r,[],check,'live',options,{priority,preferredClass})
   assert.equal(choose('shortage').added[0].date,wed)
   assert.equal(choose('teacher').added[0].date,thu)
+  const {comparison}=choose('shortage')
+  assert.deepEqual(choose('teacher').comparison,comparison)
+  assert.deepEqual(comparison.shortage,{remaining:3,teacherPeak:1,dailyPeak:7,different:[{...manual,date:wed}]})
+  assert.deepEqual(comparison.teacher,{remaining:3,teacherPeak:1,dailyPeak:3,different:[{...manual,className:'1-2',date:thu}]})
+  const html=render({intent:{priority:'shortage',options:{limit:1}},report:r,plan:[],allow:true,resources:{check}})
+  assert.match(html,/같은 조건의 보강안 비교/)
+  assert.match(html,/하루 최대 7교시.*1-1 · 12\/16 1교시/)
+  assert.match(html,/하루 최대 3교시.*1-2 · 12\/17 1교시/)
+  assert.doesNotMatch(html,/교사 37|탐색 한도 도달/)
+  assert.deepEqual(choose('shortage','1-2').comparison.teacher.different,[])
   assert.equal(choose('shortage','1-2').added[0].date,thu)
   assert.equal(choose('teacher','1-1').added[0].date,wed)
   assert.equal(choose('teacher','1-1',{}).added.length,2)

@@ -5,13 +5,40 @@ import type { ResourceReview } from './useAvailability'
 import { reviewAgentEdit } from './agent-edit'
 import { makeupScope, priorityLabels, type AgentMakeupIntent } from './agent-makeup'
 import { download } from './register'
-import { yearAdjustment } from './year-adjustment'
+import { yearAdjustment, type YearAdjustment as Adjustment } from './year-adjustment'
 import styles from './year-adjustment.css?inline'
 
 type Props={
   intent:AgentMakeupIntent; report:HoursReport; resources?:ResourceReview; plan:MakeupPick[]
   allow:boolean; referenceOnly:boolean; canApprove:boolean; onReview:(next:MakeupPick[])=>void
   onIntent?:(intent:AgentMakeupIntent)=>void
+}
+
+function Comparison({comparison,before}:Pick<Adjustment,'comparison'|'before'>){
+  if(!comparison)return null
+  const count=comparison.shortage.different.length
+  return <div className="ya-comparison" role="group" aria-label="같은 조건의 보강안 비교">
+    <b>같은 조건에서 보강안 비교</b>
+    <small>{count?`서로 다른 ${count}교시를 확인하세요.`:'부족 시수 우선과 교사 부담 최소가 같은 교시를 골랐습니다.'}</small>
+    <div className="ya-options">
+      {(count?['shortage','teacher'] as const:['shortage'] as const).map(key=>{
+        const {remaining,teacherPeak,dailyPeak,different}=comparison[key]
+        return <div key={key}>
+          {count>0&&<b>{priorityLabels[key]}</b>}
+          <span>부족 {before-remaining}시간 해소 · {remaining}시간 남음</span>
+          <small>교사별 하루 보강 최대 {teacherPeak===undefined?'미확인':teacherPeak+'교시'}</small>
+          <small>{dailyPeak===undefined?'하루 총 수업 수 미확인':dailyPeak?
+            '수업이 늘어난 교사 하루 최대 '+dailyPeak+'교시':'하루 수업이 늘어난 교사 없음'}</small>
+          {!!different.length&&<details open={different.length===1}>
+            <summary>이 안에서만 바뀌는 교시</summary>
+            {different.map(p=><span key={[p.date,p.className,p.period].join('/')}>
+              {p.className} · {p.date.slice(5).replace('-','/')} {p.period}교시 · {p.from} → {p.to}
+            </span>)}
+          </details>}
+        </div>
+      })}
+    </div>
+  </div>
 }
 
 function Proposal({intent,report,resources,plan,allow,referenceOnly,canApprove,onReview,onIntent}:Props){
@@ -59,6 +86,8 @@ function Proposal({intent,report,resources,plan,allow,referenceOnly,canApprove,o
       <small>{makeupScope(options)}</small>
       {added.length>0&&<small>하루 보강 최대 · 교사 {teacherPeak??'미확인'} · 학급 {classPeak}교시</small>}
     </div>
+    {result.limited&&<small role="status">탐색 한도 도달 · 지금까지 확인한 결과입니다. 기간이나 학급을 좁혀 다시 비교할 수 있어요.</small>}
+    <Comparison comparison={result.comparison} before={before}/>
     {added.length>0&&<>
       {priority==='preserve'&&<small>변경할 반·날짜 묶음 {result.classDays}개 · 가까운 일정부터 유지</small>}
       {result.dailyPeak===undefined?<small>하루 수업 수 미확인 · 보강 횟수만 비교</small>:
