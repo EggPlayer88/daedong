@@ -81,6 +81,10 @@ try {
     await page.keyboard.press('Tab')
     await focused(prepare, 'AI로 할 일과 수합 준비')
     await page.screenshot({ path: join(output, 'event-preparation.png') })
+    for (const name of ['내 할 일 고르기', '수합 고르기']) {
+      await page.keyboard.press('Tab')
+      await focused(detail.getByRole('button', { name, exact: true }), name)
+    }
     await page.keyboard.press('Tab')
     await focused(detail.getByRole('button', { name: '미리 준비할 일로 돌아가기' }), '목록 복귀')
     await page.keyboard.press('Enter')
