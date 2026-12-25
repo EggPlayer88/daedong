@@ -104,11 +104,11 @@ try {
     await focused(memo); assert.deepEqual(await memo.evaluate(element => [element.selectionStart, element.selectionEnd]), [2, 6]); assert.equal(await memo.inputValue(), '격리된 화면에서 작성 중인 메모')
     assert.equal(await page.evaluate(() => window.calls.length), 0)
   }, 'shadow')
-  await test('파일 선택기에 HWPX·크기·개수·한도 도달 사유를 연결하고 제거 후 다시 선택할 수 있다', async () => {
+  await test('첨부 한도에서 같은 이름 교체와 다른 이름 추가 방법을 안내하고 선택기를 열어 둔다', async () => {
     await openAnswer(); const picker = page.getByLabel('제출 파일 선택', { exact: true }), ids = (await picker.getAttribute('aria-describedby'))?.split(/\s+/).filter(Boolean)
     assert.ok(ids?.length); const description = await page.evaluate(ids => ids.map(id => document.getElementById(id)?.textContent ?? '').join(' '), ids)
-    assert.match(description, /HWPX/); assert.match(description, /1\s*(KB|KiB)|1,?024\s*(바이트|B)/); assert.match(description, /1개/); assert.match(description, /제거/)
-    assert.equal(await picker.isDisabled(), true)
+    assert.match(description, /HWPX/); assert.match(description, /1\s*(KB|KiB)|1,?024\s*(바이트|B)/); assert.match(description, /1개/); assert.match(description, /같은 이름.*검사 후 교체.*다른 이름.*제거/)
+    assert.equal(await picker.isEnabled(), true)
     await page.getByRole('button', { name: /최종작성본\.hwpx 제거$/ }).click(); assert.equal(await picker.isEnabled(), true)
     assert.match(await page.getByRole('form', { name: '제출 파일 작성', exact: true }).innerText(), /첨부.*없|선택.*없|파일.*추가|파일.*선택/)
     assert.equal(await page.evaluate(() => window.calls.length), 0)
