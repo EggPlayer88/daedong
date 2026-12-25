@@ -769,9 +769,16 @@ export function useCollectionEditor({
       }
     }
   }
+  // 재연결 때 상세·초안이 목록과 파일 정책보다 먼저 복원될 수 있다.
+  function canUploadFile(parent: CollectionFileParent) {
+    return Boolean(
+      enabled && !parked && !busy && !loading && !restoring && !readError &&
+      readiness?.available && policy &&
+      (parent.kind !== 'draft' || canWriteSubmission(parent.unitId)),
+    )
+  }
   async function uploadFile(initial: Upload) {
-    if (operation.current || !policy || !enabled) return
-    if (initial.parent.kind==='draft' && !canWriteSubmission(initial.parent.unitId)) return
+    if (operation.current || !canUploadFile(initial.parent)) return
     const epoch = life.current
     operation.current = true
     setBusy('파일을 확인 중…')
@@ -1281,6 +1288,7 @@ export function useCollectionEditor({
     canShowAnswer,
     canShowEditor,
     canStartEditor,
+    canUploadFile,
     offeredCompose,
     finishCompose,
     startEditor,
