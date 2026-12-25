@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const {
-  makeField,
+  makeField, intakeDraft, intakeExamples, asksForStatus, parseIntakeAnswer, sameAnswerNumbers,
   answerError,
   answerValues,
   planError,
@@ -17,7 +17,8 @@ const {
   limits,
 } = await loadBrowserModule(`
   export * from '../apps/workhub/src/collections/quick-form'
-  export {suggestQuestions} from '../apps/workhub/src/collections/FormAssistant'
+  export * from '../apps/workhub/src/collections/intake'
+  export {suggestQuestions, sameAnswerNumbers} from '../apps/workhub/src/collections/FormAssistant'
 `)
 const hash = 'a'.repeat(64)
 const units = ['가', '나'].map((label, i) => ({
@@ -142,5 +143,58 @@ test('없는 칸, 중복, 미지원 유형과 형식 오류는 원본 유지로 
   ])
     assert.throws(() => suggestQuestions(ai(qs), fields))
   assert.throws(() => suggestQuestions('질문은 없습니다.', fields))
+})
+
+test('네 종류의 학교 양식에서 질문 유형을 구분하고 양식함은 매번 새 질문을 만든다', () => {
+  const samples = [
+ ['체험학습',['참가 인원','희망일','참석 여부','인솔 교사 수'],['count','date','choice','count']],
+ ['교원 연수',['연수명','연수 일자','이수 시간','연수 소감'],['text','date','number','long']],
+ ['예산 신청',['구입 품목','수량','단가','소요 예산(원)'],['text','count','number','number']],
+ ['학급 활동',['활동 내용','학생 수','운영 날짜','비고'],['long','count','date','long']]
+]
+  for (const [,labels,expected] of samples) {
+    assert.deepEqual(labels.map(label => makeField('a', label).kind), expected)
+  }
+  assert.equal(intakeExamples.length, 4)
+  for (const title of intakeExamples) {
+    const example = intakeDraft(title, '2026-12-14', [])
+    assert.ok(example.fields.length >= 3)
+    assert.deepEqual([example.targets,example.dueDate],[[],''])
+    assert.equal(fieldError(example.fields), '')
+    assert.equal(makeField('a','참가 인원').kind,'count')
+  }
+})
+test('한 문장으로 초안을 만들 때 담임과 동명이인을 임의 배정하지 않고 모호한 날짜를 비운다', () => {
+  const a = {id:'a', name:'한소연'}, b = {id:'b', name:'김서진'}
+  const command = '다음 주 금요일까지 한소연 선생님과 김서진 선생님에게 “학급 운영계획서” 수합 초안 만들어줘'
+  const one = (value, roster=[a,b]) => intakeDraft(value, '2026-12-14', roster)
+  const file = one(command)
+  assert.deepEqual([file.title,file.dueDate,file.targets,file.fields],['학급 운영계획서','2026-12-25',['a','b'],[]])
+  assert.deepEqual(one(command,[a,b,{...a,id:'c'}]).targets,[])
+  const group = one('2학년 담임들한테 다음 주 금요일까지 체험학습 참가 인원 받아줘')
+  assert.deepEqual([group.targets,group.dueDate,group.title,group.fields[0].kind],[[],'2026-12-25','체험학습 참가 인원','count'])
+  assert.equal(one('내일 또는 금요일까지 연수 희망 조사').dueDate,'')
+  assert.equal(one('다다음주 금요일까지 연수 희망 조사').dueDate,'')
+  assert.equal(one('이 엑셀에서 비어 있는 칸만 질문으로 만들어 줘').title,'')
+  for (const q of ['수합 진행률 보여줘','마감 임박한 수합 확인해줘','아직 안 낸 선생님 누구야?','미제출자 알려줘','수합에서 누가 아직 제출 안 했어?']) assert(asksForStatus(q))
+})
+test('AI가 대상과 기한을 지정하거나 잘못된 질문을 돌려주면 기존 초안을 남긴다', () => {
+  const base = intakeDraft('내일까지 활동 내용 수합해줘','2026-12-14',[])
+  const question = {kind:'choice',label:'참석 여부',choices:['참석','불참'],required:true}
+  const reply = {mode:'form',title:'참석 조사',instructions:'하나만 골라 주세요.',questions:[question]}
+  const parse = change=>parseIntakeAnswer(JSON.stringify({...reply,...change}),base)
+  assert.deepEqual(parse({}).fields[0].choices,question.choices)
+  assert.equal(parse({mode:'file',questions:[]}).dueDate,'2026-12-15')
+  for(const changed of [{targets:['x']},{dueDate:'2026-12-31'},{questions:[{...question,id:'a'}]},
+    {mode:'file'},{questions:[]},{questions:[{...question,choices:['참석','참석']}]},{title:''}])
+    assert.throws(()=>parse(changed))
+  assert.equal(base.fields[0].label,'활동 내용')
+})
+test('AI 문장 다듬기는 인원·날짜·금액의 추가와 누락을 그대로 적용하지 않는다', () => {
+  assert(sameAnswerNumbers('참가 0명, 1,500원','참가자는 0명이며 금액은 1,500원입니다.'))
+  assert(!sameAnswerNumbers('3월 11일','11월 3일'))
+  assert(!sameAnswerNumbers('0명','없습니다'))
+  assert(!sameAnswerNumbers('참가','1명 참가'))
+  assert(!sameAnswerNumbers('성장률 -3%','성장률 3%'))
 })
 console.log('간편 수합 검증 ' + passed + '개 통과')

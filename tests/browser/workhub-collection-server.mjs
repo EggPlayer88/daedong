@@ -15,11 +15,14 @@ import{createEditDrafts,EditDraftsProvider}from'./apps/workhub/src/app/edit-draf
 import{createPendingRequests,PendingRequestsProvider,recoveryScope}from'./apps/workhub/src/app/pending-requests';
 import {inspectForm} from './apps/workhub/src/collections/form-package';
 import {rowMatch} from './apps/workhub/src/collections/quick-form';
-window.rowMatch=rowMatch;window.inspectForm=inspectForm;window.prompts=[];
+window.rowMatch=rowMatch;window.inspectForm=inspectForm;window.prompts=[];window.keys=[];
 const ai={async ask(member,input,requestKey){
   window.prompts.push(input);
   const writing=input.prompt.includes('교사 답변');
-  const text=writing?'교내 활동을 진행했습니다.':JSON.stringify({mode:'form',reason:'활동을 작성합니다.',questions:input.prompt.startsWith('파일 없이 화면에서') ? [{id:'B',label:'참가 인원',kind:'count',required:true}]:[{id:'p0_1',label:'활동',kind:'long',required:true}]});
+  window.keys.push(requestKey)
+  if(window.failAi){window.failAi=false;throw Error('응답 누락')}
+  const text=input.prompt.startsWith('수합 한 건')?JSON.stringify({title:'체험학습 조사',instructions:'참가 인원을 적어 주세요.',mode:'form',questions:[{label:'참가 학생 수',kind:'count',required:true}]}):
+    input.prompt.startsWith('문서 수합 건수')?'마감 전에 대상과 기한을 확인하세요.':writing?'교내 활동을 진행했습니다.':JSON.stringify({mode:'form',reason:'활동을 작성합니다.',questions:input.prompt.startsWith('파일 없이 화면에서') ? [{id:'B',label:'참가 인원',kind:'count',required:true}]:[{id:'p0_1',label:'활동',kind:'long',required:true}]});
   return {state:'completed',thread:{exchanges:[{requestKey,prompt:input.prompt,intent:input.intent,segments:[{text}]}]}}
 }};
 const clone=value=>structuredClone(value),memory=createEditDrafts(),pending=createPendingRequests();
@@ -50,6 +53,7 @@ if(window.initial==='roster'){
 window.mode='normal';window.fileMode='ready';window.calls=[];window.uploadCalls=[];window.applied=0;window.release=()=>{while(gates.length)gates.shift()()};
 const wait=()=>new Promise(resolve=>gates.push(resolve));const now='2026-10-15T08:00:00Z';
 function seed(){state.request={id:'request-1',schoolId:'school',managerMemberId:'member-0',status:'published',version:2,publishedAt:now,title:'서버 수합',instructions:'안내',dueDate:'2026-10-31',reviewMode:'required',reviewerMemberId:'member-1',textLabel:'',textRequired:false,numberLabel:'',numberRequired:false,units:[{label:'담당교사',responsibleMemberId:'member-0',contributorMemberIds:[]}],fileCollection:{policy:{...policy,maxFiles:1},required:true,templates:[]}};state.unit={id:'unit-1',requestId:'request-1',schoolId:'school',label:'담당교사',responsibleMemberId:'member-0',members:[{id:'member-0',userId:'user-0',name:'담당교사'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''}}
+window.seedRequest=seed;
 if(window.initial==='published'||window.initial==='review'||window.initial==='duplicate'||window.initial==='closed'||window.initial==='archived')seed();
 if(window.initial==='review'){const file={id:'file-seed',name:'제출.pdf',extension:'pdf',bytes:17,sha256:'a'.repeat(64)};uploads.set(file.id,{file,parent:{kind:'draft',requestId:'request-1',unitId:'unit-1',version:0},blob:new Blob(['%PDF-1.7\\nresult']),state:'ready'});state.draft={id:'draft-1',unitId:'unit-1',lastEditorMemberId:'member-0',version:1,text:'',number:null,files:[file]};state.unit.currentSubmissionId='submission-1';state.submissions=[{id:'submission-1',unitId:'unit-1',revision:1,submittedBy:'member-0',receiptAt:now,receiptDate:'2026-10-15',dueSnapshot:'2026-10-31',initiallyLate:false,correctionReason:'',previousSubmissionId:null,reviewMode:'required',requestKey:'seed',text:'',number:null,files:[file]}]}
 if(window.initial==='duplicate')members[1].name='담당교사';
@@ -403,6 +407,101 @@ try {
     page.off('download',track)
     await page.setViewportSize({width:390,height:844})
   },'roster')
+  await test('수합 도우미 한 문장 초안은 승인한 내용만 보내고 재시도해도 대상·날짜와 원문을 보존한다',async()=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    await page.setViewportSize({width:320,height:800})
+    await button('한 문장으로 시작').click()
+    const phrase='2학년 담임들한테 다음 주 금요일까지 체험학습 참가 인원 받아줘'
+    await page.getByLabel('수합 요청 한 문장').fill(phrase)
+    await button('초안 미리보기').click()
+    await page.getByText('2026-10-23까지 · 2학년 담임들 · 대상 직접 선택').waitFor()
+    await button('AI로 초안 다듬기').click()
+    assert.equal(await page.evaluate(()=>window.prompts.length),0)
+    await page.evaluate(()=>window.failAi=true)
+    await button('내용 확인 후 요청').click()
+    await button('원래 요청 확인').click()
+    await page.getByText('AI 제안 · 체험학습 조사').waitFor()
+    assert.equal(await page.getByLabel('수합 요청 한 문장').inputValue(),phrase)
+    const {keys,prompts}=await page.evaluate(()=>({keys:window.keys,prompts:window.prompts}))
+    assert.equal(keys.length,2)
+    assert.equal(keys[0],keys[1])
+    assert.deepEqual(prompts[0],prompts[1])
+    assert.doesNotMatch(prompts[0].prompt,/일반교사|담당교사|member-|다른학교/)
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    if(output)await page.screenshot({path:join(output,'intake-ai.png'),fullPage:true,style:'[data-lock]{display:none}'})
+    await button('이 내용으로 초안 열기').click()
+    assert.equal(await page.getByLabel('수합 제목',{exact:true}).inputValue(),'체험학습 조사')
+    assert.equal(await page.getByLabel('제출 기한',{exact:true}).inputValue(),'2026-10-23')
+    assert.equal(await page.getByLabel('질문 1',{exact:true}).inputValue(),'참가 학생 수')
+    assert.equal(await page.getByLabel('답변 형식 1').inputValue(),'count')
+    assert.equal(await page.evaluate(()=>window.state.request),null)
+    await button('제출 대상 확인').click()
+    assert(await page.evaluate(()=>!!document.activeElement.closest('.cs-target-section')))
+    await page.getByRole('checkbox',{name:'일반교사',exact:true}).check()
+    assert.equal(await page.getByRole('group',{name:'남은 확인 항목'}).count(),0)
+    assert(await button('수합 초안 저장').isEnabled())
+  },'lifecycle')
+  await test('수합 도우미 학교 질문지에서 새 기한으로 이동하고 공개 전 초안으로 시작한다',async()=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    await button('내 양식함').click()
+    if(output)await page.screenshot({path:join(output,'intake-library.png'),fullPage:true,style:'[data-lock]{display:none}'})
+    await button('교직원 연수 희망 조사').click()
+    await button('기한 선택').click()
+    assert(await page.getByLabel('제출 기한',{exact:true}).evaluate(n=>n===document.activeElement))
+    assert.equal(await page.getByLabel('답변 형식 1').inputValue(),'choice')
+    assert.equal(await page.getByLabel('답변 형식 2').inputValue(),'date')
+    assert.equal(await page.evaluate(()=>window.state.request),null)
+  },'lifecycle')
+  await test('수합 도우미 미제출 대상은 담당자만 보고 학교 AI에는 건수 외의 정보를 보내지 않는다',async()=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    await page.evaluate(()=>{window.seedRequest();window.refresh()})
+    await page.getByRole('button',{name:/서버 수합/}).waitFor()
+    await button('한 문장으로 시작').click()
+    await button('아직 안 낸 선생님 누구야?').click()
+    await page.getByRole('button',{name:/서버 수합.*현황 보기/}).click()
+    await page.getByText('다음 할 일 · 미제출 1부').click()
+    await button('AI로 다음 할 일 정리').click()
+    await button('내용 확인 후 요청').click()
+    await page.getByText('마감 전에 대상과 기한을 확인하세요.').waitFor()
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    if(output)await page.screenshot({path:join(output,'intake-next.png'),fullPage:true,style:'[data-lock]{display:none}'})
+    const [sent]=await page.evaluate(()=>window.prompts)
+    assert.match(sent.prompt,/미제출 1부/)
+    assert.doesNotMatch(sent.prompt,/일반교사|담당교사|서버 수합|member-|다른학교/)
+    assert.deepEqual(await page.evaluate(()=>window.operationCalls),[])
+  },'lifecycle')
+  await test('수합 도우미 내 양식함에서 원래 기한과 제출 이력을 가져오지 않는다',async()=>{
+    await page.getByRole('button',{name:'내 양식함'}).click()
+    await page.getByRole('button',{name:/서버 수합.*다시 쓰기/}).click()
+    assert.equal(await page.getByLabel('수합 제목',{exact:true}).inputValue(),'서버 수합')
+    assert.equal(await page.getByLabel('제출 기한',{exact:true}).inputValue(),'')
+    assert.equal(await page.evaluate(()=>window.state.request.dueDate),'2026-10-31')
+    await page.setViewportSize({width:390,height:844})
+  },'published')
+  await test('수합 도우미는 엑셀의 선택 범위와 한글 빈 문단의 글자 모양을 확인한다',async()=>{
+    const variant=(format,path,change)=>{
+      const files=unzipSync(formFile(format))
+      files[path]=strToU8(change(strFromU8(files[path])))
+      return Array.from(zipSync(files))
+    }
+    const excel=(last,extra='')=>variant('xlsx','xl/worksheets/sheet1.xml',xml=>xml.replace('>활동<','>참석 여부<').replace('</worksheet>',
+      '<dataValidations><dataValidation type="list" sqref="C2:C'+last+'"><formula1>"예,아니오"</formula1></dataValidation>'+extra+'</dataValidations></worksheet>'))
+    const korean=n=>variant('hwpx','Contents/section0.xml',xml=>xml.replace('활동','계획서명').replace('<hp:run><hp:t/>','<hp:run charPrIDRef="3"/><hp:run charPrIDRef="'+n+'"><hp:t/>'))
+    const result=await page.evaluate(async ([full,partial,same,mixed,conflict])=>{
+      const inspect=(bytes,format)=>window.inspectForm(new Blob([new Uint8Array(bytes)]),format)
+      const fields=async bytes=>(await inspect(bytes,'xlsx')).source.fields.find(f=>f.id==='C')
+      const doc=await inspect(same,'hwpx')
+      const bytes=await doc.render(doc.source,[{row:0,values:['교내 활동']}]).arrayBuffer()
+      let denied=false
+      try{await inspect(mixed,'hwpx')}catch{denied=true}
+      return [await fields(full),await fields(partial),Array.from(new Uint8Array(bytes)),denied,await fields(conflict)]
+    },[excel(3),excel(2),korean(3),korean(4),excel(3,'<dataValidation type="list" sqref="C2"/>')])
+    assert.deepEqual(result[0].choices,['예','아니오'])
+    assert.equal(result[1].kind,'text')
+    assert.match(strFromU8(unzipSync(new Uint8Array(result[2]))['Contents/section0.xml']),/charPrIDRef="3"><hp:t>교내 활동/)
+    assert(result[3])
+    assert.equal(result[4].kind,'text')
+  },'lifecycle')
   for(const format of ['xlsx','hwpx','form'])await test('간편 수합 '+format+' 양식에서 교사 답변과 담당자 완성본까지',async()=>{
     const button=name=>page.getByRole('button',{name,exact:true})
     const idle=()=>page.waitForFunction(()=>document.querySelector('[data-lock]')?.textContent==='false')
@@ -475,11 +574,14 @@ try {
       await page.getByLabel('활동',{exact:true}).fill(answer)
     }
     await page.getByLabel('활동',{exact:true}).fill('학교 정원에서 봄꽃을 관찰했습니다.')
+    await page.getByText('작성 중 · 아직 최종 제출 전입니다').waitFor()
     await capture('answer')
     await page.getByLabel('활동',{exact:true}).fill(answer)
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
     await button('저장하고 제출 내용 확인').click()
     await button('확인한 답변 최종 제출').waitFor()
+    await page.getByText('초안 저장됨 · 아래에서 최종 제출하면 접수됩니다.').waitFor()
+    await page.getByText(/최종 제출은 아직 하지 않았습니다\. 저장 시각/).waitFor()
     await capture('confirm')
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
     await button('답변 수정').click()
@@ -490,6 +592,7 @@ try {
     await idle()
     assert.deepEqual(await page.evaluate(()=>window.state.submissions[0].files),[])
     await page.getByRole('region',{name:'내 답변',exact:true}).getByText(/제출 완료/).waitFor()
+    await page.getByRole('region',{name:'내 답변',exact:true}).getByText(/1차 제출 접수/).waitFor()
     await capture('done')
     await actor(0)
     await page.setViewportSize({width:1100,height:900})
