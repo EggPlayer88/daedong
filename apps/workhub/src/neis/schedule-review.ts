@@ -4,6 +4,25 @@ import { applyIssue, comparedFields, comparison, type Schedule, type Selection }
 export const reviewLabels = { added: '신규', changed: '변경', kept: '유지', held: '판단 보류' }
 const names = { title: '제목', description: '설명', startDate: '시작일', endDate: '종료일' }
 
+// 나이스 연결 내역에는 취소 상태가 없을 수 있다. 활성 목록의 같은 판으로 확인된 일정만 쓴다.
+export function checkedScheduleRows(rows: Schedule[], events: CalendarEvent[]): Schedule[] {
+  const active = new Map<string, CalendarEvent | null>()
+  for (const event of events) active.set(event.id, active.has(event.id) || event.status === 'cancelled' ? null : event)
+  return rows.map(row => {
+    if (!row.eventId) return row
+    const event = active.get(row.eventId)
+    const valid = event && row.current?.id === event.id && row.current.status !== 'cancelled' &&
+      row.current.version === event.version && row.current.schoolId === event.schoolId
+    return { ...row, current: valid ? event : null }
+  })
+}
+
+// 교체 대상 원본은 처리 순서에 따라 이미 다른 원본으로 연결될 수 있으므로 보류를 함께 보내지 않는다.
+export function overlappingReplacement(selections: Selection[]) {
+  const selected = new Set(selections.map(item => item.id))
+  return selections.some(item => item.decision === 'apply' && item.replaces && selected.has(item.replaces))
+}
+
 export function scheduleReview(row: Schedule, member: Membership, target = row.current, baseline = row.baseline) {
   const diff = comparison(row, target, baseline)
   const issue = applyIssue(row.data, member)
@@ -36,7 +55,7 @@ export function retainSelections(chosen: Record<string, Selection>, rows: Schedu
         (other.present || other.id !== choice.replaces))) continue
     if (choice.replaces) {
       const previous = sources.get(choice.replaces)
-      if (!previous || previous.present || previous.eventId !== choice.eventId) continue
+      if (!previous || previous.present || previous.eventId !== choice.eventId || previous.current?.version !== choice.eventVersion) continue
     }
     const review = scheduleReview(row, member)
     if (review.state === 'same' || review.unavailable || (choice.decision === 'apply' && review.blocked)) continue

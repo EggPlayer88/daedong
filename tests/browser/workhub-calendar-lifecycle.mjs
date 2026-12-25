@@ -60,6 +60,20 @@ try{
  await check('학교·계정 전환 전 응답은 새 화면에 남기지 않는다',async()=>{
   await prepare();await page.evaluate(()=>window.qa.hold=true);await button('이 일정 취소').click();await page.waitForFunction(()=>typeof window.qa.release==='function');await page.evaluate(()=>window.qa.changeScope());await page.evaluate(()=>window.qa.release());await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));assert.equal(await page.evaluate(()=>window.qa.results.length),0);assert.equal(await page.getByRole('dialog').count(),0)
  })
+ await check('상세를 열어 둔 채 같은 소속으로 창에 돌아오면 일정과 업무의 현재 기한을 함께 대조한다',async()=>{
+  const region=page.getByRole('region',{name:'행사에 연결한 업무'})
+  await page.getByRole('button',{name:/함께 여는 월요일.*원본 v1 보기/}).click()
+  await button('내 할 일 고르기').click()
+  await button('이 행사에 연결').first().click()
+  await button('전체 1건').waitFor()
+  await page.evaluate(()=>{window.qa.changeEvent('delay');window.qa.nextDue='2026-10-25';window.qa.revalidate()})
+  await region.getByText(/2일 연기/).waitFor()
+  await region.getByText('2026-10-25 (일) · 진행 중',{exact:true}).waitFor()
+  await page.evaluate(()=>{window.qa.changeEvent('cancel');window.qa.revalidate()})
+  await region.getByText(/행사 취소/).waitFor()
+  assert.equal(await button('일정 수정').count(),0)
+  assert.equal(await page.evaluate(()=>window.qa.writes),0)
+ })
  await check('직접 고른 원본만 묶어 이틀 연기·주말·취소·재개를 확인하고 조회 실패 시 이전 기한은 지운다',async()=>{
   const region=page.getByRole('region',{name:'행사에 연결한 업무'})
   const search=page.getByLabel('일정 검색',{exact:true})

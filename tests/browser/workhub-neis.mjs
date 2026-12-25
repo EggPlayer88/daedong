@@ -9,21 +9,25 @@ const bundle=buildSync({stdin:{resolveDir:root,loader:'tsx',contents:`
 import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import{NeisCalendar}from'./apps/workhub/src/neis/NeisCalendar';import{NeisTimetable}from'./apps/workhub/src/neis/NeisTimetable';
 import{NeisError,incoming}from'./apps/workhub/src/neis/contracts';import{PendingRequestsProvider,createPendingRequests}from'./apps/workhub/src/app/pending-requests';
+import {EditDraftsProvider,createEditDrafts}from'./apps/workhub/src/app/edit-drafts'
+const memory=createEditDrafts()
 const member={id:'m',schoolId:'s',userId:'u',name:'시험 관리자',role:'calendar_manager',active:true,validFrom:'2026-01-01',validThrough:'2027-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};
 const data={identity:'a'.repeat(64),contentHash:'b'.repeat(64),loadedOn:'2026-11-08',date:'2026-11-20',title:'학교 행사',content:'행사 안내\\n둘째 줄',grades:[1,2,3],dayKind:'해당없음',course:'중학교',session:'주간'};
 if(window.scenario==='long')data.content='가'.repeat(2000);
 const row={id:'source',version:1,data,present:window.scenario!=='missing',eventId:null,baseline:null,dismissed:false,supersededBy:null,current:null};
 const base={contract:'neis.v1',schoolId:'s',memberId:'m',today:'2026-11-08',configured:window.scenario!=='disabled',canManage:true,source:{officeCode:'K10',schoolCode:'7892043',schoolName:'시험학교'},version:1,fetchedAt:'2026-11-08T00:00:00Z',errorCode:null};
 const old={...incoming(data),title:'학교 행사',description:'내 메모',startTime:'09:00',endTime:'10:00',allDay:false,location:'회의실',id:'e',schoolId:'s',authorMemberId:'m',version:2,updatedAt:'2026-11-08T00:00:00Z'};
+const former={...row,id:'former',data:{...data,title:'기존 행사'},eventId:'e',baseline:incoming(data),current:old,present:false}
+if(window.scenario==='cancelled')Object.assign(row,{eventId:'e',current:old,baseline:incoming(data)})
 window.calls=[];window.pending=createPendingRequests();let saved=false;
 const server={
- read:async(m,r)=>({...base,...r,rows:!base.configured?[]:r.kind==='schedule'?[row]:[{identity:'c'.repeat(64),contentHash:'d'.repeat(64),loadedOn:'2026-11-08',date:'2026-11-02',grade:1,className:'1',session:'주간',period:1,semester:2,subject:'국어'}]}),
+ read:async(m,r)=>({...base,...r,rows:!base.configured?[]:r.kind==='schedule'?(window.scenario==='replacement'?[row,former]:[row]):[{identity:'c'.repeat(64),contentHash:'d'.repeat(64),loadedOn:'2026-11-08',date:'2026-11-02',grade:1,className:'1',session:'주간',period:1,semester:2,subject:'국어'}]}),
  refresh:async(m,r)=>{window.calls.push({op:'refresh'});if(window.refreshFailure)throw new NeisError(window.refreshFailure);return server.read(m,r)},
- events:async()=>window.scenario==='existing'?[old]:[],
+ events:async()=>['existing','replacement'].includes(window.scenario)?[old]:window.scenario==='cancelled'?[{...old,status:'cancelled'}]:[],
  apply:async(m,command,key)=>{window.calls.push({op:'apply',command,key});if(window.scenario==='unknown'&&!saved){saved=true;throw new NeisError('RESULT_UNKNOWN')}if(window.scenario==='conflict')throw new NeisError('CONFLICT');row.eventId='e';row.current={...old,...incoming(data),version:3};row.baseline=incoming(data);row.version++;return{items:command.map(s=>({sourceId:s.id,decision:s.decision==='ignore'?'ignored':'applied',event:row.current}))}},
  close:async(m,command,key)=>{window.calls.push({op:'close',command,key});return{outcome:saved?'applied':'closed'}}
 };
-function App(){const[tab,setTab]=useState('calendar'),[show,setShow]=useState(true);window.show=setShow;return<PendingRequestsProvider store={window.pending}><header><h1>나이스 학교 자료</h1><button onClick={()=>setTab('calendar')}>학사일정</button><button onClick={()=>setTab('timetable')}>시간표</button></header>{show&&(tab==='calendar'?<NeisCalendar server={server} member={member} date="2026-11-08" onLock={v=>window.locked=v}/>:<NeisTimetable server={server} member={member} date="2026-11-08"/>)}</PendingRequestsProvider>}
+function App(){const[current,setCurrent]=useState(member);window.reconnect=()=>setCurrent({...member});const[tab,setTab]=useState('calendar'),[show,setShow]=useState(true);window.show=setShow;return<EditDraftsProvider store={memory}><PendingRequestsProvider store={window.pending}><header><h1>나이스 학교 자료</h1><button onClick={()=>setTab('calendar')}>학사일정</button><button onClick={()=>setTab('timetable')}>시간표</button></header>{show&&(tab==='calendar'?<NeisCalendar server={server} member={current} date="2026-11-08" onLock={v=>window.locked=v}/>:<NeisTimetable server={server} member={member} date="2026-11-08"/>)}</PendingRequestsProvider></EditDraftsProvider>}
 createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
 `},bundle:true,write:false,format:'iife',jsx:'automatic',loader:{'.css':'empty'},define:{'import.meta.env':'{}'},logLevel:'silent'})
 const browser=await launchBrowser(),context=await browser.newContext({viewport:{width:1280,height:900}}),page=await context.newPage(),errors=[]
@@ -76,6 +80,39 @@ try{
  await page.getByLabel('학교 행사',{exact:true}).waitFor()
  assert.equal(await page.getByLabel('학교 행사',{exact:true}).isChecked(),code==='QUERY_FAILED')
  })
+ await test('같은 소속으로 창에 복귀하거나 재연결하면 관리자 선택만 남기고 두 동의를 다시 받는다',async()=>{
+ await select();await page.getByLabel('학교 행사 기존 일정').selectOption('e')
+ const consent=page.getByLabel('충돌한 제목·설명·날짜를 나이스 값으로 바꾸는 것을 확인했습니다.')
+ const confirmed=page.getByLabel('선택한 변경과 공개 범위를 확인했습니다.')
+ await consent.check();await confirmed.check()
+ await page.evaluate(()=>window.reconnect())
+ await page.getByText(/선택 유지 1건/).waitFor()
+ await page.getByLabel('학교 행사 기존 일정').waitFor()
+ assert.equal(await consent.isChecked(),false)
+ assert.equal(await confirmed.isChecked(),false)
+ await consent.check();await confirmed.check()
+ await page.evaluate(()=>window.show(false));await consent.waitFor({state:'detached'})
+ await page.evaluate(()=>window.show(true));await consent.waitFor()
+ assert.equal(await consent.isChecked(),false)
+ assert.equal(await confirmed.isChecked(),false)
+ assert.equal(await page.getByLabel('학교 행사 기존 일정').inputValue(),'e')
+ assert.equal(await page.evaluate(()=>window.calls.filter(x=>x.op==='apply').length),0)
+ },'existing')
+ await test('사이트에서 취소한 기존 일정은 비교 자료에 취소 상태가 없어도 반영을 막는다',async()=>{
+ await page.getByText(/기존 일정이 취소됐거나/).waitFor()
+ assert.equal(await page.getByLabel('학교 행사',{exact:true}).isDisabled(),true)
+ },'cancelled')
+ await test('연기된 행사를 기존 행사로 연결할 때 이전 원본 보류와 함께 보내지 않는다',async()=>{
+ await page.getByLabel('기존 행사',{exact:true}).check()
+ await select();await page.getByLabel('학교 행사 기존 일정').selectOption('e')
+ await page.getByRole('alert').filter({hasText:'이전 원본을 함께 보류할 수 없습니다'}).waitFor()
+ await page.getByLabel('선택한 변경과 공개 범위를 확인했습니다.').check()
+ assert.equal(await page.getByRole('button',{name:'선택 2건 반영·보류'}).isDisabled(),true)
+ await page.getByLabel('기존 행사',{exact:true}).uncheck()
+ await confirm()
+ const calls=await page.evaluate(()=>window.calls.filter(x=>x.op==='apply'))
+ assert.equal(calls.length,1);assert.equal(calls[0].command.length,1);assert.equal(calls[0].command[0].replaces,'former')
+ },'replacement')
  await test('원본 누락은 기존 일정 삭제 없이 보류만 허용',async()=>{
  await page.getByText(/일부만 수신했을 수 있어 취소로 보지 않습니다/).waitFor()
  await select();assert.equal(await page.getByLabel('학교 행사 처리').inputValue(),'ignore');assert.equal(await page.getByRole('option',{name:'일정에 반영'}).isDisabled(),true)
