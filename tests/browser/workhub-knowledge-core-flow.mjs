@@ -54,6 +54,16 @@ try{
   await label('자료 질문').fill('출장 후 언제까지 보고해야 하나요?');await button('합성 답변 확인').click();await page.getByText('근거 1개',{exact:true}).click();await button('인용 원문 보기').click()
   const citation=page.getByRole('region',{name:'인용 원문 확인',exact:true});await citation.getByText('출장 업무 매뉴얼 · 2판 · 게시 · 최신 판',{exact:true}).waitFor()
   assert.match(await citation.innerText(),/출장 후 7일 이내/);assert.match(await citation.innerText(),new RegExp(extension==='xlsx'?'업무 매뉴얼 / A1:C1':'문단 1'))
+  if(extension==='xlsx'){
+   await citation.getByRole('button',{name:'인용 위치로 이동'}).click()
+   assert.match(await citation.locator('mark').innerText(),/\[업무 매뉴얼 \/ A1\][\s\S]*\[업무 매뉴얼 \/ C1\]/)
+  }else{
+   await citation.getByText(/정확한 인용 위치를 찾지 못했습니다/).waitFor()
+   assert.equal(await citation.getByRole('button',{name:'인용 위치로 이동'}).count(),0)
+  }
+  await citation.getByLabel('원문에서 찾기').fill('출장 후 7일 이내')
+  await citation.getByRole('button',{name:'다음 일치'}).click()
+  assert.equal(await citation.locator('mark').innerText(),'출장 후 7일 이내')
   const download=page.waitForEvent('download');await citation.getByRole('button',{name:'연결된 원본 확인',exact:true}).click();const file=await download
   assert.equal(file.suggestedFilename(),seed[extension].name)
   assert.equal(createHash('sha256').update(readFileSync(await file.path())).digest('hex'),seed[extension].extraction.fileSha256)
