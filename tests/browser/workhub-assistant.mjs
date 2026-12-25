@@ -15,6 +15,18 @@ const envelope=data=>({contract:'assistant.v1',schoolId:member.schoolId,memberId
 const connection={info:()=>({schools:[{id:member.schoolId}],memberships:[member],basisDate:'2026-10-16'}),getIdentity:async()=>({userId:member.userId,approved:true}),rpcVerified:async(name,args)=>envelope(await(name==='workhub_ai_policy_threads_list'?server.list(args.p_member_id,args.p_mode):name==='workhub_ai_policy_thread_get'?server.get(args.p_member_id,args.p_thread_id):server.confirmTask(args.p_member_id,args.p_input,args.p_request_key)))};
 const adapter=createAssistantServer(connection,{send:async payload=>envelope(await(payload.action==='readiness'?server.readiness():server.ask(payload.memberId,payload.input,payload.requestKey)))},{policyReads:true});
 window.seedPending=command=>window.pending.put(recoveryScope(member),'assistant',{key:'legacy-task-key-123',command});
+window.changeProposal = kind => {
+  if (kind === 'legacy') {
+    const saved = window.memory.bind(recoveryScope(member), 'assistant')
+    const { proposalThreadId, ...old } = saved.initial
+    saved.save(old)
+    return
+  }
+  const original = [...receipts.values()][0].thread.exchanges[0].proposal
+  if (kind === 'other') original.id = 'other-proposal'
+  if (kind === 'version') original.version++
+  if (kind === 'applied') Object.assign(original, {status:'applied', resourceId:'existing-task', version:2})
+};
 // 운영 체크포인트가 대화 본문을 제외하는 직렬화와 명시 복원을 그대로 거친다.
 window.restoreCheckpoint=()=>{const scope=recoveryScope(member),checkpoint=createTabCheckpoint(member.userId);checkpoint.write('drafts',scope,[{slot:'assistant',warn:true,value:window.memory.bind(scope,'assistant').initial}]);checkpoint.write('pending',scope,[{slot:'assistant',warn:true,value:window.pending.get(scope,'assistant')}]);window.memory=createEditDrafts(true,checkpoint);window.pending=createPendingRequests(checkpoint);window.memory.activate(scope);window.pending.retainScopes([scope]);const result={drafts:window.memory.restoreCount(scope),pending:window.pending.restoreCount(scope),threadSaved:!!checkpoint.read('drafts',scope)?.[0]?.value.thread};window.memory.restore(scope);window.pending.restore(scope);return result};
 
@@ -103,6 +115,55 @@ try{
   assert.equal(await page.evaluate(()=>window.calls.filter(row=>row.kind==='confirmTask').length),1);
   assert.equal(await page.evaluate(()=>window.pending.count()),0);
  });
+ for (const reviewed of [false, true]) await test(`할 일 ${reviewed ? '최종 확인' : '편집'} 중 복구하면 대화 원문 저장 없이 원래 제안을 이어서 한 번만 저장한다`, async () => {
+  const button = name => page.getByRole('button', {name, exact: true})
+  const title = page.getByLabel('할 일 제목', {exact: true})
+  await personal()
+  await button('할 일 제안 검토').click()
+  await title.fill('새로고침 전에 수정한 제목')
+  if (reviewed) await button('추가할 내용 확인').click()
+  await page.evaluate(() => window.setShow(false))
+  await settle()
+  assert.deepEqual(await page.evaluate(() => window.restoreCheckpoint()), {drafts: 1, pending: 0, threadSaved: false})
+  await page.evaluate(blocked => { window.readFail = blocked; window.setShow(true) }, reviewed)
+  await title.waitFor()
+  if (reviewed) {
+    await page.getByText('대화를 불러오지 못했습니다. 입력은 유지됩니다.', {exact: true}).waitFor()
+    assert.equal(await button('확인한 할 일 추가').isDisabled(), true)
+    await page.evaluate(() => window.readFail = false)
+    await button('연결 다시 확인').click()
+  }
+  await page.getByRole('heading', {name: 'AI 답변', exact: true}).waitFor()
+  assert.equal(await title.inputValue(), '새로고침 전에 수정한 제목')
+  assert.equal(await page.getByText('할 일 제목·메모의 문자와 날짜를 확인해 주세요.', {exact: true}).count(), 0)
+  assert.equal(await page.evaluate(() => window.calls.length), 1)
+  if (!reviewed) await button('추가할 내용 확인').click()
+  await button('확인한 할 일 추가').dblclick()
+  await page.getByText('개인 할 일에 추가했습니다.', {exact: true}).waitFor()
+  const writes = await page.evaluate(() => window.calls.filter(c => c.kind === 'confirmTask'))
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].input, {threadId: 'thread-one', proposalId: 'proposal-one', expectedVersion: 1,
+    input: {title: '새로고침 전에 수정한 제목', notes: '근거 확인 후 담당자에게 제출', dueDate: '2026-10-20'}})
+  assert.equal(await page.evaluate(() => window.aiCalls), 1)
+ })
+ for (const change of ['legacy', 'other', 'version', 'applied']) await test(`원래 제안과 일치하지 않는 복원 초안(${change})은 제목을 보존하고 저장을 막는다`, async () => {
+  const button = name => page.getByRole('button', {name, exact: true})
+  await personal()
+  await button('할 일 제안 검토').click()
+  await page.getByLabel('할 일 제목', {exact: true}).fill('보존해야 할 사용자 입력')
+  await button('추가할 내용 확인').click()
+  await page.evaluate(() => window.setShow(false))
+  await settle()
+  await page.evaluate(kind => { window.changeProposal(kind); window.restoreCheckpoint(); window.setShow(true) }, change)
+  const warning = change === 'legacy' ? '원래 대화를 찾을 수 없습니다.' :
+    change === 'applied' ? '이미 추가한 할 일입니다.' : '원래 제안이 변경됐습니다.'
+  await page.getByRole('alert').filter({hasText: warning}).waitFor()
+  assert.equal(await button('확인한 할 일 추가').isDisabled(), true)
+  assert.equal(await page.getByLabel('할 일 제목', {exact: true}).inputValue(), '보존해야 할 사용자 입력')
+  assert.equal(await page.evaluate(() => window.calls.length), 1)
+  await button('제안 검토 닫기').click()
+  assert.equal(await page.evaluate(() => window.tasks), 0)
+ })
  await test('미확정 할 일은 실제 체크포인트의 대화 본문 제외 뒤에도 입력 오류로 안내하지 않는다',async()=>{
   await personal();await page.getByRole('button',{name:'할 일 제안 검토',exact:true}).click();
   await page.getByLabel('할 일 제목',{exact:true}).fill('복구할 정상 제목');
