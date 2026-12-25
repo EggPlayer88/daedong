@@ -207,7 +207,13 @@ try {
   await race.getByText('3개 대화에 새 메시지',{exact:true}).waitFor()
   // 새 대화는 알림을 열기 전에도 표시된다. 필터 갱신과 실제 목록 응답을 각각 기다린다.
   const seen=race.getByText('이미 읽은 대화',{exact:true})
+  await seen.waitFor({state:'attached'})
+  assert.equal(await seen.isVisible(),false,'휴대폰 대화 중 목록 접기')
+  const raceFrame=page.locator('iframe[name="peer6"]')
+  await raceFrame.evaluate(el=>el.width='920')
   await seen.waitFor()
+  await raceFrame.evaluate(el=>el.width='390')
+  await seen.waitFor({state:'hidden'})
   await button(race,'읽지 않은 대화 보기').click()
   await race.getByRole('checkbox',{name:'읽지 않은 항목만',checked:true}).waitFor()
   await seen.waitFor({state:'detached'})

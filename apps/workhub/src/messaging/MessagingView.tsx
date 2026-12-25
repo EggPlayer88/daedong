@@ -549,7 +549,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           </div>}
           {assistant && tab === 'messages' && !composing && !pending && !delivered && !composeRequest && !openedId && <button type="button" className="messaging-primary" onClick={() => start()}>메시지 작성</button>}
           {(!assistant || openedId || tab === 'inbox' || showThreadList) && (tab === 'messages' ? (
-            <div className="messaging-grid">
+            <div className="messaging-grid" data-open={Boolean(openedId)}>
               {(!assistant || showThreadList) && <section className="messaging-panel" aria-label="대화 목록">
                 <div className="messaging-list-tools">
                 <form
@@ -584,7 +584,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         type="button"
                         aria-current={selected?.id === thread.id}
                         disabled={busy || fileLocked || Boolean(preview)}
-                          onClick={() => openThread(thread.id)}
+                        onClick={event => openThread(thread.id, undefined, event.currentTarget)}
                       >
                         <strong>
                           {thread.title ||
@@ -624,10 +624,15 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               </section>}
               <section className="messaging-panel messaging-thread-detail" aria-label="선택한 대화">
                 {openedId && (
-                  <div className="messaging-actions">
+                  <div className="messaging-actions messaging-thread-nav">
                     <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}>
                       {assistant ? '발송 결과로 돌아가기' : model.fromSearch ? '검색 결과로 돌아가기' : '대화 목록으로 돌아가기'}
                     </button>
+                    {!assistant && messages.length > 5 && <button type="button" onClick={() => {
+                      const latest = model.messageList.current?.querySelector<HTMLLIElement>('li:last-child')
+                      latest?.focus({ preventScroll: true })
+                      latest?.scrollIntoView({ block: 'center' })
+                    }}>맨 아래로</button>}
                   </div>
                 )}
                 {selected ? (
@@ -707,6 +712,15 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         </details>
                       )}
                     </div>
+                    {!assistant && selected.canSend && !composing && !locked && !messageError && messages.some(message => message.senderMemberId !== member.id) && (
+                      <div className="messaging-short-replies" role="group" aria-label="간편 답장">
+                        <span className="messaging-muted">간편 답장</span>
+                        {['확인했습니다.', '검토 후 말씀드리겠습니다.'].map(text => (
+                          <button key={text} type="button" disabled={loadingMessages || text.length > (readiness?.limits?.bodyCharacters ?? 0)}
+                            onClick={() => start(selected, text)}>{text}</button>
+                        ))}
+                      </div>
+                    )}
                     {!selected.canSend && (
                       <p className="messaging-muted">현재 대화에 답장할 수 없습니다.</p>
                     )}

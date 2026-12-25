@@ -128,10 +128,11 @@ export function useMessagingWorkspace({
   const focusThread = useRef(false),
     threadHeading = useRef<HTMLHeadingElement>(null)
   const requestedMessage = useRef<string>()
-  const searchOrigin = useRef<{ button: HTMLButtonElement; top: number }>()
+  const threadOrigin = useRef<{ button: HTMLButtonElement; top: number; search: boolean }>()
   const [highlightedMessageId, setHighlightedMessageId] = useState<string>()
   const originalMessage = useRef<HTMLLIElement>(null)
   const openingMessage = useRef<HTMLLIElement>(null)
+  const messageList = useRef<HTMLOListElement>(null)
   const [unavailableThread, setUnavailableThread] = useState<{ id: string }>()
   const retry = useRef<{ id: string; sequence: number; reconnect: number; retried: boolean }>()
   const [reconnect, setReconnect] = useState(0)
@@ -322,7 +323,7 @@ export function useMessagingWorkspace({
   }, [server, usable, composing, draft.thread?.id, recipientSearch, recipientRefresh])
   useEffect(() => {
     if (!usable || !live?.showUnread || presentation !== 'page' || navigationLocked) return
-    searchOrigin.current = undefined
+    threadOrigin.current = undefined
     closeThread()
     setQuery('')
     setSearch('')
@@ -383,7 +384,7 @@ export function useMessagingWorkspace({
     setFolded(false)
   }
   function openThread(threadId: string, messageId?: string, result?: HTMLButtonElement) {
-    searchOrigin.current = result ? { button: result, top: result.getBoundingClientRect().top } : undefined
+    threadOrigin.current = result ? { button: result, top: result.getBoundingClientRect().top, search: messageId !== undefined } : undefined
     if (threadId !== draft.thread?.id) leaveReply()
     messageGeneration.current++
     setTab('messages')
@@ -410,18 +411,18 @@ export function useMessagingWorkspace({
     focusThread.current = false
     requestedMessage.current = undefined
     setHighlightedMessageId(undefined)
-    const origin = searchOrigin.current
-    searchOrigin.current = undefined
+    const origin = threadOrigin.current
+    threadOrigin.current = undefined
     if (!origin?.button.isConnected) { heading.current?.focus(); return }
     // 결과 목록 자체의 스크롤은 유지하고, 좁은 화면에서 원본으로 이동한 거리만 되돌린다.
     requestAnimationFrame(() => {
       const { button, top } = origin
       if (!button.isConnected) return
-      button.closest('details')?.setAttribute('open', '')
+      if (origin.search) button.closest('details')?.setAttribute('open', '')
       button.focus({ preventScroll: true })
       button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       const delta = button.getBoundingClientRect().top - top
-      for (let parent = button.closest('details')?.parentElement; parent; parent = parent.parentElement) {
+      for (let parent = (origin.search ? button.closest('details') : button)?.parentElement; parent; parent = parent.parentElement) {
         if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
           parent.scrollTop += delta
           return
@@ -645,10 +646,12 @@ export function useMessagingWorkspace({
       if (alive.current && generation === recipientGeneration.current) setLoadingRecipients(false)
     }
   }
-  function start(thread: ThreadSummary | null = null) {
+  function start(thread: ThreadSummary | null = null, body = '') {
     if (locked || dirty) return
+    if (thread && (!threadMatches || selected !== thread || !thread.canSend || loadingMessages || messageError)) return
+    if (body && (!thread || body.length > (readiness?.limits?.bodyCharacters ?? 0))) return
     composerFocus.current = thread ? 'body' : 'heading'
-    setDraft({ ...blankMessageDraft(), thread })
+    setDraft({ ...blankMessageDraft(), thread, body })
     setComposing(true)
     setFolded(false)
     setError('')
@@ -1107,11 +1110,12 @@ export function useMessagingWorkspace({
     highlightedMessageId,
     originalMessage,
     openingMessage,
+    messageList,
     unavailableThread,
     readMessagePage,
     report,
     searchScope: JSON.stringify([revision, search, unreadOnly]),
-    fromSearch: Boolean(searchOrigin.current?.button.isConnected),
+    fromSearch: Boolean(threadOrigin.current?.search && threadOrigin.current.button.isConnected),
     workChoices,
     workBlocked,
     startWork,
