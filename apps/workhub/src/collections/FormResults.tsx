@@ -4,8 +4,8 @@ import type { CollectionRequest } from '../workflows/types'
 import { createStoredZip, requestBlobDownload } from '../files/download'
 import { FILE_TECHNICAL_LIMITS } from '../files/contracts'
 import type { CollectionDetail, CollectionServer } from './contracts'
-import { collectionExportPlan, type CollectionExportMode } from './collection-export'
-import { summarizeCollectionSubmission } from './submission-summary'
+import { collectionExportPlan, modeLabel, exportSelection, exportReview, type CollectionExportMode } from './collection-export'
+import { DownloadReview } from './ExportReview'
 import { inspectForm } from './form-package'
 import { answerError, answerValues, planError, readPlan, type Plan } from './quick-form'
 import { packTable } from '../files/table-workbook'
@@ -25,6 +25,11 @@ async function original(server: CollectionServer, member: string, request: Colle
   )
   const document = await inspectForm(blob, plan.format)
   if (document.source.hash !== plan.hash || document.source.hash !== ref.sha256) return stop()
+  if (
+    plan.format === 'xlsx' &&
+    plan.rows.some((row, i) => document.source.rows.find((r) => r.id === row)?.label !== plan.names?.[i])
+  )
+    return stop()
   return document
 }
 
@@ -124,18 +129,13 @@ function rowsOf(detail: CollectionDetail, p: Plan, mode: CollectionExportMode, d
       (u) => u.label === input.label && u.responsibleMemberId === input.responsibleMemberId,
     )
     if (!unit) return stop()
-    const summary = summarizeCollectionSubmission(detail, unit, date)
-    const submission = mode === 'effective' ? summary.effective : summary.current
+    const { selected: submission, line } = exportSelection(detail, unit, date, mode, false)
     const values = submission ? answerValues(p, submission.text, unit.label) : undefined
     const problem = submission ? answerError(p, submission.text, unit.label) : ''
     const status = problem
       ? '응답 확인 필요'
-      : submission
-        ? 'v' + submission.revision
-        : summary.current
-          ? '검토 중'
-          : '미제출'
-    return { unit: unit.label, submission, values, problem, status, row: p.rows[i] ?? 0 }
+      : [line.revision, line.reason, line.status].filter(Boolean).join(' · ')
+    return { unit: unit.label, submission, values, problem, status, line, row: p.rows[i] ?? 0 }
   })
 }
 function csv(rows: string[][]) {
@@ -176,8 +176,22 @@ export async function prepareAnswerExport(
   const answers = rows.flatMap((r) => (r.values ? [{ row: r.row, values: r.values, unit: r.unit }] : []))
   if (!answers.length) throw new Error('이 기준으로 받을 수 있는 제출본이 없습니다.')
   const records = [
-    ['제출 단위', '제출판', ...p.fields.map((f) => f.label)],
-    ...rows.map((r) => [r.unit, r.status, ...(r.values ?? p.fields.map(() => ''))]),
+    [
+      '제출 단위',
+      '선택한 제출판',
+      ...p.fields.map((f) => f.label),
+      '다운로드 기준',
+      '포함 여부',
+      '현재 제출 상태',
+    ],
+    ...rows.map((r) => [
+      r.unit,
+      r.line.revision,
+      ...(r.values ?? p.fields.map(() => '')),
+      modeLabel(mode),
+      r.line.reason,
+      r.line.status,
+    ]),
   ]
   const sheet = csv(records)
   let blob = sheet,
@@ -219,7 +233,7 @@ export async function prepareAnswerExport(
     }
   }
   await verify()
-  return { blob, name: req.title + '_' + (mode === 'effective' ? '완료본' : '최신제출본') + '.' + ext }
+  return { blob, name: req.title + '_' + modeLabel(mode) + '.' + ext }
 }
 
 interface Props {
@@ -259,6 +273,7 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
   } catch {
     return <p role="alert">제출 대상 전체를 확인한 후 내려받을 수 있습니다.</p>
   }
+  const invalid = rows.some((r) => r.problem || (r.submission && !r.values))
   const count = rows.filter((r) => r.submission && !r.problem).length
   async function download(table = false) {
     if (disabled || controller.current) return
@@ -308,9 +323,18 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
           </select>
         )}
       </div>
-      {count !== rows.length && (
-        <p>현재 기준으로 {rows.length - count}부가 빠집니다. 응답표에서 사유를 확인하세요.</p>
+      {invalid ? (
+        <p role="alert">확인이 필요한 응답이 있습니다. 항목별 답변을 확인한 뒤 보완을 요청하세요.</p>
+      ) : (
+        <DownloadReview
+          mode={mode}
+          review={exportReview(
+            detail,
+            rows.map((r) => r.line),
+          )}
+        />
       )}
+      {detail.request.reviewMode === 'none' && <small>별도 검토가 없어 접수한 제출본이 완료본입니다.</small>}
       <details>
         <summary>항목별 답변 보기</summary>
         <div className="qf-table">
@@ -342,7 +366,7 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
         <button
           type="button"
           className="cs-primary"
-          disabled={!count || disabled || busy}
+          disabled={!count || invalid || disabled || busy}
           onClick={() => void download()}
         >
           {p.format === 'xlsx'
@@ -351,7 +375,11 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
               ? '응답표 엑셀 받기'
               : '완성 HWPX 모아 받기'}
         </button>
-        <button type="button" disabled={!count || disabled || busy} onClick={() => void download(true)}>
+        <button
+          type="button"
+          disabled={!count || invalid || disabled || busy}
+          onClick={() => void download(true)}
+        >
           응답표 CSV 받기
         </button>
       </div>
