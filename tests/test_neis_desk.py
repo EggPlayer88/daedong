@@ -180,9 +180,14 @@ class DeskTest(unittest.TestCase):
                                 environ={"CRON_SECRET": TEST_SECRET}, today=date.fromisoformat(WED))
 
     def test_refresh_preserves_excel_and_blank_and_reads_legacy_revision(self):
+        # 별도 결정이 없는 첫 판은 종전 형식을 유지한다. 이후 기준표가 바뀌어도
+        # 과거 확정 당시에 보지 못한 값을 유지하기로 결정했다고 추정하지 않는다.
+        self.base[:] = rows(MON, "국어", None)
         self.assertEqual(self.excel()["version"], 1)
         legacy = dict(self.client.objects)
         self.assertEqual(json.loads(next(iter(legacy.values())))["contract"], "internal.v1")
+        self.base[:] = rows(MON)
+        self.assertIn([MON, GROUP, 2, "", "과학", "excel", True], self.desk()["changes"])
         result = self.desk("refresh")
         self.assertEqual(result["refreshStatus"], "updated")
         self.assertIn([MON, GROUP, 1, "국어", "영어", "excel", True], result["changes"])
@@ -195,8 +200,65 @@ class DeskTest(unittest.TestCase):
         self.assertEqual({k: self.client.objects[k] for k in legacy}, legacy)
         self.assertEqual(self.teacher()["published"], [])
 
+    def test_first_receipt_compares_with_the_exact_baseline_seen_at_confirmation(self):
+        self.excel()
+        initial = self.desk()
+        self.assertEqual(initial["changes"], [])
+        self.assertEqual(initial["sourceComparison"]["received"], {})
+        compared = initial["sourceComparison"]["rows"]
+        self.assertEqual(len(compared), 2 * len(CONFIG["classes"]))
+        self.assertIn([MON, GROUP, 1, "국어", "수학", "국어", "kept"], compared)
+        self.assertIn([MON, GROUP, 2, "", "과학", "", "kept"], compared)
+        with self.assertRaises(service.NeisError):
+            self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        self.api = items(first="수학")
+        same = self.desk("refresh")
+        self.assertEqual(same["changes"], [])
+        self.assertEqual(same["sourceComparison"]["rows"], compared)
+        self.client.clock = "2026-12-17T04:01:00Z"
+        self.api[1]["subject"] = "역사"
+        self.assertEqual(self.desk("refresh")["changes"], [[MON, GROUP, 2, "", "역사", "excel", True]])
+        self.assertEqual(subject(self.send(READ)["rows"], period=2), "")
+
+    def test_confirm_after_receipt_and_reconfirm_only_review_changed_slots(self):
+        self.desk("refresh")
+        self.excel("수학", "과학")
+        self.assertEqual(self.send(READ)["desk"]["pending"], 0)
+        self.client.clock = "2026-12-17T04:01:00Z"
+        self.assertEqual(self.desk("refresh")["changes"], [])
+        self.client.clock = "2026-12-17T04:02:00Z"
+        self.api[0]["subject"] = "역사"
+        changed = self.desk("refresh")
+        self.assertEqual(changed["changes"], [[MON, GROUP, 1, "수학", "역사", "excel", True]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "수학")
+        self.apply(edits=[[TUE, GROUP, 1, "미술"]])
+        self.excel("국어", "과학")
+        self.client.clock = "2026-12-17T04:03:00Z"
+        same = self.desk("refresh")
+        self.assertEqual(same["changes"], [[TUE, GROUP, 1, "미술", "사회", "manual", True]])
+        self.assertIn([MON, GROUP, 1, "국어", "역사", "국어", "kept"], same["sourceComparison"]["rows"])
+        self.assertEqual(subject(self.send(READ)["rows"]), "국어")
+
+    def test_camp_is_an_event_in_both_pending_and_kept_source_differences(self):
+        self.excel("수학", "과학")
+        self.api = items(first="수학")
+        self.api[0]["subject"] = "캠프"
+        pending = self.desk("refresh")
+        self.assertEqual(pending["changes"], [[MON, GROUP, 1, "수학", "캠프", "excel", True]])
+        self.apply(decisions=[[MON, GROUP, 1, "keep"]])
+        self.assertEqual(self.desk()["sourceComparison"]["rows"], [[MON, GROUP, 1, "수학", "캠프", "수학", "kept"]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "수학")
+        self.client.clock = "2026-12-17T04:01:00Z"
+        self.api[2]["subject"] = "캠프"
+        self.desk("refresh")
+        self.apply(decisions=[[MON, OTHER, 1, "api"]])
+        table = self.send(READ)["rows"]
+        self.assertIn([MON, 2, OTHER, 1, "캠프", "", "행사"], table)
+        self.assertEqual(subject(table), "수학")
+
     def test_keep_and_use_api_are_scoped_to_exact_value(self):
         self.excel()
+        self.api = items(second="역사")
         self.desk("refresh")
         self.apply(decisions=[[MON, GROUP, 1, "keep"], [MON, OTHER, 1, "api"]])
         remaining = [c[:3] for c in self.desk()["changes"]]
@@ -223,7 +285,7 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(report["confirmedAt"], saved["confirmedAt"])
         self.assertEqual(report["received"], {MON: self.client.clock})
         self.assertIn([MON, GROUP, 1, "국어", "영어", "국어", "pending"], report["rows"])
-        self.assertIn([MON, GROUP, 2, "", "과학", "", "pending"], report["rows"])
+        self.assertIn([MON, GROUP, 2, "", "과학", "", "kept"], report["rows"])
 
         third = CONFIG["classes"][2]
         self.apply(decisions=[[MON, GROUP, 1, "keep"], [MON, OTHER, 1, "api"]])
@@ -274,7 +336,7 @@ class DeskTest(unittest.TestCase):
         self.client.clock = "2026-12-17T13:01:00+09:00"
         report = self.desk("refresh")["sourceComparison"]
         self.assertIn([MON, GROUP, 1, "국어", "여름방학", "국어", "pending"], report["rows"])
-        self.assertIn([MON, GROUP, 2, "과학", "", "과학", "pending"], report["rows"])
+        self.assertIn([MON, GROUP, 2, "과학", "", "과학", "kept"], report["rows"])
         self.client.clock = "2026-12-17T04:02:00Z"
         self.api = items(TUE)
         checked = self.desk("refresh")
@@ -285,6 +347,10 @@ class DeskTest(unittest.TestCase):
         self.api = items()[:-2]
         self.client.clock = "2026-12-17T04:03:00Z"
         self.assertEqual(self.desk("refresh")["sourceComparison"], checked["sourceComparison"])
+        self.client.clock = "2026-12-17T04:04:00Z"
+        self.api = items(second="역사")
+        self.assertIn([MON, GROUP, 2, "과학", "역사", "과학", "pending"],
+                      self.desk("refresh")["sourceComparison"]["rows"])
 
     def test_automatic_refresh_and_older_cache_do_not_replace_newer_slots(self):
         self.excel()
@@ -500,11 +566,15 @@ class DeskTest(unittest.TestCase):
 
     def test_batch_restored_cell_keeps_excel_decision_without_manual_override(self):
         self.excel("국어", "과학")
+        self.api = items(first="역사")
+        self.desk("refresh")
         self.apply(decisions=[[MON, GROUP, 1, "keep"]])
         receipt = self.desk("apply_batch", {"token": self.desk()["token"], "steps": [
             [[MON, GROUP, 1, "수학"]], [[MON, GROUP, 1, "국어"]], [[MON, GROUP, 2, "영어"]]]})
         self.assertEqual(receipt["count"], 1)
         self.assertNotIn([MON, GROUP, 1], [r[:3] for r in self.desk()["changes"]])
+        self.client.clock = "2026-12-17T04:01:00Z"
+        self.api = items()
         self.assertIn([MON, GROUP, 1, "국어", "영어", "excel", True], self.desk("refresh")["changes"])
 
     def test_batch_rejects_invalid_late_steps_without_partial_writes(self):
@@ -552,6 +622,14 @@ class DeskTest(unittest.TestCase):
         self.assertIn([WED, 2, GROUP, 1, "수학", "수학", "고사"], self.send(READ)["rows"])
         self.publish(WED, WED)
         self.assertIn([WED, GROUP, 1, "수학", "고사"], self.teacher()["rows"])
+        self.excel("수학", "과학", day=WED)
+        self.assertEqual(self.desk()["changes"], [])
+        self.client.clock = "2026-12-17T04:01:00Z"
+        self.api[0]["subject"] = "역사"
+        self.assertEqual(self.desk("refresh")["changes"], [[WED, GROUP, 1, "수학", "역사", "exam", False]])
+        with self.assertRaises(service.NeisError):
+            self.apply(decisions=[[WED, GROUP, 1, "api"]])
+        self.assertIn([WED, 2, GROUP, 1, "수학", "수학", "고사"], self.send(READ)["rows"])
 
     def test_stale_member_or_version_cannot_publish(self):
         body = self.ready(MON, WINDOW["to"])
