@@ -39,6 +39,12 @@ export function suggestQuestions(raw: string, current: Field[]) {
   return { file: result.mode === 'file', reason: result.reason as string, fields }
 }
 
+// 날짜·인원·금액을 바꾸거나 순서를 뒤집은 문장은 제안으로도 적용하지 않는다.
+export function sameAnswerNumbers(before: string, after: string) {
+  const values = (text: string) => text.normalize('NFKC').match(/[+-]?\d+(?:[,.]\d+)*%?/g) ?? []
+  return JSON.stringify(values(before)) === JSON.stringify(values(after))
+}
+
 interface Props {
   server: AssistantServer
   memberId: string
@@ -103,6 +109,10 @@ function Proposal({ server, memberId, fields, format, value, disabled, onApply }
         .join('\n')
         .trim()
       if (!body) throw Error()
+      if (writing && !sameAnswerNumbers(value, body)) {
+        setError('숫자가 달라진 제안은 적용하지 않았습니다. 원래 답변을 확인해 주세요.')
+        return
+      }
       const result = writing
         ? { value: body, reason: '문장 제안', fields, file: false }
         : suggestQuestions(body, fields)
@@ -139,7 +149,7 @@ function Proposal({ server, memberId, fields, format, value, disabled, onApply }
                 {fields.map((f) => f.label).join(' · ')}
                 {writing ? ' — ' + value : ''}
               </p>
-              {questionsOnly && <small>자동 입력과 선택형 항목은 그대로 유지합니다.</small>}
+              {!writing && <small>자동 입력과 선택형 항목은 그대로 유지합니다.</small>}
               <small>원본 파일과 명단은 보내지 않습니다. 요청은 AI 대화에 기록됩니다.</small>
               {prompt.length > ASSISTANT_LIMITS.promptChars ? (
                 <p role="alert">보낼 내용이 깁니다. 항목이나 문장을 줄여 주세요.</p>
@@ -160,7 +170,11 @@ function Proposal({ server, memberId, fields, format, value, disabled, onApply }
                     ? '다듬은 답변'
                     : '추천 질문 ' + suggestion.fields.length + '개'}
               </strong>
+              {writing && <p>내 답변 · {value}</p>}
               <p>{suggestion.value ?? suggestion.reason}</p>
+              {!writing && !suggestion.file && suggestion.fields.length < fields.length && <p>
+                제외 제안 · {fields.filter(f => !suggestion.fields.some(s => s.id===f.id)).map(f=>f.label).join(' · ')}
+              </p>}
               {!writing && !suggestion.file && (
                 <ol>
                   {suggestion.fields.map((f) => (

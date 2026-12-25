@@ -27,6 +27,7 @@ export type QuestionSource = {
   tableLines?: TableLine[]
   // 기존 응답이나 이름을 포함하지 않고 질문으로 전환할 수 있는 열 제목만 둔다.
   headings?: Field[]
+  skipped?: string[]
   fields: Field[]
   rows: { id: number; label: string; duplicate?: boolean }[]
   format: 'xlsx' | 'hwpx'
@@ -39,9 +40,10 @@ const label = '간편 작성 답변'
 const clean = (v: unknown): v is string =>
   typeof v === 'string' && !/[\u0000-\u0008\u000b-\u001f\u007f\p{Surrogate}]/u.test(v)
 export function fieldType(value: string): Kind {
+  value = value.replace(/\s+/g, '')
   if (new RegExp(options.countHint).test(value)) return 'count'
   if (new RegExp(options.numberHint).test(value)) return 'number'
-  if (/일자|날짜/.test(value)) return 'date'
+  if (new RegExp(options.dateHint).test(value)) return 'date'
   if (new RegExp(options.longHint).test(value)) return 'long'
   return 'text'
 }
@@ -51,7 +53,9 @@ export function makeField(id: string, raw: string): Field {
     .trim()
     .replace(/[:：]$/, '')
     .trim()
-  return { id, label: name, kind: fieldType(name), required: !new RegExp(options.optionalHint).test(name) }
+  const field = { id, label: name, kind: fieldType(name), required: !new RegExp(options.optionalHint).test(name) }
+  const choices = options.choiceHints.find(h => new RegExp(h.pattern).test(name.replace(/\s+/g, '')))
+  return choices ? { ...field, kind: 'choice', choices: [...choices.values] } : field
 }
 
 export function isQuick(input?: Pick<CollectionInput, 'instructions' | 'textLabel'>) {
