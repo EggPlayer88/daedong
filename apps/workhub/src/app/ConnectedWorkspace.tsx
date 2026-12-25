@@ -509,16 +509,26 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
         return true
       },
     }
-    if (item.kind === 'meeting' && (screen === 'calendar' || screen === 'home') && meetingFollowup) return {
+    if (item.kind !== 'meeting' || (screen !== 'calendar' && screen !== 'home') || !meetingFollowup) return
+    // 일정 상세와 같은 소속·행사의 준비 이력을 사용한다. 다시 준비하려면 원본에서 기존 업무를 확인한다.
+    const prepared = () => editDrafts.bind<boolean>(currentScope, 'calendar-prepared-event-' + item.event.id)
+    const started = () => prepared().initial ||
+      !!editDrafts.bind<unknown[]>(currentScope, 'calendar-event-links-' + item.event.id).initial?.length
+    if (started()) return
+    return {
       kind: 'meeting', day: item.event.startDate, current: original.current,
       async prepare() {
-        if (!original.current() || !canFollowUp() || homeQuestion || assistantContext || deliveryDraftActive) return
+        if (!original.current() || !canFollowUp() || started() || homeQuestion || assistantContext || deliveryDraftActive) return
         const [value, helper] = await Promise.all([
           adapter.get(member.id, item.event.id), import('../assistant/meeting-followup'),
         ])
-        if (!original.current()) return
+        if (!original.current() || !canFollowUp() || started()) return
         const prompt = helper.meetingFollowup(item.event, value, member, context.memberships, context.basisDate)
         if (!prompt) original.forget()
+        else {
+          prepared().save(true, false)
+          editDrafts.bind(currentScope, 'calendar-followup-return').save({ id: item.event.id, date: context.basisDate }, false)
+        }
         return prompt
       },
     }
