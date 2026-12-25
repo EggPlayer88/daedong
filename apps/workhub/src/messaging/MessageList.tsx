@@ -3,11 +3,13 @@ import { Action, DesignSurface } from '../design/Primitives'
 import { Glyph } from '../design/Symbol'
 import type { Message } from './contracts'
 import type { useMessagingWorkspace } from './useMessagingWorkspace'
+import { isNotice, noticePrefix } from './notice-replies'
+import { NoticeReplies } from './NoticeReplies'
 import { timeLabel } from './workspace-model'
 
 type ListModel = Pick<ReturnType<typeof useMessagingWorkspace>,
-  'messages' | 'member' | 'fromSearch' | 'closeThread' | 'navigationLocked' | 'highlightedMessageId' | 'originalMessage' | 'workChoices' |
-  'workBlocked' | 'startWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
+  'messages' | 'selected' | 'openingMessage' | 'messageList' | 'member' | 'fromSearch' | 'closeThread' | 'navigationLocked' | 'highlightedMessageId' | 'originalMessage' | 'workChoices' |
+  'workBlocked' | 'start' | 'startWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
 
 export function MessageList({ model }: { model: ListModel }) {
   const { messages, member, highlightedMessageId, originalMessage, workChoices,
@@ -22,16 +24,24 @@ export function MessageList({ model }: { model: ListModel }) {
   useEffect(() => {
     if (expanded && (workBlocked || !workChoices.length || !messages.includes(expanded))) setExpanded(undefined)
   }, [expanded, messages, workBlocked, workChoices.length])
+  const firstUnread = messages.find(message => message.senderMemberId !== member.id &&
+    message.sequence > (model.selected?.readSequence ?? 0))
+  const opening = firstUnread ?? messages[messages.length - 1]
   const Surface = workChoices.length ? DesignSurface : Fragment
   return <Surface>
-    <ol className="messaging-messages" aria-label="메시지 내용">
+    <ol ref={model.messageList} className="messaging-messages" aria-label="메시지 내용">
       {messages.map(message => {
+        const important = isNotice(message.body)
         const original = highlightedMessageId === message.id
         const canConnect = workChoices.length > 0 && Boolean(message.body.trim())
         const open = canConnect && !workBlocked && expanded === message
         const key = `${id}-${message.sequence}`
         return <li key={message.id} data-own={message.senderMemberId === member.id}
-          aria-current={original || undefined} ref={original ? originalMessage : undefined} tabIndex={original ? -1 : undefined}>
+          aria-current={original || undefined} ref={original ? originalMessage : message === opening ? model.openingMessage : undefined}
+          tabIndex={-1}>
+          {message === firstUnread && Boolean(model.selected?.unreadCount) && (
+            <span className="messaging-unread-start">여기부터 읽지 않음</span>
+          )}
           {original && <strong className="messaging-original-label">원본 메시지</strong>}
           {original && model.fromSearch && <button type="button" disabled={model.navigationLocked} onClick={model.closeThread}>검색 결과로 복귀</button>}
           <div className="messaging-message-meta" data-connect={canConnect}
@@ -62,13 +72,15 @@ export function MessageList({ model }: { model: ListModel }) {
               <p id={`${key}-hint`}>메시지 본문만 초안에 담습니다.</p>
             </div>}
           </div>
-          <p className="messaging-body">{message.body}</p>
+          {important && <strong className="messaging-notice-tag">중요 공지 · {message.sequence}번</strong>}
+          <p className="messaging-body">{important ? message.body.slice(noticePrefix.length) : message.body}</p>
           {message.attachments.map(file => (
             <button type="button" disabled={busy || readiness?.attachments !== 'hwpx_basic_v1'}
               key={file.id} onClick={() => void downloadMessageFile(message, file)}>
               {file.name} 내려받기
             </button>
           ))}
+          {important && <NoticeReplies model={model} notice={message} />}
         </li>
       })}
     </ol>

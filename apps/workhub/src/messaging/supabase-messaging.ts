@@ -82,6 +82,23 @@ export function createSupabaseMessagingServer(connection: SupabaseConnection, op
         return result
       })
     },
+    async searchMessages(memberId, filter, cursor) {
+      const scope = scopeFor(memberId)
+      if (readyStates.get(scopeKey(scope))?.search !== 'message_search_v1') throw new MessagingError('NOT_READY')
+      const args = input(() => ({
+        p_filter: {
+          text: validate.text(filter.text, 200, true).trim(), sender: validate.text(filter.sender, 200, true).trim(),
+          from: validate.text(filter.from, 10, true), to: validate.text(filter.to, 10, true),
+          file: validate.text(filter.file, 8, true),
+        },
+        p_cursor: validate.cursor(cursor ?? null),
+      }))
+      return rpc(scope, 'workhub_message_search', args, value => {
+        const result = validate.page(value, item => validate.messageHit(item, scope), item => item.message.id)
+        if (result.items.length > 12 || (args.p_cursor && result.nextCursor === args.p_cursor)) throw new MessagingError('INVALID_RESPONSE')
+        return result
+      })
+    },
     async messages(memberId, threadId, beforeCursor) {
       const scope = scopeFor(memberId), args = input(() => ({ p_thread_id: validate.identifier(threadId), p_before_cursor: validate.cursor(beforeCursor ?? null) }))
       return rpc(scope, 'workhub_message_get', args, value => {

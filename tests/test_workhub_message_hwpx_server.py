@@ -59,6 +59,51 @@ class Tests(unittest.TestCase):
   c=Client();c.data['maxFileBytes']=1;self.call(c);self.assertEqual(c.calls[-1][1]['p_result']['reasonCode'],'FILE_SIZE_LIMIT');self.assertFalse(c.downloads)
  def test_16_invalid_structure(self):
   c=Client();c.raw=b'x'*len(RAW);c.data['claimedSha256']=hashlib.sha256(c.raw).hexdigest();self.call(c);self.assertEqual(c.calls[-1][1]['p_result']['reasonCode'],'FILE_SIGNATURE_MISMATCH')
+ def check_new(self,ext,raw,ok):
+  c=Client()
+  c.raw=raw
+  data=c.data
+  data.update(name='교무회의.'+ext.upper(),path=data['path'].replace('.hwpx','.'+ext),claimedBytes=len(raw),claimedSha256=hashlib.sha256(raw).hexdigest())
+  c.final=env(status(ok))
+  if ok:
+   c.final['data']['file'].update(name=data['name'],bytes=len(raw),sha256=data['claimedSha256'],profile=api.FORMATS[ext])
+  response=self.call(c)
+  result=c.calls[-1][1]['p_result']
+  self.assertEqual(result['accepted'],ok)
+  self.assertEqual(result['profile'],api.FORMATS[ext])
+  self.assertEqual(response['data']['state'],'ready' if ok else 'rejected')
+  self.assertEqual(len(c.downloads),1)
+ def test_17_xlsx(self):
+  import test_workhub_xlsx_structure_server as xl
+  self.check_new('xlsx',xl.package(),True)
+  self.check_new('xlsx',RAW,False)
+ def test_18_pdf(self):
+  from helpers.pdf_fixture import modern_pdf
+  self.check_new('pdf',modern_pdf(),True)
+  self.check_new('pdf',b'%PDF-1.4\nnot a document\n%%EOF',False)
+ def test_19_photos(self):
+  import io
+  from PIL import Image
+  for ext in ['png','jpg','jpeg']:
+   buf=io.BytesIO()
+   Image.new('RGB',(12,8),'white').save(buf,'PNG' if ext=='png' else 'JPEG')
+   self.check_new(ext,buf.getvalue(),True)
+   self.check_new(ext,buf.getvalue()[:-4],False)
+ def test_20_path_and_profile(self):
+  c=Client();c.data['name']='자료.pdf';self.error(c,'INVALID_RESPONSE');self.assertFalse(c.downloads)
+  c=Client();c.data=status();c.data['file']['name']='자료.pdf';self.error(c,'INVALID_RESPONSE')
+  c=Client();c.data['name']='자료.exe';c.data['path']=c.data['path'].replace('.hwpx','.exe');self.error(c,'INVALID_RESPONSE')
+ def test_21_unavailable_inspector_never_finishes(self):
+  from unittest.mock import patch
+  import subprocess
+  c=Client()
+  c.data['name']='자료.pdf'
+  c.data['path']=c.data['path'].replace('.hwpx','.pdf')
+  for failure in [OSError(),subprocess.TimeoutExpired('검사',20)]:
+   with patch('subprocess.run',side_effect=failure) as child:
+    self.error(c,'RESULT_UNKNOWN')
+    self.assertFalse(any('KEY' in key or 'TOKEN' in key for key in child.call_args.kwargs['env']))
+  self.assertTrue(all(name.endswith('_claim') for name,_ in c.calls))
 if __name__=='__main__':
  result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests))
  if result.wasSuccessful():

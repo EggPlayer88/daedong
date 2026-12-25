@@ -1,0 +1,12 @@
+{
+  "formats": {
+    "hwpx": "hwpx_basic_v1",
+    "xlsx": "xlsx_structure_v1",
+    "pdf": "pdf_structure_v1",
+    "png": "image_structure_v1",
+    "jpg": "image_structure_v1",
+    "jpeg": "image_structure_v1"
+  },
+  "imagePixels": 40000000,
+  "inspectionSeconds": 20
+}

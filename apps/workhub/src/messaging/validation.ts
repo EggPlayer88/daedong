@@ -1,3 +1,4 @@
+import { attachmentProfile } from './attachment-policy'
 import { MessagingError, type InboxNotice, type Message, type MessageCommand, type MessagePage, type MessageReceipt, type MessagingFailureCode, type MessagingReadiness, type MessagingScope, type Page, type Recipient, type ThreadSummary } from './contracts'
 
 const bad = (): never => { throw new MessagingError('INVALID_RESPONSE') }
@@ -51,12 +52,14 @@ export function envelope(value: unknown, scope: MessagingScope): unknown {
   return v.data
 }
 export function readiness(value: unknown): MessagingReadiness {
-  const v = exact(value, ['available', 'reason', 'limits', 'attachments'])
+  const search = object(value).search === 'message_search_v1'
+  const fields = ['available', 'reason', 'limits', 'attachments']
+  const v = exact(value, search ? [...fields, 'search'] : fields)
   if (!['ready', 'database_missing', 'policy_missing', 'disabled'].includes(String(v.reason)) || !['not_configured', 'hwpx_basic_v1'].includes(String(v.attachments))) return bad()
-  if (v.available !== (v.reason === 'ready')) return bad()
+  if (v.available !== (v.reason === 'ready') || (search && !v.available)) return bad()
   const limits = v.limits === null ? null : exact(v.limits, ['bodyCharacters', 'titleCharacters', 'recipients'])
   if (v.available && !limits) return bad()
-  return { available: bool(v.available), reason: v.reason as MessagingReadiness['reason'], limits: limits && { bodyCharacters: integer(limits.bodyCharacters, 1, 50000), titleCharacters: integer(limits.titleCharacters, 1, 1000), recipients: integer(limits.recipients, 1, 500) }, attachments: v.attachments as MessagingReadiness['attachments'] }
+  return { ...(search ? { search: 'message_search_v1' as const } : {}), available: bool(v.available), reason: v.reason as MessagingReadiness['reason'], limits: limits && { bodyCharacters: integer(limits.bodyCharacters, 1, 50000), titleCharacters: integer(limits.titleCharacters, 1, 1000), recipients: integer(limits.recipients, 1, 500) }, attachments: v.attachments as MessagingReadiness['attachments'] }
 }
 export function recipient(value: unknown, scope: MessagingScope): Recipient {
   const v = exact(value, ['memberId', 'schoolId', 'name', 'department', 'version'])
@@ -77,17 +80,25 @@ export function thread(value: unknown, scope: MessagingScope, expectedId?: strin
   const latestSequence = integer(v.latestSequence), readSequence = integer(v.readSequence, 0, latestSequence)
   return { id: identifier(v.id), schoolId: scope.schoolId, kind: v.kind as ThreadSummary['kind'], title: text(v.title, 1000, true), participants, version: integer(v.version, 1), latestSequence, readSequence, unreadCount: integer(v.unreadCount, 0, latestSequence - readSequence), updatedAt: timestamp(v.updatedAt), canSend: bool(v.canSend) }
 }
+export function checkedAttachment(item: unknown) {
+  const file = exact(item, ['id', 'name', 'bytes', 'sha256', 'profile'])
+  if (typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256)) return bad()
+  const name = text(file.name, 240), bytes = integer(file.bytes, 1)
+  return { id: identifier(file.id), name, bytes, sha256: file.sha256, profile: attachmentProfile(name, file.profile, bytes) }
+}
 function message(value: unknown, scope: MessagingScope, context: ThreadSummary): Message {
   const v = exact(value, ['id', 'schoolId', 'threadId', 'senderMemberId', 'senderName', 'sequence', 'body', 'createdAt', 'attachments'])
   if (v.schoolId !== scope.schoolId || v.threadId !== context.id || !context.participants.some(item => item.memberId === v.senderMemberId)) return bad()
-  const attachments = unique(array(v.attachments, item => {
-    const file = exact(item, ['id', 'name', 'bytes', 'sha256', 'profile'])
-    if (file.profile !== 'hwpx_basic_v1' || typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256) || !/\.hwpx$/i.test(String(file.name)) || /[\\/\u202a-\u202e\u2066-\u2069]/u.test(String(file.name))) return bad()
-    return { id: identifier(file.id), name: text(file.name, 255), bytes: integer(file.bytes, 1, 30 * 1024 * 1024), sha256: file.sha256, profile: 'hwpx_basic_v1' as const }
-  }, 20), item => item.id)
+  const attachments = unique(array(v.attachments, checkedAttachment, 20), item => item.id)
   const body = text(v.body, 50000, true)
   if (!body.trim() && !attachments.length) return bad()
   return { id: identifier(v.id), schoolId: scope.schoolId, threadId: context.id, senderMemberId: identifier(v.senderMemberId), senderName: text(v.senderName, 200), sequence: integer(v.sequence, 1, context.latestSequence), body, createdAt: timestamp(v.createdAt), attachments }
+}
+export function messageHit(value: unknown, scope: MessagingScope) {
+  const v = exact(value, ['thread', 'message', 'before'])
+  const context = thread(v.thread, scope)
+  const title = context.title || context.participants.filter(person => person.memberId !== scope.memberId).map(person => person.name).join(', ')
+  return { thread: title, message: message(v.message, scope, context), before: cursor(v.before) ?? undefined }
 }
 export function messages(value: unknown, scope: MessagingScope, threadId: string): MessagePage {
   const v = exact(value, ['thread', 'items', 'nextCursor']), context = thread(v.thread, scope, threadId)

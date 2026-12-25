@@ -13,15 +13,28 @@ const person = (id: string) => ({ memberId: id, schoolId: current.schoolId, name
 const envelope = (data: unknown) => ({ contractVersion: 1, schoolId: current.schoolId, memberId: current.id, userId: current.userId, ok: true, data })
 const failure = (code: string) => ({ contractVersion: 1, schoolId: current.schoolId, memberId: current.id, userId: current.userId, ok: false, error: { code } })
 const threads = new Map<string, any>(), messages = new Map<string, any[]>()
+qa.receive = (id: string) => {
+  const thread = threads.get(id)
+  const sender = thread.participants.find((p: any) => p.memberId !== current.id)
+  const sequence = ++thread.latestSequence
+  thread.unreadCount++
+  messages.get(id)!.push({ id: 'incoming-' + sequence, schoolId: current.schoolId, threadId: id,
+    senderMemberId: sender.memberId, senderName: sender.name, sequence, body: '김교사의 수신 메시지', createdAt: now, attachments: [] })
+}
 function receipt(command: any, key: string) {
+  if (command.kind === 'read_thread') {
+    const thread = threads.get(command.threadId)
+    thread.readSequence = command.throughSequence
+    thread.unreadCount = 0
+  }
   const ids = command.kind === 'start' ? command.recipients.map((r: any) => r.memberId) : command.recipientMemberIds
   const deliveries = command.kind === 'start' ? command.mode === 'individual'
     ? ids.slice().reverse().map((id: string) => ({ threadId: `thread-${id}`, messageId: `message-${key}-${id}`, recipientMemberIds: [id], sequence: 1 }))
     : [{ threadId: command.mode === 'group' ? 'thread-group' : `thread-${ids[0]}`, messageId: `message-${key}`, recipientMemberIds: ids, sequence: 1 }]
-    : command.kind === 'reply' ? [{ threadId: command.threadId, messageId: `message-${key}`, recipientMemberIds: ids, sequence: 2 }] : []
+    : command.kind === 'reply' ? [{ threadId: command.threadId, messageId: `message-${key}`, recipientMemberIds: ids, sequence: threads.get(command.threadId).latestSequence + 1 }] : []
   for (const delivery of deliveries) {
-    threads.set(delivery.threadId, { id: delivery.threadId, schoolId: current.schoolId, kind: delivery.recipientMemberIds.length > 1 ? 'group' : 'direct', title: command.title || '', participants: [person('self'), ...delivery.recipientMemberIds.map(person)], version: 1, latestSequence: delivery.sequence, readSequence: 0, unreadCount: 0, updatedAt: now, canSend: true })
-    messages.set(delivery.threadId, [{ id: delivery.messageId, schoolId: current.schoolId, threadId: delivery.threadId, senderMemberId: current.id, senderName: current.name, sequence: delivery.sequence, body: `${command.body} (${delivery.threadId})`, createdAt: now, attachments: [] }])
+    threads.set(delivery.threadId, { id: delivery.threadId, schoolId: current.schoolId, kind: delivery.recipientMemberIds.length > 1 ? 'group' : 'direct', title: command.title || '', participants: [person('self'), ...delivery.recipientMemberIds.map(person)], version: 1, latestSequence: delivery.sequence, readSequence: threads.get(delivery.threadId)?.readSequence ?? 0, unreadCount: 0, updatedAt: now, canSend: true })
+    messages.set(delivery.threadId, [...(messages.get(delivery.threadId) ?? []), { id: delivery.messageId, schoolId: current.schoolId, threadId: delivery.threadId, senderMemberId: current.id, senderName: current.name, sequence: delivery.sequence, body: `${command.body} (${delivery.threadId})`, createdAt: now, attachments: [] }])
   }
   return { requestKey: key, kind: command.kind, recordedAt: now, deliveries, threadId: ['reply', 'read_thread'].includes(command.kind) ? command.threadId : null, throughSequence: command.kind === 'read_thread' ? command.throughSequence : null, noticeId: command.kind === 'read_notice' ? command.noticeId : null, version: command.kind === 'read_notice' ? command.expectedVersion + 1 : null }
 }

@@ -11,7 +11,8 @@
 .messaging-workspace .messaging-content-search{min-width:0;overflow-wrap:anywhere;line-height:1.6}
 .messaging-workspace .messaging-content-search summary{cursor:pointer;padding:10px 0;min-height:44px;color:var(--ui-accent);font-weight:600}
 .messaging-workspace .messaging-content-search :is(form,label,ul,li>button){display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}
-.messaging-workspace .messaging-content-search :is(input,li>button){min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+.messaging-workspace .messaging-content-search :is(input,select,li>button){min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+.messaging-workspace .messaging-content-search select{min-height:44px;border:1px solid var(--ui-line,#cbd3dd);border-radius:9px;background:var(--wh-surface,#fff);color:inherit;padding-inline:10px;font:inherit}
 .messaging-workspace .messaging-content-search ul{margin:10px 0;list-style:none;padding:0;max-height:min(46vh,420px);overflow-y:auto}
 .messaging-workspace .messaging-content-search li>button{text-align:left;line-height:1.5;white-space:normal;overflow-wrap:anywhere;padding:10px}
 .messaging-workspace .messaging-content-search time{font-size:var(--ui-small-size);color:var(--ui-muted)}

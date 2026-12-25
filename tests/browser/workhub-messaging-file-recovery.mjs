@@ -12,16 +12,16 @@ import{MessageAttachments}from'./apps/workhub/src/messaging/MessageAttachments';
 import{createMessageFileServer}from'./apps/workhub/src/messaging/files';
 import{PendingRequestsProvider,createPendingRequests,recoveryScope}from'./apps/workhub/src/app/pending-requests';
 const member={id:'teacher',userId:'user',schoolId:'school',name:'교사',role:'teacher',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};
-const policy={extensions:['hwpx'],maxFileBytes:1024,maxFiles:2},scope={schoolId:'school',memberId:'teacher',userId:'user'};
+const pdf=window.scenario==='pdf',policy={extensions:pdf?['hwpx','pdf']:['hwpx'],maxFileBytes:1024,maxFiles:2},scope={schoolId:'school',memberId:'teacher',userId:'user'};
 window.calls=[];window.uploads=0;window.checks=0;window.state='awaiting_upload';window.fileCount=0;window.failed=false;window.files=[];window.changes=0;
 window.pending=createPendingRequests();window.pending.put(recoveryScope(member),'messaging',{key:'message-original-key',command:{body:'메시지 원문'}});
 window.getAttempt=()=>window.pending.get(recoveryScope(member),'messagingFile');window.getMessage=()=>window.pending.get(recoveryScope(member),'messaging');
 const ok=data=>({contractVersion:1,...scope,ok:true,data}),bad=code=>({contractVersion:1,...scope,ok:false,error:{code}});
-const intent=()=>({fileId:window.fileId,bucket:'workhub-message-files',path:'school/teacher/'+window.fileId+'/original.hwpx',expiresAt:'2099-10-16T12:00:00Z',state:window.state});
-function status(){return{fileId:window.fileId,state:window.state,storageObjectId:window.state==='awaiting_upload'?null:'object',file:window.state==='ready'?{id:window.fileId,name:window.metadata.name,bytes:window.metadata.claimedBytes,sha256:window.scenario==='wrong_metadata'?'a'.repeat(64):window.metadata.claimedSha256,profile:'hwpx_basic_v1'}:null}}
+const intent=()=>({fileId:window.fileId,bucket:'workhub-message-files',path:'school/teacher/'+window.fileId+(pdf?'/original.pdf':'/original.hwpx'),expiresAt:'2099-10-16T12:00:00Z',state:window.state});
+function status(){return{fileId:window.fileId,state:window.state,storageObjectId:window.state==='awaiting_upload'?null:'object',file:window.state==='ready'?{id:window.fileId,name:window.metadata.name,bytes:window.metadata.claimedBytes,sha256:window.scenario==='wrong_metadata'?'a'.repeat(64):window.metadata.claimedSha256,profile:pdf?'pdf_structure_v1':'hwpx_basic_v1'}:null}}
 const connection={info:()=>({basisDate:'2026-10-16',schools:[{id:'school'}],memberships:[member]}),getIdentity:async()=>({userId:'user',approved:true}),rpcVerified:async(name,args)=>{
  window.calls.push({name,args:structuredClone(args)});
- if(name==='workhub_message_file_readiness')return ok({available:true,reason:'ready',policy});
+ if(name==='workhub_message_file_readiness')return ok({available:true,reason:'ready',policy:window.withdrawn?{...policy,extensions:['hwpx']}:policy,...(pdf&&!window.withdrawn?{formats:'message_files_v2'}:{})});
  if(name==='workhub_message_file_prepare'){
   if(window.scenario==='before_accept'&&!window.preacceptFailed){window.preacceptFailed=true;throw Error('예약 접수 전 연결 중단')}
   if(args.p_replay_only&&!window.metadata)return bad('NOT_FOUND');
@@ -64,12 +64,32 @@ await context.route('**/*', route => {
   return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div></body></html>' })
 })
 const uploadFile={name:'학급자료.hwpx',mimeType:'application/hwp+zip',buffer:Buffer.from([80,75,3,4,1,2,3])}
-async function start(scenario) { await page.goto('http://127.0.0.1:5179/files'); await page.evaluate(value=>window.scenario=value,scenario); await page.addScriptTag({content:bundle.outputFiles[0].text}); await page.getByLabel('첨부할 HWPX 파일',{exact:true}).waitFor() }
+async function start(scenario) { await page.goto('http://127.0.0.1:5179/files'); await page.evaluate(value=>window.scenario=value,scenario); await page.addScriptTag({content:bundle.outputFiles[0].text}); await page.getByLabel(scenario==='pdf'?'첨부할 파일':'첨부할 HWPX 파일',{exact:true}).waitFor() }
 async function select() { await page.getByLabel('첨부할 HWPX 파일',{exact:true}).setInputFiles(uploadFile) }
 async function pending() { await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).waitFor(); await page.waitForFunction(()=>!document.querySelector('.messaging-recovery button').disabled) }
 async function verifyMessage(){assert.deepEqual(await page.evaluate(()=>window.getMessage()),{key:'message-original-key',command:{body:'메시지 원문'}});assert.equal(await page.getByLabel('메시지 본문').inputValue(),'메시지 원문')}
 async function test(name, scenario, run){await start(scenario);try{await run();await verifyMessage()}catch(error){console.error('실패 화면:',await page.locator('body').innerText(),'브라우저 오류:',errors);throw error}passed.push(name);console.log('  ✓ '+name)}
 try{
+ await test('완료 응답을 잃은 뒤 학교가 PDF 첨부를 끄면 기존 결과만 확인하고 새 파일을 붙이지 않는다','pdf',async()=>{
+  await page.getByLabel('첨부할 파일',{exact:true}).setInputFiles({name:'일정.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7')})
+  await pending()
+  await page.evaluate(()=>{window.withdrawn=true;window.unmount()})
+  await page.getByRole('region',{name:'메시지 파일 첨부'}).waitFor({state:'detached'})
+  await page.evaluate(()=>window.remount())
+  await page.getByLabel('첨부할 HWPX 파일',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).click()
+  await page.getByRole('alert').filter({hasText:'중지했습니다'}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>[window.files.length,window.uploads,window.fileCount,Boolean(window.getAttempt())]),[0,1,1,false])
+ })
+ await test('학교별 선택 형식만 표시하고 PDF 완료 응답이 사라지면 재업로드 없이 복구한다','pdf',async()=>{
+  const picker=page.getByLabel('첨부할 파일',{exact:true})
+  assert.equal(await picker.getAttribute('accept'),'.hwpx,.pdf')
+  await picker.setInputFiles({name:'일정.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7')})
+  await pending()
+  await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).click()
+  await page.getByRole('button',{name:'일정.pdf 첨부에서 제외'}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>[window.files[0].profile,window.uploads,window.fileCount]),['pdf_structure_v1',1,1])
+ })
  await test('ID를 보존한 뒤 화면을 다시 열어도 상태부터 조회하고 거절 첨부만 종료한다','known_rejected',async()=>{
   await select();await pending();const before=await page.evaluate(()=>window.getAttempt());assert.equal(before.command.fileId,'file-1');
   await page.evaluate(()=>window.unmount());await page.getByRole('region',{name:'메시지 HWPX 첨부'}).waitFor({state:'detached'});await page.evaluate(()=>window.remount());await pending();
