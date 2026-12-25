@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { FileHelp, IntakeChecks } from './IntakeChecks'
+import { IntakeStart, CollectionFollowup } from './IntakeStart'
 import { FormRows, FormSetup } from './FormSetup'
 import { FormAnswers } from './FormAnswers'
 import { FormProof, FormResults } from './FormResults'
@@ -164,6 +166,17 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
   const myRow = myUnit && activePlan?.format === 'xlsx' ? activePlan.names?.[detail!.request.units.findIndex(
     unit => unit.label === myUnit.label && unit.responsibleMemberId === myUnit.responsibleMemberId)] : ''
   const mySummary = myUnit ? summarizeCollectionSubmission(detail!, myUnit, date) : undefined
+  const myReview = mySummary?.reviewState==='changes_requested' &&
+    mySummary.reviews.find(r=>r.submissionId===mySummary.current?.id && r.decision==='changes_requested')
+  const receipt = mySummary && <>
+    {myReview && myReview.note && <p className="qf-preserve">수정할 내용 · {myReview.note}</p>}
+    {mySummary.pendingSupplements.length>0
+      ? <p>보완 기한 · {mySummary.pendingSupplements.map(s=>s.dueDate).join(' / ')}</p>
+      : mySummary.current && ['accepted','pending','complete'].includes(mySummary.reviewState) &&
+        <p>{mySummary.current.revision}차 제출 접수 · {mySummary.current.receiptDate}</p>}
+  </>
+  const correction = detail?.supplements.find(s=>s.id===session.answer?.correctionRequestId &&
+    s.unitId===selectedUnit?.id && !s.fulfilledSubmissionId)
   const currentSubmitRequest = detail ? { id: detail.request.id, version: detail.request.version, title: detail.request.title, dueDate: detail.request.dueDate } : undefined
   const submitReviewCurrent = Boolean(submitReview && same(submitReview.command, currentSubmitCommand()) &&
     same(submitReview.input, session.answer?.input) && same(submitReview.request, currentSubmitRequest) &&
@@ -685,6 +698,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               </div>
               <fieldset disabled={inputBlocked}>
                 <legend className="cs-sr-only">수합 내용</legend>
+                <IntakeChecks title={session.editor!.input.title} dueDate={session.editor!.input.dueDate}
+                  date={date} targetsValid={Boolean(unitValidation?.valid)} pendingFile={Boolean(pendingFile)}
+                  issue={issue} missingRows={editingPlan?.format==='xlsx' ? editingPlan.rows.filter(id=>!id).length : 0} />
                 <div className="qf-start">
                   <section className="cs-compose-section">
                     <h4>
@@ -791,6 +807,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       session.editor!.original?.fileCollection?.templates.map((file) => file.id) ??
                         [],
                     )}
+                    {!quickEdit && <FileHelp />}
                   </section>
                   <FormSetup members={allowedMembers} onSource={setRowSource} onFileCheck={setFileCheck}
                   onQuestions={input=>setSession({...session,editor:{...session.editor!,input,staged:[]}})} editor={session.editor!} disabled={blocked} server={server} memberId={member.id} ai={model.ai}
@@ -1088,6 +1105,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               {personalFile && myUnit && mySummary && (
                 <section className="qf-callout" aria-label="내 파일 제출">
                   <strong>{myUnit.label} · {mySummary.reviewState==='changes_requested'?'보완 요청':mySummary.current?(mySummary.reviewState==='pending'?'검토 중':'제출 완료'):'파일 제출'}</strong>
+                  {receipt}
                   {!mySummary.current&&<p>양식을 내려받아 작성한 뒤 완성한 파일을 첨부하세요.</p>}
                   {filesView(detail.request.fileCollection!.templates, {kind:'template',requestId:detail.request.id,version:detail.request.version})}
                   {canWriteSubmission(myUnit.id)&&<button type="button" className={mySummary.current?'':'cs-primary'} data-cs-focus="answer-button" data-cs-key={myUnit.id}
@@ -1099,6 +1117,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   <strong>{myRow || myUnit.label} · {mySummary.reviewState==='changes_requested' ? '보완 요청' :
                     mySummary.current ? (mySummary.reviewState==='pending' ? '검토 중' : '제출 완료') :
                     '작성할 항목 '+activePlan.fields.filter(f=>f.kind!=='unit').length+'개'}</strong>
+                  {receipt}
                   {!mySummary.current && <p>파일을 첨부할 필요 없이 화면에서 답변만 작성하세요.</p>}
                   {canWriteSubmission(myUnit.id) && (
                     <button type="button" className={mySummary.current?'':'cs-primary'} data-cs-focus="answer-button" data-cs-key={myUnit.id}
@@ -1119,6 +1138,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   첨부한 뒤 최종 제출을 확인하세요.
                 </p>
               )}
+              {!hasWork && <CollectionFollowup detail={detail} member={member} date={date} ai={model.ai}
+                disabled={locked||blocked} closed={Boolean(submissionClosed)}/>}
               {model.reminder && operations && detail.request.status === 'published' && (
                 <CollectionReminder bridge={model.reminder} server={operations} request={detail.request}
                   member={member} date={date} state={operationState} disabled={locked || blocked}
@@ -1696,7 +1717,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 </p>
               )}
               {quick&&!(submitReview&&submitReviewCurrent)&&<div className="qf-context">
-                <strong>{rowName||selectedUnit!.label} · {detail!.request.dueDate}까지</strong>
+                <strong>{rowName||selectedUnit!.label} · {correction?'보완 ':''}{correction?.dueDate??detail!.request.dueDate}까지</strong>
                 {instructionsOf(detail!.request)&&<p className="qf-preserve">{instructionsOf(detail!.request)}</p>}
               </div>}
               <fieldset className="wh-compose-body" hidden={Boolean(quick&&submitReview&&submitReviewCurrent)} disabled={inputBlocked}>
@@ -1714,6 +1735,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   },
                   session.answer!.input.files ?? [],
                 )}
+                <FileHelp />
                 {incomingFile?.requestId === session.answer!.requestId && (
                   <button
                     type="button"
@@ -1837,6 +1859,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 )}
               </fieldset>
               <footer className="wh-compose-footer" hidden={Boolean(quick&&submitReview&&submitReviewCurrent)}>
+                {!answerClosed && <strong className="ci-progress" role="status">
+                  {submissionGuide?.savedCurrent ? '초안 저장됨' : '작성 중'} · {selectedUnit!.responsibleMemberId!==member.id
+                    ? '책임 교사가 최종 제출합니다'
+                    : hadSubmission ? '다시 제출해야 이전 제출본이 바뀝니다' : '아직 최종 제출 전입니다'}
+                </strong>}
                 <div className="cs-actions">
                   <button
                     hidden={Boolean((quick||personalFile)&&submissionGuide?.savedCurrent&&submissionGuide.canSubmit)}
@@ -1876,10 +1903,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               {needsReview && submitReview && (
                 <section className="cs-conversation-submit-review" aria-label={quick?'답변 최종 제출 확인':'대화 수합 최종 제출 확인'}>
                   <h4>{hadSubmission ? '보완·재제출 내용을 확인하세요' : '이 내용으로 최종 제출할까요?'}</h4>
+                  {submitReviewCurrent && <p className="ci-progress">초안 저장됨 · 아래에서 {hadSubmission?'다시 제출':'최종 제출'}하면 접수됩니다.</p>}
                   <dl>
                     <dt>수합</dt><dd>{submitReview.request.title}</dd>
                     <dt>제출 단위</dt><dd>{rowName||submitReview.label}</dd>
-                    <dt>제출 기한</dt><dd>{submitReview.request.dueDate}</dd>
+                    <dt>{correction?'보완 기한':'제출 기한'}</dt><dd>{correction?.dueDate??submitReview.request.dueDate}</dd>
                     {!quick&&<><dt>파일</dt><dd>{session.answer!.original?.files?.map(file => file.name).join('\n') || '첨부 없음'}</dd></>}
                     {session.answer!.input.text && <><dt>{quick?'답변':'글 응답'}</dt><dd className="qf-preserve">{readableAnswer(detail!.request,session.answer!.input.text,selectedUnit!.label)}</dd></>}
                     {session.answer!.input.number !== null && <><dt>숫자 응답</dt><dd>{session.answer!.input.number}</dd></>}
@@ -1901,6 +1929,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           )}
           {!session.editor && !selectedId && list && (
             <>
+              {readiness?.available && !hasWork && <IntakeStart key={member.id} paged={Boolean(cursor)} list={list} server={server}
+                ai={model.ai} member={member} roster={allowedMembers} date={date}
+                disabled={!canStartEditor} onStart={seed=>startEditor(false,seed)}
+                onReuse={request=>void model.reuseCollection(request)}
+                onOpen={id=>{focusNext('detail');setSession({selectedId:id});setNotice('');setError('')}}/>}
               <div className="cs-list" aria-label="수합 목록">
                 {list.items.length ? (
                   list.items.map((request) => (

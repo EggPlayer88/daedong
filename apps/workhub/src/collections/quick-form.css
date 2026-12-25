@@ -345,3 +345,93 @@
   padding: 10px 0;
   border-top: 1px solid var(--dd-line, var(--ui-line));
 }
+
+/* 문장으로 시작한 경우에도 기존 수합과 같은 색·간격·키보드 동작을 쓴다. */
+.collection-coherent :is(.ci-start, .ci-panel, .ci-preview, .ci-archive, .ci-help) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+}
+.collection-coherent :is(.ci-start, .ci-next, .ci-check, .ci-preview) {
+  padding: clamp(12px, 2vw, 18px);
+  background: var(--ui-accent-soft, #edf4ff);
+  border-radius: 14px;
+  color: var(--ui-text, #233550);
+  overflow-wrap: anywhere;
+}
+.collection-coherent :is(.ci-start, .ci-next, .ci-check) {
+  margin-block: 12px;
+}
+.collection-coherent .ci-preview {
+  background: var(--ui-surface, #fff);
+  border: 1px solid var(--ui-line, #d9e2f0);
+}
+.collection-coherent .ci-line {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px;
+  align-items: center;
+}
+.collection-coherent .ci-line input[type=checkbox] {
+  width: auto;
+  flex: none;
+}
+.collection-coherent :is(.ci-start, .ci-next, .ci-check) :is(button, input) {
+  min-height: 42px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.collection-coherent .ci-panel :is(input,textarea) {
+  resize: vertical;
+  line-height: 1.5;
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.collection-coherent .ci-help > button {
+  justify-self: start;
+}
+.collection-coherent .ci-archive > button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+}
+.collection-coherent .ci-archive :is(b, small) {
+  display: block;
+  flex-shrink: 0;
+}
+.collection-coherent :is(.ci-next, .ci-format) summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+.collection-coherent :is(.ci-start, .ci-next, .ci-format) :is(p, ul) {
+  line-height: 1.6;
+  margin-block: 4px;
+  white-space: pre-wrap;
+}
+.collection-coherent :is(.ci-format, .ci-progress) {
+  line-height: 1.55;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.collection-coherent .ci-progress {
+  color: var(--ui-text, #233550);
+}
+@media (max-width: 600px) {
+  .collection-coherent .ci-line > small,
+  .collection-coherent .wh-compose-footer .ci-progress {
+    flex-basis: 100%;
+  }
+  .collection-coherent :is(.ci-start, .ci-next, .ci-check) button {
+    min-height: 44px;
+    flex-grow: 1;
+  }
+  .collection-coherent .ci-help > button {
+    justify-self: stretch;
+  }
+}
