@@ -99,6 +99,12 @@ try {
     assert.equal(await meals().getByText('이 날짜에 등록된 급식이 없습니다.', { exact: true }).count(), 0)
     await update({ failed: ['meals'], mealDate: '2026-10-22', unconfigured: false })
     await meals().getByText('자료를 불러오지 못했습니다. 잠시 뒤 다시 확인해 주세요.', { exact: true }).waitFor()
+    const calls = () => page.evaluate(() => window.qa.calls.map(call => call.name ?? call.source))
+    const before = await calls()
+    await page.evaluate(() => { window.qa.failed = [] })
+    await meals().getByRole('button', { name: '급식 다시 확인' }).click()
+    await meals().getByText('원본 2026-10-22 쌀밥\n미역국', { exact: true }).waitFor()
+    assert.deepEqual((await calls()).slice(before.length), ['workhub_neis_status'])
     assert.equal(await meals().getByText('이 날짜에 등록된 급식이 없습니다.', { exact: true }).count(), 0)
   })
   await test('확인된 빈 자료와 홈 일부 미준비를 구분', async () => {
