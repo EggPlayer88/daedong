@@ -118,7 +118,8 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
   const recoveryMessage = useRef<HTMLElement>(null)
   const focusRecovery = useRef(false)
   // 시간표 등 다른 메뉴에 다녀와도 보던 날짜·필터로 돌아온다. 현재 탭·소속 안에서만 기억하며 미저장 입력으로 세지 않는다.
-  useLayoutEffect(() => { browse.save({ search, view, anchor, relation, allDates, history }, false) }, [browse, search, view, anchor, relation, allDates, history])
+  // 기본 목록은 기존 복구 형식을 유지하고 취소 이력을 선택했을 때만 표시 상태를 추가한다.
+  useLayoutEffect(() => { browse.save({ search, view, anchor, relation, allDates, ...(history ? { history: true } : {}) }, false) }, [browse, search, view, anchor, relation, allDates, history])
   useLayoutEffect(() => {
     if (focusRecovery.current && !editor && recovery.request && recoveryMessage.current) {
       recoveryMessage.current.focus(); focusRecovery.current = false
@@ -296,9 +297,6 @@ function EventDetail({ id, followupSources, rememberSource, returnAction, member
   useEffect(() => { const element = dialog.current; const root = element?.getRootNode(); const previous = (root instanceof ShadowRoot ? root.activeElement : document.activeElement) as HTMLElement | null; element?.showModal(); return () => { element?.close(); if (previous?.isConnected) previous.focus() } }, [])
   useEffect(() => { let active = true; setLoading(true); setEvent(undefined); setError(''); adapter.get(member.id, id).then(result => { if (active) setEvent(result) }).catch(failure => { if (active) setError(failure.message) }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [adapter, id, member.id, member.active, attempt])
   return <dialog ref={dialog} className="detail-dialog" aria-labelledby="detail-title" onCancel={event => { event.preventDefault(); closeDetail() }}><header className="dialog-header"><div><p className="eyebrow">학교 일정 · 원본 보기</p><h2 id="detail-title">{event?.title ?? '일정 상세'}</h2></div><button className="icon-button" aria-label="일정 상세 닫기" onClick={closeDetail}>✕</button></header><div className="dialog-body">{loading ? <p role="status">원본을 불러오는 중…</p> : error ? <div role="alert" className="error-box"><p>{error}</p><button className="secondary" onClick={() => setAttempt(value => value + 1)}>다시 불러오기</button></div> : event && <><div className="detail-tags"><span className="reason-tag">{visibilityLabels[event.visibility]}</span><span className="version-tag">원본 v{event.version}</span>{event.status === 'cancelled' && <span className="reason-tag">취소됨</span>}</div><dl className="event-detail">{event.status === 'cancelled' && <div><dt>취소 사유</dt><dd>{event.cancelReason}</dd></div>}<div><dt>일정</dt><dd>{dateLabel(event.startDate)}{event.endDate !== event.startDate ? ` ~ ${dateLabel(event.endDate)}` : ''}<br />{eventTiming(event).description}</dd></div><div><dt>장소</dt><dd>{event.location || '장소 미지정'}</dd></div><div><dt>안내</dt><dd className="description">{event.description || '등록된 안내가 없습니다.'}</dd></div></dl><details><summary>일정 식별 정보</summary><span className="mono">{event.id}</span></details>
-    {followupSources && !editingBlocked && event.id === id && event.schoolId === member.schoolId && canRead(event, member, date) &&
-      <EventFollowups key={event.id + ':' + attempt} sources={followupSources} member={member} date={date} event={event} remember={() => { setStarted(true); setAdditional(false); rememberSource() }}
-        onRefresh={() => { setLoading(true); setEvent(undefined); setAttempt(value => value + 1) }} />}
     {canPrepare && started && <label><input type="checkbox" checked={additional} onChange={e => setAdditional(e.target.checked)} />
       이 탭에서 준비하거나 연결한 업무를 확인했고 추가로 준비합니다.</label>}
     {canPrepare && (!started || additional) && <MeetingFollowup event={event}
@@ -309,5 +307,8 @@ function EventDetail({ id, followupSources, rememberSource, returnAction, member
         return true
       }}
       onRefresh={() => setAttempt(value => value + 1)} onClose={onClose} />}
+    {followupSources && !editingBlocked && event.id === id && event.schoolId === member.schoolId && canRead(event, member, date) &&
+      <EventFollowups key={event.id + ':' + attempt} sources={followupSources} member={member} date={date} event={event} remember={() => { setStarted(true); setAdditional(false); rememberSource() }}
+        onRefresh={() => { setLoading(true); setEvent(undefined); setAttempt(value => value + 1) }} />}
     </>}</div><footer className="dialog-footer">{!editingBlocked && returnAction}{editingBlocked && <p className="hint">보관한 일정의 저장 결과를 확인한 뒤 수정할 수 있습니다.</p>}<button className="secondary" onClick={closeDetail}>닫기</button>{event && canEdit(event, member, date) && onCancelEvent && <button className="secondary" disabled={editingBlocked} onClick={() => onCancelEvent(event)}>일정 취소</button>}{event && canEdit(event, member, date) && <button className="primary" disabled={editingBlocked} onClick={() => onEdit(event)}>일정 수정</button>}</footer></dialog>
 }
