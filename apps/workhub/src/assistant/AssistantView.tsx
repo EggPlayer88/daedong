@@ -18,6 +18,7 @@ import { SchoolAiBudget } from './SchoolAiSettingsPanel'
 import styles from './assistant.css?inline'
 import coherentStyles from './assistant-coherent.css?inline'
 import type { Citation } from './contracts'
+import { isKnowledgeQuestion, KnowledgeAnswer } from '../knowledge/KnowledgeAnswer'
 import { intentLabels } from './workspace-model'
 import type { useAssistantWorkspace } from './useAssistantWorkspace'
 import { WorkspaceCommandResult } from './WorkspaceCommandResult'
@@ -358,6 +359,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                   </div>
                   <AnswerView
                     segments={exchange.segments}
+                    knowledgeQuestion={isKnowledgeQuestion(exchange.intent, exchange.prompt)}
                     onOpenKnowledgeCitation={
                       onOpenKnowledgeCitation
                         ? (citation) => void openKnowledgeCitation(citation)
@@ -947,18 +949,23 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
 }
 export function AnswerView({
   segments,
+  knowledgeQuestion = false,
   onOpenKnowledgeCitation,
   disabled = false,
 }: {
   segments: AnswerSegment[]
+  knowledgeQuestion?: boolean
   onOpenKnowledgeCitation?: (citation: Citation) => void
   disabled?: boolean
 }) {
+  const knowledge = knowledgeQuestion || segments.some(segment => segment.citations.some(row => row.reference.kind === 'knowledge'))
   return (
     <div className="assistant-answer">
       {segments.map((segment, index) => (
         <div className="assistant-answer-segment" key={index}>
-          <p className="assistant-text">{segment.text}</p>
+          {knowledge
+            ? <KnowledgeAnswer segment={segment} first={index === 0} />
+            : <p className="assistant-text">{segment.text}</p>}
           {segment.citations.length > 0 ? (
             <details className="assistant-citations">
               <summary>근거 {segment.citations.length}개</summary>
@@ -973,7 +980,7 @@ export function AnswerView({
                           : '정정 이력 있음'}
                       </span>
                     </div>
-                    <p className="assistant-source-locator">{source.locator}</p>
+                    <p className="assistant-source-locator">{source.reference.kind === 'knowledge' && <strong>근거 위치 · </strong>}{source.locator}</p>
                     <div className="assistant-source-actions">
                       {onOpenKnowledgeCitation && source.reference.kind === 'knowledge' && (
                         <button
@@ -1001,7 +1008,7 @@ export function AnswerView({
           ) : null}
         </div>
       ))}
-      {segments.some(segment => !segment.citations.length) && <p className="assistant-hint assistant-no-source">
+      {!knowledge && segments.some(segment => !segment.citations.length) && <p className="assistant-hint assistant-no-source">
         {segments.every(segment => !segment.citations.length) ? '연결된 학교 근거가 없는 일반 안내입니다.' : '근거 표시가 없는 문단은 일반 안내입니다.'}
       </p>}
     </div>

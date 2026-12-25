@@ -7,6 +7,8 @@ import { ServiceError } from '../services/service-values'
 import { createKnowledgeService } from './adapter'
 import { sourceEffective, type KnowledgeRevision } from './contracts'
 import { KnowledgeSourceFile } from './KnowledgeImport'
+import { KnowledgeBody } from './KnowledgeBody'
+import { applicationLabel } from './evidence'
 import { knowledgeAssistantRequest, validKnowledgeOpenRequest, type KnowledgeAssistantRequest, type KnowledgeOpenRequest } from './assistant-links'
 
 interface Props {
@@ -55,13 +57,16 @@ function CitationScope({ connection, member, date, revision, request, onAskAssis
   const label = context === 'citation' ? '인용 원문 확인' : '선택한 판 원문'
   return <section className="knowledge-citation" aria-label={label}>
     <header><h3 tabIndex={-1} ref={heading}>{label} · {request.sourceVersion}판</h3>{onReturnToSource && <button type="button" disabled={handing} onClick={onReturnToSource}>{returnLabel}</button>}</header>
-    <p>{request.title}{context === 'citation' && ` · 인용 위치: ${request.locator}`}</p>
     {loading ? <p role="status">요청한 판의 원문과 현재 열람 권한을 확인하고 있습니다.</p> : error ? <p role="alert">{error}</p> : source && result ? <>
       <p>{source.title} · {source.version}판 · {source.status === 'draft' ? '초안' : source.status === 'retired' ? '게시 종료' : '게시'} · {result.isCurrent ? '최신 판' : '과거 판'}</p>
-      <p>적용 기간: {source.effectiveFrom}~{source.effectiveThrough || '종료일 없음'} · 기록 시각: {source.updatedAt}</p><p>{source.locator}</p>
+      <p><strong>{applicationLabel(source, date, result.isCurrent)}</strong> · {date} 기준</p>
+      {context === 'citation' && <p>인용 위치 · {request.locator}</p>}
+      <p>적용 기간 · {source.effectiveFrom}~{source.effectiveThrough || '종료일 없음'}</p>
+      {(context === 'history' || request.locator !== source.locator) && <p>자료에 기록된 위치 · {source.locator}</p>}
+      <p className="knowledge-muted">기록 시각 · {source.updatedAt}</p>
       {!result.isCurrent && <p role="status">과거에 보관한 원문입니다. 현재 업무의 근거로 비서에게 다시 전달하지 않습니다.</p>}
       {result.isCurrent && !sourceEffective(source, date) && <p role="status">현재 적용 기간 밖이거나 게시 중인 자료가 아닙니다. 현재 업무의 근거로 비서에게 전달하지 않습니다.</p>}
-      <div className="knowledge-body">{source.body}</div>
+      <KnowledgeBody source={source} locator={context === 'citation' ? request.locator : undefined}/>
       <KnowledgeSourceFile key={`${source.id}:${source.version}`} connection={connection} member={member} sourceId={source.id} sourceVersion={source.version}/>
       {onAskAssistant && <button type="button" disabled={handing || !canAsk} onClick={() => void ask()}>이 자료로 질문</button>}
     </> : null}
