@@ -31,7 +31,22 @@ if(name==='workhub_task_list')return tasks.listTasks(args.p_member_id);
 if(name==='workhub_messaging_readiness')return env({available:true,reason:'ready',limits:{bodyCharacters:5000,titleCharacters:100,recipients:100},attachments:'not_configured'});
 if(name==='workhub_message_threads')return env({items:[thread('other-thread')],nextCursor:null});
 if(name==='workhub_message_recipients')return env({items:[recipient],nextCursor:null});
-if(name==='workhub_inbox_list')return env({items:structuredClone(notices),nextCursor:null});
+if(name==='workhub_inbox_list'){
+  const items=structuredClone(notices)
+  if(window.qa.extra)for(const module of ['messages','collections'])items.push({...notices[1],id:'other-'+module,title:'별도 알림 '+module,source:{module,id:'other-thread'}})
+  return env({items,nextCursor:null})
+}
+if(name==='workhub_message_mutate'&&window.qa.extra){
+  const cmd=args.p_command
+  window.qa.writes.push(cmd)
+  if(cmd.kind==='read_notice'){
+    const item=notices.find(n=>n.id===cmd.noticeId)
+    item.readAt=now;item.version++
+    return env({kind:cmd.kind,requestKey:args.p_request_key,recordedAt:now,deliveries:[],threadId:null,throughSequence:null,noticeId:item.id,version:item.version})
+  }
+  if(cmd.kind==='read_thread')return env({...cmd,requestKey:args.p_request_key,recordedAt:now,deliveries:[],noticeId:null,version:null})
+  throw Error('예상하지 않은 발송')
+}
 if(name==='workhub_message_get'){const id=args.p_thread_id;if(window.qa.hold&&id==='notice-thread')await new Promise(resolve=>window.qa.releases.push(resolve));if(window.qa.fail)return env(window.qa.fail,false);return env({thread:thread(id),items:[message(id)],nextCursor:null})}
 if(/(?:_mutate|_execute|_commit|_ask|_confirm|_apply)$/.test(name)){window.qa.writes.push({name,args});throw new Error('자동 기록 금지: '+name)}
 throw new ContractError('QUERY_FAILED');}};
@@ -68,9 +83,12 @@ async function exactThread(){await detail().getByText('알림에서 연 정확�
 try{
  for(const mode of ['admin','assistant','participant']){
   await test(mode,'알림 목록 밖의 정확한 대화를 열고 같은 대화의 두 번째 알림도 재조회한다',async()=>{
+    assert.equal(await page.locator('.messaging-notice-group').count(),1)
+    await page.getByText('알림 2건 · 읽지 않은 알림 2건',{exact:true}).waitFor()
+    assert.equal(await page.locator('.messaging-notice:visible').count(),1)
     await open();await exactThread();assert.deepEqual(await page.evaluate(()=>window.qa.calls.filter(c=>c.name==='workhub_message_get').map(c=>c.args.p_thread_id)),['notice-thread'])
     // 원본 열기는 읽음 표시와 다르다. 알림 2건 모두 미읽음 상태를 유지한다.
-    await returnInbox(mode);assert.deepEqual(await page.locator('.messaging-notice').evaluateAll(items=>items.map(item=>item.dataset.read)),['false','false']);await open('같은 대화의 새 답장');await exactThread()
+    await returnInbox(mode);assert.deepEqual(await page.locator('.messaging-notice').evaluateAll(items=>items.map(item=>item.dataset.read)),['false','false']);await page.getByText('이전 알림 1건 보기',{exact:true}).click();await open('같은 대화의 새 답장');await exactThread()
     assert.deepEqual(await page.evaluate(()=>window.qa.calls.filter(c=>c.name==='workhub_message_get').map(c=>c.args.p_thread_id)),['notice-thread','notice-thread'])
   })
   for(const code of ['NOT_FOUND','FORBIDDEN'])await test(mode,code+'면 다른 대화를 대신 열거나 읽음을 기록하지 않는다',async()=>{
@@ -101,5 +119,21 @@ try{
     assert.equal(await page.getByText('다른 대화의 메시지입니다.',{exact:true}).count(),0);assert.deepEqual(await page.locator('.messaging-notice').evaluateAll(items=>items.map(item=>item.dataset.read)),['false','false'])
   })
  }
+ await boot('participant')
+ await page.evaluate(()=>window.qa.extra=true)
+ await button('새로고침').click()
+ await notice('별도 알림 collections').waitFor()
+ await notice('새 메시지 도착').getByRole('button',{name:'읽음으로 표시'}).click()
+ await page.getByText('알림 2건 · 읽지 않은 알림 1건',{exact:true}).waitFor()
+ const readOne={kind:'read_notice',noticeId:'notice-1',expectedVersion:1}
+ assert.deepEqual(await page.evaluate(()=>window.qa.writes),[readOne])
+ await open();await exactThread()
+ await button('화면에 연 메시지까지 읽음 표시').click()
+ await page.waitForFunction(()=>window.qa.writes.length===2)
+ await returnInbox('participant')
+ await notice('별도 알림 collections').waitFor()
+ assert.deepEqual(await page.evaluate(()=>window.qa.writes),[readOne,{kind:'read_thread',threadId:'notice-thread',throughSequence:2}])
+ assert.deepEqual(await page.locator('.messaging-notice').evaluateAll(items=>items.map(item=>item.dataset.read)),['true','false','false','false'])
+ passed++;console.log('  ✓ 알림 한 건과 대화 읽음은 독립적이며 순번 미상·다른 대화·수합 알림 보존')
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('메시지 알림 원본 연결 '+passed+'건 통과 · 운영 DB·유료 AI 호출 없음')
 }finally{await browser.close()}

@@ -4,6 +4,7 @@ import { MessagePreview } from './MessagePreview'
 import { SentDeliveryPanel } from './SentDeliveryPanel'
 import { recipientLabel, sortedRecipients } from './deliveries'
 import { MessageAttachments } from './MessageAttachments'
+import { NoticeGroups } from './NoticeGroups'
 import { MessageList } from './MessageList'
 import { MessageRecipientPicker } from './MessageRecipientPicker'
 import messagingStyles from './messaging.css?inline'
@@ -748,7 +749,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               </p>
               {inboxError && <p role="alert">{inboxError}</p>}
               {loadingInbox && <p role="status">알림을 불러오는 중…</p>}
-              {inbox.items.map((item) => (
+              {inbox.items.some(item => item.source?.module === 'messages') && (
+                <p className="messaging-muted">메시지 읽음과 알림 읽음은 별도입니다. 원본을 열어도 읽음으로 바뀌지 않습니다.</p>
+              )}
+              <NoticeGroups inbox={inbox}>{(item) => (
                 <article
                   key={item.id}
                   className="messaging-notice"
@@ -794,7 +798,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   </div>
                   {sourceError?.noticeId === item.id && <p role="alert">{sourceError.message}</p>}
                 </article>
-              ))}
+              )}</NoticeGroups>
               {!loadingInbox && !inboxError && inbox.items.length === 0 && (
                 <div className="messaging-empty">
                   <strong>조건에 맞는 알림이 없습니다.</strong>
