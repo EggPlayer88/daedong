@@ -54,6 +54,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
     canShowAnswer,
     canShowEditor,
     canStartEditor,
+    canUploadFile,
     offeredCompose,
     finishCompose,
     startEditor,
@@ -405,7 +406,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           </button>
         </section>
       )}
-      {!parked && hasWork && (pending || !readiness?.available) && (
+      {!parked && hasWork && (pending || !readiness?.available || (session.upload && readError)) && (
         <section className="cs-warning" aria-label="수합 입력 임시 보관">
           <p>
             입력과 요청 번호를 이 탭에만 보관합니다. 새로고침하면 파일은 다시 골라야 합니다.
@@ -587,15 +588,21 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           {session.upload && (
             <section className="cs-warning" aria-label="서버 파일 확인">
               <h3 tabIndex={-1} data-cs-focus="replace-confirm">{session.upload.file.name}</h3>
-              <p>
-                {session.upload.replaceId
-                  ? session.upload.phase==='confirm'
+              {session.upload.rejected ? (
+                <p>{session.upload.replaceId ? '새 파일을 사용할 수 없습니다.' : '이 파일은 사용할 수 없습니다.'}</p>
+              ) : loading || restoring ? (
+                <p role="status">연결과 파일 제출 준비를 확인하고 있습니다.</p>
+              ) : !readiness?.available || readError ? (
+                <p>선택한 파일을 보관 중입니다. 위에서 연결 상태를 다시 확인해 주세요.</p>
+              ) : (
+                <p>
+                  {session.upload.phase === 'confirm'
                     ? '같은 이름의 파일이 이미 첨부되어 있습니다. 새 파일로 교체할까요?'
-                    : session.upload.rejected?'새 파일을 사용할 수 없습니다.':'교체할 파일을 확인하고 있습니다.'
-                  : session.upload.rejected
-                  ? '이 파일은 사용할 수 없습니다.'
-                  : '파일을 확인하고 있습니다. 완료되면 이어서 저장합니다.'}
-              </p>
+                    : session.upload.replaceId
+                      ? '교체할 파일을 확인하고 있습니다.'
+                      : '파일을 확인하고 있습니다. 완료되면 이어서 저장합니다.'}
+                </p>
+              )}
               {session.upload.replaceId && <p>검사를 통과하기 전에는 기존 첨부가 유지됩니다. 이미 제출한 파일은 바뀌지 않습니다.</p>}
               {session.upload.rejected ? (
                 <button
@@ -623,7 +630,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <>
                   <button
                     type="button"
-                    disabled={!!busy || restoring || (session.upload.parent.kind==='draft' && answerClosed)}
+                    disabled={!canUploadFile(session.upload.parent)}
                     onClick={() => {
                       void uploadFile(session.upload!.phase==='confirm'?{...session.upload!,phase:'prepare'}:session.upload!)
                     }}

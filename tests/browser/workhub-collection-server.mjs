@@ -55,8 +55,14 @@ if(window.initial==='review'){const file={id:'file-seed',name:'제출.pdf',exten
 if(window.initial==='duplicate')members[1].name='담당교사';
 window.operationPhase=window.initial==='lifecycle'?'open':window.initial;window.state=state;window.members=members;window.draftCalls=0;window.pendingCount=()=>pending.count();window.operationVersion=1;window.operationCalls=[];
 const server={
-async readiness(){return window.readinessReason?{available:false,reason:window.readinessReason,policy:null}:window.initial==='missing'?{available:false,reason:'database_missing',policy:null}:{available:true,reason:'ready',policy}},
-async list(member,cursor){if(member==='member-2')return{items:[],nextCursor:null};return{items:state.request?[clone(state.request)]:[],nextCursor:null}},
+async readiness(){
+ if(window.holdRead==='readiness')await wait()
+ if(window.holdRead==='failed')throw new CollectionServerError('QUERY_FAILED','readiness')
+ return window.readinessReason?{available:false,reason:window.readinessReason,policy:null}:window.initial==='missing'?{available:false,reason:'database_missing',policy:null}:{available:true,reason:'ready',policy}},
+async list(member,cursor){
+ if(window.holdRead==='list')await wait()
+ if(window.holdRead==='list-failed')throw new CollectionServerError('QUERY_FAILED','list')
+ if(member==='member-2')return{items:[],nextCursor:null};return{items:state.request?[clone(state.request)]:[],nextCursor:null}},
 async detail(member,id){if(window.failDetail)throw new CollectionServerError('QUERY_FAILED','detail-failure');if(window.mode==='read-denied'||member==='member-2')throw new CollectionServerError('FORBIDDEN','private-secret');if(window.mode==='detail-delay')await wait();if(!state.request)throw new CollectionServerError('NOT_FOUND','missing');return clone({request:state.request,units:state.units??(state.unit?[state.unit]:[]),submissions:state.submissions,reviews:state.reviews,supplements:state.supplements,withdrawals:state.withdrawals})},
 async draft(){window.draftCalls++;if(window.mode==='draft-denied')throw new CollectionServerError('FORBIDDEN','private-secret');return clone(state.draft)},
 async mutate(member,command,key){window.calls.push(clone({member,command,key}));if(window.mode==='delay')await wait();if(window.mode==='idempotency-conflict')throw new CollectionServerError('IDEMPOTENCY_CONFLICT','private-trace');if(window.mode==='not-ready')throw new CollectionServerError('NOT_READY','private-trace');if(receipts.has(key)){if(window.mode==='unknown-always')throw new CollectionServerError('RESULT_UNKNOWN','secret-trace');return clone(receipts.get(key));}if(window.mode==='conflict'){window.mode='normal';state.request={...state.request,version:state.request.version+1,instructions:'다른 교사의 최신 안내'};throw new CollectionServerError('CONFLICT','version');}let version=1,id='request-1';
@@ -834,13 +840,76 @@ try {
     assert.equal(await page.evaluate(() => window.uploadCalls.find(call => call.kind === 'prepare').policy.maxFiles), 1, '기본 정책 대신 현재 수합 정책을 사용')
     await page.getByRole('button', { name: '첨부 선택 취소' }).click(); assert.equal(await page.getByRole('button', { name: '제출 초안 저장', exact: true }).isDisabled(), false)
   }, 'published')
-  await test('업로드 응답 유실은 같은 intent·완료 키로 확인하고 화면 재연결 뒤에도 복구한다', async () => {
-    await openRequest(); await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.evaluate(() => { window.fileMode = 'unknown' })
-    await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(file('응답유실.hwpx')); await page.getByRole('button', { name: '같은 파일 상태 다시 확인' }).waitFor()
-    assert.equal(await page.getByRole('button', { name: '첨부 선택 취소' }).count(), 0)
-    await remount(); await page.getByRole('button', { name: '같은 파일 상태 다시 확인' }).click(); await page.getByRole('button', { name: '응답유실.hwpx 제거', exact: true }).waitFor()
-    const calls = await page.evaluate(() => window.uploadCalls); assert.equal(calls.filter(call => call.kind === 'prepare').length, 1); assert.equal(calls.filter(call => call.kind === 'upload').length, 1)
-    assert.deepEqual(calls.filter(call => call.kind === 'complete')[0], calls.filter(call => call.kind === 'complete')[1])
+  for (const [scenario, description] of [
+    ['normal', '업로드 응답 유실은 같은 intent·완료 키로 확인하고 화면 재연결 뒤에도 복구한다'],
+    ['readiness', '업로드 응답 유실 후 상세가 먼저 와도 준비 확인 전에는 재시도할 수 없다'],
+    ['list', '업로드 응답 유실 후 상세가 먼저 와도 목록 확인 전에는 재시도할 수 없다'],
+    ['list-failed', '업로드 응답 유실 후 목록 조회가 실패해도 입력을 보관하고 연결을 다시 확인한다'],
+    ['failed', '업로드 응답 유실 후 준비 확인이 계속 실패해도 입력을 보관하고 다시 열어 복구한다'],
+  ]) await test(description, async () => {
+    const button = name => page.getByRole('button', { name, exact: true })
+    const retry = button('같은 파일 상태 다시 확인')
+    const remove = button('응답유실.hwpx 제거')
+    const note = page.getByLabel('제출 메모', { exact: true })
+    await page.evaluate(() => { window.state.request.textLabel = '제출 메모' })
+    await openRequest()
+    await button('내 제출 파일 작성').click()
+    await note.fill('미저장 메모')
+    await page.evaluate(() => { window.fileMode = 'unknown' })
+    await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(file('응답유실.hwpx'))
+    await retry.waitFor()
+    assert.equal(await button('첨부 선택 취소').count(), 0)
+    await page.evaluate(value => { window.holdRead = value }, scenario)
+    await remount()
+    // 상세와 초안이 먼저 복원된 상태에서만 검사한다. 타이머로 응답 순서를 추정하지 않는다.
+    await note.waitFor()
+    assert.equal(await note.inputValue(), '미저장 메모')
+    if (scenario === 'readiness' || scenario === 'list') {
+      await page.getByText('수합 연결과 목록을 확인 중…', { exact: true }).waitFor({ state: 'attached' })
+      assert.equal(await retry.isDisabled(), true)
+      await page.evaluate(() => { window.holdRead = ''; window.release() })
+    }
+    if (scenario === 'list-failed') {
+      await button('연결과 원본 다시 확인').waitFor()
+      assert.equal(await retry.isDisabled(), true)
+      assert.equal(await button('입력 보관하고 다른 메뉴 이용').isEnabled(), true)
+      await page.evaluate(() => { window.holdRead = '' })
+      await button('연결과 원본 다시 확인').click()
+    }
+    if (scenario === 'failed') {
+      await button('준비 상태 다시 확인').waitFor()
+      assert.equal(await retry.isDisabled(), true)
+      await page.evaluate(() => { window.holdRead = ''; window.readinessReason = 'verification_missing' })
+      await button('준비 상태 다시 확인').click()
+      await page.getByText('파일 확인 기능이 아직 연결되지 않았습니다.', { exact: true }).waitFor()
+      assert.equal(await retry.isDisabled(), true)
+      await button('입력 보관하고 다른 메뉴 이용').click()
+      await page.getByRole('region', { name: '보관한 수합 작업' }).waitFor()
+      assert.equal(await page.locator('[data-lock]').innerText(), 'false')
+      await remount()
+      await button('보관한 입력과 요청 다시 열기').click()
+      await note.waitFor()
+      await button('준비 상태 다시 확인').waitFor()
+      assert.equal(await note.inputValue(), '미저장 메모')
+      assert.equal(await retry.isDisabled(), true)
+      await page.evaluate(() => { window.readinessReason = '' })
+      await button('준비 상태 다시 확인').click()
+    }
+    assert.equal(await page.evaluate(() => window.uploadCalls.length), 3)
+    await retry.click()
+    await remove.waitFor()
+    assert.equal(await remove.count(), 1)
+    assert.equal(await retry.count(), 0)
+    const calls = await page.evaluate(() => window.uploadCalls)
+    assert.deepEqual(calls.map(c => c.kind), ['prepare', 'upload', 'complete', 'complete'])
+    assert.equal(calls[1].id, calls[2].id)
+    assert.ok(calls[2].key)
+    assert.deepEqual(calls[2], calls[3])
+    assert.equal(await note.inputValue(), '미저장 메모')
+    await button('제출 초안 저장').click()
+    await button('저장한 파일 최종 제출').waitFor()
+    const saved = await page.evaluate(() => ({ files: window.state.draft.files.map(f => f.id), text: window.state.draft.text, saved: window.applied }))
+    assert.deepEqual(saved, { files: [calls[1].id], text: '미저장 메모', saved: 1 })
   }, 'published')
   await test('예약 후 서버의 확정 파일 거절은 선택 해제가 가능하며 화면을 잠그지 않는다', async () => {
     await openRequest(); await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.evaluate(() => { window.fileMode = 'reject' })
