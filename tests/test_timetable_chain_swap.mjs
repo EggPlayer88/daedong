@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
 
-const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,chainHandoff,chainRequest,chainSummary,sameChain,recheckChain,agentWeek,editedWeek,render}=
+const {computeHours,createSwapChecker,swapPairing,rankSwaps,rankChains,searchChains,chainHandoff,chainRequest,chainSummary,
+  sameChain,recheckChain,agentWeek,editedWeek,render,results}=
   await loadBrowserModule(`
     import {renderToStaticMarkup} from 'react-dom/server'
-    import {ChainReview} from '../apps/workhub/src/timetable/studio/chain-review'
+    import {ChainReview,ChainResults} from '../apps/workhub/src/timetable/studio/chain-review'
     export const render=choice=>renderToStaticMarkup(<ChainReview choice={choice}/>)
+    export const results=(result,report)=>renderToStaticMarkup(<ChainResults result={result} className="1-1" report={report}/>)
     export * from '../apps/workhub/src/timetable/studio/analysis'
     export * from '../apps/workhub/src/timetable/studio/swap-check'
     export * from '../apps/workhub/src/timetable/studio/agent-swap'
@@ -66,6 +68,81 @@ test('모든 맞교환이 막혀도 세 방향 모두 가능한 순환만 찾고
   assert.equal(best.input,undefined)
   assert.doesNotMatch(JSON.stringify(choices),/lessonId|expectedVersion/)
   assert.deepEqual([f.register,f.data],before)
+})
+test('같은 반 교과별 부족 해소는 0시간이며 상위 다섯 안 표시와 탐색 중단을 구별한다',()=>{
+  const f=sample([date,date,date,date])
+  f.lessons.forEach(l=>l.allowedTargets=f.times)
+  const report=computeHours(f.rows,[{className:group,subject:'수학',hours:4},{className:'1-2',subject:'수학',hours:9}],today)
+  const search=steps=>searchChains(f.pair(),f.data,f.check(),undefined,steps)
+  const full=search()
+  assert.equal(full.found,12)
+  assert.equal(full.choices.length,5)
+  assert.equal(full.limited,false)
+  assert.deepEqual(search(full.examined),full)
+  const view=results(full,report)
+  assert.match(view,/부족 시수 해소 0시간/)
+  assert.match(view,/1과목의 연간 예상 부족 3시간 유지/)
+  assert.match(view,/확인한 12안 중 5안/)
+  assert.doesNotMatch(view,/탐색 한도|자료 부족/)
+  assert.match(results(full,f.report),/목표 미설정/)
+  for(const c of full.choices)assert.deepEqual(c.moves.map(m=>m.to[5]).sort(),c.moves.map(m=>m.from[5]).sort())
+  for(const steps of [1,2]){
+    const partial=search(steps)
+    assert.equal(partial.examined,steps)
+    assert.equal(partial.limited,true)
+    assert.equal(partial.choices.length,steps-1)
+    assert.match(results(partial,report),/탐색 한도 도달/)
+    assert.doesNotMatch(results(partial,report),/교환이 없어요|불가능|자료 부족/)
+  }
+})
+test('운영표 불일치·조회 실패는 자료 부족, 교사·교실·고정은 실제 충돌로 안내하고 일부 누락 때 검증한 순환만 남긴다',()=>{
+  const f=sample()
+  const show=()=>results(searchChains(f.pair(),f.data,f.check()),f.report)
+  f.day.references[0].version++
+  assert.match(show(),/자료 부족/)
+  assert.doesNotMatch(show(),/교환이 없어요/)
+  f.day.references[0].version--
+  const thrown=searchChains(f.pair(),f.data,()=>{throw Error('lesson1')})
+  assert.match(results(thrown,f.report),/자료 부족/)
+  assert.doesNotMatch(results(thrown,f.report),/교환이 없어요|lesson1/)
+  for(const [resourceId,reason] of [['m0',/담당 교사/],['r0',/교실 사용/]]){
+    f.basis.unavailable=[{resourceId,day:3,startMinute:595,endMinute:640}]
+    assert.match(show(),/제약 충돌/)
+    assert.match(show(),reason)
+    assert.doesNotMatch(show(),/자료 부족/)
+  }
+  f.basis.unavailable=[]
+  f.basis.fixed=[{lessonId:'b1',slotId:'s1'}]
+  assert.match(show(),/제약 충돌.*고정/)
+  f.basis.fixed=[]
+  assert.match(show(),/부족 시수 해소 0시간/)
+  const other=sample([date,date,date,later])
+  other.lessons[2].allowedTargets=[other.times[0]]
+  other.data.delete(later)
+  const partial=searchChains(other.pair(),other.data,other.check())
+  assert.equal(partial.choices.length,1)
+  assert.match(results(partial,other.report),/자료 부족/)
+  assert.doesNotMatch(results(partial,other.report),/교환이 없어요/)
+})
+test('같은 희망 교시에서 교사별 수업 쏠림이 줄어드는 안을 우선하고 더 몰리는 교사도 표시한다',()=>{
+  const f=sample([date,date,date,later])
+  f.lessons[1].allowedTargets=[f.times[2],f.times[3]]
+  f.lessons[2].allowedTargets=[f.times[0]]
+  const extra=i=>{
+    const id='extra'+i
+    f.day.lessons.push({...f.lessons[i],id,time:{startsAt:date+'T06:00:00Z',endsAt:date+'T06:45:00Z'}})
+    f.day.references.push({lessonId:id,version:f.lessons[i].version,groups:[{id:'other'+i}],rooms:[f.rooms[i]]})
+  }
+  extra(1)
+  const choices=f.rank({date,period:2})
+  assert.deepEqual(choices.map(c=>c.moves[1].to[3]),[4,3])
+  assert.deepEqual(choices.map(c=>[c.load.eased,c.load.worsened]),[[1,0],[0,0]])
+  assert.match(render(choices[0]),/영어 교사.*수업 쏠림 완화/)
+  extra(3)
+  const updated=f.rank({date,period:2})
+  assert.deepEqual(updated.map(c=>c.moves[1].to[3]),[3,4])
+  assert.deepEqual(updated.map(c=>[c.load.eased,c.load.worsened]),[[0,0],[1,1]])
+  assert.match(render(updated[1]),/과학 교사.*수업 쏠림 증가/)
 })
 test('서로 다른 교사가 수학을 분담하면 1·3교시를 포함한 네 수업 순환이 가능하고 맞교환 후보는 그대로다',()=>{
   const f=sample([date,date,date,date],['수학','영어','수학','과학'])
