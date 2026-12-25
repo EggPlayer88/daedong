@@ -59,6 +59,7 @@ import {
   Session,
   initial,
   pendingCommand,
+  taskProposalIssue,
   newKey,
 } from './workspace-model'
 export function useAssistantWorkspace({
@@ -190,7 +191,7 @@ export function useAssistantWorkspace({
       workActive || session.workspacePlan || session.prompt.trim() || session.calendarDialogue || session.draftDialogue || session.proposal || recovery.request || busy || memoryLocked || workspaceOperation.locked,
     ),
     baseEditable = !workActive && enabled && ready?.available === true && !busy && !recovery.request && !readError && !workspaceOperation.locked,
-    editable = baseEditable && !memoryLocked
+    editable = baseEditable && !memoryLocked && !(session.proposal && session.proposalThreadId && !session.thread)
   const workspaceEditable = !workActive && Boolean(workspaceActions) && enabled && !busy && !recovery.request &&
     !memoryLocked && !session.proposal && !openingCitation && !workspaceOperation.locked
   // 다른 화면이 고정한 원문·학생 근거와 AI 출력은 명령으로 해석하지 않는다.
@@ -367,7 +368,8 @@ export function useAssistantWorkspace({
       if (canCorrect) workspaceOperation.clearEditError()
     }
     latest.current = value
-    memory.save(value, Boolean(value.workspacePlan || value.prompt.trim() || value.proposal || value.calendarDialogue || value.calendarReviewDialogue || value.draftDialogue))
+    memory.save({ ...value, proposalThreadId: value.proposal ? value.thread?.id ?? value.proposalThreadId : undefined },
+      Boolean(value.workspacePlan || value.prompt.trim() || value.proposal || value.calendarDialogue || value.calendarReviewDialogue || value.draftDialogue))
     setSession(value)
   }
   useEffect(() => {
@@ -513,21 +515,22 @@ export function useAssistantWorkspace({
           return
         }
         const result = await server.list(member.id, session.mode)
-        if (!cancelled) {
-          setThreads(result.items)
-          setNextCursor(result.nextCursor)
-        }
-        const selected = latest.current.thread
-        if (selected) {
-          const current = await server.get(member.id, selected.id)
-          if (current.mode !== session.mode) throw new AssistantError('INVALID_RESPONSE')
-          if (
-            !cancelled &&
-            latest.current.thread?.id === selected.id &&
-            latest.current.thread.version === selected.version
-          )
-            update({ ...latest.current, thread: current })
-        }
+        if (cancelled) return
+        setThreads(result.items)
+        setNextCursor(result.nextCursor)
+        const { thread: selected, proposalThreadId, proposal } = latest.current
+        // 새로고침으로 빠진 원본 대화만 다시 읽는다. 미확정 저장은 원번호 확인을 우선한다.
+        const threadId = selected?.id ?? (proposal && !recovery.request ? proposalThreadId : undefined)
+        if (!threadId) return
+        const current = await server.get(member.id, threadId)
+        if (cancelled) return
+        if (current.mode !== session.mode || current.id !== threadId) throw new AssistantError('INVALID_RESPONSE')
+        const active = latest.current
+        const sameSource = selected
+          ? active.thread?.id === selected.id && active.thread.version === selected.version
+          : !active.thread && active.proposalThreadId === threadId && proposal &&
+            active.proposal?.id === proposal.id && active.proposal.version === proposal.version
+        if (sameSource) update({ ...active, thread: current })
       })
       .catch((failure) => {
         if (!cancelled) {
@@ -1253,8 +1256,8 @@ export function useAssistantWorkspace({
     } catch { setError('처리된 업무를 열지 못했습니다. 저장 결과는 유지했습니다.') }
   }
   const draft = session.proposal
-  let taskIssue = ''
-  if (draft) {
+  let taskIssue = taskProposalIssue(session)
+  if (draft && session.thread && !taskIssue) {
     if (!draft.input.title.trim()) taskIssue = '할 일 제목을 입력해 주세요.'
     else if (Array.from(draft.input.title).length > TASK_INPUT_LIMITS.titleChars)
       taskIssue = `할 일 제목은 ${TASK_INPUT_LIMITS.titleChars}자 이내로 줄여 주세요. 원문은 그대로 보관합니다.`

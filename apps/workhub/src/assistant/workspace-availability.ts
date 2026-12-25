@@ -1,9 +1,11 @@
 import type { AssistantWorkspaceActions } from './workspace-model'
 import type { WorkspaceCommand } from './workspace-commands'
+import { mealRange, unavailableMealDate } from '../neis/contracts'
 import { specialistWorkflow } from './specialist-workflows'
 
 // 화면의 기존 허용 범위만 설명한다. 서버 권한을 대신하거나 넓히지 않는다.
 export function unavailableWorkspaceCommand(command: WorkspaceCommand | null, actions?: AssistantWorkspaceActions): string | undefined {
+  if (command?.kind === 'daily' && command.view === 'meals' && !mealRange(command.date)) return unavailableMealDate
   if (command?.kind === 'daily' && (command.view === 'upcoming' || command.view === 'repeat')) {
     const pages = actions?.availablePages
     return Array.isArray(pages) && pages.includes('assistant') && typeof actions?.daily === 'function' &&

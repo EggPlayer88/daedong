@@ -132,6 +132,16 @@ Enter는 줄바꿈을 유지한다. Ctrl 또는 ⌘와 Enter를 함께 누르면
 
 합성 화면 검증은 `node tests/browser/run.mjs workhub-event-completion workhub-upcoming-work workhub-repeat-work workhub-dialogue-continuity workhub-draft-dialogue-polish workhub-missed-work workhub-work-progress workhub-work-goals workhub-assistant-daily-lessons workhub-meeting-followup workhub-followup-reminder workhub-assistant-polish workhub-draft-flow-polish`로 실행한다.
 
+## 끝까지 확인할 동작
+
+- 브리핑에서 원본을 열 때 보관한 초안이 있으면 자동으로 교체하지 않는다. 해당 업무를 다시 열 수 있으면 **메시지 초안 이어쓰기**처럼 기존 입력을 여는 버튼을 제공한다.
+- AI가 제안한 할 일을 고치는 중 새로고침하면 편집한 값을 유지한다. 원래 대화에서 제안 번호와 판을 다시 확인한다. 이미 저장한 제안은 중복 등록하지 않고, 처리 여부를 모르면 원래 요청의 결과부터 확인한다. 원래 대화 번호가 없는 이전 초안은 수정한 값을 복사할 수 있게 남긴다.
+- 급식 조회 범위를 벗어나면 날짜를 수정할 수 있게 한다. 연결이 끊겼다면 급식만 다시 확인한다. 조회 실패를 급식 없는 날로 표시하지 않는다.
+- 일반 교사의 인계 화면에는 **업무 인계**만 표시한다. 교사나 소속을 변경하거나 승인이 철회되면 이전 원본과 대상 명단, 돌아가기 버튼이 남아 있지 않아야 한다.
+- 큰 글씨와 좁은 창에서 Tab과 Shift+Tab으로 이동해도 선택한 버튼의 위아래가 고정 메뉴에 가리지 않아야 한다. 640×360은 1280×720을 200% 확대했을 때와 같은 화면 폭이다. 실제 휴대폰 키보드 동작은 기기에서 별도로 확인한다.
+
+합성 자료 점검은 `node tests/browser/run.mjs workhub-teacher-day workhub-daily-links workhub-daily-scope workhub-focus-clearance workhub-assistant-daily workhub-tab-checkpoint workhub-teacher-pilot-ai`로 실행한다. 제안 복원·원본 변경·중복 클릭 검사는 `node tests/browser/workhub-assistant.mjs`로 실행한다.
+
 ## 구현과 검증
 
 - [Primitives.tsx](../../apps/workhub/src/design/Primitives.tsx)의 `DesignSurface`를 바꿀 화면 경계에 한 번 둔다. 안에서 `Action`, `SectionHeading`, `StatusTag`, `Progress`, `FilterGroup`, `SearchField`, `.dd-panel`, `.dd-table`을 사용한다. 동작 기호는 [Glyph](../../apps/workhub/src/design/Symbol.tsx)에서 가져온다.

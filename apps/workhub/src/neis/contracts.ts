@@ -39,6 +39,11 @@ export function range(kind:Kind,today:string,year=academicYear(today)):Range{
  const d=new Date(today+'T00:00:00Z');d.setUTCDate(1);const from=d.toISOString().slice(0,10);d.setUTCMonth(d.getUTCMonth()+2);d.setUTCDate(0)
  return{kind,year,from,to:d.toISOString().slice(0,10)}
 }
+// 달력에서 유효한 날짜라도 나이스에서 조회할 수 없는 학년도일 수 있다.
+export const unavailableMealDate = '급식 조회 범위를 벗어났습니다. 날짜를 다시 선택해 주세요.'
+export function mealRange(date: string) {
+  try { return range('meals', date) } catch { return undefined }
+}
 export function incoming(data:ScheduleData):EventDraft{return{title:data.title,description:[data.content,'대상 학년: '+(data.grades.join('·')||'미지정'),'나이스 구분: '+data.dayKind].filter(Boolean).join('\n'),location:'',startDate:data.date,endDate:data.date,allDay:true,startTime:'',endTime:'',visibility:'school',audience:{all:true,groups:[],includeMemberIds:[],excludeMemberIds:[]}}}
 // 기존 일정 입력 규칙을 그대로 사용한다. 긴 원문을 몰래 잘라 반영하지 않는다.
 export function applyIssue(data:ScheduleData,member:Membership):string|null {try{normalizeDraft(incoming(data),member,[member]);return null}catch(e){return e instanceof Error?e.message:'일정 입력 기준을 확인해 주세요.'}}

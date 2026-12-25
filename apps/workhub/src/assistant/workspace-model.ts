@@ -127,9 +127,22 @@ export type Session = {
   studentContext: StudentContext | null
   thread?: AssistantThread
   proposal?: TaskProposal
+  // 새로고침 시 대화 본문은 제외하고, 검토 중이던 할 일의 원본 대화만 다시 조회한다.
+  proposalThreadId?: string
   taskReview?: boolean
   contextId?: string
   requestContexts?: Record<string, string>
+}
+export function taskProposalIssue(session: Session): string {
+  const { proposal, thread, proposalThreadId } = session
+  if (!proposal) return ''
+  if (!thread) return proposalThreadId ? '' : '원래 대화를 찾을 수 없습니다. 수정한 내용을 복사한 뒤 이전 대화에서 제안을 다시 열어 주세요.'
+  const source = thread.exchanges.find(row => row.proposal?.id === proposal.id)?.proposal
+  if (!source && thread.nextCursor) return '앞선 답변 더 보기를 눌러 원래 제안을 확인해 주세요.'
+  if (source?.status === 'applied') return '이미 추가한 할 일입니다. 제안 검토를 닫고 내 할 일을 확인해 주세요.'
+  if (!source || source.version !== proposal.version || proposal.status !== 'pending')
+    return '원래 제안이 변경됐습니다. 수정한 내용을 복사한 뒤 제안을 다시 열어 주세요.'
+  return ''
 }
 export const initial: Session = {
   mode: 'school',

@@ -11,6 +11,14 @@ page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.m
 let passed = 0
 const field = () => page.getByLabel('질문 또는 부탁할 일', { exact: true })
 const button = name => page.getByRole('button', { name, exact: true })
+async function checkHandoverView() {
+  const section = page.locator('.school-transitions')
+  assert.equal(await section.locator('summary').innerText(), '업무 인계')
+  assert.doesNotMatch(await section.innerText(), /새 학년도 준비|학교 구성을 이어갑니다/)
+  assert.match(await section.innerText(), /학생 기록은 일괄 복사하지 않습니다/)
+  assert.equal(await button('새 학년도 준비').count(), 0)
+  assert.equal(await page.evaluate(() => window.qa.calls.some(c => /school_admin|credential|policy|annual/.test(c.name))), false)
+}
 async function test(name, config, run) {
   await page.goto(origin + (config.view ? '?view=' + config.view : '')); await page.clock.setFixedTime(new Date('2026-11-16T03:00:00.000Z')); await page.evaluate(value => { window.pilotCase = value }, config); await page.addScriptTag({ content: bundle })
   try { await run(); assert.deepEqual(errors, []); assert.deepEqual(external, []); passed++; console.log('  ✓ ' + name) }
@@ -40,15 +48,15 @@ try {
     await page.getByRole('heading', { name: '업무 인계', exact: true }).waitFor()
     await page.locator('.school-transitions summary').click()
     await page.getByText('이 페이지에 표시할 인계 기록이 없습니다.', { exact: true }).waitFor()
-    assert.equal(await button('학교 관리').count(), 0); assert.equal(await button('새 학년도 준비').count(), 0)
-    assert.equal(await page.evaluate(() => window.qa.calls.some(c => /school_admin|credential|policy|annual/.test(c.name))), false)
+    assert.equal(await button('학교 관리').count(), 0)
+    await checkHandoverView()
     assert.equal(await page.evaluate(() => window.qa.calls.some(c => c.name === 'workhub_school_transition_list')), true)
   })
   await test('AI의 업무 인계 명령은 기존 교사 인계 패널로 이어진다', {}, async () => {
     await field().waitFor(); await field().fill('업무 인계 준비해줘'); await button('업무 시작').click()
     await page.getByText('이 페이지에 표시할 인계 기록이 없습니다.', { exact: true }).waitFor()
-    assert.equal(await button('새 학년도 준비').count(), 0)
-    assert.equal(await page.evaluate(() => window.qa.calls.some(c => /school_admin|credential|policy|annual/.test(c.name))), false)
+    assert.equal(await page.locator('.assistant-delivery-header h2').innerText(), '업무 인계')
+    await checkHandoverView()
   })
   for (const command of ['학교 관리 열어줘', '문서함 열어줘', '학교 자료 열어줘', '학교 기초 자료 보여줘', '교사 명부 보여줘', '교사 소속 연결 보여줘'])
     await test('AI 명령 ' + command + '도 허용 범위 밖 화면을 열지 않는다', {}, async () => {

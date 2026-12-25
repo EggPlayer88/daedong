@@ -15,3 +15,5 @@
 :is(.editor-dialog,.detail-dialog) summary{align-content:center}
 @media(max-width:520px){.editor-dialog .form-grid{grid-template-columns:minmax(0,1fr)}.editor-dialog .form-grid input{font-size:16px}.dialog-footer .button-row{flex-wrap:wrap}.dialog-footer .button-row>button{flex:1}.member-target{grid-template-columns:minmax(0,1fr) auto auto}.editor-dialog .group-label{width:auto}}
 @media(max-height:600px){.dialog-footer{position:static}}
+/* 좁은 일정 상세에서는 두 줄로 접힌 하단 버튼이 본문과 키보드 초점을 덮지 않게 한다. */
+@media(max-width:520px){.detail-dialog:has(.event-detail)>.dialog-footer{position:static}}

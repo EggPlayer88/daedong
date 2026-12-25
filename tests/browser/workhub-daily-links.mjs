@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { browser, page, output, go, test, passed, noWrites } from './workhub-cross-module-harness.mjs'
+import { browser, compose, homeMessage, page, output, go, test, passed, noWrites } from './workhub-cross-module-harness.mjs'
 
 const button = name => page.getByRole('button', { name, exact: true })
 const region = name => page.getByRole('region', { name, exact: true })
@@ -73,10 +73,45 @@ try {
     await page.setViewportSize({ width: 390, height: 820 })
     await capture('lessons')
     await button('대화 보기').click()
-    await field.fill('그날 급식은?')
+    await field.fill('그날 점심 메뉴도 알려 주실 수 있을까요?')
     await button('확인하기').click()
     await meal.waitFor()
     assert.equal(await meal.inputValue(), next)
+    await safe()
+  })
+  await test('메시지 작성 중 브리핑 원본이 막히면 같은 교사의 보관한 본문으로 바로 돌아간다', async () => {
+    const text = '아직 보내지 않은 안내입니다.'
+    await compose(text)
+    await button('입력 접고 목록 보기').click()
+    await go('홈')
+    await button('오늘 브리핑').click()
+    await homeMessage().click()
+    const retry = button('메시지 초안 이어쓰기')
+    await retry.waitFor()
+    await page.getByRole('alert').and(page.locator(':focus')).waitFor()
+    await retry.click()
+    assert.equal(await page.getByLabel('메시지', { exact: true }).inputValue(), text)
+    assert.equal(await retry.count(), 0)
+    await safe()
+  })
+  await test('급식 범위를 벗어난 질문을 고쳐서 같은 대화에서 다시 조회할 수 있다', async () => {
+    await go('AI 비서')
+    const input = '2019-11-11 급식 알려줘'
+    await field.fill(input)
+    await button('확인하기').click()
+    await page.getByText(/급식 조회 범위를 벗어났습니다/).first().waitFor()
+    assert.equal(await field.inputValue(), input)
+    await field.fill('내일 급식 알려줘')
+    await button('확인하기').click()
+    const meal = region('대화에서 급식 확인').getByLabel('급식 날짜')
+    assert.equal(await meal.inputValue(), await day(1))
+    await meal.fill('2019-11-11')
+    await region('대화에서 급식 확인').getByRole('alert').waitFor()
+    assert.equal(await shortcut('같은 날 수업').count(), 0)
+    const next = await day(2)
+    await meal.fill(next)
+    await shortcut('같은 날 수업').click()
+    await region('대화에서 내 수업 확인').getByRole('button', { name: new RegExp(next + '.*원본 수업') }).waitFor()
     await safe()
   })
   console.log('조회 연결 ' + passed.length + '건 통과')

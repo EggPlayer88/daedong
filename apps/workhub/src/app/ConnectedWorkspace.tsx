@@ -766,7 +766,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   }
   function renderSchoolAdmin(inDelivery: boolean) {
     if (!member || !context) return null
-    if (teacherPilot) return <SchoolTransitions key={inDelivery ? `${resetKey}:${activeDelivery?.key}` : resetKey} connection={connection} member={member} revision={refreshEpoch}
+    if (teacherPilot) return <SchoolTransitions handoverView key={inDelivery ? `${resetKey}:${activeDelivery?.key}` : resetKey} connection={connection} member={member} revision={refreshEpoch}
       presentation={inDelivery ? 'assistant' : 'page'} onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined}
       openRequest={transitionOpen?.scope === currentScope ? transitionOpen : undefined}
       onNavigationLockChange={inDelivery ? setDeliveryLocked : setExtensionNavigationLocked} />
@@ -877,6 +877,13 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   function renderAssistantDaily() {
     if (!member || !context) return null
     const daily = activeDelivery?.daily
+    // 원본 화면에 보관한 입력이 있으면 그 화면의 기존 이어쓰기만 안내한다.
+    function openSource(...args: Parameters<typeof startDelivery>) {
+      if (!canFollowUp() || deliveryTalking || !activeDelivery || activeDelivery.key !== deliveryResultContext.current.key) return false
+      if (activeDelivery.basisDate === reportDate && startDelivery(...args)) return true
+      setDelivery(current => current?.key === activeDelivery.key ? { ...current, blockedSource: { kind: args[0] } } : current)
+      return false
+    }
     return <AssistantDailyWorkspace key={`${resetKey}:${activeDelivery?.key}`} connection={connection} member={member}
       members={context.memberships} date={context.basisDate} revision={refreshEpoch} calendarAdapter={adapter} taskAdapter={taskAdapter}
       followupSources={daily?.view === 'followups' && connectedPages.includes('collections') && connectedPages.includes('tasks') ?
@@ -900,16 +907,19 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       locked={navigationLocked || pendingCount > 0 || deliveryTalking}
       onOpen={item => {
         if (item.kind === 'student_followup') {
-          if (startDelivery('students')) setTeachingOpen({scope:currentScope,courseId:item.sourceId,token:crypto.randomUUID(),source:'home'})
-        } else startDelivery(item.kind === 'message' ? 'messages' : item.kind === 'cooperation' ? 'cooperation' : 'collections',{key:crypto.randomUUID(),id:item.sourceId})
+          if (openSource('students')) setTeachingOpen({scope:currentScope,courseId:item.sourceId,token:crypto.randomUUID(),source:'home'})
+        } else openSource(item.kind === 'message' ? 'messages' : item.kind === 'cooperation' ? 'cooperation' : 'collections',{key:crypto.randomUUID(),id:item.sourceId})
       }}
-      onOpenList={kind => {const target=homeCountLabels[kind].page;if(isDeliveryKind(target))startDelivery(target, undefined, false, undefined, target === 'messages' ? {list:true} : undefined)}}
-      onOpenLesson={(lessonId,date) => {if(startDelivery('timetable',undefined,false,'timetableView'))setTimetableOpen({scope:currentScope,lessonId:lessonId||undefined,date,key:crypto.randomUUID(),fromPage:'home'})}}
-      onOpenCalendar={item => startDelivery('calendar',{key:crypto.randomUUID(),id:item.id,version:item.version})}
-      onOpenTask={item => startDelivery('tasks',{key:crypto.randomUUID(),id:item.id,version:item.version})}
-      onOpenCalendarList={() => startDelivery('calendar')} onOpenTaskList={() => startDelivery('tasks')} />
+      onOpenList={kind => {const target=homeCountLabels[kind].page;if(isDeliveryKind(target))openSource(target, undefined, false, undefined, target === 'messages' ? {list:true} : undefined)}}
+      onOpenLesson={(lessonId,date) => {if(openSource('timetable',undefined,false,'timetableView'))setTimetableOpen({scope:currentScope,lessonId:lessonId||undefined,date,key:crypto.randomUUID(),fromPage:'home'})}}
+      onOpenCalendar={item => openSource('calendar',{key:crypto.randomUUID(),id:item.id,version:item.version})}
+      onOpenTask={item => openSource('tasks',{key:crypto.randomUUID(),id:item.id,version:item.version})}
+      onOpenCalendarList={() => openSource('calendar')} onOpenTaskList={() => openSource('tasks')} />
   }
   const assistantPanel = member && !connectionUnavailable && !awaitingRestore && (assistantVisited || page === 'assistant') ? <AssistantDock open={assistantOpen} fullPage={page === 'assistant'} contextLabel={displayModules.find(item => item.id === page)?.title ?? '업무실'} closeDisabled={page === 'assistant' && (repeatEditing || navigationLocked || Boolean(activeDelivery && pendingCount))} onClose={() => { if (page !== 'assistant' || navigate(assistantReturn.current?.scope === currentScope ? assistantReturn.current.page : teacherPilot ? 'tasks' : 'home')) setAssistantOpen(false) }}><ModuleBoundary moduleName="AI 비서" resetKey={resetKey}><Suspense fallback={<p role="status">AI 비서를 준비하고 있습니다…</p>}><AssistantDeliveryFrame
+      handoverView={Boolean(teacherPilot)}
+      sourceDraft={reportOpen && activeDelivery?.blockedSource && hasDeliveryDraft(activeDelivery.blockedSource.kind, currentSlots)
+        ? assistantActions.workDrafts?.find(group => group.page === activeDelivery.blockedSource?.kind) : undefined}
       reportLinks={reportLinks} returnToReport={returnToReport} onReport={changeReport}
       error={handoffError} workspace={activeDelivery} finishDisabled={deliveryDraftActive} talking={deliveryTalking} locked={repeatEditing || deliveryLocked || assistantNavigationLocked || pendingCount > 0 || Boolean(deliveryTransfer)} onTalk={() => setDeliveryTalking(true)} onResume={() => setDeliveryTalking(false)} onClose={() => {if(!deliveryLocked && !pendingCount){setDelivery(undefined);setDeliveryTalking(false);setDeliveryLocked(false);setHandoffError('')}}} chat={<AssistantPanel
                homeQuestion={assistantOpen && page === (homeQuestion?.fromDaily?.page ?? homeQuestion?.meeting?.page ?? 'home') && homeQuestion?.scope === currentScope ? homeQuestion : undefined}
