@@ -28,8 +28,11 @@ function CompareOptions({choices,current,select}:{choices:Choice[];current:Choic
       const changed=picks(choice).filter(p=>!first.has(p)).length
       return <button type="button" key={choice.title} aria-pressed={choice===current} onClick={()=>select(choice)}>
         <span>{choice.title}<small>{changed?changed+'교시 차이':'기준안'}</small></span>
+        <small>부족 {picks(choice).length}시간 해소</small>
         <small>{choice.classes}학급 · 반별 하루 최대 {choice.classPeak}교시</small>
         {choice.teacherPeak!==undefined&&<small>교사별 하루 최대 {choice.teacherPeak}교시</small>}
+        <small>{choice.dailyPeak===undefined?'하루 수업 수 미확인':choice.dailyPeak?
+          '수업이 늘어난 교사 하루 최대 '+choice.dailyPeak+'교시':'하루 수업이 늘어난 교사 없음'}</small>
       </button>
     })}
   </div>
@@ -66,7 +69,8 @@ export function AutoProposal({report,resources,plan,onChange,options,onOptions,a
     {options&&resources?.busy&&<small role="status">교사와 교실을 다시 확인하고 있습니다.</small>}
     {referenceOnly&&!!plan.length&&<small role="status">기존 검토안은 유지됩니다. 선택을 모두 해제하면 기본표를 따로 비교할 수 있습니다.</small>}
     {referenceOnly&&!plan.length&&!resources&&<small role="status">비교할 예정 수업이 없습니다.</small>}
-    {options&&canCompare&&!weekly.length&&<small role="status">조건에 맞는 기본표 공강이 없습니다. 날짜별 운영 수업이 있는 날은 제외합니다.</small>}
+    {options&&canCompare&&!weekly.length&&<small role="status">기본표에서 공강을 확인하지 못했습니다. 날짜별 운영 수업이 있는 날은 제외합니다.</small>}
+    {current?.limited&&<small role="status">탐색 한도 도달 · 현재까지 검증한 보강안입니다. 범위를 좁혀 다시 확인할 수 있어요.</small>}
     {choices.length>1&&<>
       <strong>{weekly.length?'참고안':'보강안'} 비교 · {picks(current).length+plan.length}교시{plan.length?' (기존 '+plan.length+'교시 포함)':''}</strong>
       <CompareOptions choices={choices} current={current} select={select}/>

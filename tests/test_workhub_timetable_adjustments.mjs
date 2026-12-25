@@ -2,10 +2,93 @@ import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const m=await loadBrowserModule(`export * from '../apps/workhub/src/timetable/adjustments';export {validatePlacements} from '../packages/timetable/src/validate';import React from 'react';import{renderToStaticMarkup}from'react-dom/server';import{TimetableAdjustmentPanel}from'../apps/workhub/src/timetable/TimetableAdjustmentPanel';export const render=props=>renderToStaticMarkup(React.createElement(TimetableAdjustmentPanel,props));`)
 const copy=structuredClone
+const {adjustmentImpact,prepareScopedSolve}=await loadBrowserModule(`export {adjustmentImpact} from '../apps/workhub/src/timetable/adjustment-impact';export {prepareScopedSolve} from '../apps/workhub/src/timetable/foundation';`)
 const edits=await loadBrowserModule(`export * from '../apps/workhub/src/timetable/edit-history';export * from '../apps/workhub/src/timetable/slot-options';export * from '../apps/workhub/src/timetable/workbook-guard';`)
 function basis(n=3){return{schemaVersion:1,id:'basis',revision:1,schoolId:'school',termId:'term',sourceFingerprint:'a'.repeat(64),schoolLevel:'middle',unsupportedFeatures:[],resources:[{id:'teacher',kind:'teacher',label:'합성 교사',capacity:1},{id:'class',kind:'class',label:'합성 학급',capacity:1},{id:'room',kind:'room',label:'합성 공간',capacity:2}],slots:Array.from({length:4},(_,i)=>({id:'s'+i,day:1,label:(i+1)+'교시',startMinute:540+i*50,endMinute:585+i*50,periods:1})),lessons:Array.from({length:n},(_,i)=>({id:'l'+i,courseId:'c'+i,label:'합성 수업 '+i,periods:1,resourceIds:['teacher','class','room'],allowedSlotIds:['s0','s1','s2','s3']})),courseLoads:Array.from({length:n},(_,i)=>({courseId:'c'+i,periods:1})),fixed:[],unavailable:[],preferences:[]}}
 const placements=()=>[0,1,2].map(i=>({lessonId:'l'+i,slotId:'s'+i})), codes=r=>r.issues.map(x=>x.code)
 let n=0;async function check(name,run){await run();n++;console.log('  ✓ '+name)}
+await check('미배정 고정 수업은 공간을 예약하되 학급의 배정 시수에는 포함하지 않는다',()=>{
+  const b=basis(),p=placements().slice(0,2)
+  b.fixed=[{lessonId:'l2',slotId:'s2'}]
+  const r=m.reviewAdjustment(b,p,[],{kind:'move',lessonId:'l1',slotId:'s2'})
+  assert.equal(r.valid,false)
+  assert.ok(codes(r).includes('RESOURCE_COLLISION'))
+  assert.deepEqual(r.missingLessonIds,['l2'])
+  const {moves,classes}=adjustmentImpact(b,p,r,[])
+  assert.deepEqual(classes.map(row=>[row.before,row.after,row.required]),[[2,2,3]])
+  const conflict=moves[0].participants.find(row=>row.resource.id==='teacher').conflicts[0]
+  assert.equal(conflict.lesson.id,'l2')
+  assert.equal(conflict.reserved,true)
+  assert.equal(conflict.fixed,true)
+  const assigned=m.reviewAdjustment(b,p,[],{kind:'assign',lessonId:'l2',slotId:'s2'})
+  assert.equal(assigned.complete,true)
+  assert.deepEqual(adjustmentImpact(b,p,assigned,[]).classes.map(row=>[row.before,row.after]),[[2,3]])
+})
+await check('서로 다른 교시와 교실 용량을 실제 겹친 구간에서만 비교한다',()=>{
+  const b=basis(),p=placements()
+  b.lessons.forEach((lesson,i)=>{
+    b.resources.push({id:'t'+i,kind:'teacher',label:'교사'+i,capacity:1},{id:'g'+i,kind:'class',label:'학급'+i,capacity:1})
+    lesson.resourceIds=['t'+i,'g'+i,'room']
+  })
+  Object.assign(b.slots[3],{startMinute:610,endMinute:660})
+  const check=()=>{
+    const review=m.reviewAdjustment(b,p,[],{kind:'move',lessonId:'l0',slotId:'s3'})
+    const {moves,classes}=adjustmentImpact(b,p,review,[])
+    assert.deepEqual(classes.map(row=>row.group.id),['g0'])
+    const overlaps=moves[0].participants.find(row=>row.resource.kind==='room').conflicts.map(row=>row.lesson.id)
+    return [review.valid,overlaps]
+  }
+  b.slots[2].startMinute=b.slots[1].endMinute
+  assert.deepEqual(check(),[true,[]])
+  b.slots[2].startMinute--
+  assert.deepEqual(check(),[false,['l1','l2']])
+  b.unavailable=[{resourceId:'t0',day:1,startMinute:640,endMinute:665}]
+  const review=m.reviewAdjustment(b,p,[],{kind:'move',lessonId:'l0',slotId:'s3'})
+  assert.deepEqual(adjustmentImpact(b,p,review,[]).moves[0].participants.filter(row=>row.unavailable).map(row=>row.resource.id),['t0'])
+})
+await check('공동 수업과 두 차시 연속 블록을 학급별로 한 번씩 집계하고 요일 이동을 구분한다',()=>{
+  const b=basis(),p=placements()
+  b.resources.push({id:'other',kind:'teacher',label:'협력 교사',capacity:1},{id:'group',kind:'student_group',label:'이동반',capacity:1})
+  b.lessons[0].resourceIds.push('other','group')
+  b.lessons[0].allowedSlotIds=['s0','s3']
+  for(const row of b.lessons.slice(1))row.allowedSlotIds=['s1','s2']
+  b.slots[0].periods=b.slots[3].periods=b.lessons[0].periods=b.courseLoads[0].periods=2
+  b.slots[3].day=2
+  const review=m.reviewAdjustment(b,p,[],{kind:'move',lessonId:'l0',slotId:'s3'})
+  assert.equal(review.valid,true)
+  const {moves,classes}=adjustmentImpact(b,p,review,[])
+  assert.deepEqual(moves[0].participants.filter(row=>row.resource.kind==='teacher').map(row=>row.resource.id),['teacher','other'])
+  assert.deepEqual(classes.map(row=>[row.group.id,row.before,row.after,row.required]),[['class',4,4,4],['group',2,2,2]])
+  assert.deepEqual(classes[0].days,[{day:1,before:4,after:2},{day:2,before:0,after:2}])
+  assert.deepEqual(classes[1].days,[{day:1,before:2,after:0},{day:2,before:0,after:2}])
+})
+await check('맞교환 미리보기는 두 수업이 모두 옮겨진 뒤의 상대 수업과 시수를 대조한다',()=>{
+  const b=basis(),p=placements()
+  b.slots[1].day=2
+  const review=m.reviewAdjustment(b,p,[],{kind:'swap',lessonId:'l0',otherLessonId:'l1'})
+  const impact=adjustmentImpact(b,p,review,[])
+  assert.equal(impact.moves.length,2)
+  assert.ok(impact.moves.every(row=>row.participants.every(item=>!item.conflicts.length)))
+  assert.deepEqual(impact.classes[0].days,[{day:1,before:2,after:2},{day:2,before:1,after:1}])
+})
+await check('부분 재계산에서 필수·작업 고정과 대상 밖 수업을 중복 없이 모두 지킨다',()=>{
+  const b=basis(4),p=[...placements(),{lessonId:'l3',slotId:'s3'}]
+  b.fixed=[p[0]]
+  b.resources.push({id:'outside',kind:'teacher',label:'다른 교사',capacity:1})
+  b.lessons[3].resourceIds=['outside','class','room']
+  const next=prepareScopedSolve(b,p,['l0','l1'],'teacher')
+  assert.equal(next.moving,1)
+  assert.equal(next.kept,3)
+  assert.deepEqual(next.basis.fixed,[p[0],p[1],p[3]])
+  assert.equal(prepareScopedSolve(b,p,['l1','l2'],'teacher').moving,0)
+  for(const index of [0,1,3]){
+    const changed=copy(p)
+    changed[index].slotId=p[2].slotId
+    changed[2].slotId=p[index].slotId
+    assert.ok(codes(m.validatePlacements(next.basis,changed)).includes('FIXED_VIOLATION'))
+  }
+  assert.deepEqual(b.fixed,[p[0]])
+})
 await check('두 수업을 함께 바꾸면 단일 이동의 충돌 없이 전체 배치를 검증한다',()=>{const b=basis(),p=placements();assert.equal(m.reviewAdjustment(b,p,[],{kind:'move',lessonId:'l0',slotId:'s1'}).valid,false);const r=m.reviewAdjustment(b,p,[],{kind:'swap',lessonId:'l0',otherLessonId:'l1'});assert.equal(r.valid,true);assert.equal(r.complete,true);assert.deepEqual(r.placements,[{lessonId:'l0',slotId:'s1'},{lessonId:'l1',slotId:'s0'},{lessonId:'l2',slotId:'s2'}]);assert.equal(r.changes.length,2);assert.deepEqual(p,placements())})
 await check('원래 수업 ID·교사·학급·시수는 이동 명령으로 바꾸지 않는다',()=>{const b=basis(),before=copy(b),p=placements();m.reviewAdjustment(b,p,[],{kind:'swap',lessonId:'l0',otherLessonId:'l1'});assert.deepEqual(b,before);const r=m.reviewAdjustment(b,p,[],{kind:'move',lessonId:'l0',slotId:'s3',teacherId:'other'});assert.ok(codes(r).includes('INVALID_ADJUSTMENT'))})
 for(const who of ['l0','l1'])await check('교환 당사자의 필수 고정 보호: '+who,()=>{const b=basis();b.fixed=[{lessonId:who,slotId:who==='l0'?'s0':'s1'}];assert.ok(codes(m.reviewAdjustment(b,placements(),[],{kind:'swap',lessonId:'l0',otherLessonId:'l1'})).includes('FIXED_VIOLATION'))})

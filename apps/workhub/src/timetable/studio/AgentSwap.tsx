@@ -6,8 +6,8 @@ import type { Register } from './register'
 import type { HoursReport, HoursRow } from './analysis'
 import { useWeekChecks } from './useWeekChecks'
 import { rankSwaps, swapPairing, type AgentSwapRequest } from './agent-swap'
-import { chainHandoff, chainRequest, rankChains, recheckChain, sameChain, type ChainChoice } from './chain-swap'
-import { ChainReview } from './chain-review'
+import { chainHandoff, chainRequest, searchChains, recheckChain, sameChain, type ChainChoice } from './chain-swap'
+import { ChainReview, ChainResults } from './chain-review'
 import type { DeskIntent } from './desk'
 import styles from './agent-swap.css?inline'
 
@@ -62,10 +62,11 @@ export function SwapComparison({first,choices,report,onOpenExchange,exact,custom
   </>
 }
 
-function ChainComparison({choices,report,register,onDesk,context,pair,request,checks}:Props & {
-  choices?:ChainChoice[];report:HoursReport;pair:Parameters<typeof rankChains>[0];checks:ReturnType<typeof useWeekChecks>
+function ChainComparison({result,report,register,onDesk,context,pair,request,checks}:Props & {
+  result?:ReturnType<typeof searchChains>;report:HoursReport;pair:Parameters<typeof searchChains>[0];checks:ReturnType<typeof useWeekChecks>
 }){
   const {first}=pair
+  const choices=result?.choices
   const [selection,select]=useState<{wanted:ChainChoice;checked:boolean}>()
   type Destination='editor'|'request'
   const opening=useRef<{target:Destination;requested:typeof selection;pair:typeof pair;context:EditContext}>(undefined)
@@ -96,23 +97,24 @@ function ChainComparison({choices,report,register,onDesk,context,pair,request,ch
     select(next)
     refresh()
   }
-  const goal=request.otherDate&&short(request.otherDate)+(request.otherPeriod?' '+request.otherPeriod+'교시':'')
+  const goal=(request.otherDate||request.otherPeriod)&&short(request.otherDate??request.date)+(request.otherPeriod?' '+request.otherPeriod+'교시':'')
   if(busy)return <p role="status">교사와 교실을 확인하고 있어요.</p>
-  if(!choices)return <div role="status">교사와 교실을 확인하지 못했어요.
+  if(!result||!choices)return <div role="status">자료 부족 · 교사와 교실을 확인하지 못했어요.
     {retry&&<button type="button" onClick={retry}>배정 다시 확인</button>}</div>
   return <>
     <div className="hr-line"><b>{first[2]} · {slot(first)}</b><small>{goal?'이동 희망 '+goal:'같은 주 · 3~4교시'}</small></div>
     {!choice&&selection&&<p className="hr-attention" role="alert">배정이나 수업 조건이 달라져 검토를 중단했어요.
       {!!choices.length&&' 새로 검토할 안을 골라 주세요.'}</p>}
+    <ChainResults result={result} className={first[2]} report={report} custom={context.hoursStatus==='custom'}/>
     {(choices.length>1||choices.length===1&&!choice)&&<div className="ta-swap-list" role="group" aria-label="연쇄 교환 선택">
       {choices.map((c,i)=><button type="button" key={i} aria-pressed={c===choice}
         onClick={()=>select({wanted:c,checked:false})}>
         {i+1}안 · {c.moves.length}교시 · {c.status==='confirmed'?'운영표':'기본표 참고'}
         <small>첫 이동 → {short(c.moves[0].to[0])} {c.moves[0].to[3]}교시</small>
         <small>하루 최대 {c.load.before} → {c.load.after}교시</small>
+        <small>쏠림 완화 {c.load.eased}명 · 증가 {c.load.worsened}명</small>
       </button>)}
     </div>}
-    {!choices.length&&<p role="status">교사와 교실 조건을 모두 만족하는 연쇄 교환이 없어요.</p>}
     {choice&&<>
       {selection?.checked&&<small className="hr-met" role="status">선택한 안의 교사·교실과 수업 조건이 같아요.</small>}
       <ChainReview choice={choice}/>
@@ -142,7 +144,8 @@ export function AgentSwap(props:Props){
   const choices=useMemo(()=>!chain&&pair&&'first' in pair&&checks.ready&&checks.swap&&checks.source?
     rankSwaps(pair,checks.source,checks.swap):undefined,[pair,checks.ready,checks.swap,checks.source,chain])
   const chains=useMemo(()=>chain&&pair&&'first' in pair&&checks.ready&&checks.swap&&checks.source?
-    rankChains(pair,checks.source,checks.swap,request.otherDate?{date:request.otherDate,period:request.otherPeriod}:undefined)
+    searchChains(pair,checks.source,checks.swap,request.otherDate||request.otherPeriod?
+      {date:request.otherDate??request.date,period:request.otherPeriod}:undefined)
     :undefined,[pair,checks.ready,checks.swap,checks.source,chain,request])
   return <section aria-label="교환 후보 비교" className="ta-swap">
     <style>{styles}</style>
@@ -152,7 +155,7 @@ export function AgentSwap(props:Props){
     </div>
     {!pair||!report?<p role="status">최신 시간표와 승인 내역을 확인해 주세요.</p>
       :'error' in pair?<p role="status">{pair.error}</p>
-      :chain?<ChainComparison {...props} pair={pair} checks={checks} choices={chains} report={report}/>
+      :chain?<ChainComparison {...props} pair={pair} checks={checks} result={chains} report={report}/>
       :checks.busy?<p role="status">교사와 교실을 확인하고 있어요.</p>
       :!choices?.length?<div role="status">교사와 교실을 확인하지 못했어요.
         {checks.retry&&<button type="button" onClick={checks.retry}>배정 다시 확인</button>}</div>

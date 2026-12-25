@@ -14,6 +14,7 @@ type Props={
 }
 type Candidate={
   title:string; teacherPeak?:number; classPeak:number; added:MakeupPick[]; next?:MakeupPick[]
+  dailyPeak?:number; limited?:boolean
 }
 
 // 추천에 사용한 조건과 검토할 교시를 묶는다. 기본표의 공강은 참고만 가능하다.
@@ -28,21 +29,22 @@ function compare({intent:{options},report,plan,allow,referenceOnly,resources}:Pr
   if(!scope.some(i=>i.target!==null))return {choices,message:'해당 과목의 목표 시수가 필요합니다.'}
   if(!scope.some(i=>{const t=initial.totals.get(keyOf(i.className,i.subject));return t&&t.target>t.after}))
     return {choices,message:'목표를 설정한 과목 중 남은 부족 시수가 없습니다.'}
-  if(!resources)return {choices,message:'남은 기간에 활용할 초과 시수가 없습니다.'}
+  if(!resources)return {choices,message:initial.dates.length?'자료 부족 · 교사와 교실 정보를 먼저 확인해 주세요.':'남은 기간에 활용할 초과 시수가 없습니다.'}
   if(resources.busy)return {choices,message:'교사 공강과 교실을 확인하고 있어요.'}
   if(resources.failed)return {choices,message:'교사·교실 정보를 불러오지 못했어요.'}
   const {check}=resources
   const live=allow&&!referenceOnly?makeupProposals(report,plan,check,options):[]
   const base=live[0]?.result
   if(base?.blocked)return {choices,message:base.blocked}
-  for(const {title,classPeak,teacherPeak,result} of live){
-    if(result.added.length)choices.push({title,classPeak,teacherPeak,added:result.added,next:result.plan})
+  for(const {result,...metrics} of live){
+    if(result.added.length)choices.push({...metrics,added:result.added,next:result.plan})
   }
   if(!choices.length&&!plan.length){
-    for(const {title,classPeak,teacherPeak,result} of weeklyProposals(report,check,options))
-      choices.push({title,classPeak,teacherPeak,added:result})
+    for(const {result,...metrics} of weeklyProposals(report,check,options))
+      choices.push({...metrics,added:result})
   }
-  return {choices,initial,message:base?.unresolved[0]?.reason||'해당 조건으로 배정할 수 있는 교시가 없습니다.'}
+  return {choices,initial,message:live[0]?.limited?'탐색 한도 도달 · 기간이나 학급을 좁혀 다시 확인해 주세요.':
+    base?.unresolved[0]?.reason||'현재 자료와 조건에서 확인된 교시를 찾지 못했습니다.'}
 }
 
 function Results(props:Props) {
@@ -71,11 +73,14 @@ function Results(props:Props) {
       <b>{next?'보강안':'기본표 참고안'} · {added.length}교시{plan.length?' 추가':''}</b>
       <b>학교 전체 부족 {initial.remaining} → {result.remaining}시간</b>
     </div>
+    {choice.limited&&<small role="status">탐색 한도 도달 · 현재까지 검증한 보강안입니다.</small>}
     {choices.length>1?<div className="ha-compare" role="group" aria-label="보강안 비교">
       <style>{comparisonStyle}</style>
       {choices.map(c=><button key={c.title} type="button" aria-pressed={c===choice} onClick={()=>select(c)}>
-        <span>{c.title}<small>{c.added.length}교시</small></span>
+        <span>{c.title}<small>부족 {c.added.length}시간 해소</small></span>
         <small>보강 · {teacher(c)}</small><small>반별 하루 최대 {c.classPeak}교시</small>
+        <small>{c.dailyPeak===undefined?'하루 수업 수 미확인':c.dailyPeak?
+          '수업이 늘어난 교사 하루 최대 '+c.dailyPeak+'교시':'하루 수업이 늘어난 교사 없음'}</small>
       </button>)}
     </div>:<small>보강 부담 · {teacher(choice)} · 반별 하루 최대 {choice.classPeak}교시</small>}
     {!!plan.length&&<small>기존 검토안 {plan.length}교시를 유지하고 보강 부담에 포함했어요.</small>}

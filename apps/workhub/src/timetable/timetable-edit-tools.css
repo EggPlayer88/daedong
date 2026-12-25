@@ -45,6 +45,11 @@
 .tte-editor .tte-compare [role=status]{font-size:.89rem;color:var(--text-muted)}
 .tte-compare>ul:first-of-type{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
 .tte-compare li strong{color:var(--tte-ink)}
+.tte-editor .tte-compare{overflow-wrap:anywhere}
+.tte-compare li>div{margin-top:4px}
+.tte-impact{border-block:1px solid var(--border);padding-block:10px;margin-block:12px}
+.tte-impact>div{display:flex;gap:4px 16px;flex-wrap:wrap;margin-top:6px}
+.tte-impact>div span{min-width:0}
 @media(min-width:961px){
   .tte-editor .tte-review>h3{float:left;margin:10px 16px 6px 0}
   .tte-editor .tte-review>p{clear:both}

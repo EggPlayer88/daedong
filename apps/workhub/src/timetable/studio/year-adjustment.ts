@@ -1,9 +1,10 @@
 import type { HoursReport } from './analysis'
 import type { AgentMakeupIntent } from './agent-makeup'
 import type { AvailabilityCheck, DailyWorkload } from './availability'
+import { dailyBurden } from './makeup-alternatives'
 import { simulateMakeup, type MakeupChange, type MakeupPick } from './makeup-plan'
 import {
-  available, candidates, compatible, inScope, preferConsecutive, searchPlans, validOptions,
+  available, candidates, compatible, inScope, preferConsecutive, searchPlans, unresolvedReason, validOptions,
   type Need, type OptimizerOptions, type OptimizerResult,
 } from './optimizer'
 import { keyOf } from './register'
@@ -11,6 +12,7 @@ import { keyOf } from './register'
 type Mode = 'live' | 'reference' | 'blocked'
 type Simulation = ReturnType<typeof simulateMakeup>
 type Preference = Pick<AgentMakeupIntent, 'priority' | 'preferredClass'>
+type ComparisonRow = { remaining:number; teacherPeak?:number; dailyPeak?:number; different:MakeupPick[] }
 export type YearAdjustment = {
   blocked: string; reference: boolean
   before: number; remaining: number; courses: MakeupChange[]
@@ -18,6 +20,8 @@ export type YearAdjustment = {
   teacherPeak?: number; classPeak: number; classes: number
   dailyPeak?: number; classDays: number
   unresolved: OptimizerResult['unresolved']
+  limited?: boolean
+  comparison?: { shortage:ComparisonRow; teacher:ComparisonRow }
 }
 
 const course = (i: MakeupChange) => keyOf(i.className, i.subject)
@@ -31,25 +35,17 @@ const sharedLimit = 500 // 공동 검토안의 저장 상한
 function measure(state: Simulation, fixed: MakeupPick[], added: MakeupPick[], check: AvailabilityCheck, weekly: boolean,
   shifts: Map<MakeupPick, DailyWorkload | undefined>, {priority, preferredClass}: Preference) {
   const classes = new Map<string, number>(), teachers = new Map<string, number>()
-  const net = new Map<string, number>(), baseline = new Map<string, number>()
+  const plan = [...fixed,...added]
   const byGroup = new Map<string, number>()
   const remaining = new Map(state.priorities.map(i => [course(i), i.target - i.after]))
   const byClass = new Map<string, number>()
-  let known = true, complete = true
-  for (const p of [...fixed, ...added]) {
+  let known = true
+  for (const p of plan) {
     increment(classes, p.date + '/' + p.className)
     increment(byGroup, p.className)
     const id = check.assignee?.(p, weekly)
     if (id === undefined) known = false
     else increment(teachers, p.date + '/' + id)
-    const shift = shifts.get(p)
-    if (!shift) complete = false
-    else {
-      const from = p.date + '/' + shift.from, to = p.date + '/' + shift.to
-      baseline.set(to,shift.hours)
-      net.set(from,(net.get(from) ?? 0)-1)
-      increment(net,to)
-    }
   }
   for (const p of added) {
     const id = keyOf(p.className, p.to)
@@ -60,24 +56,21 @@ function measure(state: Simulation, fixed: MakeupPick[], added: MakeupPick[], ch
   }
   const teacherPeak = known ? Math.max(0, ...teachers.values()) : undefined
   const classPeak = Math.max(0, ...classes.values())
-  let peak = 0, increase = 0
-  for (const [id, before] of baseline) {
-    const extra = net.get(id)!
-    if (extra <= 0) continue
-    peak = Math.max(peak,before+extra)
-    increase += extra * (2*before + extra)
-  }
-  const dailyPeak = complete ? peak : undefined
+  const daily = dailyBurden(plan,p=>shifts.get(p))
+  const dailyPeak = daily?.peak
   const deficit = [squares(remaining), squares(byClass)]
-  const burden = [dailyPeak ?? Infinity, complete ? increase : Infinity,
+  const burden = [dailyPeak ?? Infinity, daily?.increase ?? Infinity,
     teacherPeak ?? Infinity, known ? squares(teachers) : Infinity]
   const spread = [squares(byGroup), classPeak, squares(classes)]
   // 한 교시로 부족 한 시간을 채우므로 같은 총량에서는 바꿀 반·날짜 묶음이 적은 안을 우선한다.
   const preserve = priority==='preserve' ? [classes.size, -added.reduce((sum,p)=>sum+Date.parse(p.date),0)] : []
-  const order = priority==='teacher' ? [...burden, ...deficit, ...spread] :
-    priority==='class' ? [...spread, ...deficit, ...burden] : [...preserve, ...deficit, ...burden, ...spread]
-  const score = [-added.length, preferredClass ? byClass.get(preferredClass) ?? 0 : 0, ...order]
-  return { score, teacherPeak, classPeak, dailyPeak, classDays: classes.size }
+  const common = [-added.length, preferredClass ? byClass.get(preferredClass) ?? 0 : 0]
+  const shortage = [...common, ...deficit, ...burden, ...spread]
+  const teacher = [...common, ...burden, ...deficit, ...spread]
+  const score = priority==='teacher' ? teacher : priority==='shortage' ? shortage :
+    priority==='class' ? [...common, ...spread, ...deficit, ...burden] :
+      [...common, ...preserve, ...deficit, ...burden, ...spread]
+  return { score, shortage, teacher, teacherPeak, classPeak, dailyPeak, classDays: classes.size }
 }
 
 function better(a: number[], b: number[]) {
@@ -107,10 +100,19 @@ function arrange(report: HoursReport, state: Simulation, fixed: MakeupPick[], ch
       Number(used.has(a.date+'/'+a.className)) || b.date.localeCompare(a.date))
   }
   let best = { added: [] as MakeupPick[], ...estimate([]) }
+  // 선택한 기준과 두 비교 기준 모두 똑같은 후보 묶음과 기존 선택을 한 번에 평가한다.
+  let shortage = best, teacher = best
   function consider(rows: MakeupPick[]) {
     if (rows.length < best.added.length) return
     const load = estimate(rows)
-    if (better(load.score, best.score)) best = { added: [...rows], ...load }
+    const replace = better(load.score, best.score)
+    const reduce = better(load.shortage, shortage.shortage)
+    const balance = better(load.teacher, teacher.teacher)
+    if (!replace && !reduce && !balance) return
+    const option = { added: [...rows], ...load }
+    if (replace) best = option
+    if (reduce) shortage = option
+    if (balance) teacher = option
   }
   const seeds = searchPlans(needs, state, fixed, check, fits, limit, weekly, true, rows => rows)
   for (const seed of seeds) consider(seed.result)
@@ -155,13 +157,15 @@ function arrange(report: HoursReport, state: Simulation, fixed: MakeupPick[], ch
     }
     visit(i + 1)
   }
-  if (limit && tasks.length + Math.min(tail[0], limit) <= 160 &&
-      (best.added.length < state.remaining || (best.teacherPeak ?? 0) > 1 || best.classPeak > 1 ||
-       preference.priority==='preserve' || !!check.dailyWorkload)) visit(0)
-  return { ...best, needs, weekly, fits }
+  const explore = limit > 0 && (best.added.length < state.remaining || (best.teacherPeak ?? 0) > 1 ||
+    best.classPeak > 1 || preference.priority==='preserve' || !!check.dailyWorkload)
+  const tooDeep = explore && tasks.length + Math.min(tail[0], limit) > 160
+  if (explore && !tooDeep) visit(0)
+  return { best, shortage, teacher, needs, weekly, fits, limited:tooDeep || budget < 0 }
 }
 
-function describe(initial: Simulation, final: Simulation, needs: Need[], blocked: string, capped: boolean) {
+function describe(initial: Simulation, final: Simulation, needs: Need[], blocked: string, capped: boolean,
+  check?: AvailabilityCheck, limited = false) {
   const lookup = new Map(needs.map(n => [course(n.item), n]))
   const courses: MakeupChange[] = []
   const unresolved: YearAdjustment['unresolved'] = []
@@ -171,13 +175,7 @@ function describe(initial: Simulation, final: Simulation, needs: Need[], blocked
     if (before < target || before !== after) courses.push({ className, subject, target, before, after })
     if (after >= target) continue
     const n = lookup.get(id)
-    const reason = blocked || (!n ? '지정한 학급·과목 밖입니다.' :
-      !n.choices.length ? n.reason : capped ? '추가 시수 한도에 도달했습니다.' :
-      n.choices.every(p => {
-        const source = final.totals.get(donor(p))!
-        return source.after <= source.target
-      }) ? '같은 반에서 사용할 수 있는 초과분을 모두 배정했습니다.' :
-      '같은 날 과목 중복과 교사·교실 충돌을 피할 추가 교시를 찾지 못했습니다.')
+    const reason = blocked || (n ? unresolvedReason(n,final,capped,check,limited) : '지정한 학급·과목 밖입니다.')
     unresolved.push({ className, subject, hours: target - after, reason })
   }
   return { courses, unresolved }
@@ -215,25 +213,36 @@ export function yearAdjustment(report: HoursReport, plan: MakeupPick[], check: A
       return stop('기존 검토안의 교사와 교실을 다시 확인해 주세요.')
     if (mode === 'reference' && !check.weekly) return stop('기본표의 배정을 먼저 확인해 주세요.')
     let result = arrange(report, state, plan, check, options, limit, mode === 'reference', preference)
-    if (mode === 'live' && limit && !plan.length && !result.added.length && check.weekly) {
+    if (mode === 'live' && limit && !plan.length && !result.best.added.length && check.weekly) {
       const reference = arrange(report, initial, [], check, options, limit, true, preference)
-      if (reference.added.length) result = reference
+      if (reference.best.added.length) result = reference
     }
-    const { added, teacherPeak, classPeak, weekly, needs, fits } = result
-    // 기존 검토안의 순서는 두고 새로 더한 수업 중 가장 이른 교시부터 검토한다.
-    added.sort((a,b) => a.date.localeCompare(b.date) || a.period - b.period || a.className.localeCompare(b.className,'ko',{numeric:true}))
-    const next = [...plan, ...added]
-    const final = simulateMakeup(report, next, weekly ? undefined : check)
-    if (final.errors.size || final.selected.size !== next.length || before - final.remaining !== added.length ||
-        !next.every(p => fits(p, next.filter(q => q !== p && q.date === p.date))) ||
-        [...final.conditions.values()].some(a => !available(a)))
-      return stop('시수나 배정 조건이 바뀌었습니다. 다시 계산해 주세요.')
+    const { best, shortage, teacher, weekly, needs, fits, limited } = result
+    const { added, teacherPeak, classPeak, dailyPeak, classDays } = best
+    // 비교용 교시도 같은 기준으로 재검증한다. 같은 조합을 고른 기준끼리는 한 번만 검사한다.
+    let final = state
+    for (const row of new Set([best, shortage, teacher])) {
+      row.added.sort((a,b) => a.date.localeCompare(b.date) || a.period - b.period || a.className.localeCompare(b.className,'ko',{numeric:true}))
+      const all = [...plan, ...row.added]
+      const verified = simulateMakeup(report, all, weekly ? undefined : check)
+      if (verified.errors.size || verified.selected.size !== all.length || before - verified.remaining !== row.added.length ||
+          !all.every(p => fits(p, all.filter(q => q !== p && q.date === p.date))) ||
+          [...verified.conditions.values()].some(a => !available(a)))
+        return stop('시수나 배정 조건이 바뀌었습니다. 다시 계산해 주세요.')
+      if (row === best) final = verified
+    }
+    const compare = (row:typeof best, other:typeof best):ComparisonRow => {
+      const common = new Set(other.added)
+      return { remaining:before-row.added.length, teacherPeak:row.teacherPeak, dailyPeak:row.dailyPeak,
+        different:row.added.filter(p=>!common.has(p)) }
+    }
     return {
       blocked: '', reference: weekly, before, remaining: final.remaining,
-      added, next: !weekly && added.length ? next : undefined,
-      teacherPeak, classPeak, dailyPeak: result.dailyPeak, classDays: result.classDays,
+      added, next: !weekly && added.length ? [...plan, ...added] : undefined,
+      teacherPeak, classPeak, dailyPeak, classDays, limited,
+      comparison: added.length ? { shortage: compare(shortage,teacher), teacher: compare(teacher,shortage) } : undefined,
       classes: new Set(added.map(p => p.className)).size,
-      ...describe(state, final, needs, '', added.length >= limit),
+      ...describe(state, final, needs, '', added.length >= limit, weekly?undefined:check, limited),
     }
   } catch {
     return stop('교사와 교실 조건을 새로 확인해 주세요.')

@@ -29,13 +29,15 @@ export function reviewPartialPlacements(basis: TimetableBasis, raw: unknown): Pa
   if (basis.unsupportedFeatures.length) return { ...validatePlacements(basis, raw), complete: false, missingLessonIds: [] }
   if (!placementShape(basis, raw)) return { ...validatePlacements(basis, raw), valid: false, complete: false, missingLessonIds: [] }
   const assigned = new Set(raw.map(row => row.lessonId)), missingLessonIds = basis.lessons.filter(row => !assigned.has(row.id)).map(row => row.id)
-  if (!raw.length) return { valid: true, complete: false, issues: [], missingLessonIds }
+  // 엑셀에서 비워 둔 필수 고정 수업도 시간과 교실을 예약한다. 시수 집계와 미배정 수는 실제 배치만 센다.
+  const reserved = basis.fixed.filter(row => !assigned.has(row.lessonId))
+  if (!raw.length && !reserved.length) return { valid: true, complete: false, issues: [], missingLessonIds }
+  for (const row of reserved) assigned.add(row.lessonId)
   const lessons = basis.lessons.filter(row => assigned.has(row.id)), loads = new Map<string, number>()
   lessons.forEach(row => loads.set(row.courseId, (loads.get(row.courseId) ?? 0) + row.periods))
   // 누락 issue 100개가 뒤쪽 자원 충돌을 가리지 않도록 현재 배정된 수업만 재검사한다.
-  // 자원·불가시간·용량·수업별 허용시각은 원본 그대로다. 미배정 고정 조건은 배치 시 다시 적용한다.
-  const partial = { ...basis, lessons, courseLoads: [...loads].map(([courseId, periods]) => ({ courseId, periods })), fixed: basis.fixed.filter(row => assigned.has(row.lessonId)), preferences: basis.preferences.filter(row => assigned.has(row.lessonId)) }
-  const result = validatePlacements(partial, raw)
+  const partial = { ...basis, lessons, courseLoads: [...loads].map(([courseId, periods]) => ({ courseId, periods })), preferences: basis.preferences.filter(row => assigned.has(row.lessonId)) }
+  const result = validatePlacements(partial, reserved.length ? [...raw, ...reserved] : raw)
   return { ...result, complete: result.valid && missingLessonIds.length === 0, missingLessonIds }
 }
 export const adjustmentSourceKey = (basis: TimetableBasis, placements: Placement[], lockedLessonIds: string[]) => canonical([basis, placements, Array.isArray(lockedLessonIds) ? [...lockedLessonIds].sort() : lockedLessonIds])

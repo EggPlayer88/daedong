@@ -20,7 +20,7 @@ import type {
   SaveDraftInput,
   TimetableDraft,
 } from './contracts'
-import { startTimetableSolve, type SolverTask } from './worker-client'
+import { startTimetableSolve, TimetableSolverError, type SolverTask } from './worker-client'
 import { timetablePracticeSnapshot } from './sample'
 import { matchesSavedTimetableDraft, timetableDraftCommand } from './flow'
 import {
@@ -31,7 +31,7 @@ import {
   type AdjustmentCommand,
 } from './adjustments'
 import { reviewTimetablePreflight } from './preflight'
-import { historyTarget, recordPlacement, type HistoryAction } from './edit-history'
+import { historyTarget, placementChanges, recordPlacement, type HistoryAction } from './edit-history'
 import {
   conditionBatchSourceKey,
   hasConditionBatchInput,
@@ -746,7 +746,7 @@ export function useTimetableDesigner({
     changeConditions(conditions)
   }
   async function generate(scopeResourceId = '') {
-    if (!effective || !session || !canEdit || operation.current || conditionPending) return
+    if (!effective || !session || !canEdit || operation.current || conditionPending || currentSession.current !== session) return
     const checked = validateBasis(effective)
     if (!checked.valid || !foundation?.ready || !preflight?.canCalculate) {
       setIssues([...checked.issues, ...(foundation?.issues ?? []), ...(preflight?.issues ?? [])])
@@ -765,6 +765,10 @@ export function useTimetableDesigner({
       return
     }
     const solveBasis = prepared.basis
+    if (scopeResourceId && !prepared.moving) {
+      setError('선택한 범위에 옮길 수업이 없습니다. 다른 대상을 선택해 주세요.')
+      return
+    }
     const beforeSolve = reviewTimetablePreflight(solveBasis)
     if (!beforeSolve.canCalculate) {
       setIssues(beforeSolve.issues)
@@ -782,28 +786,47 @@ export function useTimetableDesigner({
       source = canonical(effective)
     try {
       const task = runSolver(structuredClone(solveBasis))
-      solver.current = task
-      const next = await task.promise
+      // 계산기가 뒤늦게 응답해도 중지한 계산은 배치나 편집 이력을 바꾸지 않는다.
+      const stopped = new Promise<never>((_, reject) => {
+        solver.current = {
+          promise: task.promise,
+          cancel() {
+            reject(new TimetableSolverError('CANCELLED'))
+            task.cancel()
+          },
+        }
+      })
+      const next = await Promise.race([task.promise, stopped])
       if (epoch !== life.current) return
       const latest = currentSession.current
       if (
         !liveBasis.current.allowed ||
         canonical(liveBasis.current.basis) !== source ||
-        !latest ||
+        latest !== session ||
         latest.basisIdentity !== basisIdentity(effective) ||
         canonical({ ...effective, ...latest.conditions }) !== source
       )
         return
+      // 일반 응답 오류에 가려지지 않도록 고정 위반·충돌의 원인을 먼저 표시한다.
+      if (next?.status === 'feasible') {
+        const checked = validatePlacements(solveBasis, next.placements)
+        if (!checked.valid) {
+          setIssues(checked.issues)
+          setError(`계산 결과가 필수 조건을 통과하지 못했습니다. ${checked.issues[0]?.message ?? ''} 이전 배치와 입력은 유지합니다.`)
+          return
+        }
+      }
       if (!validateSolveResult(solveBasis, next)) {
         setError('계산 응답의 형식을 확인하지 못했습니다. 이전 배치와 입력은 유지합니다.')
         return
       }
       setResult(next)
       if (next.status === 'feasible') {
-        const validated = validatePlacements(solveBasis, next.placements)
-        if (!validated.valid) {
-          setIssues(validated.issues)
-          setError('계산 결과가 독립 검사를 통과하지 못해 채택하지 않았습니다.')
+        const notice = scopeResourceId
+          ? `선택 대상만 다시 계산했습니다. ${prepared.kept}개 고정 배치를 유지하고 전체 필수조건을 다시 검사했습니다.`
+          : '필수 조건을 통과한 배치를 찾았습니다. 선호 조건과 수업별 배치를 확인해 주세요.'
+        if (scopeResourceId && latest.placements && !placementChanges(latest.placements, next.placements).length) {
+          setNotice(notice + ' 변경된 수업이 없어 편집 이력을 유지했습니다.')
           return
         }
         update({
@@ -816,11 +839,8 @@ export function useTimetableDesigner({
           conditionsChanged: false,
           dirty: true,
         })
-        setNotice(
-          scopeResourceId
-            ? `선택 대상만 다시 계산했습니다. ${prepared.kept}개 고정 배치를 유지하고 전체 필수조건을 다시 검사했습니다.`
-            : '필수 조건을 통과한 배치를 찾았습니다. 선호 조건과 수업별 배치를 확인해 주세요.',
-        )
+        setNotice(notice)
+        setSelectedLesson('')
         setStep('compose')
       } else {
         setIssues(next.issues)
@@ -848,6 +868,7 @@ export function useTimetableDesigner({
       !latest?.placements ||
       !effective ||
       !canEdit ||
+      operation.current ||
       conditionPending ||
       latest.conditionsChanged
     )
