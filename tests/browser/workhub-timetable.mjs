@@ -10,7 +10,7 @@ import{TimetableWorkspacePanel}from'./apps/workhub/src/timetable/TimetableWorksp
 import{createTimetableServer}from'./apps/workhub/src/timetable/server';
 import{timetablePracticeSnapshot}from'./apps/workhub/src/timetable/sample';
 import{startTimetableSolve}from'./apps/workhub/src/timetable/worker-client';
-import{evaluateBalancedQuality}from'./packages/timetable/src/balanced';
+import{browserReviewer,readBrowserCandidates}from'./packages/timetable/src/browser-portfolio';
 import{solveTimetable}from'./packages/timetable/src/solver';
 import{validatePlacements}from'./packages/timetable/src/validate';
 import{EditDraftsProvider,createEditDrafts}from'./apps/workhub/src/app/edit-drafts';
@@ -27,16 +27,23 @@ const runSolver=(basis,options)=>{
     window.task=task;return task;
   }
   window.lastResult=solveTimetable(basis);
+  if(window.loadSlots&&options?.portfolio){
+    const [first,...others]=window.loadSlots.map(order=>basis.lessons.map((l,i)=>({lessonId:l.id,slotId:order[i]})));
+    const candidates=readBrowserCandidates(basis,first,others);
+    if(!candidates)throw Error('합성 연속 수업 후보 검증 실패');
+    return {promise:Promise.resolve({...window.lastResult,placements:first}),candidates,cancel(){}};
+  }
   if(window.badResult)window.lastResult={...window.lastResult,status:'infeasible',stats:{...window.lastResult.stats,exhausted:false}};
   const task={promise:Promise.resolve(window.lastResult),cancel(){}};
   if(window.singlePreview&&options?.portfolio){task.singlePreview=true;return task}
   if(window.candidateCount&&options?.portfolio){
+    const review=browserReviewer(basis);
     task.candidates=Array.from({length:window.candidateCount},(_,index)=>{
       const placements=window.lastResult.placements.map(p=>{
         const slot=basis.slots.findIndex(s=>s.id===p.slotId);
         return {...p,slotId:basis.slots[(slot+3*index)%basis.slots.length].id};
       });
-      return {placements,quality:evaluateBalancedQuality(basis,placements),gaps:0,longest:2,runs:0,triples:0,maxGaps:0};
+      return review(placements).candidate;
     });
     if(window.corrupt)task.candidates.at(-1).placements.pop();
     if(window.hold)task.promise=new Promise(resolve=>window.resume=()=>resolve(window.lastResult));
@@ -117,6 +124,58 @@ await check('필수 조건을 통과한 후보를 좁은 화면에서 비교하�
   assert.equal(await page.evaluate(()=>window.saved),0)
   await page.setViewportSize({width:1280,height:900})
 })
+await check('오전 4연속과 개인별 반복 부담을 구분하고 추천·교사 조회로 초안을 바꾸지 않는다',async()=>{
+  await page.setViewportSize({width:320,height:720})
+  await page.evaluate(()=>{
+    document.documentElement.style.fontSize='20px'
+    document.body.style.cssText='margin:0;padding:16px;background:#141b25;--ui-text:#fff;--ui-surface:#141b25;--ui-surface-muted:#263240;--ui-muted:#ced8e5;--ui-accent:#609ce3;--ui-accent-soft:#223044'
+    const b=window.snapshot.basis
+    b.slots=[1,2,3,4,5].flatMap(day=>[525,580,635,690,785].map((startMinute,i)=>({
+      id:'day'+day+'p'+(i+1),day,label:(i+1)+'교시',periods:1,startMinute,endMinute:startMinute+45,
+    })))
+    b.resources=b.resources.filter(r=>r.kind==='teacher'||r.id==='practice-class-a')
+    b.resources.filter(r=>r.kind==='teacher').forEach((r,i)=>{r.id=(i?'b':'a').repeat(32);r.label='가상 교사'})
+    b.lessons=Array.from({length:16},(_,i)=>({id:'l'+i,courseId:'c'+i,label:'과목 '+i,periods:1,
+      allowedSlotIds:b.slots.map(s=>s.id),resourceIds:['a'.repeat(32),'practice-class-a']}))
+    b.courseLoads=b.lessons.map(({courseId,periods})=>({courseId,periods}))
+    // 1안은 오전 4연속이 없어도 한 교사에게 주 3일이 몰린다. 같은 주 2일이면 오전이 적은 3안을 앞세운다.
+    window.loadSlots=[
+      ['2345','2345','2345','12','12'],
+      ['1234','1234','123','123','12'],
+      ['2345','1234','123','123','12'],
+    ].map((week,i)=>{
+      const order=week.flatMap((row,d)=>[...row].map(p=>'day'+(d+1)+'p'+p))
+      return order.slice(i*4).concat(order.slice(0,i*4))
+    })
+    window.root.unmount()
+    window.mount(true)
+  })
+  await generate(3)
+  await preview.getByText('4연속 부담을 우선하면 3안을 살펴보세요.',{exact:true}).waitFor()
+  const values=label=>preview.getByRole('rowheader',{name:label,exact:true}).locator('..').locator('td').allTextContents()
+  assert.deepEqual(await values('개인 최다 4연속'),['3일','2일','2일'])
+  assert.deepEqual(await values('4연속 주 3일 이상'),['1명','0명','0명'])
+  assert.deepEqual(await values('오전 1~4교시 연속'),['0건','2건','1건'])
+  assert.equal(await button('1안').getAttribute('aria-pressed'),'true')
+  await preview.getByText('1안에서 4연속 수업이 있는 교사 1명',{exact:true}).click()
+  await button('가상 교사 (1) · 주 3일 (오전 0일)').click()
+  assert.equal(await preview.getByLabel('1안에서 볼 대상',{exact:true}).inputValue(),'a'.repeat(32))
+  await button('3안').click()
+  await preview.getByText('가상 교사 (1) · 주 2일 (오전 1일)',{exact:true}).waitFor()
+  assert.equal(await preview.locator('.timetable-lesson').count(),16)
+  assert.ok(!(await preview.innerText()).includes('a'.repeat(32)))
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  await button('후보 비교 닫기').click()
+  await page.evaluate(()=>{
+    const order=window.loadSlots[1]
+    window.loadSlots=[0,4,8].map(offset=>order.slice(offset).concat(order.slice(0,offset)))
+  })
+  await button('배치 만들기').click()
+  await preview.getByText('모든 후보의 4연속 지표와 균형 벌점이 같습니다.',{exact:true}).waitFor()
+  assert.equal(await page.locator('.tte-editor').count(),0)
+  assert.equal(await page.evaluate(()=>window.saved),0)
+  await page.setViewportSize({width:1280,height:900})
+})
 await check('한 안도 확인 후 반영하며 중지·지연 응답·잘못된 후보·자료 변경에서 기존 입력과 배치를 지킨다',async()=>{
   await generate(1)
   await preview.getByText('필수 조건을 통과한 후보 1개',{exact:true}).waitFor()
@@ -145,12 +204,14 @@ await check('한 안도 확인 후 반영하며 중지·지연 응답·잘못된
   assert.equal(await page.evaluate(()=>window.saved),0)
 })
 
-if(process.env.WORKHUB_TIMETABLE_UI_BENCH==='1'){
+if(['1','matrix'].includes(process.env.WORKHUB_TIMETABLE_UI_BENCH)){
   const {school,auditCandidates}=await import('../helpers/timetable-school-week.mjs')
-  const data=school('roster')
+  const modes=process.env.WORKHUB_TIMETABLE_UI_BENCH==='matrix'
+    ? [...Array(5).fill('roster'),'base','tight','art'] : ['roster']
   const worker=buildSync({entryPoints:[fileURLToPath(new URL('../../apps/workhub/src/timetable/worker.ts',import.meta.url))],bundle:true,format:'esm',write:false}).outputFiles[0].text
   await context.route('**/worker.ts',route=>route.fulfill({contentType:'text/javascript',body:worker}))
-  await check('9학급 실측에서 실제 작업자가 반환한 3안을 생성 버튼부터 화면 표시까지 확인한다',async()=>{
+  for(const [i,mode] of modes.entries())await check('9학급 3안 생성 버튼부터 화면 표시까지 확인한다 · '+mode+' '+(i+1),async()=>{
+    const data=school(mode)
     await page.evaluate(basis=>{
       window.realWorker=true
       window.snapshot.basis={...basis,schoolId:window.snapshot.basis.schoolId}
@@ -174,7 +235,12 @@ if(process.env.WORKHUB_TIMETABLE_UI_BENCH==='1'){
     await page.waitForFunction(()=>Number.isFinite(window.renderedMs))
     const result=await page.evaluate(()=>({ms:window.renderedMs,candidates:window.task.candidates}))
     const diffs=auditCandidates(data,result.candidates)
-    console.log('UI 생성부터 표시까지',Math.round(result.ms),'ms',result.candidates.map(x=>[x.quality.totalPenalty,x.gaps,x.runs,x.triples]),diffs)
+    if(process.env.WORKHUB_QA_OUTPUT){
+      mkdirSync(process.env.WORKHUB_QA_OUTPUT,{recursive:true})
+      writeFileSync(join(process.env.WORKHUB_QA_OUTPUT,'timetable-candidates-'+(i+1)+'.json'),JSON.stringify({mode,...result,pairs:diffs}))
+    }
+    console.log('UI 생성부터 표시까지',Math.round(result.ms),'ms',result.candidates.map(x=>[x.quality.totalPenalty,x.gaps,x.runs,x.morningRuns,x.frequentTeachers,x.triples]),diffs)
+    assert.ok(result.ms<12000,'9학급 3안 버튼 클릭부터 표시까지 12초 이내')
     await button('3안').click()
     await preview.getByLabel('3안에서 볼 대상',{exact:true}).selectOption('native')
     assert.equal(await preview.locator('.timetable-lesson').count(),9)
