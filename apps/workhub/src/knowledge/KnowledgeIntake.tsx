@@ -11,7 +11,7 @@ export function PublicationReview({ draft, items, date }: { draft: KnowledgeSour
     && (!row.effectiveThrough || row.effectiveThrough >= draft.effectiveFrom)
     && (!draft.effectiveThrough || draft.effectiveThrough >= row.effectiveFrom))
   const state = draft.effectiveFrom > date ? '시행 예정' : draft.effectiveThrough && draft.effectiveThrough < date ? '기간 만료' : '적용 기간 안'
-  return <section className="knowledge-compare" aria-label="게시 전 자료 대조">
+  return <section className="knowledge-intake" aria-label="게시 전 자료 대조">
     <strong>게시 전 확인 · {date} 기준 {state}</strong>
     <p>{draft.title} · {draft.effectiveFrom} ~ {draft.effectiveThrough || '종료일 없음'} · {draft.locator}</p>
     <p>게시한 자료는 시행 전이나 만료 후에도 AI 자동 검색에 포함될 수 있습니다. 적용일과 공개 범위, 기존 판의 게시 종료 여부를 확인하세요.</p>
@@ -48,7 +48,7 @@ export function KnowledgeIntake() {
     } catch { setError(true) }
   }
   return <DesignSurface>
-    <details className="knowledge-compare">
+    <details className="knowledge-intake">
       <summary>자료 분류와 등록 준비 · 인수인계 양식</summary>
       <div className="knowledge-pair">
         <label>준비할 자료
