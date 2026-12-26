@@ -175,9 +175,8 @@ class DeskTest(unittest.TestCase):
             return self.send({**request, "kind": "internal_confirm", "token": review["token"]})
 
     def cron(self):
-        with patch.object(service, "stamp", return_value=self.client.clock):
-            return service.cron("Bearer " + TEST_SECRET, client=self.client, provider=self,
-                                environ={"CRON_SECRET": TEST_SECRET}, today=date.fromisoformat(WED))
+        return service.cron("Bearer " + TEST_SECRET, client=self.client, provider=self,
+                            environ={"CRON_SECRET": TEST_SECRET}, today=date.fromisoformat(WED))
 
     def test_refresh_preserves_excel_and_blank_and_reads_legacy_revision(self):
         # 별도 결정이 없는 첫 판은 종전 형식을 유지한다. 이후 기준표가 바뀌어도
@@ -352,13 +351,15 @@ class DeskTest(unittest.TestCase):
         self.assertIn([MON, GROUP, 2, "과학", "역사", "과학", "pending"],
                       self.desk("refresh")["sourceComparison"]["rows"])
 
-    def test_automatic_refresh_and_older_cache_do_not_replace_newer_slots(self):
+    def test_no_automatic_timetable_refresh_and_older_cache_cannot_replace_newer_slots(self):
         self.excel()
         self.publish(MON, MON)
         visible = self.teacher()
         self.assertEqual(self.cron()["status"], "completed")
-        self.assertEqual([k for k, *_ in self.client.claims], ["meals", "schedule", "classes", "timetable"])
-        self.assertEqual(self.client.claims[-1], ("timetable", MON, "2026-12-27"))
+        self.assertEqual([k for k, *_ in self.client.claims], ["meals", "schedule", "classes"])
+        self.assertIsNone(self.desk()["fetchedAt"])
+        self.assertEqual(self.desk("refresh")["refreshStatus"], "updated")
+        self.assertEqual(self.client.claims[-1], ("timetable", MON, WINDOW["to"]))
         self.assertEqual(subject(self.send(READ)["rows"]), "국어")
         self.assertEqual(subject(self.send(READ)["rows"], period=2), "")
         previous = self.desk()
@@ -378,12 +379,62 @@ class DeskTest(unittest.TestCase):
             self.assertEqual(self.send(READ)["rows"], self.base)
         self.assertEqual(self.client.objects, {})
 
-    def test_manual_and_cron_preserve_incomplete_periods_and_mixed_holidays(self):
+    def test_raw_timetable_requires_manager_and_does_not_apply_to_hours(self):
+        request = {**WINDOW, "kind": "timetable", "memberId": "m", "year": CONFIG["year"]}
+        self.client.t1 = False
+        with self.assertRaises(service.CheckError):
+            self.send(request)
+        self.assertFalse(self.client.claims)
+        self.client.t1 = True
+        self.assertEqual(self.send(request)["rows"], self.api)
+        self.assertEqual(self.send(READ)["rows"], self.base)
+        self.assertFalse(self.client.objects)
+
+    def test_manual_refresh_stages_only_one_changed_class_and_preserves_decisions(self):
+        self.api = items(first="수학")
+        self.api[0]["subject"] = "역사"
+        self.publish(MON, MON)
+        visible = self.teacher()
+        current = self.desk("refresh")
+        self.assertEqual(current["changes"], [[MON, GROUP, 1, "수학", "역사", "manual", True]])
+        self.assertEqual(self.send(READ)["rows"], self.base)
+        self.assertEqual(current["apiSlots"][0], [MON, GROUP, 1, "역사"])
+        self.assertEqual({r[0] for r in current["apiSlots"]}, {MON})
+        self.assertEqual(current["receiptDays"][TUE], "kept")
+        self.assertNotIn("apiSlots", self.desk())
+        self.assertNotIn("apiSlots", visible)
+        self.apply(decisions=[[MON, GROUP, 1, "keep"]])
+        self.client.clock = "2026-12-17T04:01:00Z"
+        self.assertFalse(self.desk("refresh")["changes"])
+        self.api[0]["subject"] = "국어"
+        self.client.clock = "2026-12-17T04:02:00Z"
+        self.assertEqual(self.desk("refresh")["changes"], [[MON, GROUP, 1, "수학", "국어", "manual", True]])
+        with self.assertRaises(service.CheckError):
+            self.desk("apply", {"token": current["token"], "edits": [], "decisions": [[MON, GROUP, 1, "api"]]})
+        self.assertEqual(self.send(READ)["rows"], self.base)
+        self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        self.assertEqual(self.desk()["publicationChanges"], [[MON, GROUP, 1, "수학", "국어"]])
+        self.assertEqual(self.teacher(), visible)
+
+    def test_partial_holiday_decisions_never_mix_with_classes(self):
+        self.api = items(first="토요휴업일", second="토요휴업일")
+        before = self.desk("refresh")
+        with self.assertRaises(service.NeisError):
+            self.apply(decisions=[[MON, GROUP, 1, "api"], [MON, GROUP, 2, "keep"]])
+        self.assertEqual(self.send(READ)["rows"], self.base)
+        self.assertEqual(self.desk()["token"], before["token"])
+        self.apply(decisions=[[MON, GROUP, p, "api"] for p in (1, 2)])
+        self.assertEqual(subject(self.send(READ)["rows"]), "토요휴업일")
+        self.assertEqual(subject(self.send(READ)["rows"], group=OTHER), "수학")
+
+    def test_manual_refresh_preserves_incomplete_periods_and_mixed_holidays(self):
         # 아홉 학급이 모두 있어도 한 학급 마지막 교시가 빠졌거나 휴업·수업이 섞이면 보류한다.
         for values in (items()[:-1], items(first="토요휴업일")):
             self.api = values
-            self.assertEqual(self.desk("refresh")["refreshStatus"], "kept")
-            self.assertEqual(self.cron()["status"], "partial")
+            result = self.desk("refresh")
+            self.assertEqual(result["refreshStatus"], "kept")
+            self.assertEqual(result["receiptDays"][MON], "kept")
+            self.assertEqual(result["apiSlots"], [])
             self.assertEqual(self.send(READ)["rows"], self.base)
             self.assertEqual(self.client.objects, {})
 
@@ -391,10 +442,19 @@ class DeskTest(unittest.TestCase):
         # 한 번 더 받은 3교시는 원래 기준 파일에 없다. 이후 응답에서 이 교시만 누락돼도 보호한다.
         extra = {**items()[-1], "period": 3, "subject": "역사"}
         self.api = items() + [extra]
-        self.assertEqual(self.desk("refresh")["refreshStatus"], "updated")
+        first = self.desk("refresh")
+        self.assertEqual(first["refreshStatus"], "updated")
+        self.assertEqual(self.send(READ)["rows"], self.base)
+        self.assertIn([MON, CONFIG["classes"][-1], 3, "", "역사", "manual", True], first["changes"])
+        self.apply(decisions=[[MON, GROUP, 1, "api"], [MON, CONFIG["classes"][-1], 3, "api"]])
         self.client.clock = "2026-12-17T04:01:00Z"
         self.api = items(first="미술") + items(TUE, "국어")
-        self.assertEqual(self.cron()["status"], "partial")
+        partial = self.desk("refresh")
+        self.assertEqual(partial["refreshStatus"], "kept")
+        self.assertEqual(partial["receiptDays"][MON], "kept")
+        self.assertEqual({r[0] for r in partial["apiSlots"]}, {TUE})
+        self.assertEqual(subject(self.send(READ)["rows"], day=TUE), "사회")
+        self.apply(decisions=[[TUE, GROUP, 1, "api"]])
         current = self.send(READ)["rows"]
         self.assertEqual(subject(current), "영어")
         self.assertEqual(subject(current, group=CONFIG["classes"][-1], period=3), "역사")
@@ -402,6 +462,8 @@ class DeskTest(unittest.TestCase):
         # 실제로 온전한 응답이 도착하면 같은 날 다시 반영할 수 있어야 한다.
         self.api = items(first="미술") + [extra]
         self.assertEqual(self.desk("refresh")["refreshStatus"], "updated")
+        self.assertEqual(subject(self.send(READ)["rows"]), "영어")
+        self.apply(decisions=[[MON, GROUP, 1, "api"]])
         self.assertEqual(subject(self.send(READ)["rows"]), "미술")
 
     def test_refresh_window_distinguishes_missing_days_periods_holidays_and_empty_breaks(self):
@@ -412,7 +474,8 @@ class DeskTest(unittest.TestCase):
                 MON:"updated", TUE:"kept", WED:"exam", "2026-12-17":"empty",
                 "2026-12-18":"empty", "2026-12-19":"empty", "2026-12-20":"empty"}})
         current = self.send(READ)["rows"]
-        self.assertEqual(subject(current), "영어")
+        self.assertEqual(subject(current), "수학")
+        self.assertIn([MON, GROUP, 1, "수학", "영어", "manual", True], self.desk()["changes"])
         self.assertEqual(subject(current, TUE), "사회")
         self.assertEqual(subject(current, TUE, period=2), "과학")
         self.assertEqual(subject(current, WED), "수학")
@@ -473,6 +536,8 @@ class DeskTest(unittest.TestCase):
         self.assertEqual([r for r in self.send(READ)["rows"] if r[6]=="학기 경계"], boundary)
         teacher = {"kind":"teacher_publication","year":2026,"memberId":"teacher",**span}
         self.assertEqual(self.send(teacher)["rows"], [])
+        self.assertEqual(subject(self.send(READ)["rows"], d), "수학")
+        self.apply(decisions=[[d, c, 1, "api"] for c in CONFIG["classes"]])
         self.assertEqual(self.publish(d, d)["count"], len(CONFIG["classes"]))
         visible = self.send(teacher)["rows"]
         self.assertEqual(visible, [[d,c,1,"영어","수업·활동"] for c in CONFIG["classes"]])
@@ -481,10 +546,15 @@ class DeskTest(unittest.TestCase):
         self.api = items(d)
         self.desk("refresh_window", span)
         self.assertEqual(self.send(teacher)["rows"], visible)
+        self.assertEqual(self.desk()["publicationChanges"], [])
+        self.assertEqual([r for r in self.send(READ)["rows"] if r[6] == "학기 경계"], boundary)
+        self.apply(decisions=[[d, c, 2, "api"] for c in CONFIG["classes"]])
         self.assertEqual(self.desk()["publicationChanges"], [[d,c,2,"","과학"] for c in CONFIG["classes"]])
 
     def test_unprotected_refresh_then_excel_and_day_release_are_independent(self):
         self.desk("refresh")
+        self.assertEqual(subject(self.send(READ)["rows"]), "수학")
+        self.apply(decisions=[[MON, GROUP, 1, "api"]])
         self.assertEqual(subject(self.send(READ)["rows"]), "영어")
         self.publish(MON, MON)
         original = self.teacher()
@@ -947,10 +1017,12 @@ class DeskTest(unittest.TestCase):
             self.assertEqual(caught.exception.code, "INVALID_RESPONSE")
         self.assertEqual(len(self.client.objects), 2)
 
-    def test_manual_and_cron_use_the_same_checked_edition(self):
+    def test_only_manual_refresh_invalidates_earlier_review(self):
         self.excel()
         earlier = self.desk()
         self.assertEqual(self.cron()["status"], "completed")
+        self.assertEqual(self.desk(), earlier)
+        self.desk("refresh")
         action = {"token": earlier["token"], "edits": [[MON, GROUP, 1, "역사"]], "decisions": []}
         with self.assertRaises(service.CheckError) as caught:
             self.desk("apply", action)

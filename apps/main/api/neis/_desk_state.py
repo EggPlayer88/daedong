@@ -20,7 +20,7 @@ def fields(state):
 
 
 def last_received(desk, start=None, end=None):
-    # 예약 수신과 수동 수신의 표준시 표기가 달라도 같은 시계로 비교한다.
+    # 이전 수신과 이번 수신의 표준시 표기가 달라도 같은 시계로 비교한다.
     times = (t for d, t in desk["received"].items()
              if (start is None or start <= d) and (end is None or d <= end))
     return max(times, key=lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")), default=None)
@@ -137,6 +137,13 @@ def views(config, base, state):
         exams = {_key(r): r for r in base if r[6] == "고사"}
         original = sorted({**_index(latest), **exams}.values(), key=_key)
     editable = _overlay(config, effective(original, state), desk["manual"])
+    # 개학일의 이전 학기 방학 표시는 수업으로 교체하기 전까지 보관용 분류를 유지한다.
+    # 원문만 다시 분류하면 개학일이 일반 휴업일로 바뀌어 편집과 교사 공개에 영향을 준다.
+    if desk["manual"] and config["termChange"] not in protected(state):
+        boundary = {_key(r): r for r in base if r[6] == "학기 경계"
+                    and desk["manual"].get(_slot(config, _key(r))) == r[4]}
+        if boundary:
+            editable = [boundary.get(_key(r), r) for r in editable]
     return latest, editable
 
 
