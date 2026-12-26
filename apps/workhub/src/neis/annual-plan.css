@@ -1,0 +1,10 @@
+.annual-plan,.annual-options{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.annual-plan .neis-tools{margin:8px 0}
+.annual-options{margin:0;padding:0;border:0}
+.annual-plan :is(label,input,select,.neis-schedule){min-width:0;max-width:100%;overflow-wrap:anywhere}
+.annual-plan .annual-check{display:flex;gap:8px;align-items:center}
+.annual-plan .annual-change{border-top:1px solid var(--dd-border,var(--border));padding-block:16px}
+.annual-plan .neis-table{min-width:720px;table-layout:fixed;overflow-wrap:anywhere}
+.annual-plan .neis-table td{text-align:left;width:auto}
+.annual-plan .neis-table th:nth-child(3){width:26%}
+.annual-plan button[aria-pressed=true]{font-weight:700}

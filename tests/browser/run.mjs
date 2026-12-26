@@ -26,7 +26,7 @@ const scripts = [
   'workhub-assistant-plan', 'workhub-assistant-completion-mobile', 'workhub-assistant-remaining', 'workhub-assistant-calendar-workspace',
   'workhub-assistant-specialists', 'workhub-assistant-timetable', 'workhub-assistant-teaching', 'workhub-assistant-administration',
   'workhub-ai-foundation', 'workhub-assistant-operations', 'workhub-assistant-dock', 'workhub-collection-conversation', 'workhub-assistant-documents',
-  'workhub-teacher-roster', 'workhub-teacher-roster-transition', 'workhub-roster-calendar', 'workhub-neis', 'workhub-neis-internal',
+  'workhub-teacher-roster', 'workhub-teacher-roster-transition', 'workhub-roster-calendar', 'workhub-neis', 'workhub-annual-plan', 'workhub-neis-internal',
   'workhub-neis-desk', 'workhub-teacher-publication', 'workhub-studio-agent', 'workhub-studio-agent-swap', 'workhub-timetable-hours',
   'workhub-timetable-comparison', 'workhub-timetable-makeup-desk', 'workhub-timetable-course-approval',
   'site-modular-shell', 'workhub-annual-operations', 'site-loading', 'workhub-home-grid', 'workhub-site-navigation',

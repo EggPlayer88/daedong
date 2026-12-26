@@ -67,7 +67,7 @@ function readSheet(doc: XMLDocument, shared: string[]): string[][] {
   }
   return Array.from({ length: rows.length }, (_, i) => rows[i] ?? [])
 }
-export function readTimetableXlsx(bytes: Uint8Array): WorkbookSheet[] {
+export function readTimetableXlsx(bytes: Uint8Array, require1900Dates = false): WorkbookSheet[] {
   try {
     const files = unzipWorkbook(bytes)
     const types = parseXml(files.get('[Content_Types].xml'))
@@ -75,6 +75,7 @@ export function readTimetableXlsx(bytes: Uint8Array): WorkbookSheet[] {
     // 원격 연결은 읽거나 실행하지 않는다. 가져오기 양식에는 외부 참조도 받지 않는다.
     for (const [name, content] of files) if (name.endsWith('.rels') && descendants(parseXml(content), 'Relationship').some(e => e.getAttribute('TargetMode') === 'External')) fail('외부 연결이 없는 시간표 양식을 올려 주세요.')
     const workbook = parseXml(files.get('xl/workbook.xml')), rels = descendants(parseXml(files.get('xl/_rels/workbook.xml.rels')), 'Relationship')
+    if (require1900Dates && descendants(workbook, 'workbookPr').some(e => !['0','false'].includes(e.getAttribute('date1904') ?? '0'))) fail('1900 날짜 체계로 저장한 파일을 사용하세요.')
     const shared = files.has('xl/sharedStrings.xml') ? descendants(parseXml(files.get('xl/sharedStrings.xml')), 'si').map(textNodes) : []
     if (shared.length > limits.rows * limits.columns || shared.some(s => s.length > limits.cellChars)) fail()
     const elements = descendants(workbook, 'sheet')
