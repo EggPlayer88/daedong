@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { MessagingError, type Message, type MessageFilter as Filter, type MessageHit as Hit } from './contracts'
+import { groupOf } from './attachment-policy'
 import { timeLabel } from './workspace-model'
 import type { useMessagingWorkspace } from './useMessagingWorkspace'
 import styles from './message-search.css?inline'
 
 type SearchModel = Pick<ReturnType<typeof useMessagingWorkspace>,
-  'threads' | 'searchMessages' | 'unavailableThread' | 'loadingThreads' | 'locked' | 'readMessagePage' | 'openThread' | 'report'>
+  'threads' | 'fileGroups' | 'searchMessages' | 'unavailableThread' | 'loadingThreads' | 'locked' | 'readMessagePage' | 'openThread' | 'report'>
 type PageRequest = { id: string; cursor?: string }
 type Results = {
   pending: PageRequest[]
@@ -35,7 +36,7 @@ function matches(message: Message, filter: Filter) {
   if (!normalize(message.senderName).includes(normalize(filter.sender))) return false
   const keyword = normalize(filter.text)
   const files = message.attachments.filter(file => !filter.file || filter.file === 'any' ||
-    (filter.file === 'image' ? /\.(png|jpe?g)$/i.test(file.name) : file.name.toLowerCase().endsWith('.' + filter.file)))
+    groupOf(file.name, filter.file))
   return (!filter.file || files.length > 0) &&
     (!keyword || [message.body, ...files.map(file => file.name)].some(value => normalize(value).includes(keyword)))
 }
@@ -134,6 +135,11 @@ export function MessageSearch({ model }: { model: SearchModel }) {
           <option value="">전체 메시지</option><option value="any">첨부 있음</option>
           <option value="hwpx">HWPX</option><option value="xlsx">Excel</option>
           <option value="pdf">PDF</option><option value="image">이미지</option>
+          {model.fileGroups && <>
+            <option value="office">문서·표·발표 자료</option>
+            <option value="media">음성·영상</option>
+            <option value="zip">ZIP 압축파일</option>
+          </>}
         </select></label>
         <label>시작일<input type="date" value={filter.from} onChange={event => change({ ...filter, from: event.target.value })} /></label>
         <label>종료일<input type="date" value={filter.to} onChange={event => change({ ...filter, to: event.target.value })} /></label>

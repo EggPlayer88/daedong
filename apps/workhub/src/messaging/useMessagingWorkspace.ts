@@ -1132,7 +1132,8 @@ export function useMessagingWorkspace({
     messageList,
     unavailableThread,
     readMessagePage,
-    searchMessages: readiness?.search === 'message_search_v1' && server.searchMessages
+    fileGroups: readiness?.search === 'message_search_v2' || !readiness?.search,
+    searchMessages: readiness?.search && server.searchMessages
       ? server.searchMessages.bind(server, member.id) : undefined,
     report,
     searchScope: JSON.stringify([revision, search, unreadOnly, readiness?.search]),

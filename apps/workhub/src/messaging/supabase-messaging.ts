@@ -84,7 +84,7 @@ export function createSupabaseMessagingServer(connection: SupabaseConnection, op
     },
     async searchMessages(memberId, filter, cursor) {
       const scope = scopeFor(memberId)
-      if (readyStates.get(scopeKey(scope))?.search !== 'message_search_v1') throw new MessagingError('NOT_READY')
+      if (!readyStates.get(scopeKey(scope))?.search) throw new MessagingError('NOT_READY')
       const args = input(() => ({
         p_filter: {
           text: validate.text(filter.text, 200, true).trim(), sender: validate.text(filter.sender, 200, true).trim(),

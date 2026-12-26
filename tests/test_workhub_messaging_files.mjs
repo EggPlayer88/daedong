@@ -117,6 +117,31 @@ await check('승인된 확장 형식은 원본명·전용 경로·검사 결과�
     assert.throws(() => m.messageFileStatus({ ...status('ready'), file: { ...item, profile: ref.profile } }, ref.id))
   }
 })
+await check('범용 정책은 버전·합계·개수와 ZIP 내부 형식을 전부 확인한다',async()=>{
+  const state={available:true,reason:'ready',policy:{...policy,extensions:['hwpx','txt','mp4']},formats:'message_files_v3',maxTotalBytes:209715200}
+  assert.deepEqual(m.messageFileReadiness(state).policy,state.policy)
+  for(const item of [{...state,maxTotalBytes:1},{...state,policy:{...state.policy,maxFiles:11}},
+    {...state,policy:{...policy,extensions:['hwpx','zip']}},{...state,policy:{...policy,extensions:['hwpx','exe']}},
+    {...state,policy:{...policy,extensions:['hwpx','txt','txt']}}]) assert.throws(()=>m.messageFileReadiness(item))
+  const h=harness(()=>{ throw Error('예약 전 차단해야 합니다') })
+  for(const [name,content] of [['가.exe.txt','내용'],['가.txt','MZ123'],['가.mp4','fake'],['가.js','code'],['파일\u202E.txt','ok']]){
+    await rejects(()=>h.server.prepare(scope.memberId,new File([content],name),state.policy,'unsafe'),'INVALID_INPUT')
+  }
+  assert.equal(h.calls.length,0)
+})
+await check('범용 파일도 원래 경로·해시·참여 권한이 일치할 때에만 내려받는다',async()=>{
+  const body=new File(['일정 안내'],'일정.txt',{type:'text/plain'})
+  const raw=new Uint8Array(await body.arrayBuffer()), file={...ref,bytes:raw.length,name:body.name,
+    sha256:createHash('sha256').update(raw).digest('hex'),profile:'message_transfer_v1'}
+  let swapped=false
+  const h=harness(name=>name.endsWith('_prepare')?envelope({...intent(),path:intent().path.replace('.hwpx','.txt')})
+    :envelope({...access(),file,path:access().path.replace('.hwpx',swapped?'.csv':'.txt')}),{async download(){return body}})
+  const reservation=await h.server.prepare(scope.memberId,body,{...policy,extensions:['hwpx','txt']},'batch-original')
+  await h.server.upload(scope.memberId,reservation,body)
+  assert.equal((await h.server.download(scope.memberId,'thread','message',file)).size,raw.length)
+  swapped=true
+  await rejects(()=>h.server.download(scope.memberId,'thread','message',file),'INVALID_RESPONSE')
+})
 await check('내려받기는 실제 메시지·원본 메타데이터·전후 권한을 확인한다', async () => {
   const h = harness(() => envelope(access()))
   const blob = await h.server.download(scope.memberId, 'thread', 'message', ref)

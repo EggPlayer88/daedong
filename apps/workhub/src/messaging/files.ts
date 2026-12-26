@@ -3,8 +3,8 @@ import { ContractError } from '../contracts'
 import { activeAt } from '../domain'
 import { recoveryScope } from '../services/recovery-scope'
 import type { FilePolicy } from '../files/contracts'
-import { checkMetadata, checkSignature, extensionOf, messagePolicy } from './attachment-policy'
-import { fileOperation, readBlobBytes } from '../files/validation'
+import { checkMetadata, checkSignature, extensionOf, messagePolicy, transferLimits } from './attachment-policy'
+import { fileOperation } from '../files/validation'
 import { MessagingError, type MessageAttachment, type MessagingScope } from './contracts'
 import { canonical, envelope, exact, identifier, checkedAttachment } from './validation'
 import { messageOperation } from './deadline'
@@ -31,12 +31,15 @@ export interface MessageFilePort {
 }
 const invalid = (): never => { throw new MessagingError('INVALID_RESPONSE') }
 export function messageFileReadiness(value: unknown): MessageFileReadiness {
-  const expanded = value !== null && typeof value === 'object' && 'formats' in value && value.formats === 'message_files_v2'
-  const v = exact(value, expanded ? ['available', 'reason', 'policy', 'formats'] : ['available', 'reason', 'policy'])
+  const version = value !== null && typeof value === 'object' && 'formats' in value ? value.formats : undefined
+  const transfer = version === 'message_files_v3'
+  const expanded = transfer || version === 'message_files_v2'
+  const v = exact(value, transfer ? ['available', 'reason', 'policy', 'formats', 'maxTotalBytes'] : expanded ? ['available', 'reason', 'policy', 'formats'] : ['available', 'reason', 'policy'])
   if (!['ready', 'database_missing', 'storage_missing', 'verification_missing', 'disabled'].includes(String(v.reason)) || v.available !== (v.reason === 'ready')) return invalid()
   let policy: FilePolicy | null = null
   if (v.policy !== null) {
-    policy = messagePolicy(v.policy, expanded)
+    if (transfer && v.maxTotalBytes !== transferLimits.bytes) return invalid()
+    policy = messagePolicy(v.policy, expanded, transfer)
   }
   if (v.available !== Boolean(policy) || (expanded && !v.available)) return invalid()
   return { available: v.available as boolean, reason: v.reason as MessageFileReadiness['reason'], policy }
@@ -60,6 +63,22 @@ export function messageFileStatus(value: unknown, fileId: string): MessageFileSt
   if ((v.state === 'ready' && (!file || !storageObjectId)) || (v.state !== 'ready' && file !== null) || (file && file.id !== fileId)) return invalid()
   return { fileId, state: v.state as MessageFileStatus['state'], storageObjectId, file }
 }
+// 이미 한도가 확인된 원본을 한 버퍼로 읽는다. 여러 파일을 차례로 확인할 때 청크 배열과 복사본을 함께 두지 않는다.
+async function readMessageBytes(blob: Blob, maximum: number, operation: { guard(): void; onStop(callback: () => void): void }) {
+  operation.guard()
+  if (!(blob instanceof Blob) || blob.size < 1 || blob.size > maximum) return invalid()
+  const buffer = typeof FileReader === 'undefined' ? await blob.arrayBuffer() : await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader()
+    operation.onStop(() => reader.abort())
+    reader.onerror = reader.onabort = () => reject(new MessagingError('QUERY_FAILED'))
+    reader.onload = () => reader.result instanceof ArrayBuffer ? resolve(reader.result) : reject(new MessagingError('INVALID_INPUT'))
+    reader.readAsArrayBuffer(blob)
+  })
+  operation.guard()
+  if (buffer.byteLength !== blob.size || buffer.byteLength > maximum) return invalid()
+  return new Uint8Array(buffer)
+}
+
 export function createMessageFileServer(connection: SupabaseConnection, options: { port?: MessageFilePort; timeoutMs?: number } = {}): MessageFileServer {
   const timeoutMs = options.timeoutMs ?? 55000
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) throw new MessagingError('INVALID_INPUT')
@@ -73,7 +92,15 @@ export function createMessageFileServer(connection: SupabaseConnection, options:
     if (!member || !activeAt(member, info.basisDate) || !info.schools.some(item => item.id === member.schoolId)) throw new MessagingError('INACTIVE_MEMBERSHIP')
     return { schoolId: member.schoolId, memberId, userId: member.userId, accessStamp: recoveryScope(member) }
   }
-  function current(scope: Scope) { try { if (canonical(scopeFor(scope.memberId)) !== canonical(scope)) throw new Error() } catch { throw new MessagingError('CANCELLED') } }
+  // 고정된 네 필드를 직접 비교해 파일마다 반복되는 소속 확인에 언어별 정렬이 개입하지 않게 한다.
+  function current(scope: Scope) {
+    try {
+      const now = scopeFor(scope.memberId)
+      if (now.memberId === scope.memberId && now.schoolId === scope.schoolId &&
+          now.userId === scope.userId && now.accessStamp === scope.accessStamp) return
+    } catch { /* 현재 소속을 확인할 수 없는 경우도 중단한다. */ }
+    throw new MessagingError('CANCELLED')
+  }
   async function identity(scope: Scope, guard: () => void) {
     guard(); current(scope)
     const user = await connection.getIdentity()
@@ -121,7 +148,7 @@ export function createMessageFileServer(connection: SupabaseConnection, options:
     try {
       const ext = checkMetadata(file, policy)
       return await fileOperation(undefined, timeoutMs, async operation => {
-        const bytes = await readBlobBytes(file, policy.maxFileBytes, operation); checkSignature(bytes, ext)
+        const bytes = await readMessageBytes(file, policy.maxFileBytes, operation); checkSignature(bytes, ext)
         const hash = await crypto.subtle.digest('SHA-256', bytes); operation.guard()
         return { name: file.name, claimedBytes: bytes.byteLength, claimedSha256: [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('') }
       })
@@ -200,7 +227,7 @@ export function createMessageFileServer(connection: SupabaseConnection, options:
       }, false)
       await run(scope, () => fileOperation(undefined, timeoutMs, async operation => {
         if (!(blob instanceof Blob) || blob.size !== expected.bytes) return invalid()
-        const bytes = await readBlobBytes(blob, expected.bytes, operation), hash = await crypto.subtle.digest('SHA-256', bytes); operation.guard()
+        const bytes = await readMessageBytes(blob, expected.bytes, operation), hash = await crypto.subtle.digest('SHA-256', bytes); operation.guard()
         if ([...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('') !== expected.sha256) return invalid()
       }), false)
       const locationAfter = await rpc(scope, 'workhub_message_file_access', args, access)

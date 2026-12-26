@@ -52,14 +52,14 @@ export function envelope(value: unknown, scope: MessagingScope): unknown {
   return v.data
 }
 export function readiness(value: unknown): MessagingReadiness {
-  const search = object(value).search === 'message_search_v1'
+  const search = object(value).search === 'message_search_v1' || object(value).search === 'message_search_v2'
   const fields = ['available', 'reason', 'limits', 'attachments']
   const v = exact(value, search ? [...fields, 'search'] : fields)
   if (!['ready', 'database_missing', 'policy_missing', 'disabled'].includes(String(v.reason)) || !['not_configured', 'hwpx_basic_v1'].includes(String(v.attachments))) return bad()
   if (v.available !== (v.reason === 'ready') || (search && !v.available)) return bad()
   const limits = v.limits === null ? null : exact(v.limits, ['bodyCharacters', 'titleCharacters', 'recipients'])
   if (v.available && !limits) return bad()
-  return { ...(search ? { search: 'message_search_v1' as const } : {}), available: bool(v.available), reason: v.reason as MessagingReadiness['reason'], limits: limits && { bodyCharacters: integer(limits.bodyCharacters, 1, 50000), titleCharacters: integer(limits.titleCharacters, 1, 1000), recipients: integer(limits.recipients, 1, 500) }, attachments: v.attachments as MessagingReadiness['attachments'] }
+  return { ...(search ? { search: v.search as MessagingReadiness['search'] } : {}), available: bool(v.available), reason: v.reason as MessagingReadiness['reason'], limits: limits && { bodyCharacters: integer(limits.bodyCharacters, 1, 50000), titleCharacters: integer(limits.titleCharacters, 1, 1000), recipients: integer(limits.recipients, 1, 500) }, attachments: v.attachments as MessagingReadiness['attachments'] }
 }
 export function recipient(value: unknown, scope: MessagingScope): Recipient {
   const v = exact(value, ['memberId', 'schoolId', 'name', 'department', 'version'])

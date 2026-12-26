@@ -12,16 +12,16 @@ import{MessageAttachments}from'./apps/workhub/src/messaging/MessageAttachments';
 import{createMessageFileServer}from'./apps/workhub/src/messaging/files';
 import{PendingRequestsProvider,createPendingRequests,recoveryScope}from'./apps/workhub/src/app/pending-requests';
 const member={id:'teacher',userId:'user',schoolId:'school',name:'교사',role:'teacher',active:true,validFrom:'2026-01-01',validThrough:'2026-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};
-const pdf=window.scenario==='pdf',policy={extensions:pdf?['hwpx','pdf']:['hwpx'],maxFileBytes:1024,maxFiles:2},scope={schoolId:'school',memberId:'teacher',userId:'user'};
+const batch=window.scenario==='batch',pdf=window.scenario==='pdf',policy={extensions:batch?['hwpx','txt','csv']:pdf?['hwpx','pdf']:['hwpx'],maxFileBytes:1024,maxFiles:2},scope={schoolId:'school',memberId:'teacher',userId:'user'};
 window.calls=[];window.uploads=0;window.checks=0;window.state='awaiting_upload';window.fileCount=0;window.failed=false;window.files=[];window.changes=0;
 window.pending=createPendingRequests();window.pending.put(recoveryScope(member),'messaging',{key:'message-original-key',command:{body:'메시지 원문'}});
 window.getAttempt=()=>window.pending.get(recoveryScope(member),'messagingFile');window.getMessage=()=>window.pending.get(recoveryScope(member),'messaging');
 const ok=data=>({contractVersion:1,...scope,ok:true,data}),bad=code=>({contractVersion:1,...scope,ok:false,error:{code}});
-const intent=()=>({fileId:window.fileId,bucket:'workhub-message-files',path:'school/teacher/'+window.fileId+(pdf?'/original.pdf':'/original.hwpx'),expiresAt:'2099-10-16T12:00:00Z',state:window.state});
-function status(){return{fileId:window.fileId,state:window.state,storageObjectId:window.state==='awaiting_upload'?null:'object',file:window.state==='ready'?{id:window.fileId,name:window.metadata.name,bytes:window.metadata.claimedBytes,sha256:window.scenario==='wrong_metadata'?'a'.repeat(64):window.metadata.claimedSha256,profile:pdf?'pdf_structure_v1':'hwpx_basic_v1'}:null}}
+const intent=()=>({fileId:window.fileId,bucket:'workhub-message-files',path:'school/teacher/'+window.fileId+(batch?'/original.'+window.metadata.name.split('.').pop():pdf?'/original.pdf':'/original.hwpx'),expiresAt:'2099-10-16T12:00:00Z',state:window.state});
+function status(){return{fileId:window.fileId,state:window.state,storageObjectId:window.state==='awaiting_upload'?null:'object',file:window.state==='ready'?{id:window.fileId,name:window.metadata.name,bytes:window.metadata.claimedBytes,sha256:window.scenario==='wrong_metadata'?'a'.repeat(64):window.metadata.claimedSha256,profile:batch?'message_transfer_v1':pdf?'pdf_structure_v1':'hwpx_basic_v1'}:null}}
 const connection={info:()=>({basisDate:'2026-10-16',schools:[{id:'school'}],memberships:[member]}),getIdentity:async()=>({userId:'user',approved:true}),rpcVerified:async(name,args)=>{
  window.calls.push({name,args:structuredClone(args)});
- if(name==='workhub_message_file_readiness')return ok({available:true,reason:'ready',policy:window.withdrawn?{...policy,extensions:['hwpx']}:policy,...(pdf&&!window.withdrawn?{formats:'message_files_v2'}:{})});
+ if(name==='workhub_message_file_readiness')return ok({available:true,reason:'ready',policy:window.withdrawn?{...policy,extensions:['hwpx']}:policy,...(batch?{formats:'message_files_v3',maxTotalBytes:209715200}:pdf&&!window.withdrawn?{formats:'message_files_v2'}:{})});
  if(name==='workhub_message_file_prepare'){
   if(window.scenario==='before_accept'&&!window.preacceptFailed){window.preacceptFailed=true;throw Error('예약 접수 전 연결 중단')}
   if(args.p_replay_only&&!window.metadata)return bad('NOT_FOUND');
@@ -64,12 +64,41 @@ await context.route('**/*', route => {
   return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div></body></html>' })
 })
 const uploadFile={name:'학급자료.hwpx',mimeType:'application/hwp+zip',buffer:Buffer.from([80,75,3,4,1,2,3])}
-async function start(scenario) { await page.goto('http://127.0.0.1:5179/files'); await page.evaluate(value=>window.scenario=value,scenario); await page.addScriptTag({content:bundle.outputFiles[0].text}); await page.getByLabel(scenario==='pdf'?'첨부할 파일':'첨부할 HWPX 파일',{exact:true}).waitFor() }
+async function start(scenario) { await page.goto('http://127.0.0.1:5179/files'); await page.evaluate(value=>window.scenario=value,scenario); await page.addScriptTag({content:bundle.outputFiles[0].text}); await page.getByLabel(['pdf','batch'].includes(scenario)?'첨부할 파일':'첨부할 HWPX 파일',{exact:true}).waitFor() }
 async function select() { await page.getByLabel('첨부할 HWPX 파일',{exact:true}).setInputFiles(uploadFile) }
 async function pending() { await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).waitFor(); await page.waitForFunction(()=>!document.querySelector('.messaging-recovery button').disabled) }
 async function verifyMessage(){assert.deepEqual(await page.evaluate(()=>window.getMessage()),{key:'message-original-key',command:{body:'메시지 원문'}});assert.equal(await page.getByLabel('메시지 본문').inputValue(),'메시지 원문')}
 async function test(name, scenario, run){await start(scenario);try{await run();await verifyMessage()}catch(error){console.error('실패 화면:',await page.locator('body').innerText(),'브라우저 오류:',errors);throw error}passed.push(name);console.log('  ✓ '+name)}
 try{
+ await test('좁은 화면에서 잘못된 선택 전체 차단, 첫 파일 응답 유실 후 나머지 순서대로 재개','batch',async()=>{
+  await page.setViewportSize({width:320,height:720})
+  const picker=page.getByLabel('첨부할 파일',{exact:true})
+  const a={name:'안내.txt',mimeType:'text/plain',buffer:Buffer.from('안내')}
+  const b={name:'자료.csv',mimeType:'text/csv',buffer:Buffer.from('항목,날짜')}
+  assert.equal(await picker.evaluate(e=>e.multiple),true)
+  await page.getByText('첨부 가능한 파일과 용량').click()
+  await page.getByText(/HWPX · TXT · CSV/).waitFor()
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+  await picker.setInputFiles([a,{...b,name:'자료.exe.csv'}])
+  await page.getByRole('alert').filter({hasText:'파일의 형식'}).waitFor()
+  await picker.setInputFiles([a,a])
+  await page.getByRole('alert').filter({hasText:'같은 이름'}).waitFor()
+  assert.equal(await page.evaluate(()=>window.fileCount),0)
+  await picker.setInputFiles([a,b])
+  await pending()
+  assert.equal(await page.evaluate(()=>window.uploads),1)
+  await page.evaluate(()=>window.unmount())
+  await picker.waitFor({state:'detached'})
+  await page.evaluate(()=>window.remount())
+  await picker.waitFor()
+  await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).click()
+  await page.getByRole('button',{name:'자료.csv 첨부에서 제외'}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>[window.files.map(f=>f.name),window.uploads,window.fileCount,Boolean(window.getAttempt())]),
+    [['안내.txt','자료.csv'],2,2,false])
+  assert(await picker.isDisabled())
+  await page.getByRole('button',{name:'자료.csv 첨부에서 제외'}).click()
+  assert(await picker.isEnabled())
+ })
  await test('완료 응답을 잃은 뒤 학교가 PDF 첨부를 끄면 기존 결과만 확인하고 새 파일을 붙이지 않는다','pdf',async()=>{
   await page.getByLabel('첨부할 파일',{exact:true}).setInputFiles({name:'일정.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7')})
   await pending()
