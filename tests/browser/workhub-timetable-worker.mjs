@@ -105,8 +105,25 @@ try {
   assert.ok(Math.max(...scores) <= scores[0] + Math.max(10, Math.floor(scores[0] * 0.1)))
   assert.equal(differences.length, 3)
   assert.ok(differences.every(n => n >= Math.ceil(minutes * 0.04)))
+  // 마지막 보완 도중 더 적은 중간 응답이 늦게 도착하거나 작업자가 실패해도 검증한 세 안을 유지한다.
+  const recovered = await page.evaluate(async ({basis,result,others})=>{
+    const RealWorker=window.Worker
+    try {
+      window.Worker=class {
+        terminate(){}
+        postMessage({id}){
+          this.onmessage({data:{id,checkpoint:true,result,alternatives:others}})
+          this.onmessage({data:{id,checkpoint:true,result,alternatives:[]}})
+          this.onmessage({data:{id,error:'CALCULATION_FAILED'}})
+        }
+      }
+      return (await window.runPortfolio(basis)).candidates
+    } finally { window.Worker=RealWorker }
+  },{basis:data.basis,result,others:candidates.slice(1).map(c=>c.placements)})
+  assert.deepEqual(recovered,candidates)
+  console.log('  ✓ 검증한 3안은 지연된 단일 응답과 최종 보완 오류에서 그대로 복구한다')
   console.log('  ✓ 9학급 288교시 세 안 ' + Math.round(elapsed) + 'ms · 벌점 ' + scores.join('/') +
     ' · 과목 차이 ' + pairs.map(p => p.count).join('/') + '칸 · 요일 이동 ' + pairs.map(p => p.movedDays).join('/') + '교시')
   assert.deepEqual(errors,[])
-  console.log('실제 시간표 계산 작업자 브라우저 검사: 5개 통과')
+  console.log('실제 시간표 계산 작업자 브라우저 검사: 6개 통과')
 } finally { await browser?.close(); await vite.close() }

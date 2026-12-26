@@ -1,6 +1,6 @@
 import type { TimetableBasis, SolveResult } from '../../../../packages/timetable/src/types'
 import { timetablePolicy, validateSolveResult } from '../../../../packages/timetable/src/validate'
-import { polishMs, readBrowserCandidates, searchMs, type BrowserCandidate } from '../../../../packages/timetable/src/browser-portfolio'
+import { portfolioTimeoutMs, readBrowserCandidates, type BrowserCandidate } from '../../../../packages/timetable/src/browser-portfolio'
 
 export interface SolverTask {
   promise: Promise<SolveResult>
@@ -49,7 +49,9 @@ export function startTimetableSolve(basis: TimetableBasis, options?: { portfolio
             if (!rows) return recover(new TimetableSolverError('FAILED'))
           }
           if (msg.checkpoint === true) {
-            if (portfolio && result.status === 'feasible') kept = { result, rows }
+            if (portfolio && result.status === 'feasible' && (rows?.length ?? 1) >= (kept?.rows?.length ?? 1)) {
+              kept = { result, rows }
+            }
             return
           }
           if (kept && (result.status !== 'feasible' || (kept.rows?.length ?? 1) > (rows?.length ?? 1)))
@@ -60,8 +62,8 @@ export function startTimetableSolve(basis: TimetableBasis, options?: { portfolio
       }
       worker.onerror = () => recover(new TimetableSolverError('FAILED'))
       worker.onmessageerror = () => recover(new TimetableSolverError('FAILED'))
-      const budget = portfolio ? searchMs + polishMs : timetablePolicy.defaultMaxMs
-      timer = setTimeout(() => recover(new TimetableSolverError('TIMEOUT')), budget + 5000)
+      const budget = portfolio ? portfolioTimeoutMs : timetablePolicy.defaultMaxMs + 5000
+      timer = setTimeout(() => recover(new TimetableSolverError('TIMEOUT')), budget)
       worker.postMessage({ id, basis: source, portfolio })
     } catch { fail(new TimetableSolverError('UNAVAILABLE')) }
   })
