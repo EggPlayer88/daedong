@@ -28,6 +28,10 @@ export type QuestionSource = {
   // 기존 응답이나 이름을 포함하지 않고 질문으로 전환할 수 있는 열 제목만 둔다.
   headings?: Field[]
   skipped?: string[]
+  // 복합 서식은 원본에 쓰지 않는다. 별도로 쓸 수 있는 질문만 headings에 둔다.
+  fileReason?: string
+  reviewNote?: string
+  groupedHeader?: boolean
   fields: Field[]
   rows: { id: number; label: string; duplicate?: boolean }[]
   format: 'xlsx' | 'hwpx'
@@ -41,6 +45,10 @@ const clean = (v: unknown): v is string =>
   typeof v === 'string' && !/[\u0000-\u0008\u000b-\u001f\u007f\p{Surrogate}]/u.test(v)
 export function fieldType(value: string): Kind {
   value = value.replace(/\s+/g, '')
+  if (/인수인계|인수자|인수증|인수일|전화|연락처|우편번호|개인번호|학번|NEIS번호/i.test(value)) return 'text'
+  if (/필요성|기대효과|작품설명|산출근거|산출식|회원명단/.test(value)) return 'long'
+  if (/예산\(추정액\)|예상금액/.test(value)) return 'number'
+  if (/제안일$/.test(value)) return 'date'
   if (new RegExp(options.countHint).test(value)) return 'count'
   if (new RegExp(options.numberHint).test(value)) return 'number'
   if (new RegExp(options.dateHint).test(value)) return 'date'
@@ -53,7 +61,9 @@ export function makeField(id: string, raw: string): Field {
     .trim()
     .replace(/[:：]$/, '')
     .trim()
-  const field = { id, label: name, kind: fieldType(name), required: !new RegExp(options.optionalHint).test(name) }
+  const explicit = /^[*＊]|[（(\[]\s*필수\s*[)）\]]/.test(name)
+  const optional = new RegExp(options.optionalHint).test(name.replace(/선택\s*(?=과목|교과|분과|활동)/g, ''))
+  const field = { id, label: name, kind: fieldType(name), required: explicit || !optional }
   const choices = options.choiceHints.find(h => new RegExp(h.pattern).test(name.replace(/\s+/g, '')))
   return choices ? { ...field, kind: 'choice', choices: [...choices.values] } : field
 }

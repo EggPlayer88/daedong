@@ -71,7 +71,8 @@ export function FormSetup({
   const lines = source?.tableLines
   const lineIndex = selection.key === key ? selection.line : 0
   const line = lines?.[lineIndex]
-  const rawWarning = !!file && !!source?.headings && !quick && total === 1 && accepted !== key
+  const rawWarning = !!file && !!source && (!!source.headings || (!!source.fileReason && source.format === 'xlsx')) &&
+    !quick && total === 1 && accepted !== key
   const waiting = rawWarning || (!!file && !quick && total === 1 && analysis?.key !== key)
   useEffect(() => {
     onFileCheck({ key, waiting })
@@ -88,7 +89,7 @@ export function FormSetup({
           { kind: 'template', requestId: original!.id, version: original!.version },
           ref,
         ))
-      const { source } = await inspectForm(blob, /\.xlsx$/i.test(file?.name ?? ref.name) ? 'xlsx' : 'hwpx')
+      const { source } = await inspectForm(blob, /\.xlsx$/i.test(file?.name ?? ref.name) ? 'xlsx' : 'hwpx', !file && quick ? 'saved' : 'register')
       if (!file && ref.sha256 !== source.hash) throw Error()
       if (current) setAnalysis({ key, source })
     }
@@ -127,14 +128,38 @@ export function FormSetup({
   }
   const reason = planError(input, !!staged.length)
   if (!quick) {
+    if (source?.fileReason && total === 1 && accepted !== key) {
+      const body = source.headings
+      return <section className="qf-callout" aria-label="원본 작성 안내">
+        <strong>작성한 파일로 받기 권장</strong>
+        <p>{source.fileReason}</p>
+        {body && !input.textLabel && !input.numberLabel && <>
+          <p className="qf-preview">본문에서 찾은 항목 {body.length}개 · {body.map(f => f.label).join(', ')}</p>
+          {file && <small>한 사람당 한 건씩 받을 때는 질문만 가져오세요. 원본은 공유되지 않으며 답변은 새 엑셀로 모입니다.</small>}
+        </>}
+        {rawWarning && <small>제출 교사에게 원본 전체가 보입니다. 공유할 내용을 확인하세요.</small>}
+        <div className="cs-actions">
+          {rawWarning && <button type="button" className="cs-primary" onClick={() => setAccepted(key)}>
+            확인 후 파일로 받기
+          </button>}
+          {file && body && !input.textLabel && !input.numberLabel && <button type="button"
+            onClick={() => onQuestions(withPlan(input,{ format:'form', hash:'', rows:[], fields:body }))}>
+            본문 질문만 가져오기
+          </button>}
+        </div>
+      </section>
+    }
+    if (source?.fileReason) return <p className="cs-muted">파일 제출 · 작성한 원본으로 받습니다.</p>
     if (rawWarning && source?.headings) {
       const fields = source.headings
       const names = fields.filter((f) => new RegExp(limits.nameHint).test(f.label))
       return (
         <section className="qf-callout" aria-label="기존 내용 확인">
-          <strong>이미 작성된 칸이 있습니다</strong>
+          <strong>{source.groupedHeader
+            ? '두 줄 제목에서 질문을 찾았습니다' : '이미 작성된 칸이 있습니다'}</strong>
           <p>항목만 가져오면 명단과 이전 답변을 올리지 않습니다. 새 답변은 별도 엑셀로 받습니다.</p>
-          <p className="qf-preview">{fields.map((f) => f.label).join(' · ')}</p>
+          {source.reviewNote && <p>{source.reviewNote}</p>}
+          <p className="qf-preview">{fields.map(f => f.label).join(', ')}</p>
           {!input.textLabel && !input.numberLabel && names.length === 1 && (
             <label className="qf-name">
               <input
@@ -307,6 +332,7 @@ export function FormSetup({
         <strong>{source.fields.length}개 항목을 화면에서 받을 수 있어요</strong>
         <p>{source.fields.map((f) => f.label).join(' · ')}</p>
         <p>{source.note}</p>
+        {source.reviewNote && <small>{source.reviewNote}</small>}
         <div className="cs-actions">
           <button type="button" className="cs-primary" onClick={() => start(source)}>
             간편 작성으로 받기
