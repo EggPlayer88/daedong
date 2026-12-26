@@ -30,6 +30,7 @@ export type QuestionSource = {
   skipped?: string[]
   exampleRows?: number[]
   studentOnly?: string[]
+  starred?: string[]
   // 복합 서식은 원본에 쓰지 않는다. 별도로 쓸 수 있는 질문만 headings에 둔다.
   fileReason?: string
   reviewNote?: string

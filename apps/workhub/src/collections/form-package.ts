@@ -1,3 +1,6 @@
+import { formGuide } from './form-guidance'
+import { guidedSheet } from './xlsx-guided'
+import { guidedHangul } from './hwpx-guided'
 import { mappedTable } from './hwpx-table-fields'
 import { strToU8, zipSync, type Zippable } from 'fflate'
 import { readBoundedPackage } from '../files/bounded-package'
@@ -156,6 +159,8 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
     all(doc, 'col').some((e) => ['1', 'true'].includes(attr(e, 'hidden')))
   )
     return fail()
+  if (registering && all(doc,'control').length)
+    return fileOnly('xlsx','엑셀에 직접 눌러야 하는 선택 상자가 있습니다. 동의·선택 항목을 원본에서 확인한 파일로 받으세요.')
   const shared = parts.has('xl/sharedStrings.xml')
     ? all(read(parts, 'xl/sharedStrings.xml'), 'si').map((el) =>
         all(el, 't')
@@ -215,7 +220,12 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
     .map((c) => ({ id: position(attr(c, 'r')).name, label: value(c) }))
   if (headings.length > limits.maxColumns || new Set(headings.map((h) => h.label)).size !== headings.length)
     return fail()
-  checkTitle(cells.map(value).filter(Boolean).join(' '))
+  const titleText = cells.map(value).filter(Boolean).join(' ')
+  if (registering && headings.some(h => compact(h.label) === '단체') &&
+      headings.some(h => compact(h.label) === '프로그램') && /대표.*실무자/.test(compact(titleText)))
+    return fileOnly('xlsx','한 단체의 대표·실무자와 여러 프로그램을 함께 작성하는 양식입니다. 단체별로 파일 한 부를 받으세요.')
+  const restoring = !!formGuide(saved?.fields)
+  if (!registering && !restoring) checkTitle(titleText)
   let body = rows.slice(rows.indexOf(header) + 1)
   const first = headings[0]
   // 학생 번호와 혼동하지 않도록 첫 열 '번호'는 연속 순번과 명시적 예시가 함께 있는 경우만 인정한다.
@@ -231,7 +241,7 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
   const print = all(book,'definedName').filter(e => attr(e,'name') === '_xlnm.Print_Area' &&
     Number(attr(e,'localSheetId')) === sheets.indexOf(sheet))
   let printNote = ''
-  if (registering && print.length) {
+  if ((registering || restoring) && print.length) {
     const area = print.length === 1 &&
       /^(?:'(?:[^']|'')+'|[^!,;]+)!\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)$/.exec(print[0].textContent ?? '')
     if (!area || area[0].slice(0,area[0].lastIndexOf('!')).replace(/^'|'$/g,'').replaceAll("''","'") !== attr(sheet,'name') ||
@@ -247,6 +257,30 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
       printNote = '인쇄 범위인 ' + area[4] + '행까지만 연결합니다. 더 필요하면 엑셀에서 인쇄 영역을 넓혀 다시 올리세요. '
     }
   }
+  if ((registering || restoring) && !templateTag.test(titleText) &&
+      !all(doc,'f').length && !all(doc,'control').length && !all(doc,'dataValidation').length &&
+      !/비공개|개인정보.*동의여부|서약|자필|도장|사진첨부|직인/.test(compact(titleText))) {
+    const block = guidedSheet({
+      headings, rows:[header,...body].map(r=>Number(attr(r,'r'))), merges:merge,
+      column:col, position, cells:byRef, value, title:compact(titleText),
+      sampleTitle:rows.slice(0,rows.indexOf(header)).some(r =>
+        children(r,'c').some(c => /신청서\(예시\)$/.test(compact(value(c))))),
+    })
+    if (block && 'existing' in block)
+      return fileOnly('xlsx','명단 중간에 작성된 행이 있습니다. 기존 정보를 뺀 빈 양식을 올리거나 원본 공유 범위를 확인하세요.')
+    if (block) {
+      const guide = formGuide(block.fields)!
+      if (!['training','book'].includes(guide.code)) checkTitle(titleText)
+      const rows = block.targets.map(id => ({id,label:''}))
+      return { format:'xlsx', fields:block.fields, rows, title:attr(sheet,'name'), note:guide.note,
+        exampleRows:block.examples.length ? block.examples : undefined,
+        starred:block.starred, skipped:[block.serial], write:writer(rows,block.fields) }
+    }
+  }
+  if (restoring) return fail()
+  if (registering && /비공개/.test(titleText))
+    return fileOnly('xlsx','비공개 표시가 있는 자료입니다. 제출자에게 공유해도 되는 빈 양식인지 먼저 확인하세요.')
+  if (registering) checkTitle(titleText)
   // 합계 행의 수식은 입력 열을 계산 전용으로 만들지 않는다.
   const stop = (text: string) => new RegExp(limits.stopHint).test(text) ||
     /^(?:합계|소계|총계|총합|총인원|평균)$/.test(compact(text))
@@ -477,54 +511,58 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
   if (fields.length > guided.maxQuestions) return fail('질문으로 바꿀 열이 많습니다. 작성한 파일로 받으세요.')
   if (!reusable && !fields.some((f) => f.kind !== 'unit'))
     return fail('기존 값이나 수식과 겹치지 않는 공통 빈 열이 없습니다.')
-  const write: Writer = (output, fields, answers) => {
-    const current = read(output, key),
-      targetRows = new Map(all(current, 'row').map((r) => [Number(attr(r, 'r')), r]))
-    const fit = fitAnswerText(output,current)
-    for (const { row, values } of answers) {
-      const line = targetRows.get(row)
-      if (!line || (saved && !saved.rows.includes(row)) || !targets.some((r) => r.id === row)) return fail()
-      fields.forEach((field, i) => {
-        const v = values[i]
-        if (!v) return
-        if (!writable(field.id, row)) return fail()
-        const ref = field.id + row
-        let cell = children(line, 'c').find((c) => attr(c, 'r') === ref)
-        if (!cell) {
-          cell = current.createElementNS(ns, 'c')
-          cell.setAttribute('r', ref)
-          const next = Array.from(line.children).find(
-            (c) => c.localName !== 'c' || position(attr(c, 'r')).x > col(field.id),
-          )
-          line.insertBefore(cell, next ?? null)
+  function writer(targets: QuestionSource['rows'], verified?: Field[]): Writer {
+    return (output, fields, answers) => {
+      const current = read(output, key),
+        targetRows = new Map(all(current, 'row').map((r) => [Number(attr(r, 'r')), r]))
+      const fit = fitAnswerText(output,current)
+      for (const { row, values } of answers) {
+        const line = targetRows.get(row)
+        if (!line || (saved && !saved.rows.includes(row)) || !targets.some((r) => r.id === row)) return fail()
+        fields.forEach((field, i) => {
+          const v = values[i]
+          if (!v) return
+          const id = verified ? field.id.split('_')[1] : field.id
+          // 복합 표는 원본에서 재검증한 빈 격자와 동일한 위치에만 쓴다.
+          if (verified ? !verified.some(f => f.id === field.id) : !writable(id, row)) return fail()
+          const ref = id + row
+          let cell = children(line, 'c').find((c) => attr(c, 'r') === ref)
+          if (!cell) {
+            cell = current.createElementNS(ns, 'c')
+            cell.setAttribute('r', ref)
+            const next = Array.from(line.children).find(
+              (c) => c.localName !== 'c' || position(attr(c, 'r')).x > col(id),
+            )
+            line.insertBefore(cell, next ?? null)
+          }
+          cell.replaceChildren()
+          if (field.kind === 'count' || field.kind === 'number') {
+            cell.setAttribute('t', 'n')
+            cell.appendChild(current.createElementNS(ns, 'v')).textContent = v.trim()
+          } else {
+            // 수식 기호로 시작하는 답변도 일반 문자열로 기록한다.
+            fit.apply(cell,id,v)
+            cell.setAttribute('t', 'inlineStr')
+            const t = cell
+              .appendChild(current.createElementNS(ns, 'is'))
+              .appendChild(current.createElementNS(ns, 't'))
+            t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve')
+            t.textContent = v.replace(/_x([0-9a-f]{4})_/gi, '_x005F_x$1_')
+          }
+        })
+      }
+      fit.save()
+      // 오래된 계산 결과를 보여주지 않도록 원래 수식은 남기고 다시 계산하게 한다.
+      for (const f of all(current, 'f'))
+        if (f.parentElement) for (const v of children(f.parentElement, 'v')) v.remove()
+      save(output, key, current)
+      if (all(current, 'f').length) {
+        const workbook = read(output, 'xl/workbook.xml'),
+          calc = all(workbook, 'calcPr')[0]
+        if (calc) {
+          calc.setAttribute('fullCalcOnLoad', '1')
+          save(output, 'xl/workbook.xml', workbook)
         }
-        cell.replaceChildren()
-        if (field.kind === 'count' || field.kind === 'number') {
-          cell.setAttribute('t', 'n')
-          cell.appendChild(current.createElementNS(ns, 'v')).textContent = v.trim()
-        } else {
-          // 수식 기호로 시작하는 답변도 일반 문자열로 기록한다.
-          fit.apply(cell,field.id,v)
-          cell.setAttribute('t', 'inlineStr')
-          const t = cell
-            .appendChild(current.createElementNS(ns, 'is'))
-            .appendChild(current.createElementNS(ns, 't'))
-          t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve')
-          t.textContent = v.replace(/_x([0-9a-f]{4})_/gi, '_x005F_x$1_')
-        }
-      })
-    }
-    fit.save()
-    // 오래된 계산 결과를 보여주지 않도록 원래 수식은 남기고 다시 계산하게 한다.
-    for (const f of all(current, 'f'))
-      if (f.parentElement) for (const v of children(f.parentElement, 'v')) v.remove()
-    save(output, key, current)
-    if (all(current, 'f').length) {
-      const workbook = read(output, 'xl/workbook.xml'),
-        calc = all(workbook, 'calcPr')[0]
-      if (calc) {
-        calc.setAttribute('fullCalcOnLoad', '1')
-        save(output, 'xl/workbook.xml', workbook)
       }
     }
   }
@@ -540,7 +578,7 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
     exampleRows: sampleOnly ? examples.map(r => Number(attr(r,'r'))) : undefined,
     reviewNote: registering && serial
       ? '순번은 질문에서 뺐습니다. 한 사람이 여러 명을 신청할 때는 파일로 받으세요.' : undefined,
-    write,
+    write: writer(targets),
   }
 }
 
@@ -610,6 +648,7 @@ function documentForm(parts: Package, registering: boolean, saved?: Plan): Parse
   const tableLines: NonNullable<QuestionSource['tableLines']> = []
   let tableNumber = 0
   let mapped: ReturnType<typeof mappedTable>
+  let guidedForm: ReturnType<typeof guidedHangul>
   const simple = (p: Element) => {
     const run = children(p, 'run')
     if (
@@ -639,11 +678,19 @@ function documentForm(parts: Package, registering: boolean, saved?: Plan): Parse
     // 도서관 자료에서 '서명, 저자'는 책 제목이다. 안내가 섞인 문서를 서명란으로 안내하지 않는다.
     if (registering && /서명\s*[,·]\s*저자/.test(bodyText) && all(doc,'tbl').length > 1)
       return fileOnly('hwpx', '도서 정보와 여러 표가 함께 있어 작성 위치를 원본에서 확인해야 합니다.')
-    checkTitle(bodyText)
     const paras = all(doc, 'p')
-    const indexes = new Map(paras.map((p, i) => [p, i]))
     if (registering && paras.some(p => /^(?:제출자)?연락처[:：]0\d+-/.test(compact(p.textContent ?? ''))))
       return fileOnly('hwpx', '연락처 일부가 이미 입력되어 있습니다. 원본에서 나머지를 작성해 주세요.')
+    if (sections.length === 1 && (registering || formGuide(saved?.fields)) && !templateTag.test(bodyText)) {
+      guidedForm = guidedHangul(paras,tables,simple)
+      if (guidedForm) {
+        fields.push(...guidedForm.fields)
+        break
+      }
+      if (formGuide(saved?.fields)) return fail()
+    }
+    checkTitle(bodyText)
+    const indexes = new Map(paras.map((p, i) => [p, i]))
     if (registering) {
       const text = compact(bodyText)
       if (tables.some(t => all(t,'tbl').length))
@@ -798,14 +845,14 @@ function documentForm(parts: Package, registering: boolean, saved?: Plan): Parse
     const docs = new Map<string, XMLDocument>()
     chosen.forEach((field, i) => {
       const [section, num] = field.id.slice(1).split('_').map(Number)
-      const key = sections[section],
+      const key = sections[guidedForm ? 0 : section],
         doc = docs.get(key) ?? read(output, key)
       docs.set(key, doc)
       const value = answers[0].values[i]
       if (!value) return
       const paras = all(doc, 'p')
-      const slot = mapped?.resolve(field, value, paras)
-      if (mapped && !slot) return fail()
+      const slot = (guidedForm ?? mapped)?.resolve(field, value, paras)
+      if ((guidedForm || mapped) && !slot) return fail()
       const p = slot?.p ?? paras[num]
       const target = slot ? slot.target : simple(p)
       if (!target) return fail()
@@ -831,7 +878,7 @@ function documentForm(parts: Package, registering: boolean, saved?: Plan): Parse
     fields: groups ? groups[0].fields : fields,
     rows: [],
     title: '한글 문서',
-    note: mapped?.note ?? '제목과 맞닿은 빈 문단만 채웁니다. 각 제출본을 별도 HWPX로 만듭니다.',
+    note: formGuide(fields)?.note ?? mapped?.note ?? '제목과 맞닿은 빈 문단만 채웁니다. 각 제출본을 별도 HWPX로 만듭니다.',
     write,
   }
 }
@@ -876,6 +923,7 @@ export async function inspectForm(blob: Blob, format: 'hwpx' | 'xlsx', purpose: 
       plan.format !== format ||
       !answers.length ||
       !plan.fields.length ||
+      new Set(plan.fields.map(f => f.id)).size !== plan.fields.length ||
       !(source.tableLines ?? [{ fields: source.fields }]).some((line) =>
         plan.fields.every((f) => line.fields.some((c) => c.id === f.id)),
       ) ||

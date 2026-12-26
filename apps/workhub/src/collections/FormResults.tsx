@@ -10,6 +10,7 @@ import { inspectForm } from './form-package'
 import { answerError, answerValues, planError, readPlan, type Plan } from './quick-form'
 import { packTable } from '../files/table-workbook'
 import excel from '../../../main/api/collections/_assets/xlsx-structure.json'
+import { formGuide } from './form-guidance'
 import { FormAnswers } from './FormAnswers'
 
 const stop = (): never => {
@@ -60,11 +61,11 @@ export function FormProof({
         const doc = await original(server, memberId, request, p)
         const rows = (p.format === 'xlsx' ? p.rows : [0]).map((row, i) => ({
           row,
-          values: p.fields.map((f) =>
+          values: p.fields.map((f, index) =>
             f.kind === 'unit'
               ? request.units[i].label
               : f.kind === 'choice'
-                ? f.choices![0]
+                ? f.choices![f.id.startsWith('checks_') ? index % 2 : 0]
                 : f.kind === 'date'
                   ? request.dueDate
                   : f.kind === 'number' || f.kind === 'count'
@@ -107,7 +108,9 @@ export function FormProof({
         p.format !== 'form' &&
         (sample ? (
           <div className="qf-inline">
-            <span>예시 값으로 채운 양식입니다. 공개 전에 위치를 확인하세요.</span>
+            <span>{formGuide(p.fields)?.code === 'checks'
+              ? '예시 파일에만 예와 아니오를 번갈아 표시했습니다. 교사는 빈 상태에서 시작합니다.'
+              : '예시 값으로 채운 양식입니다. 공개 전에 위치를 확인하세요.'}</span>
             <button
               type="button"
               onClick={() => requestBlobDownload(sample, '예시_' + request.title + '.' + p.format)}
@@ -275,6 +278,11 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
   }
   const invalid = rows.some((r) => r.problem || (r.submission && !r.values))
   const count = rows.filter((r) => r.submission && !r.problem).length
+  const guide = formGuide(p.fields)
+  const review = guide?.code === 'checks' ? rows.flatMap(r => {
+    const questions = r.values?.flatMap((v,i) => v === '아니오' ? [p.fields[i].label] : [])
+    return !r.problem && questions?.length ? [{ unit:r.unit, questions }] : []
+  }) : []
   const multiLine = rows.filter(r => r.values?.some(v => /[\r\n]/.test(v))).length
   async function download(table = false) {
     if (disabled || controller.current) return
@@ -337,6 +345,14 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
         />
       )}
       {detail.request.reviewMode === 'none' && <small>별도 검토가 없어 접수한 제출본이 완료본입니다.</small>}
+      {guide && <p className="cs-muted">{guide.note}</p>}
+      {!!review.length && <details className="ci-format">
+        <summary>‘아니오’가 있는 제출본 {review.length}부 확인</summary>
+        {review.map(({unit, questions}) => <div key={unit}>
+          <strong>{unit} · {questions.length}개</strong>
+          <ul>{questions.map((q,i) => <li key={i}>{q}</li>)}</ul>
+        </div>)}
+      </details>}
       {p.format !== 'form' && multiLine > 0 && (
         <small>줄바꿈이 포함된 제출본이 {multiLine}부 있습니다. 인쇄 전에 {p.format === 'xlsx'
           ? '행 높이를' : '표의 쪽 나눔을'} 확인하세요. 전체 답변은 CSV에서도 볼 수 있습니다.</small>
@@ -379,7 +395,7 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
             ? '취합 엑셀 받기'
             : p.format === 'form'
               ? '응답표 엑셀 받기'
-              : '완성 HWPX 모아 받기'}
+              : guide ? '답변을 채운 HWPX 모아 받기' : '완성 HWPX 모아 받기'}
         </button>
         <button
           type="button"

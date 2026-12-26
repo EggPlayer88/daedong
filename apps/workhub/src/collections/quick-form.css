@@ -495,3 +495,21 @@
   .collection-coherent .ca-remaining button { flex-grow: 1; }
   .collection-coherent :is(.ca-notes,.ca-error,.qf-ai,.ca-remaining) button { min-height: 44px; }
 }
+
+.collection-coherent .qf-inspect {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ui-line, #d9e2f0);
+}
+.collection-coherent .qf-inspect > span { flex: 1 1 18rem; }
+.collection-coherent .qf-inspect .cs-actions { flex: 1 1 11rem; }
+.collection-coherent .qf-inspect .cs-actions button { flex: 1; min-height: 44px; }
+.collection-coherent .qf-inspect button[aria-pressed="true"] {
+  color: var(--ui-text, #233550);
+  background: var(--ui-accent-soft, #edf4ff);
+  border-color: currentColor;
+  font-weight: 700;
+}

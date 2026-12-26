@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { formGuide } from './form-guidance'
 import { AnswerNotes } from './AnswerNotes'
 import { revealHelp } from './focus-help'
 import type { AssistantServer } from '../assistant/contracts'
@@ -41,6 +42,9 @@ export function FormAnswers({ plan, unit, value, change, ai, memberId, disabled,
   }
   const errors = plan.fields.map((f, i) => f.kind === 'unit' ? '' : fieldAnswerError(f, values[i]))
   const answered = plan.fields.filter((f, i) => f.kind !== 'unit' && f.required && !errors[i]).length
+  const guide = formGuide(plan.fields)
+  const checks = guide?.code === 'checks'
+  const review = checks ? values.flatMap((v,i) => v === '아니오' ? [i] : []) : []
   const missing = errors.findIndex(Boolean)
   const multiline = plan.fields.filter(f => f.kind !== 'unit').length > 1
   const total = plan.fields.filter((f) => f.kind !== 'unit' && f.required).length
@@ -50,7 +54,8 @@ export function FormAnswers({ plan, unit, value, change, ai, memberId, disabled,
         <strong>{preview ? '교사 화면 미리보기' : '작성할 항목'}</strong>
         {total > 0 && <small>{preview ? '필수 ' + total + '개' : '필수 ' + answered + ' / ' + total}</small>}
       </div>
-      {!preview && multiline && <AnswerNotes fields={plan.fields} values={values}
+      {guide && <p className="cs-muted">{guide.teacher}</p>}
+      {!preview && !checks && multiline && <AnswerNotes fields={plan.fields} values={values}
         memberId={memberId} server={ai} disabled={disabled} apply={apply}/>}
       {!preview && undo?.after === value && <div className="ci-line">
         <span role="status">{undo.label} · 반영 완료</span>
@@ -61,6 +66,19 @@ export function FormAnswers({ plan, unit, value, change, ai, memberId, disabled,
         {plan.fields.map((f, i) => {
           const error = !preview && (values[i] || visited.includes(i)) ? errors[i] : ''
           const correction = error && suggestedNumber(f, values[i])
+          if (checks && f.kind === 'choice') return (
+            <div key={f.id} role="group" aria-label={f.label} className="qf-inspect">
+              <span>{f.label} {!f.required && <small>선택</small>}</span>
+              <div className="cs-actions">
+                {f.choices?.map((c,n) => <button key={c} type="button"
+                  data-answer-index={n === 0 ? i : undefined} aria-pressed={values[i] === c}
+                  disabled={disabled || preview}
+                  onClick={() => update(i,values[i] === c ? '' : c)}>
+                  {values[i] === c && <span aria-hidden="true">✓ </span>}{c}
+                </button>)}
+              </div>
+            </div>
+          )
           const common = {
             'data-answer-index': i,
             'aria-invalid': !!error,
@@ -134,6 +152,16 @@ export function FormAnswers({ plan, unit, value, change, ai, memberId, disabled,
           revealHelp(field ?? null)
         }}>다음 확인 · {plan.fields[missing].label}</button>
       </div>}
+      {!preview && review.length > 0 && <details className="ci-format">
+        <summary>‘아니오’ {review.length}개 다시 확인</summary>
+        <p>원본 안내를 확인하세요. 아래 항목을 누르면 답변으로 이동합니다.</p>
+        <div className="qf-stack">
+          {review.map(i => <button type="button" disabled={disabled} key={i} onClick={() => {
+            const group = container.current?.querySelector('[data-answer-index="' + i + '"]')?.closest('[role="group"]')
+            revealHelp(group?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null)
+          }}>{plan.fields[i].label}</button>)}
+        </div>
+      </details>}
       {!preview && value.length > limits.maxAnswer && (
         <p role="alert">전체 응답이 깁니다. {value.length - limits.maxAnswer}자 이상 줄여 주세요.</p>
       )}
