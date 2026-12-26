@@ -330,7 +330,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
             </button>
             {!hasWork && !personalQuick && !personalFile && <button
               type="button"
-              className={hasOwnSubmission ? undefined : 'cs-primary'}
+              className="cs-primary"
               data-cs-focus="create-button"
               disabled={!canStartEditor}
               onClick={() => startEditor()}
