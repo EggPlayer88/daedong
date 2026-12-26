@@ -71,7 +71,7 @@ export function FormSetup({
   const lines = source?.tableLines
   const lineIndex = selection.key === key ? selection.line : 0
   const line = lines?.[lineIndex]
-  const rawWarning = !!file && !!source && (!!source.headings || (!!source.fileReason && source.format === 'xlsx')) &&
+  const rawWarning = !!file && !!source && (!!source.exampleRows || !!source.headings || (!!source.fileReason && source.format === 'xlsx')) &&
     !quick && total === 1 && accepted !== key
   const waiting = rawWarning || (!!file && !quick && total === 1 && analysis?.key !== key)
   useEffect(() => {
@@ -89,7 +89,7 @@ export function FormSetup({
           { kind: 'template', requestId: original!.id, version: original!.version },
           ref,
         ))
-      const { source } = await inspectForm(blob, /\.xlsx$/i.test(file?.name ?? ref.name) ? 'xlsx' : 'hwpx', !file && quick ? 'saved' : 'register')
+      const { source } = await inspectForm(blob, /\.xlsx$/i.test(file?.name ?? ref.name) ? 'xlsx' : 'hwpx', !file && quick ? 'saved' : 'register', !file && quick ? plan : undefined)
       if (!file && ref.sha256 !== source.hash) throw Error()
       if (current) setAnalysis({ key, source })
     }
@@ -150,6 +150,20 @@ export function FormSetup({
       </section>
     }
     if (source?.fileReason) return <p className="cs-muted">파일 제출 · 작성한 원본으로 받습니다.</p>
+    if (rawWarning && source?.exampleRows) {
+      const rows = source.exampleRows
+      return (
+        <section className="qf-callout" aria-label="예시 행 확인">
+          <strong>예시 아래 빈 행에 답변을 모을 수 있어요</strong>
+          <p>예시 {rows.length === 1 ? rows[0] : rows[0] + '–' + rows[rows.length - 1]}행은 그대로 두고
+            {' '}{source.rows[0]?.id}행부터 연결합니다. 교사에게도 원본의 예시가 보입니다.</p>
+          <p className="qf-preview">{source.fields.map(f => f.label).join(' · ')}</p>
+          <button type="button" className="cs-primary" onClick={() => setAccepted(key)}>
+            예시 공유 확인 후 계속
+          </button>
+        </section>
+      )
+    }
     if (rawWarning && source?.headings) {
       const fields = source.headings
       const names = fields.filter((f) => new RegExp(limits.nameHint).test(f.label))
@@ -245,16 +259,17 @@ export function FormSetup({
         </div>
       )
     if (lines && line) {
+      const block = !line.row
       const tables = [...new Set(lines.map((l) => l.table))]
       const selected = selection.key === key || tables.length === 1
       return (
         <section className="qf-callout" aria-label="한글 표 선택">
-          <strong>여러 항목이 있는 한글 문서입니다</strong>
-          <p>전체 문서를 작성해야 하면 파일로 받으세요. 한 줄만 필요하면 아래에서 위치를 선택하세요.</p>
+          <strong>{block ? '원본에서 채울 빈칸을 확인해 주세요' : '여러 항목이 있는 한글 문서입니다'}</strong>
+          <p>{block ? source.note : '전체 문서를 작성해야 하면 파일로 받으세요. 한 줄만 필요하면 아래에서 위치를 선택하세요.'}</p>
           <button type="button" onClick={() => setKeepFile(key)}>
             작성한 파일로 받기
           </button>
-          <div className="qf-location">
+          {(!block || tables.length > 1) && <div className="qf-location">
             <label>
               작성할 표
               <select
@@ -284,7 +299,7 @@ export function FormSetup({
                 })}
               </select>
             </label>
-            <label>
+            {!block && <label>
               채울 행
               <select
                 aria-label="채울 행"
@@ -302,13 +317,13 @@ export function FormSetup({
                     ),
                 )}
               </select>
-            </label>
-          </div>
+            </label>}
+          </div>}
           {selected && (
             <>
               <p>
                 {line.title && <strong>{line.title} · </strong>}
-                {line.row}행
+                {block ? line.location ?? line.table + '번째 표 · 빈칸 ' + line.fields.length + '개' : line.row + '행'}
               </p>
               <p>{line.fields.map((f) => f.label).join(' · ')}</p>
             </>
@@ -319,7 +334,7 @@ export function FormSetup({
             disabled={!selected}
             onClick={() => start({ ...source, fields: line.fields })}
           >
-            이 행만 간편 작성으로 받기
+            {block ? '확인한 빈칸만 간편 작성으로 받기' : '이 행만 간편 작성으로 받기'}
           </button>
         </section>
       )
@@ -373,6 +388,11 @@ export function FormSetup({
   const remaining = candidates?.filter((f) => !plan.fields.some((a) => a.id === f.id)) ?? []
   const short = manual ? [] : plan.fields.filter(f => f.kind === 'text')
   const canFilter = short.length > 0 && short.length < plan.fields.length && !fieldError(plan.fields)
+  const teacherFields = plan.fields.filter(f => !source?.studentOnly?.includes(f.id)).map(f => {
+    const original = source?.fields.find(c => c.id === f.id)
+    return source?.studentOnly?.length && original?.label === '구분' && f.kind === 'text'
+      ? { ...f, label: '신청 구분', kind: 'choice' as const, choices: ['교사'] } : f
+  })
   const ask = plan.fields.filter((f) => !['unit', 'choice'].includes(f.kind))
   return (
     <section className="qf-panel" aria-label="간편 작성 설정">
@@ -400,7 +420,7 @@ export function FormSetup({
         <div className="qf-inline">
           <strong>
             {chosen.title && chosen.title + ' · '}
-            {chosen.table}번째 표 · {chosen.row}행
+            {chosen.location ?? chosen.table + '번째 표 · ' + (chosen.row ? chosen.row + '행' : '빈칸')}
           </strong>
           <button
             type="button"
@@ -417,6 +437,15 @@ export function FormSetup({
         <summary>원본대로 남겨 둘 열 {source.skipped.length}개</summary>
         <p>{source.skipped.join(' · ')} — 모든 대상이 쓸 수 있는 빈칸만 질문으로 만들었습니다. 값과 수식은 유지합니다.</p>
       </details>}
+      {plan.format === 'xlsx' && teacherFields.length < plan.fields.length && !fieldError(teacherFields) && (
+        <div className="qf-callout">
+          <strong>교사 신청만 받으시나요?</strong>
+          <p>구분은 ‘교사’로 선택하고 학생용 항목은 원본에 빈칸으로 남깁니다.</p>
+          <button type="button" onClick={() => update({ ...plan, fields: teacherFields })}>
+            학생용 항목 빼기 · {teacherFields.length}개만 받기
+          </button>
+        </div>
+      )}
       {canFilter && <label className="ci-line">
         <input type="checkbox" checked={shortOnly} onChange={e=>setShortOnly(e.target.checked)} />
         짧은 글로 분류된 문항만 확인 ({short.length}개)
@@ -448,6 +477,7 @@ export function FormSetup({
           <select
             aria-label={'답변 형식 ' + (i + 1)}
             value={f.kind}
+            disabled={plan.format === 'hwpx' && f.id.startsWith('r0_')}
             onChange={(e) =>
               field(f.id, {
                 kind: e.target.value as Field['kind'],
@@ -483,6 +513,7 @@ export function FormSetup({
               className="qf-wide"
               aria-label={'선택지 ' + (i + 1)}
               value={f.choices?.join(',') ?? ''}
+              readOnly={plan.format === 'hwpx' && f.id.startsWith('r0_')}
               placeholder="선택지 예시  희망, 미희망"
               onChange={(e) => field(f.id, { choices: e.target.value.split(',') })}
             />

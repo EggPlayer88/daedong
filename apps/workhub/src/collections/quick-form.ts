@@ -22,12 +22,14 @@ export type Plan = {
   rows: number[]
   names?: string[]
 }
-export type TableLine = { title?: string; table: number; row: number; fields: Field[] }
+export type TableLine = { title?: string; location?: string; table: number; row: number; fields: Field[] }
 export type QuestionSource = {
   tableLines?: TableLine[]
   // 기존 응답이나 이름을 포함하지 않고 질문으로 전환할 수 있는 열 제목만 둔다.
   headings?: Field[]
   skipped?: string[]
+  exampleRows?: number[]
+  studentOnly?: string[]
   // 복합 서식은 원본에 쓰지 않는다. 별도로 쓸 수 있는 질문만 headings에 둔다.
   fileReason?: string
   reviewNote?: string
@@ -62,7 +64,7 @@ export function makeField(id: string, raw: string): Field {
     .replace(/[:：]$/, '')
     .trim()
   const explicit = /^[*＊]|[（(\[]\s*필수\s*[)）\]]/.test(name)
-  const optional = new RegExp(options.optionalHint).test(name.replace(/선택\s*(?=과목|교과|분과|활동)/g, ''))
+  const optional = /필수\s*아님/.test(name) || new RegExp(options.optionalHint).test(name.replace(/선택\s*(?=과목|교과|분과|활동)/g, ''))
   const field = { id, label: name, kind: fieldType(name), required: explicit || !optional }
   const choices = options.choiceHints.find(h => new RegExp(h.pattern).test(name.replace(/\s+/g, '')))
   return choices ? { ...field, kind: 'choice', choices: [...choices.values] } : field

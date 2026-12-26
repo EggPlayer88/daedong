@@ -23,7 +23,7 @@ async function original(server: CollectionServer, member: string, request: Colle
     { kind: 'template', requestId: request.id, version: request.version },
     ref,
   )
-  const document = await inspectForm(blob, plan.format, 'saved')
+  const document = await inspectForm(blob, plan.format, 'saved', plan)
   if (document.source.hash !== plan.hash || document.source.hash !== ref.sha256) return stop()
   if (
     plan.format === 'xlsx' &&
