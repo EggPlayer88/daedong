@@ -502,6 +502,98 @@ try {
     assert(result[3])
     assert.equal(result[4].kind,'text')
   },'lifecycle')
+  await test('공개 학교 양식과 같은 구조에서 순번·수식·두 줄 머리글과 본문을 구분한다',async()=>{
+    const sheet = 'xl/worksheets/sheet1.xml'
+    const build = (format,xml) => {
+      const files=unzipSync(formFile(format))
+      files[format==='xlsx'?sheet:'Contents/section0.xml']=strToU8(xml)
+      return Array.from(zipSync(files))
+    }
+    const row=(n,cells)=>'<row r="'+n+'">'+cells.map((v,i)=>{
+      const id=String.fromCharCode(65+i)+n
+      return '<c r="'+id+'"'+(v===null?'/>':v==='='?'><f>1+2</f></c>':' t="inlineStr"><is><t>'+v+'</t></is></c>')
+    }).join('')+'</row>'
+    const excel=(rows,merges=[])=>build('xlsx','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'+
+      rows.map((cells,i)=>row(i+1,cells)).join('')+'</sheetData><mergeCells>'+merges.map(ref=>'<mergeCell ref="'+ref+'"/>').join('')+'</mergeCells></worksheet>')
+    const p=v=>'<hp:p><hp:run><hp:t>'+v+'</hp:t></hp:run></hp:p>'
+    const table=rows=>'<hp:p><hp:run><hp:tbl>'+rows.map(r=>'<hp:tr>'+r.map(c=>'<hp:tc>'+p(c)+'</hp:tc>').join('')+'</hp:tr>').join('')+'</hp:tbl></hp:run></hp:p>'
+    const hangul=raw=>build('hwpx','<hp:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'+raw+'</hp:sec>')
+    const examples=[
+      excel([['순번','성명','참가 인원','합산 금액'],['1',null,null,'='],['2',null,null,'='],['합 계',null,'=',null]]),
+      excel([['연번','학급','참가 인원','계산'],['1','1반','10','='],['2','2반',null,'=']]),
+      excel([['학교명','성명','연락처'],['가상학교','가상학생',null],['학교명','성명','교사명'],[null,null,null]]),
+      excel([['순번','담당 교사',null,'참여 학생 수',null],[null,'성함','성별','남학생','여학생'],['예시',null,null,null,null],['1',null,null,null,null]],['A1:A2','B1:C1','D1:E1']),
+      excel([['순번','담당 교사',null],[null,'성함',null],['1',null,null]],['A1:A2','B1:C1']),
+      excel([['□ 제안자','성명:','연락처:'],['순','사업명','소요 예산(원)','사유'],['1',null,null,null]]),
+      hangul(table([['학급','학생 수','비고'],['1반','','']])),
+      hangul(p('성명 (印)')+p('활동')+p('')),
+      hangul(p('서</hp:t></hp:run><hp:run><hp:t> 명')+p('활동')+p('')),
+      hangul(p('부서명')+p('')),
+      hangul(p('□학부모 □학생')+table([['사 업 명',''],['소요예산(추정액)',''],['기대효과','']])),
+      hangul(p('지도 방안 {{PLAN_1}}')+p('')),
+      hangul(p('사업명')+p('')+p('신청인 (인)')+p('')),
+      hangul(table([['활동명','']])+p('계획서 예시')+table([['활동명','예제']])),
+      hangul(table([['○ 의견구분',''],['○ 제출의견','(구체적으로 서술식 작성)'],['○ 비고','']])+p('성명(단체명) :')+p('연 락 처 :')),
+    ]
+    const data=await page.evaluate(async docs=>{
+      const items=[]
+      for(const [n,bytes] of docs.entries()){
+        const blob=new Blob([new Uint8Array(bytes)])
+        const inspect=purpose=>window.inspectForm(blob,n<6?'xlsx':'hwpx',purpose)
+        try{
+          const {source:s}=await inspect()
+          const f=s.headings??s.fields
+          const item={labels:f.map(x=>x.label),kinds:f.map(x=>x.kind),file:!!s.fileReason,heads:!!s.headings}
+          if(n===0){
+            const out=await inspect('saved')
+            const plan={...s,fields:s.fields}
+            item.zip=Array.from(new Uint8Array(await out.render(plan,[{row:2,values:['가상','24']}]).arrayBuffer()))
+            let protectedCell=true
+            try{out.render({...plan,fields:[{...s.fields[0],id:'D'}]},[{row:2,values:['3']}]);protectedCell=false}catch{}
+            item.protectedCell=protectedCell
+          }
+          if(n===2){
+            const old=await inspect('saved')
+            item.old=old.source.hash===s.hash
+          }
+          items.push(item)
+        }catch(error){items.push({error:error.message})}
+      }
+      return items
+    },examples)
+    assert.equal(data[0].error,undefined)
+    assert.deepEqual(data[0].labels,['성명','참가 인원'])
+    assert(data[0].protectedCell)
+    assert.match(strFromU8(unzipSync(new Uint8Array(data[0].zip))[sheet]),/A2.*>1<.*B2.*가상.*C2.*>24<.*D2.*<f>1\+2<\/f>/)
+    assert.deepEqual(data[1].labels,['학급','참가 인원'])
+    assert(data[2].file&&data[2].old)
+    assert(data[3].heads&&!data[3].file)
+    assert.deepEqual(data[3].labels,['담당 교사 · 성함','담당 교사 · 성별','참여 학생 수 · 남학생','참여 학생 수 · 여학생'])
+    assert.deepEqual(data[3].kinds.slice(-2),['count','count'])
+    assert(data[4].file)
+    assert.deepEqual(data[5].labels,['사업명','소요 예산(원)','사유'])
+    assert(data[5].file)
+    assert.deepEqual(data[6].labels,['학생 수','비고'])
+    assert.match(data[7].error,/서명/)
+    assert.match(data[8].error,/서명/)
+    assert.deepEqual(data[9].labels,['부서명'])
+    assert(data[10].file)
+    assert.deepEqual(data[10].labels,['사업명','소요예산(추정액)','기대효과'])
+    assert(data[11].file&&!data[11].heads)
+    assert.match(data[12].error,/서명/)
+    assert(data[13].file&&!data[13].heads)
+    assert(data[14].file)
+    assert.deepEqual(data[14].labels,['의견구분','제출의견','비고'])
+    const btn=name=>page.getByRole('button',{name,exact:true})
+    await btn('새 수합 만들기').click()
+    await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('학급.hwpx'),buffer:Buffer.from(examples[10])})
+    await page.getByText('작성한 파일로 받기 권장',{exact:true}).waitFor()
+    assert.equal(await btn('간편 작성으로 받기').count(),0)
+    await btn('본문 질문만 가져오기').click()
+    assert.equal(await page.getByLabel('질문 3',{exact:true}).inputValue(),'기대효과')
+    assert.equal(await page.getByLabel('답변 형식 2',{exact:true}).inputValue(),'number')
+    assert.deepEqual(await page.evaluate(()=>window.prompts),[])
+  },'lifecycle')
   await test('첫 사용 담당자는 기한과 대상을 유지하며 제목으로 질문을 제안받고 직접 반영한다',async()=>{
     const button=name=>page.getByRole('button',{name,exact:true})
     await page.setViewportSize({width:320,height:800})

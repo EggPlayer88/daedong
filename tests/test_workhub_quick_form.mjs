@@ -139,6 +139,18 @@ test('AI 추천은 실제 위치만 남기고 원래 항목을 바꾸지 않는�
     true,
   )
 })
+test('학교 서식의 명확한 전화·학번·인원·날짜와 필수 조건은 AI가 덮어쓰지 않는다', () => {
+  const fixed = ['NEIS 번호','연락처','학번','참가 인원','참여일','소요예산(추정액)','인수인계 사항','선택 과목명(필수)']
+    .map((text,i)=>makeField('f'+i,text))
+  assert.deepEqual(fixed.map(f=>f.kind),['text','text','text','count','date','number','text','text'])
+  assert(fixed[7].required)
+  const proposed=fixed.slice(0,6).map(f=>({...f,kind:f.kind==='text'?'number':'text'}))
+  const result=suggestQuestions(ai([...proposed,{...fixed[7],required:false}]),fixed)
+  assert.deepEqual(result.fields,[...fixed.slice(0,6),fixed[7]])
+  assert.equal(result.preserved.length,7)
+  assert.equal(suggestQuestions(ai([{...fixed[3],label:'학부모 전화번호'}]),fixed).fields[0].label,'참가 인원')
+})
+
 test('없는 칸, 중복, 미지원 유형과 형식 오류는 원본 유지로 처리한다', () => {
   for (const qs of [
     [],
