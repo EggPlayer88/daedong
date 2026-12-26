@@ -37,6 +37,31 @@ def integrated_check(previous, changes):
     return "-- M6-02c. MR1-02c 및 M6-01 포함. 읽기 전용 18행, 12·13 info. 실시간 정책은 MR1-02 별도 확인.\n" + body
 
 
+def transfer_check(previous, changes):
+    # 검증된 M6-02c 원문의 67개 단계를 보존한다. M6F 단계에서 바뀐 정의와 추가분만 더한다.
+    def once(text, old, new):
+        if text.count(old) != 1:
+            raise ValueError('M6-02c 형식 변경 확인 필요 ' + old)
+        return text.replace(old, new)
+
+    payload = json.dumps(changes, ensure_ascii=False, separators=(',', ':'))
+    body = previous.split('\n', 1)[1]
+    anchor = 'AS m6(kind text,key text,attrs jsonb)),'
+    body = once(body, anchor, anchor[:-2] + """
+    UNION ALL SELECT 'M6F-01', kind, key, attrs::text FROM jsonb_to_recordset($m6f$""" + payload + """$m6f$::jsonb)
+         AS m6f(kind text,key text,attrs jsonb)),""")
+    last = "('M6-01',66,'MR1-01 P3')"
+    body = once(body, last, last + ",\n ('M6F-01',67,'M6-01')")
+    anchor = "WHEN s.stage = 'M6-01' THEN"
+    body = once(body, anchor, """WHEN s.stage = 'M6F-01' THEN (to_regprocedure('workhub_private.m6f_active(text)') IS NOT NULL)::int
+                 + (EXISTS (SELECT FROM pg_constraint WHERE conname='m6_schools_extensions_check' AND position('zip' in pg_get_constraintdef(oid))>0
+                          AND conrelid=to_regclass('workhub_private.m6_schools')))::int
+              """ + anchor)
+    body = once(body, "'MR1-01','M6-01')", "'MR1-01','M6-01','M6F-01')")
+    body = once(body, '67단계', '68단계').replace("'M6-INT26-", "'M6F-INT26-")
+    return "-- M6F-02c. M6-02c 및 M6F-01 포함. 읽기 전용 18행, 12·13 info. 실시간 정책은 MR1-02 별도 확인.\n" + body
+
+
 def run():
     import gen_int_05 as plan
     q, check = baseline.run, pg.check
@@ -91,7 +116,7 @@ def run():
     config = dict(approver_user_id=pg.ADMIN,approval_ref='격리 시험',body_characters=2000,title_characters=100,recipients=60)
     enable=next((pg.W/'p3').glob('P3-04*.sql')).read_text(encoding='utf8')
     q(re.sub(r'\$json\$\n\{.*?\n\}\n\$json\$',lambda _: '$json$'+json.dumps(config)+'$json$',enable,flags=re.S))
-    config = dict(approver_user_id=pg.ADMIN, approval_ref='합성 승인', max_file_bytes=31457280, max_files=4, verification_ref='합성 확인')
+    config = dict(approver_user_id=pg.ADMIN, approval_ref='합성 승인', max_file_bytes=31457280, max_files=15, verification_ref='합성 확인')
     enable = next((pg.W/'p3').glob('P3-05*.sql')).read_text(encoding='utf8')
     q(re.sub(r'\$json\$\n\{.*?\n\}\n\$json\$',lambda _: '$json$'+json.dumps(config)+'$json$',enable,flags=re.S))
     def configure(step, extended=False):
@@ -170,10 +195,10 @@ def run():
     configure('03')
     check('검색 단독 승인',readiness()[0]['search']=='message_search_v1' and readiness()[1]==original[1])
     targets=rpc('workhub_message_recipients',[members[0],'',None])['data']['items']
-    target=next(r for r in targets if r['memberId']==members[1])
+    recipient=next(r for r in targets if r['memberId']==members[1])
 
     def send(body,key,files=()):
-        cmd=dict(kind='start',mode='direct',recipients=[dict(memberId=target['memberId'],expectedVersion=target['version'])],
+        cmd=dict(kind='start',mode='direct',recipients=[dict(memberId=recipient['memberId'],expectedVersion=recipient['version'])],
                  title='',body=body,attachmentIds=list(files))
         return rpc('workhub_message_mutate',[members[0],cmd,key,False])
 
@@ -269,6 +294,96 @@ def run():
         return rpc('workhub_message_file_access',[members[i],tid,mid,fid],users[i])
 
     check('참여자만 첨부 접근',access(1)['ok'] and not access(2)['ok'])
+    # M6 설치 후의 원장과 정책을 유지한 채 범용 첨부만 추가한다.
+    def transfer(step):
+        return next(HERE.glob(f'M6F-{step}_*.sql')).read_text(encoding='utf8')
+
+    def approval(step, extensions=()):
+        script=transfer(step).replace('target_school text := NULL',f"target_school text := '{school}'")
+        script=script.replace('approval text := NULL',"approval text := '분리 승인'").replace(
+            'parser_verification text := NULL',"parser_verification text := '형식 검증'")
+        script=script.replace('enable_search boolean := false','enable_search boolean := true')
+        script=script.replace("formats text[] := ARRAY['hwpx'];","formats text[] := ARRAY["+','.join(map(repr,extensions))+"];")
+        q(script)
+
+    before=capture()
+    old_state=readiness()
+    q(transfer('00'))
+    q(transfer('01'))
+    check('범용 설치 직후 승인 전 응답 유지',q(transfer('02'))==[(0,)] and readiness()==old_state)
+    check('승인 전 새 형식 거부',not prepare('사진.gif',key='photo')['ok'])
+    after=capture()
+    delta=[dict(kind=k,key=name,attrs=after[(k,name)]) for k,name in sorted(after) if before.get((k,name))!=after[(k,name)]]
+    check('기존 권한과 메신저 외 정의 보존',before.keys()<=after.keys() and all(
+        r['key'].startswith(('workhub_private.m6','workhub_private.p3_','public.workhub_message_search(')) for r in delta))
+    integrated=transfer_check(integrated,delta)
+    check('M6F 포함 통합 점검',verify(integrated) and 'M6F-01' in q(integrated)[0][3])
+    target=HERE/'M6F-02c_integrated.sql'
+    if os.environ.get('M6F_CREATE_CHECK')=='1' and not target.exists():
+        with target.open('x',encoding='utf8',newline='\n') as output:
+            output.write(integrated)
+    check('범용 통합 점검 원문과 재생성 일치',target.read_text(encoding='utf8')==integrated)
+    for step in ('00','01','03','80'):
+        try:
+            q(transfer(step))
+        except pg.psycopg2.Error:
+            check('범용 중복 또는 빈 승인 거부 '+step,True)
+        else:
+            raise AssertionError(step)
+    for invalid in [['hwpx','zip'],['hwpx','exe'],['hwpx','txt','txt']]:
+        try:
+            approval('03',invalid)
+        except pg.psycopg2.Error:
+            check('잘못된 승인 차단 '+invalid[-1],True)
+        else:
+            raise AssertionError(invalid)
+    spec=json.loads((ROOT/'apps/main/api/messages/_assets/message-formats.json').read_text(encoding='utf8'))
+    approval('03',spec['formats'])
+    search_state,files_state=readiness()
+    check('범용과 검색 준비 응답',search_state['search']=='message_search_v2' and files_state['formats']=='message_files_v3'
+          and files_state['policy']['extensions']==list(spec['formats']) and files_state['policy']['maxFiles']==spec['maxFiles']
+          and files_state['maxTotalBytes']==spec['maxTotalBytes'] and q(transfer('02'))==[(1,)])
+    for ext,profile in spec['formats'].items():
+        res=prepare('업무.'+ext.upper(),key='transfer-'+ext)
+        assert res['data']['path'].endswith('/original.'+ext),res
+        assert q('select workhub_private.m6_profile(%s)',('업무.'+ext,))[0][0]==profile
+    check('앱과 SQL의 전체 형식·경로·검사 방식 일치',True)
+    check('이중 확장자·실행·매크로·크기 초과 거부',all(not prepare(name,n,key='illegal')['ok'] for name,n in
+          [('업무.bat.txt',3),('안내.exe',12),('서식.xlsm',8),('자료.docx',20971521),('촬영.mp4',31457281)]))
+    check('기존 메시지 원본 접근 보존',access(1)['ok'] and not access(2)['ok'])
+    def verified_file(index,ext,size):
+        # 저장소 모형에서 실제 바이트는 보관하지 않는다. 크기 경계는 서버 확정 메타데이터로 검증한다.
+        key='batch-'+str(index)
+        item=prepare(f'보충자료{index}.{ext}',size,digest,key)['data']
+        with closing(pg.connect(db=baseline.DB)) as conn,conn.cursor() as cur:
+            cur.execute('set role authenticated')
+            cur.execute("select set_config('request.jwt.claim.sub',%s,false),set_config('storage.operation','storage.object.upload',false)",(users[0],))
+            cur.execute("insert into storage.objects(bucket_id,name,owner,owner_id,metadata) values (%s,%s,%s::uuid,%s,%s::jsonb)",
+                        (item['bucket'],item['path'],users[0],users[0],json.dumps(dict(size=size))))
+            conn.commit()
+        file_id=item['fileId']
+        assert rpc('workhub_message_file_complete',[members[0],file_id,key])['data']['state']=='pending_basic'
+        args=(users[0],members[0],file_id,key)
+        lease=baseline.rpc('workhub_message_file_basic_claim',*args,role='service_role')['data']
+        payload=dict(profile=spec['formats'][ext],accepted=True,actualBytes=size,actualSha256=digest,reasonCode=None)
+        result=baseline.rpc('workhub_message_file_basic_finish',*args,lease['leaseToken'],lease['storageObjectId'],payload,role='service_role')
+        assert result['data']['state']=='ready',result
+        return file_id
+    batch=[verified_file(n,'mp4',31457280) for n in range(7)]
+    batch += [verified_file(n,ext,5242880) for n,ext in enumerate(('txt','docx','hwp','zip'),7)]
+    many=batch[:5]+batch[7:]+[verified_file(n,'txt',5242880) for n in (11,12)]
+    check('11개 180MiB 개수 초과 거절',send('합성','many',many)['error']['code']=='INVALID_INPUT')
+    check('7개 210MiB 합계 초과 거절',send('합성','large',batch[:7])['error']['code']=='INVALID_INPUT')
+    check('10개 200MiB 정확한 경계와 거절 뒤 재사용',send('합성','limit-ok',batch[:6]+batch[7:])['ok'])
+    check('문서·미디어·압축 검색',all(len(search('보충자료',file=kind)['data']['items'])==1 for kind in ['office','media','zip']))
+    approval('80')
+    # 80은 현재 승인 목록에서 범용 형식만 제거한다. 새 승인에서 바뀐 PDF·XLSX 표시 순서도 유지한다.
+    retained=['hwpx','xlsx','pdf','png','jpg','jpeg']
+    former=old_state[1]
+    expected=dict(former,policy=dict(former['policy'],extensions=retained))
+    check('범용 해제 후 기존 한도와 승인 순서·검색 보존',readiness()==(old_state[0],expected))
+    check('범용 해제 후 미발송 영상 첨부 차단',not send('중지','stopped',[batch[6]])['ok'])
+    check('범용 해제 후 기존 발송 원문 보존',len(search('보충자료')['data']['items'][0]['message']['attachments'])==10)
     q('update workhub.participant_grants set active=false where membership_id=%s',(members[1],))
     try:
         result=search('현장학습')
