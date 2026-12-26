@@ -27,21 +27,38 @@ export function EventFollowups({ member, sources, event, date, remember, onRefre
   const [cursor, setCursor] = useState<string | null>()
   const [query, setQuery] = useState('')
   const request = useRef(0)
-  const { tasks, collections } = sources
+  const { tasks, collections, store } = sources
+  const [storage,setStorage] = useState<'tab'|'server'|'loading'|'error'>(store?'loading':'tab')
+  const storageRequest = useRef(0)
+  useEffect(() => {
+    if (!store) return
+    const token = ++storageRequest.current
+    setStorage('loading')
+    void store(member,event).then(saved => {
+      if (token !== storageRequest.current) return
+      if (saved) {
+        setLinks(saved)
+        if (saved.length) memory.save(saved,false)
+        else memory.remove()
+      }
+      setStorage(saved ? 'server' : 'tab')
+    }).catch(() => { if(token === storageRequest.current) setStorage('error') })
+    return () => { storageRequest.current++ }
+  }, [store,member,event.id,event.version,memory])
   const pendingTask = usePendingRequest(member, 'task')
   const pendingCollection = usePendingRequest(member, 'collection')
   const blocked = !!pendingTask.request || !!pendingCollection.request
   useEffect(() => {
     const token = ++request.current
     setOptions([]); setKind(undefined); setError(''); setLoading(false); setResults(undefined)
-    if (!blocked && links.length && !(event.status === 'cancelled' && links.some(link => !link.cancelled))) {
+    if (storage !== 'loading' && storage !== 'error' && !blocked && links.length && !(event.status === 'cancelled' && links.some(link => !link.cancelled))) {
       const live = () => token === request.current
       void readFollowups({ tasks, collections }, links, member, date, live).then(rows => {
         if (live()) setResults(rows)
       })
     }
     return () => { request.current++ }
-  }, [links, member, date, tasks, collections, blocked, event.version, event.status])
+  }, [links, member, date, tasks, collections, blocked, event.version, event.status, storage])
   // 이후 같은 원본이 다시 활성 상태로 조회된 경우에도 날짜만으로 검토를 끝내지 않는다.
   useEffect(() => {
     if (event.status === 'cancelled' && links.some(link => !link.cancelled)) {
@@ -64,7 +81,24 @@ export function EventFollowups({ member, sources, event, date, remember, onRefre
       if (request.current === token) setError('목록을 읽지 못했습니다. 소속과 연결을 확인한 뒤 다시 선택하세요.')
     } finally { if (request.current === token) setLoading(false) }
   }
-  function update(next: FollowupLink[]) {
+  async function update(next: FollowupLink[]) {
+    if (loading || blocked) return
+    if (store && storage === 'server') {
+      const remove = next.length < links.length
+      const item = remove ? links.find(link => !next.includes(link)) : next[next.length-1]
+      if (!item) return
+      const token = ++storageRequest.current
+      setLoading(true)
+      try {
+        const saved = await store(member,event,{kind:item.kind,id:item.id,remove})
+        if (token !== storageRequest.current) return
+        if (!saved) throw Error()
+        next = saved
+      } catch {
+        if (token === storageRequest.current) setStorage('error')
+        return
+      } finally { if (token === storageRequest.current) setLoading(false) }
+    }
     setResults(undefined)
     setLinks(next)
     if (next.length) { memory.save(next, false); remember() }
@@ -80,8 +114,11 @@ export function EventFollowups({ member, sources, event, date, remember, onRefre
   const filtered = options.filter(option => option.title.includes(query.trim()))
   return <section className="calendar-followups" aria-label="행사에 연결한 업무">
     <h3>할 일과 수합 기한</h3>
-    <p>이 탭에서 직접 고른 업무만 연결합니다. 새로고침하면 연결이 사라집니다. 기한과 담당자, 진행 상태는 그대로 유지됩니다.</p>
-    {blocked ? <p role="status">이전 할 일·수합의 저장 결과부터 확인해 주세요.</p> : <>
+    {storage === 'tab' && <p>이 탭에서 직접 고른 업무만 연결합니다. 새로고침하면 연결이 사라집니다. 기한과 담당자, 진행 상태는 그대로 유지됩니다.</p>}
+    {storage === 'server' && <p>내 소속에 연결을 저장합니다. 연결을 해제해도 원본과 담당자, 기한, 진행 상태는 유지됩니다.</p>}
+    {storage === 'loading' && <p role="status">저장한 연결을 확인하고 있습니다.</p>}
+    {storage === 'error' && <div role="alert">연결 결과를 확인하지 못했습니다. <Action onClick={onRefresh}>원본과 연결 다시 확인</Action></div>}
+    {blocked ? <p role="status">이전 할 일·수합의 저장 결과부터 확인해 주세요.</p> : storage === 'loading' || storage === 'error' ? null : <>
       {waiting && <p role="status">연결한 업무를 확인하고 있습니다.</p>}
       {results && <><div className="calendar-followup-actions">
         <Action aria-pressed={!onlyReview} onClick={() => setOnlyReview(false)}>전체 {rows.length}건</Action>
