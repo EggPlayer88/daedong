@@ -2,7 +2,7 @@ import type { AnswerSegment, AssistantIntent } from '../assistant/contracts'
 
 // 출처가 하나도 없는 규정 질문을 일반 대화와 구분하는 표시 전용 단서다.
 export function isKnowledgeQuestion(intent: AssistantIntent, prompt: string) {
-  return intent === 'school_advice' && /학교\s*자료|규정|학칙|제\s*\d+\s*조|시행일|시행\s*세칙/.test(prompt)
+  return intent === 'school_advice' && /학교\s*자료|규정|학칙|제\s*\d+\s*조|시행일|시행\s*세칙|업무\s*(?:매뉴얼|편람|인수인계|분장)|교육청\s*지침|연간\s*계획/.test(prompt)
 }
 
 // 답변의 문구와 줄바꿈은 그대로 두고, 이미 적힌 항목명에만 강조를 더한다.
