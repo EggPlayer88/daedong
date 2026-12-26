@@ -380,6 +380,76 @@ check('고정·불가·원어민·교실·수업별 선호를 지키고 시간 �
   assert.ok(!m.improvesWeek(first,fake))
 })
 
+function reliefFixture(morningOnly = false) {
+  const b = basis()
+  b.resources.push({id:'t2',kind:'teacher',label:'교사 2',capacity:1})
+  const days = morningOnly ? [5] : [4, 3]
+  b.slots = days.flatMap((size,d)=>Array.from({length:size},(_,j)=>{
+    const startMinute=525+j*55+(j>=4?40:0)
+    return {id:'d'+d+'p'+j,day:d+1,label:'교시 '+(j+1),periods:1,startMinute,endMinute:startMinute+45}
+  }))
+  b.lessons=b.slots.map((_,i)=>({id:'l'+i,courseId:'course'+i,label:'강좌 '+i,periods:1,
+    resourceIds:['c1',i===b.slots.length-1?'t2':'t1'],allowedSlotIds:b.slots.map(s=>s.id)}))
+  b.courseLoads=b.lessons.map(l=>({courseId:l.courseId,periods:1}))
+  return {b,placements:b.lessons.map((l,i)=>({lessonId:l.id,slotId:b.slots[i].id}))}
+}
+check('오전 4연속을 점심 포함 4연속으로 바꾸면 동점도 허용하되 임의 동점은 채택하지 않는다',()=>{
+  const {b,placements}=reliefFixture(true), review=m.browserReviewer(b), original=review(placements)
+  assert.equal(original.candidate.morningRuns,1)
+  assert.ok(!m.improvesWeek(original,clone(original)))
+  const [reduced]=m.relieveCandidates(m.prepareExchange(b),[original],review,performance.now()+2000)
+  assert.equal(reduced.candidate.morningRuns,0)
+  assert.equal(reduced.candidate.runs,1)
+  assert.deepEqual(reduced.candidate.quality,original.candidate.quality)
+  assert.equal(original.candidate.morningRuns,1)
+  assert.deepEqual(reduced.candidate.teacherRuns,[{id:'t1',runs:1,morningRuns:0}])
+  for(const k of ['gaps','runs','morningRuns','heavyDays','excess','range','max','peak','minutes']){
+    const worse=clone(reduced)
+    worse.teachers.get('t2')[k]++
+    assert.ok(!m.improvesWeek(original,worse),k)
+  }
+  const late=clone(b)
+  late.slots.forEach(s=>{s.startMinute+=210;s.endMinute+=210})
+  const later=m.browserReviewer(late)(placements)
+  assert.equal(later.candidate.morningRuns,0)
+  assert.equal(later.candidate.runs,1)
+})
+check('네 교시 연결 교환은 연속 수업과 요일 편차를 줄이고 중단·검증 실패·고정에서는 원안을 보존한다',()=>{
+  const {b,placements}=reliefFixture(),rev=m.browserReviewer(b),ctx=m.prepareExchange(b)
+  const original=rev(placements),before=clone(original)
+  const [next]=m.relieveCandidates(ctx,[original],rev,performance.now()+2000)
+  assert.equal(original.candidate.runs,1)
+  assert.equal(next.candidate.runs,0)
+  assert.equal(next.teachers.get('t1').range,0)
+  assert.ok(m.validatePlacements(b,next.candidate.placements).valid)
+  assert.ok(m.improvesWeek(original,next))
+  assert.equal(m.relieveCandidates(ctx,[original],()=>assert.fail('시간 만료 후 재검사'),0)[0],original)
+  let checked=0
+  assert.equal(m.relieveCandidates(ctx,[original],()=>{checked++;return null},performance.now()+2000)[0],original)
+  assert.ok(checked>0)
+  assert.deepEqual(original,before)
+  b.fixed=placements.slice(0,4)
+  const fixed=m.browserReviewer(b)(placements)
+  assert.equal(m.relieveCandidates(m.prepareExchange(b),[fixed],m.browserReviewer(b),performance.now()+2000)[0],fixed)
+})
+check('오전 4연속을 묶음 교시로 세고 빈 시간대와 수업 없는 요일을 안전하게 건너뛴다',()=>{
+  const {b,placements}=reliefFixture(true)
+  b.slots.push({...b.slots[0],id:'block',periods:2,endMinute:b.slots[1].endMinute})
+  b.lessons[0].periods=2
+  b.lessons[0].allowedSlotIds=['block']
+  b.courseLoads[0].periods=2
+  placements[0].slotId='block'
+  for(const list of [b.lessons,b.courseLoads,placements])list.splice(1,1)
+  for(const slot of b.slots)slot.day=3
+  b.slots.push({id:'empty',day:5,label:'빈 교시',periods:1,startMinute:540,endMinute:585})
+  const rev=m.browserReviewer(b),original=rev(placements)
+  assert.equal(original.candidate.morningRuns,1)
+  assert.equal(original.candidate.maxRuns,1)
+  assert.equal(original.candidate.frequentTeachers,0)
+  const [next]=m.relieveCandidates(m.prepareExchange(b),[original],rev,performance.now()+2000)
+  assert.equal(next.candidate.placements[0].slotId,'block')
+  assert.ok(m.validatePlacements(b,next.candidate.placements).valid)
+})
 let oracleCombinations = 0
 function oracle(b, i = 0, acc = []) { if (i === b.lessons.length) { oracleCombinations++; return oracleValid(b, acc) }; let found = false; for (const id of b.lessons[i].allowedSlotIds) found = oracle(b, i + 1, [...acc, { lessonId: b.lessons[i].id, slotId: id }]) || found; return found }
 check('고정 시드 96개 작은 문제를 모든 배치의 독립 오라클과 대조한다', () => {

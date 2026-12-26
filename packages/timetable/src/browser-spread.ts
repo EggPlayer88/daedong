@@ -47,14 +47,20 @@ export function teachingGrid(slots: TimetableSlot[]) {
   return grid
 }
 
+// 오후 시작 일과를 오전으로 오인하지 않는다. 실제 교시의 시작·종료 시각으로 구분한다.
+export function hasMorningPeriods(periods: TimetableSlot[]) {
+  return periods.length >= 4 && periods[3].startMinute < 12 * 60 && periods[3].endMinute <= 13 * 60
+}
+
 export function teacherLoad(id: string, slots: TimetableSlot[], grid: ReturnType<typeof teachingGrid>, context: Context) {
   const loads: number[] = []
-  let gaps = 0, peak = 0, excess = 0, minutes = 0, runs = 0
+  let gaps = 0, peak = 0, excess = 0, minutes = 0, runs = 0, morningRuns = 0, heavyDays = 0
   for (const [day, periods] of grid) {
     const rows = slots.filter(s => s.day === day).sort((a, b) => a.startMinute - b.startMinute)
     const count = rows.reduce((n, s) => n + s.periods, 0)
     loads.push(count)
     if (!count) continue
+    if (count >= 4) heavyDays++
     excess += Math.max(0, count - context.targets.get(id)!) ** 2
     let last = -1, run = 0, dailyPeak = 0
     for (const slot of rows) {
@@ -63,6 +69,7 @@ export function teacherLoad(id: string, slots: TimetableSlot[], grid: ReturnType
       if (first < 0 || first <= last || periods[end]?.endMinute !== slot.endMinute) return null
       if (last >= 0 && first > last + 1) { gaps += first - last - 1; run = 0 }
       run += slot.periods
+      if (end >= 3 && last < 3 && run === end + 1 && hasMorningPeriods(periods)) morningRuns++
       dailyPeak = Math.max(dailyPeak, run)
       last = end
     }
@@ -76,5 +83,5 @@ export function teacherLoad(id: string, slots: TimetableSlot[], grid: ReturnType
     minutes -= rows.reduce((n, s) => n + s.endMinute - s.startMinute, 0)
   }
   const max = Math.max(...loads)
-  return { gaps, peak, runs, excess, minutes, max, range: max - Math.min(...loads) }
+  return { gaps, peak, runs, morningRuns, heavyDays, excess, minutes, max, range: max - Math.min(...loads) }
 }

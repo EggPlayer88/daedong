@@ -5,9 +5,11 @@ import { withinBrowserQualityBudget } from './solver'
 import { timetablePolicy, validatePlacements } from './validate'
 import type { Placement, TimetableBasis, TimetableSlot } from './types'
 
-// 화면 검증과 표시 시간을 남겨 초기 탐색 7초, 추가 교환 3초로 분리한다.
+// 화면 전달·재검증·렌더링 여유를 남긴다. 부족한 후보 탐색이 개인 부담 보완보다 우선이다.
 export const searchMs = 7_000
 export const polishMs = 3_000
+export const reliefMs = 950
+export const portfolioTimeoutMs = 11_450
 
 export interface BrowserCandidate {
   placements: Placement[]
@@ -15,6 +17,10 @@ export interface BrowserCandidate {
   gaps: number
   longest: number
   runs: number
+  morningRuns: number
+  maxRuns: number
+  frequentTeachers: number
+  teacherRuns: { id: string; runs: number; morningRuns: number }[]
   triples: number
   maxGaps: number
 }
@@ -93,6 +99,8 @@ export function browserReviewer(basis: TimetableBasis) {
         rows.set(id, times)
       }
     }
+    const teacherRuns: BrowserCandidate['teacherRuns'] = []
+    let morningRuns = 0, maxRuns = 0, frequentTeachers = 0
     for (const [id, times] of rows) {
       const load = teacherLoad(id, times, grid, context)
       if (!load) return null
@@ -100,12 +108,16 @@ export function browserReviewer(basis: TimetableBasis) {
       gaps += load.gaps
       longest = Math.max(longest, load.peak)
       runs += load.runs
+      morningRuns += load.morningRuns
+      maxRuns = Math.max(maxRuns, load.runs)
+      if (load.runs >= 3) frequentTeachers++
+      if (load.runs) teacherRuns.push({ id, runs: load.runs, morningRuns: load.morningRuns })
       maxGaps = Math.max(maxGaps, load.gaps)
     }
     const quality = evaluateBalancedQuality(basis, placements)
     const occupied = actualTimetableCells(basis, placements)
     return {
-      candidate: { placements, quality, gaps, longest, runs, triples, maxGaps },
+      candidate: { placements, quality, gaps, longest, runs, triples, maxGaps, morningRuns, maxRuns, frequentTeachers, teacherRuns },
       teachers, daily: days, groups: cells, occupied, periods,
       minutes: [...occupied.values()].reduce((a, b) => a + b, 0),
     }

@@ -1,7 +1,8 @@
 import policy from '../_assets/balanced-policy.json'
 import { solveInOrder, solveTimetable } from './solver'
-import { prepareExchange, exchangeWeek } from './browser-exchange'
-import { browserReviewer, ceiling, distinctWeeks, penalty, polishMs, searchMs, validSet, type Reviewed } from './browser-portfolio'
+import { prepareExchange, exchangeWeek, type ExchangeContext } from './browser-exchange'
+import { browserReviewer, ceiling, distinctWeeks, penalty, polishMs, reliefMs, searchMs, validSet, type Reviewed } from './browser-portfolio'
+import { relieveWeek } from './browser-relief'
 import { timetablePolicy } from './validate'
 import type { Placement, SolveResult, TimetableBasis } from './types'
 
@@ -45,17 +46,40 @@ function select(pool: Reviewed[], original?: Reviewed): Reviewed[] {
   return byBurden.length ? [first, byBurden[0]] : [first]
 }
 
-/** 추가 3초는 이미 검증된 안을 개별적으로 보완한다. 다른 교사에게 부담을 떠넘긴 변경은 버린다. */
+/** 기존 벌점이 같아도 연속 수업 부담을 줄이면 허용한다. 다른 교사에게 부담을 넘긴 변경은 버린다. */
 export function improvesWeek(prev: Reviewed, next: Reviewed) {
   const a = prev.candidate, b = next.candidate
-  if (penalty(next) >= penalty(prev) || b.triples > a.triples) return false
+  if (b.triples > a.triples || (penalty(next) === penalty(prev) && b.runs >= a.runs && b.morningRuns >= a.morningRuns)) return false
   for (const k of Object.keys(a.quality) as (keyof typeof a.quality)[]) if (b.quality[k] > a.quality[k]) return false
   for (const [teacher, old] of prev.teachers) {
     const load = next.teachers.get(teacher)
     if (!load || load.gaps > old.gaps || load.runs > old.runs || load.excess > old.excess || load.peak > old.peak
+      || load.morningRuns > old.morningRuns || load.heavyDays > old.heavyDays
       || load.minutes > old.minutes || load.max > old.max || load.range > old.range) return false
   }
   return true
+}
+
+// 후보별로 남은 시간을 나눈다. 앞 후보에서 쓰지 않은 시간은 뒤 후보가 활용한다.
+export function relieveCandidates(ctx: ExchangeContext, chosen: Reviewed[], review: (p: Placement[]) => Reviewed | null, stop: number) {
+  const rows = chosen.slice()
+  for (let i = 0; i < rows.length; i++) {
+    const now = performance.now()
+    if (now >= stop) break
+    const until = now + (stop - now) / (rows.length - i)
+    for (let round = 0; round < 3; round++) {
+      const prev = rows[i]
+      const next = relieveWeek(ctx, prev, until, placements => {
+        const r = review(placements)
+        if (!r || !improvesWeek(prev, r)) return null
+        if (r.candidate.runs >= prev.candidate.runs && r.candidate.morningRuns >= prev.candidate.morningRuns) return null
+        return validSet(rows.map((item, index) => index === i ? r : item)) ? r : null
+      })
+      if (!next) break
+      rows[i] = next
+    }
+  }
+  return rows
 }
 
 // 시간 제한이나 추가 탐색 실패가 이미 확보한 첫 유효안을 지우지 않도록 단계별로 보관한다.
@@ -93,6 +117,7 @@ export function solveBrowserPortfolio(
   const size = Math.min(1, free / 180), large = size === 1
   const initial = Math.min(deadline, performance.now() + Math.max(100, searchMs * size))
   const stop = initial + polishMs * size
+  const finalDeadline = stop + reliefMs * size
   const pool = original ? [original] : []
   let chosen = pool.slice()
   const work = Math.max(2500, Math.floor(300000 * size * size))
@@ -100,10 +125,12 @@ export function solveBrowserPortfolio(
   const limit = large ? 120 : Math.ceil(6 + size * 30)
   for (let attempt = 0; attempt < limit; attempt++) {
     const missing = chosen.length < policy.defaultCandidates
-    const until = missing ? stop : initial
+    const until = missing ? finalDeadline : initial
     if (performance.now() >= until - 12) break
     // 새 출발안과 상위 여러 안의 재탐색을 번갈아 한 가지 배치에 수렴하는 것을 피한다.
-    const refine = pool.length >= 5 && attempt % 3 !== 0
+    // 제약이 많아 새 출발안이 잘 나오지 않아도 유효안 다섯 개가 쌓일 때까지 기다리지 않는다.
+    const refine = pool.length > 0 && (pool.length >= 5 || (missing && attempt > 1)) && attempt % 3 !== 0
+    const shuffle = refine && missing && attempt % 3 === 2
     let input: Placement[]
     if (!attempt && original) input = original.candidate.placements
     else if (refine) {
@@ -112,8 +139,9 @@ export function solveBrowserPortfolio(
         if (leaders.every(l => distinctWeeks(l, r))) leaders.push(r)
         if (leaders.length === policy.defaultCandidates + 1) break
       }
-      const focusBest = missing && attempt % 3 === 1
-      input = leaders[focusBest ? 0 : attempt % leaders.length].candidate.placements
+      let leader = attempt % leaders.length
+      if (missing) leader = shuffle && leaders.length > 1 ? 1 + Math.floor(attempt / 3) % (leaders.length - 1) : 0
+      input = leaders[leader].candidate.placements
     } else {
       const maxNodes = Math.min(3200, timetablePolicy.maximumMaxNodes - nodes)
       const maxMs = Math.min(900, until - performance.now())
@@ -128,14 +156,19 @@ export function solveBrowserPortfolio(
         if (first) { pool.push(first); chosen = [first]; checkpoint(pack(chosen)) }
       }
     }
-    const improved = exchangeWeek(ctx, input, random, refine ? Math.ceil(work / 4) : work, until, false, true,
-      refine ? 20 + random() * 24 : 130, missing && refine)
+    // 최저 벌점 근처의 작은 변경과 다른 요일까지 넓힌 교환을 번갈아 시도한다.
+    const iterations = refine ? Math.ceil(work / (shuffle ? 2 : 4)) : work
+    const heat = shuffle ? 63 + random() * 32 : refine ? 20 + random() * 24 : 130
+    const improved = exchangeWeek(ctx, input, random, iterations, until, false, true, heat, missing && refine)
     const row = review(improved)
     if (!row) continue
     pool.push(row)
     const next = select(pool, original)
     // 즉시 쓸 수 있는 세 안을 먼저 보존한다. 새 최저점이 등장해도 이미 확보한 세 안을 잃지 않는다.
-    if (preferable(next, chosen)) chosen = next
+    if (preferable(next, chosen)) {
+      if (next.length === policy.defaultCandidates && missing) checkpoint(pack(next))
+      chosen = next
+    }
     if (pool.length >= policy.poolCapacity) {
       if (chosen.length === policy.defaultCandidates) break
       pool.sort(ranked)
@@ -155,6 +188,10 @@ export function solveBrowserPortfolio(
     const proposal = chosen.slice()
     proposal[index] = next
     if (validSet(proposal)) chosen = proposal
+  }
+  if (chosen.length === policy.defaultCandidates && performance.now() < finalDeadline - 25 && chosen.some(r => r.candidate.runs)) {
+    checkpoint(pack(chosen))
+    chosen = relieveCandidates(ctx, chosen, review, Math.min(finalDeadline, performance.now() + reliefMs * size))
   }
   return pack(chosen)
 }

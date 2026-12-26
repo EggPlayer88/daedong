@@ -205,9 +205,10 @@ function inspect({ basis, home, targets, mode }, placements) {
     }
   }
   assert.equal(weekly.size + blocks.size, 0, '미등록 교과·블록')
+  const teacherRuns = []
   let maxConsecutive = 0, maxDaily = 0, gaps = 0, runs = 0, maxGaps = 0
   for (const teacher of basis.resources.filter(r => r.kind === 'teacher')) {
-    let personal = 0
+    let personal = 0, longDays = 0, morningRuns = 0
     for (const d of range(5)) {
       const day = periods.get(teacher.id + '/' + d)
       if (!day) continue
@@ -218,15 +219,18 @@ function inspect({ basis, home, targets, mode }, placements) {
         run = day.has(p) ? run + 1 : 0
         peak = Math.max(peak, run)
       }
-      if (peak >= 4) runs++
+      // 합성 학교는 4교시 뒤 점심이다. 2~5교시 연속은 하루 연속 수업에만 포함한다.
+      if (peak >= 4) { runs++; longDays++ }
+      if ([1, 2, 3, 4].every(p => day.has(p))) morningRuns++
       maxConsecutive = Math.max(maxConsecutive, peak)
     }
+    if (longDays) teacherRuns.push({ id: teacher.id, runs: longDays, morningRuns })
     gaps += personal
     maxGaps = Math.max(maxGaps, personal)
   }
   const values = [...daily.values()]
   const stats = { triples: values.filter(n => n >= 3).length, duplicateDays: values.filter(n => n >= 2).length, maxConsecutive, maxDaily, gaps }
-  return { stats, runs, maxGaps, cells, daily }
+  return { stats, runs, teacherRuns, maxGaps, cells, daily }
 }
 
 export function audit(data, placements) {
@@ -238,13 +242,18 @@ export function auditCandidates(data, candidates) {
   assert.equal(candidates.length, 3)
   const schedules = candidates.map(candidate => {
     const result = inspect(data, candidate.placements)
-    const { stats, maxGaps, runs } = result
+    const { stats, maxGaps, runs, teacherRuns } = result
     assert.equal(stats.triples, 0, '교과별 하루 3교시 이상 몰림')
     assert.equal(candidate.triples, stats.triples)
     assert.equal(candidate.longest, stats.maxConsecutive)
     assert.equal(candidate.gaps, stats.gaps)
     assert.equal(candidate.maxGaps, maxGaps)
     assert.equal(candidate.runs, runs)
+    assert.equal(candidate.morningRuns, teacherRuns.reduce((n, t) => n + t.morningRuns, 0), '오전 1~4교시 연속 수업일')
+    assert.equal(candidate.maxRuns, Math.max(0, ...teacherRuns.map(t => t.runs)), '개인 최다 4연속 일수')
+    assert.equal(candidate.frequentTeachers, teacherRuns.filter(t => t.runs >= 3).length, '주 3일 이상 4연속 교사 수')
+    const byTeacher = (a, b) => a.id.localeCompare(b.id)
+    assert.deepEqual([...candidate.teacherRuns].sort(byTeacher), teacherRuns.sort(byTeacher), '교사별 4연속 및 오전 연속 수업일')
     return result
   })
   const differences = []

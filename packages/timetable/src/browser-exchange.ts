@@ -1,6 +1,6 @@
 import { courseKeys } from './browser-portfolio'
 import { balancedContext } from './balanced'
-import { teachingGrid } from './browser-spread'
+import { hasMorningPeriods, teachingGrid } from './browser-spread'
 import { overlaps, timetablePolicy, validateBasis, validatePlacements } from './validate'
 import type { Placement, TimetableBasis, TimetableSlot } from './types'
 
@@ -22,6 +22,7 @@ function teacherTable(
   const gaps = new Uint8Array(stride), long = new Uint8Array(stride)
   const search = new Int32Array(teachers.length * days * stride)
   const polish = new Int32Array(search.length), excess = new Uint8Array(search.length)
+  const idle = new Int16Array(search.length)
   for (const [day, slots] of grid) {
     const bounds = teachers.map(id => calendars.get(JSON.stringify([id, day])) ?? [])
     for (let mask = 1; mask < 1 << slots.length; mask++) {
@@ -46,13 +47,14 @@ function teacherTable(
         }
         // 이 가중치는 교환 방향만 정한다. 최종 순위와 채택 여부는 기존 균형 평가로 재검사한다.
         excess[at] = Math.max(0, taught - targets.get(id)!) ** 2
+        idle[at] = available - minutes
         const base = available - minutes + gaps[mask] * 7 + Math.max(0, peak - 3) ** 2 * 36 + Math.max(0, taught - 4) * 600
         search[at] = base + excess[at] * 95
         polish[at] = base + excess[at] * 30 + long[mask] * 5
       }
     }
   }
-  return { gaps, long, search, polish, excess }
+  return { gaps, long, search, polish, excess, idle }
 }
 
 function prepare(basis: TimetableBasis) {
@@ -102,11 +104,12 @@ function prepare(basis: TimetableBasis) {
     })
   }
   const table = teacherTable(basis, grid, teachers, days, stride)
-  return { basis, singles, width, day, days, bit, stride, positions, cards, table,
+  const morning = Array.from({ length: days }, (_, i) => hasMorningPeriods(grid.get(i + 1) ?? []))
+  return { basis, singles, width, day, days, bit, stride, positions, cards, table, teachers, morning,
     classes: groups.length, staff: teachers.length, resourceCount: resource.size, courseCount: courses.size }
 }
 
-type ExchangeContext = NonNullable<ReturnType<typeof prepare>>
+export type ExchangeContext = NonNullable<ReturnType<typeof prepare>>
 export function prepareExchange(basis: TimetableBasis): ExchangeContext | null {
   return prepare(basis)
 }
