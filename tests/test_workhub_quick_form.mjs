@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const {
+  previewUpload, previewList, fieldAnswerError, suggestedNumber, extractProposals, labelledAnswers, redactNames,
   makeField, intakeDraft, intakeExamples, asksForStatus, parseIntakeAnswer, sameAnswerNumbers,
   answerError,
   answerValues,
@@ -16,8 +17,13 @@ const {
   fieldError,
   limits,
 } = await loadBrowserModule(`
+  import { renderToStaticMarkup } from 'react-dom/server'
+  import { RequestLabel, UnchangedFiles } from '../apps/workhub/src/collections/CollectionContext'
+  export const previewUpload = (files,templates) => renderToStaticMarkup(<UnchangedFiles files={files} templates={templates}/>)
+  export const previewList = request => renderToStaticMarkup(<RequestLabel request={request} memberId="a"/>)
   export * from '../apps/workhub/src/collections/quick-form'
   export * from '../apps/workhub/src/collections/intake'
+  export * from '../apps/workhub/src/collections/answer-notes'
   export {suggestQuestions, sameAnswerNumbers} from '../apps/workhub/src/collections/FormAssistant'
 `)
 const hash = 'a'.repeat(64)
@@ -196,5 +202,55 @@ test('AI 문장 다듬기는 인원·날짜·금액의 추가와 누락을 그�
   assert(!sameAnswerNumbers('0명','없습니다'))
   assert(!sameAnswerNumbers('참가','1명 참가'))
   assert(!sameAnswerNumbers('성장률 -3%','성장률 3%'))
+})
+test('처음 작성할 때 학습일과 제출 기한을 구분하고 파일 없이 받는 요청을 해석한다', () => {
+  const draft = value => intakeDraft(value,'2026-12-14',[])
+  const noFile = draft('파일 없이 연수 희망 여부 받아줘')
+  assert.equal(noFile.fields[0].kind,'choice')
+  assert.doesNotMatch(noFile.title,/파일 없이/)
+  assert.equal(draft('12월 23일 체험학습 참가 인원 받아줘').dueDate,'')
+  assert.equal(draft('12월 23일 체험학습 참가 인원 내일까지 받아줘').dueDate,'2026-12-15')
+  assert.equal(draft('“다음 주 금요일까지” 수합 초안 만들어줘').dueDate,'')
+  assert.equal(draft('수합 초안: 교직원 연수\n안내: 희망 여부를 알려주세요.').instructions,'희망 여부를 알려주세요.')
+  assert.equal(redactNames('김지수 선생님, 김지수님', [{name:'김지'},{name:'김지수'}]),'[교사] 선생님, [교사]님')
+})
+test('답변 수는 제출 기준으로 계산하고 확실한 숫자만 제안한다', () => {
+  const n=makeField('q','참가 인원'),price=makeField('s','단가')
+  assert(fieldAnswerError(n,'24명'))
+  assert.equal(fieldAnswerError(n,'0'),'')
+  assert.equal(suggestedNumber(n,'24명'),'24')
+  assert.equal(suggestedNumber(price,'1,200원'),'1200')
+  for(const value of ['-5','1.5명','0.5','1~3','10원','1,2','1,200,00','1명 또는 2명']) assert.equal(suggestedNumber(n,value),undefined)
+  assert.equal(suggestedNumber(makeField('x','예산(천원)'),'1000원'),undefined)
+  assert.equal(suggestedNumber(makeField('x','이수 시간'),'18명'),undefined)
+})
+test('메모의 항목명 일치와 AI 제안 모두 실제 빈칸과 원문을 대조한다', () => {
+  const fields=[makeField('n','참가 인원'),makeField('d','희망일'),makeField('m','비고'),{...makeField('u','학급'),kind:'unit'}]
+  const saved=['','','이미 작성','2반']
+  assert.deepEqual(labelledAnswers('참가 인원: 0명\n희망일：2026-12-25\n비고: 변경\n학급: 3반',fields,saved),
+    [{index:0,value:'0'},{index:1,value:'2026-12-25'}])
+  assert.deepEqual(labelledAnswers('참가 인원: 0명\n참가 인원: 1명',fields,saved),[])
+  assert.deepEqual(labelledAnswers('참가 인원: 1명',[fields[0],{...fields[0],id:'a'}],['','']),[])
+  const simulate=(data,note='참가 24명, 2026-12-25 희망, 2반')=>extractProposals(JSON.stringify(data),note,fields,saved)
+  const real={id:'n',value:'24'}
+  assert.deepEqual(simulate([real]),[{index:0,value:'24'}])
+  for(const part of [[real,real],[{id:'n',value:'4'}],[{id:'n',value:'25'}],[{id:'m',value:'희망'}],
+    [{id:'u',value:'2반'}],[{id:'d',value:'2026-12-26'}],[{id:'z',value:'24'}],null])assert.throws(()=>simulate(part))
+  assert.throws(()=>simulate([real],'-24명'))
+  const two={id:'n',value:'2'}
+  assert.deepEqual(simulate([two],'2026-12-25이고, 인솔은 2명입니다.'),[{index:0,value:'2'}])
+  for(const note of ['24명, 2반','2026-12-02','2/20','2.5명','1,200명']) assert.throws(()=>simulate([two],note))
+  assert.deepEqual(saved,['','','이미 작성','2반'])
+})
+test('목록에서 역할을 구분하고 파일 이름이 달라도 배포 원본이면 내용을 확인하도록 한다', () => {
+  const assigned={status:'published',title:'공동 과제',units:[{responsibleMemberId:'b',contributorMemberIds:['a']}]}
+  assert.match(previewList(assigned),/공동 작성/)
+  assert.doesNotMatch(previewList(assigned),/미제출|내가 제출/)
+  assert.match(previewList({...assigned,managerMemberId:'a',units:null}),/내가 담당/)
+  const file={name:'제출.hwpx',sha256:hash}
+  const template={name:'배포.hwpx',sha256:hash}
+  assert.match(previewUpload([file],[template]),/배포한 양식과 같습니다/)
+  assert.equal(previewUpload([{...file,sha256:'b'.repeat(64)}],[template]),'')
+  assert.equal(previewUpload(null,'손상된 자료'),'')
 })
 console.log('간편 수합 검증 ' + passed + '개 통과')
