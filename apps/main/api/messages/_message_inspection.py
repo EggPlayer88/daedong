@@ -1,6 +1,7 @@
 """첨부 실물 검사. 문서 본문·이미지를 결과에 싣지 않고 키 없는 별도 프로세스에서 실행한다."""
 import csv
 import json
+from importlib.util import find_spec
 import re
 import stat
 import struct
@@ -135,21 +136,46 @@ def _inspect(raw,ext):
     return 'passed' if valid else 'rejected'
 
 
+def _inspector_env():
+    # 배포 런타임이 별도 폴더에 설치한 검사 패키지의 위치만 복원한다.
+    # 부모의 PYTHONPATH 전체나 DB·인증·서비스 환경변수는 넘기지 않는다.
+    allowed = {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'TZ', 'PYTHONUTF8'}
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    roots = []
+    for name in ('lxml', 'PIL', 'olefile', 'pypdf'):
+        package = find_spec(name)
+        if package is not None and package.origin and package.submodule_search_locations:
+            root = Path(package.origin).resolve().parent.parent
+            if root not in roots and os.pathsep not in str(root):
+                roots.append(root)
+    if roots:
+        env['PYTHONPATH'] = os.pathsep.join(map(str, roots))
+    return env
+
+
 def inspect_file(raw, ext):
     if ext == 'hwpx':
         return basic.inspect_hwpx(raw)
-    if ext == 'xlsx':
-        verdict = excel.inspect_isolated(raw)['status']
-    else:
-        allowed = {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'TZ', 'PYTHONUTF8'}
-        try:
-            process = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), ext], input=raw,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=SPEC['inspectionSeconds'],
-                env={k: v for k, v in os.environ.items() if k.upper() in allowed}, check=True,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+    # XLSX는 기존 검사기의 Linux 자원 제한과 응답 계약을 그대로 적용한다.
+    script = Path(excel.__file__).with_name('_xlsx_parser.py') if ext == 'xlsx' else Path(__file__).resolve()
+    try:
+        process = subprocess.run([sys.executable, '-B', str(script), ext], input=raw,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=SPEC['inspectionSeconds'],
+            env=_inspector_env(), check=True, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+        if len(process.stdout) > 4096:
+            raise basic.CheckError('RESULT_UNKNOWN')
+        if ext == 'xlsx':
+            parsed = basic.parse_json(process.stdout)
+            if (not isinstance(parsed, dict) or set(parsed) != {'status', 'code', 'mime'} or
+                    parsed['status'] not in ('passed', 'rejected', 'unsupported', 'error') or
+                    not isinstance(parsed['code'], str) or not re.fullmatch(r'[a-z_]{2,80}', parsed['code']) or
+                    parsed['mime'] != (excel.MIME if parsed['status'] == 'passed' else None)):
+                raise ValueError()
+            verdict = parsed['status']
+        else:
             verdict = process.stdout.decode('ascii').strip()
-        except (OSError, subprocess.SubprocessError, UnicodeError):
-            raise basic.CheckError('RESULT_UNKNOWN') from None
+    except (OSError, subprocess.SubprocessError, ImportError, ValueError, basic.CheckError):
+        raise basic.CheckError('RESULT_UNKNOWN') from None
     if verdict in ('rejected', 'unsupported'):
         raise basic.FileRejected('FILE_STRUCTURE_INVALID')
     if verdict != 'passed':

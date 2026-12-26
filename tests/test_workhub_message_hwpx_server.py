@@ -161,6 +161,44 @@ class Tests(unittest.TestCase):
   self.check_new('mp3',(b'\xff\xfb\x90\x00'+bytes(413))*2,True)
   for ext in ('mp3','mp4','wav','heic','gif'):
    self.check_new(ext,b'not media',False)
+ def test_26_api_runtime_dependencies(self):
+  # CI는 워커도 설치한다. 워커에만 있는 패키지로 배포 누락을 가리지 않는다.
+  import json
+  from importlib.metadata import version
+  app=ROOT/'apps/main'
+  def pins(path):
+   return {s.split('==')[0].lower():s.split('==')[1] for s in path.read_text(encoding='utf8').splitlines()
+           if not s.startswith('#') and '==' in s}
+  worker=pins(ROOT/'workers/requirements.txt')
+  runtime=pins(app/'requirements.txt')
+  for name in ('pypdf','pillow','olefile'):
+   with self.subTest(package=name):
+    self.assertEqual(runtime[name],worker[name])
+    self.assertEqual(version(name),runtime[name])
+  rules=json.loads((app/'vercel.json').read_text(encoding='utf8'))['functions']['api/messages/check-hwpx.py']
+  for path in ('api/messages/**','api/collections/**'):self.assertIn(path,rules['includeFiles'])
+ def test_27_bundle_paths_and_secrets(self):
+  import os,subprocess
+  from unittest.mock import patch
+  from importlib.util import find_spec
+  import test_workhub_xlsx_structure_server as xl
+  from helpers.pdf_fixture import modern_pdf
+  roots={str(Path(find_spec(name).origin).resolve().parent.parent) for name in ('lxml','pypdf','PIL','olefile')}
+  with patch.dict(os.environ,{'PYTHONPATH':'unrelated-folder','SERVICE_ROLE_KEY':'synthetic','AUTH_TOKEN':'synthetic'}):
+   with patch('subprocess.run',wraps=subprocess.run) as run:
+    self.check_new('pdf',modern_pdf(),True)
+    self.check_new('xlsx',xl.package(),True)
+    self.assertEqual(len(run.call_args_list),2)
+    for invocation in run.call_args_list:
+     env=invocation.kwargs['env']
+     self.assertEqual(set(env['PYTHONPATH'].split(os.pathsep)),roots)
+     self.assertFalse({'AUTH_TOKEN','SERVICE_ROLE_KEY'} & env.keys())
+ def test_28_incorrect_xlsx_result_is_not_approval(self):
+  from unittest.mock import patch
+  import subprocess
+  with patch('subprocess.run',return_value=subprocess.CompletedProcess([],0,stdout=b'{"status":"passed"}')):
+   with self.assertRaises(api.basic.CheckError) as caught:api.inspect_file(b'not a workbook','xlsx')
+   self.assertEqual(caught.exception.code,'RESULT_UNKNOWN')
 if __name__=='__main__':
  result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests))
  if result.wasSuccessful():

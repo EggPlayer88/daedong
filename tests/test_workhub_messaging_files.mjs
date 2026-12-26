@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const m = await loadBrowserModule(`
   export { createMessageFileServer, messageFileStatus, messageFileReadiness, MessageFileReservationEndedError } from '../apps/workhub/src/messaging/files'
+  export { checkMetadata, checkSignature } from '../apps/workhub/src/messaging/attachment-policy'
   export { createMessageFileCheck } from '../apps/workhub/src/messaging/message-file-check'
   export { MessagingError } from '../apps/workhub/src/messaging/contracts'
 `)
@@ -261,6 +263,33 @@ await check('복구 조회의 거절과 기한 만료는 파일을 성공 첨부
   const result = await h.server.status(scope.memberId, ref.id, { file: file(), policy })
   assert.equal(result.state, 'rejected'); assert.equal(result.file, null); assert.equal(h.uploads.length, 0)
 })
-console.log(`메신저 HWPX 전용 첨부 ${count}건 통과`)
+await check('배포 목록의 27개 형식은 브라우저의 이름·MIME·표식과 검사 결과가 일치한다', () => {
+  const spec = JSON.parse(readFileSync(new URL('../apps/main/api/messages/_assets/message-formats.json', import.meta.url)))
+  const pkg = 'PK\x03\x04', legacy = '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', iso = '\0\0\0\x18ftyp'
+  const cases = {
+    hwpx:['application/hwp+zip',pkg], hwp:['application/x-hwp',legacy],
+    doc:['application/msword',legacy], docx:['application/vnd.openxmlformats-officedocument.wordprocessingml.document',pkg],
+    xls:['application/vnd.ms-excel',legacy], xlsx:['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pkg],
+    ppt:['application/vnd.ms-powerpoint',legacy], pptx:['application/vnd.openxmlformats-officedocument.presentationml.presentation',pkg],
+    txt:['text/plain','ok'], csv:['text/csv','a,b'], tsv:['text/tab-separated-values','a\tb'],
+    rtf:['application/rtf','{\\rtf1}'], pdf:['application/pdf','%PDF-1.7'], zip:['application/zip',pkg],
+    png:['image/png','\x89PNG\r\n\x1a\n'], jpg:['image/jpeg','\xff\xd8\xff'], jpeg:['image/jpeg','\xff\xd8\xff'],
+    webp:['image/webp','RIFF0000WEBP'], gif:['image/gif','GIF89a'], bmp:['image/bmp','BM'], heic:['image/heic',iso],
+    wav:['audio/wav','RIFF0000WAVE'], mp3:['audio/mpeg','ID3'], m4a:['audio/mp4',iso],
+    mp4:['video/mp4',iso], mov:['video/quicktime',iso], avi:['video/x-msvideo','RIFF0000AVI '],
+  }
+  assert.deepEqual(Object.keys(cases).sort(),Object.keys(spec.formats).sort())
+  const config = m.messageFileReadiness({available:true,reason:'ready',formats:'message_files_v3',
+    policy:{ ...policy,extensions:Object.keys(spec.formats) },maxTotalBytes:spec.maxTotalBytes}).policy
+  for (const [ext,[type,signature]] of Object.entries(cases)) {
+    const bytes = Buffer.from(signature,'latin1'), name = '수업 자료.'+ext.toUpperCase()
+    assert.equal(m.checkMetadata(new File([bytes],name,{type}),config),ext)
+    m.checkSignature(bytes,ext)
+    assert.equal(m.messageFileStatus({...status('ready'),file:{...ref,name,bytes:bytes.length,
+      profile:spec.formats[ext]}},ref.id).file.name,name)
+    assert.throws(()=>m.checkMetadata(new File([bytes],name,{type:'application/x-msdownload'}),config))
+  }
+})
+console.log(`메신저 파일 첨부 ${count}건 통과`)
 
 
