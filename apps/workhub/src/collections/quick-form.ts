@@ -258,27 +258,39 @@ export function answerValues(plan: Plan, text: string, unit: string): string[] |
     return
   }
 }
+export function fieldAnswerError(f: Field, raw: string) {
+  const v = raw.trim()
+  if (!v) return f.required ? f.label + ' 항목을 입력해 주세요.' : ''
+  if (f.kind === 'count' && !/^\d{1,15}$/.test(v))
+    return f.label + ' 항목에는 0 이상의 정수를 입력해 주세요.'
+  if (f.kind === 'number' && (!/^-?\d+(?:\.\d+)?$/.test(v) || v.replace(/\D/g, '').length > 15))
+    return f.label + ' 항목의 숫자를 확인해 주세요. 유효 숫자는 최대 15자리입니다.'
+  if (f.kind === 'date' && (!/^\d{4}-\d\d-\d\d$/.test(v) || !Number.isFinite(Date.parse(v)) ||
+      new Date(v).toISOString().slice(0, 10) !== v)) return f.label + ' 날짜를 확인해 주세요.'
+  if (f.kind === 'choice' && !f.choices?.includes(raw)) return f.label + ' 선택지를 확인해 주세요.'
+  return ''
+}
+
+// 단위 변환이나 반올림은 하지 않는다. 의미가 분명한 값만 제안하고 반영은 교사가 한다.
+export function suggestedNumber(f: Field, raw: string) {
+  if (!['number', 'count'].includes(f.kind) || !fieldAnswerError(f, raw)) return
+  const match = /^(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(명|개|원|건|시간|점)?$/.exec(raw.trim())
+  if (!match) return
+  const [, number, unit] = match
+  if (unit && (f.kind === 'count'
+    ? !['명', '건', '개'].includes(unit)
+    : unit === '원' ? !/단가|금액|비용|예산|원/.test(f.label) || /(?:천|만|억)\s*원/.test(f.label)
+    : !['시간', '점'].includes(unit) || !f.label.includes(unit))) return
+  const value = number.replaceAll(',', '')
+  if (!fieldAnswerError(f, value)) return value
+}
+
 export function answerError(plan: Plan, text: string, unit: string) {
   const values = answerValues(plan, text, unit)
   if (!values || text.length > limits.maxAnswer) return '답변 형식이나 전체 길이를 확인해 주세요.'
   for (const [i, f] of plan.fields.entries()) {
-    const v = values[i].trim()
-    if (!v) {
-      if (f.required) return f.label + ' 항목을 입력해 주세요.'
-      continue
-    }
-    if (f.kind === 'count' && !/^\d{1,15}$/.test(v))
-      return f.label + ' 항목에는 0 이상의 정수를 입력해 주세요.'
-    if (f.kind === 'number' && (!/^-?\d+(?:\.\d+)?$/.test(v) || v.replace(/\D/g, '').length > 15))
-      return f.label + ' 항목의 숫자를 확인해 주세요. 유효 숫자는 최대 15자리입니다.'
-    if (
-      f.kind === 'date' &&
-      (!/^\d{4}-\d\d-\d\d$/.test(v) ||
-        !Number.isFinite(Date.parse(v)) ||
-        new Date(v).toISOString().slice(0, 10) !== v)
-    )
-      return f.label + ' 날짜를 확인해 주세요.'
-    if (f.kind === 'choice' && !f.choices?.includes(values[i])) return f.label + ' 선택지를 확인해 주세요.'
+    const issue = fieldAnswerError(f, values[i])
+    if (issue) return issue
   }
   return values.some((v, i) => plan.fields[i].kind !== 'unit' && v.trim())
     ? ''
