@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "collections"))
 import _hwpx_basic as basic
-from _message_inspection import FORMATS, extension, byte_limit, inspect_file
+from _message_inspection import FORMATS, extension, byte_limit, inspect_file, safe_name
 
 BUCKET = "workhub-message-files"
 NAMES = ("workhub_message_file_basic_claim", "workhub_message_file_basic_finish")
@@ -92,6 +92,8 @@ def check_file(payload, authorization, client=None):
         result["actualBytes"], result["actualSha256"] = len(raw), hashlib.sha256(raw).hexdigest()
         if len(raw) != data["claimedBytes"]: raise basic.FileRejected("FILE_SIZE_MISMATCH")
         if result["actualSha256"] != data["claimedSha256"]: raise basic.FileRejected("FILE_HASH_MISMATCH")
+        if not safe_name(data["name"]):
+            raise basic.FileRejected('FILE_STRUCTURE_INVALID')
         inspect_file(raw, ext)
         result["accepted"] = True
     except basic.FileRejected as error:

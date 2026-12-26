@@ -104,8 +104,65 @@ class Tests(unittest.TestCase):
     self.error(c,'RESULT_UNKNOWN')
     self.assertFalse(any('KEY' in key or 'TOKEN' in key for key in child.call_args.kwargs['env']))
   self.assertTrue(all(name.endswith('_claim') for name,_ in c.calls))
+ def test_22_korean_and_office(self):
+  from helpers.hwp_fixture import make_hwp,cfb
+  import struct
+  self.check_new('hwp',make_hwp(),True)
+  self.check_new('doc',make_hwp(),False)
+  for ext,folder,family,root,child in [('docx','word','wordprocessingml','document','<m:body/>'),('pptx','ppt','presentationml','presentation','')]:
+   from _inspection.inspection import CT, REL, OFFICE_RELS, MAIN_TYPES
+   main=folder+'/'+root+'.xml'
+   parts={'[Content_Types].xml':f'<Types xmlns="{CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/{main}" ContentType="{MAIN_TYPES[ext]}"/></Types>',
+          '_rels/.rels':f'<Relationships xmlns="{REL}"><Relationship Id="rId1" Type="{OFFICE_RELS[0]}officeDocument" Target="{main}"/></Relationships>',
+          main:f'<m:{root} xmlns:m="http://schemas.openxmlformats.org/{family}/2006/main">{child}</m:{root}>'}
+   self.check_new(ext,self.bundle(parts),True)
+   self.check_new(ext,self.bundle({**parts,folder+'/vbaProject.bin':b'blocked'}),False)
+  work=b'\x09\x08\x10\x00\x00\x06\x05\x00'+bytes(12)+b'\x85\x00\x08\x00'+bytes(8)+b'\x0a\x00\x00\x00'
+  for ext,streams in [('doc',{'WordDocument':b'\xec\xa5'+bytes(30),'0Table':b'table'}),
+                      ('xls',{'Workbook':work}),
+                      ('ppt',{'Current User':bytes(2)+b'\xf6\x0f'+bytes(8)+b'\x5f\xc0\x91\xe3'+bytes(4),
+                              'PowerPoint Document':struct.pack('<HHI',15,1000,0)})]:
+   self.check_new(ext,cfb(streams),True)
+   self.check_new(ext,cfb({**streams,'Macros/VBA':b'blocked'}),False)
+ def bundle(self,items):
+  from io import BytesIO
+  from zipfile import ZipFile
+  out=BytesIO()
+  with ZipFile(out,'w') as z:
+   for name,raw in items.items():z.writestr(name,raw)
+  return out.getvalue()
+ def test_23_text_and_tables(self):
+  for ext,data in [('txt','한글 안내'.encode('cp949')),('csv','가,나\r\n1,-2'.encode()),('tsv',b'a\tb'),('rtf',br'{\rtf1 note}')]:
+   self.check_new(ext,data,True)
+  for ext,data in [('txt',b'MZ123'),('txt',b'<html>'),('csv',b'a,"=formula"'),('rtf',br'{\rtf1\object bad}')]:
+   self.check_new(ext,data,False)
+ def test_24_archive_content(self):
+  self.check_new('zip',self.bundle({'교무/일정.txt':b'hello','교무/계획.csv':b'a,b'}),True)
+  for name,data in [('가.exe',b'bad'),('../밖.txt',b'hello'),('a.zip',self.bundle({'b.txt':b'a'})),
+                    ('가.js.txt',b'a'),('a.txt',b'MZ123'),('a.docx',b'PK\x03\x04')]:
+   self.check_new('zip',self.bundle({name:data}),False)
+  self.check_new('zip',self.bundle({str(n)+'.txt':b'a' for n in range(41)}),False)
+ def test_25_media(self):
+  from PIL import Image
+  import io,struct
+  for ext in ['gif','webp','bmp']:
+   buf=io.BytesIO()
+   Image.new('RGB',(12,8),'white').save(buf,ext.upper())
+   self.check_new(ext,buf.getvalue(),True)
+  def riff(k,v):return k+struct.pack('<I',len(v))+v
+  def box(k,v):return struct.pack('>I',len(v)+8)+k+v
+  for ext,code in [('m4a',b'soun'),('mp4',b'vide'),('mov',b'vide')]:
+   track=box(b'trak',box(b'mdia',box(b'hdlr',bytes(8)+code)))
+   self.check_new(ext,box(b'ftyp',b'isom'+bytes(4))+box(b'moov',track)+box(b'mdat',b'media'),True)
+  self.check_new('heic',box(b'ftyp',b'heic'+bytes(4))+box(b'meta',bytes(4)+b''.join(box(k,b'field') for k in
+                   (b'hdlr',b'pitm',b'iloc',b'iinf',b'iprp')))+box(b'mdat',b'image'),True)
+  self.check_new('wav',riff(b'RIFF',b'WAVE'+riff(b'fmt ',struct.pack('<HHIIHH',1,1,8000,16000,2,16))+riff(b'data',bytes(20))),True)
+  self.check_new('avi',riff(b'RIFF',b'AVI '+riff(b'LIST',b'hdrl'+riff(b'avih',bytes(56)))+riff(b'LIST',b'movi'+bytes(20))),True)
+  self.check_new('mp3',(b'\xff\xfb\x90\x00'+bytes(413))*2,True)
+  for ext in ('mp3','mp4','wav','heic','gif'):
+   self.check_new(ext,b'not media',False)
 if __name__=='__main__':
  result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests))
  if result.wasSuccessful():
-  for n in range(result.testsRun):print('  ✓ 메시지 HWPX 서버',n+1)
+  for n in range(result.testsRun):print('  ✓ 메시지 첨부 서버',n+1)
  sys.exit(not result.wasSuccessful())

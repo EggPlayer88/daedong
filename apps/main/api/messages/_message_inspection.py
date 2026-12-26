@@ -1,5 +1,12 @@
 """첨부 실물 검사. 문서 본문·이미지를 결과에 싣지 않고 키 없는 별도 프로세스에서 실행한다."""
+import csv
 import json
+import re
+import stat
+import struct
+import zipfile
+import zlib
+from io import BytesIO
 import os
 import subprocess
 import sys
@@ -18,20 +25,20 @@ def extension(name):
     if not isinstance(name, str) or len(name.encode('utf8')) > 240 or name != name.strip():
         return None
     stem, _, ext = name.rpartition('.')
-    if not stem.replace('.', '').strip() or basic.re.search(r'[\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]', name):
+    if not stem.replace('.', '').strip() or re.search(r'[\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]', name):
         return None
     return ext.lower() if ext.lower() in FORMATS else None
 
 
 def byte_limit(ext):
-    return basic.LIMITS['maxFileBytes'] if ext == 'hwpx' else excel.LIMITS['maxFileBytes']
+    return basic.LIMITS['maxFileBytes'] if ext in ('hwpx', *SPEC['groups']['audio'], *SPEC['groups']['video']) else excel.LIMITS['maxFileBytes']
 
 
 def _image(raw, ext):
     import warnings
     from io import BytesIO
-    from PIL import Image, ImageFile, UnidentifiedImageError
-    kind = 'PNG' if ext == 'png' else 'JPEG'
+    from PIL import Image, ImageFile, UnidentifiedImageError, ImageSequence
+    kind = 'JPEG' if ext in ('jpg','jpeg') else ext.upper()
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error', Image.DecompressionBombWarning)
@@ -41,15 +48,91 @@ def _image(raw, ext):
             if kind == 'PNG' and not raw.endswith(b'\x00\x00\x00\x00IEND\xaeB\x60\x82'):
                 return 'rejected'
             with Image.open(BytesIO(raw), formats=[kind]) as image:
-                if image.width * image.height > SPEC['imagePixels'] or getattr(image, 'n_frames', 1) != 1:
+                if image.width * image.height > SPEC['imagePixels'] or (ext=='png' and getattr(image, 'n_frames', 1)!=1):
                     return 'rejected'
                 image.verify()
             with Image.open(BytesIO(raw), formats=[kind]) as image:
-                image.load()
+                total = 0
+                for n, frame in enumerate(ImageSequence.Iterator(image)):
+                    total += frame.width * frame.height
+                    if n >= SPEC['maxFrames'] or total > SPEC['imagePixels']:
+                        return 'rejected'
+                    frame.load()
         return 'passed'
     except (OSError, ValueError, SyntaxError, OverflowError, UnidentifiedImageError,
             Image.DecompressionBombError, Image.DecompressionBombWarning):
         return 'rejected'
+
+
+def safe_name(name):
+    # 제외 대상 확장자를 중간에 숨긴 이중 확장자와 방향 제어 문자도 차단한다.
+    return (extension(name) and not re.search(r'[\u200b-\u200f\ufeff]',name) and
+            not re.match(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)', name, re.I) and
+            not any(p.strip().lower() in SPEC['forbiddenParts'] for p in name.split('.')[1:-1]))
+
+
+def _archive(raw):
+    from _inspection import inspection as archive
+    config = SPEC['archive']
+    try:
+        central = archive._zip_preflight(raw, {'max_archive_entries':config['maxCount']})
+        with zipfile.ZipFile(BytesIO(raw)) as bundle:
+            entries = sorted(bundle.infolist(), key=lambda i: i.header_offset)
+            if not entries or entries[0].header_offset or len(entries)>config['maxCount']:
+                return 'rejected'
+            seen, total = set(), 0
+            for i, entry in enumerate(entries):
+                end = entries[i+1].header_offset if i+1<len(entries) else central
+                name = entry.filename.rstrip('/')
+                if (name.casefold() in seen or entry.flag_bits & ~(2|4|8|0x800)
+                        or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                        or stat.S_IFMT(entry.external_attr >> 16) not in (0,stat.S_IFREG,stat.S_IFDIR)
+                        or entry.file_size > config['maxRatio']*max(1,entry.compress_size)):
+                    return 'rejected'
+                seen.add(name.casefold())
+                leaf = name.rsplit('/',1)[-1]
+                if entry.is_dir():
+                    if entry.file_size or any(archive._entry_chunks(raw,entry,0,end)):
+                        return 'rejected'
+                    continue
+                ext = extension(leaf)
+                total += entry.file_size
+                if (ext not in config['extensions'] or not safe_name(leaf) or not entry.file_size
+                        or total>config['maxExpandedBytes'] or entry.file_size>byte_limit(ext)):
+                    return 'rejected'
+                # 실제 압축 해제 크기와 CRC를 확인하고 디스크에 쓰지 않는다.
+                data = b''.join(archive._entry_chunks(raw,entry,entry.file_size,end))
+                verdict = _inspect(data,ext)
+                if verdict != 'passed':
+                    return verdict
+            return 'passed' if total else 'rejected'
+    except (archive._Verdict, zipfile.BadZipFile, zlib.error, EOFError):
+        return 'rejected'
+
+
+def _inspect(raw,ext):
+    from _message_documents import plain, legacy
+    from _message_media import media
+    limits = excel.LIMITS['inspection']
+    if raw.startswith((b'MZ',b'\x7fELF',b'#!')):
+        return 'rejected'
+    if ext == 'zip':
+        return _archive(raw)
+    if ext == 'xlsx':
+        from _xlsx_parser import inspect_xlsx
+        return inspect_xlsx(raw)['status']
+    if ext in ('docx','pptx','hwp','hwpx','pdf'):
+        from _inspection.inspection import inspect_document
+        return inspect_document(raw,ext,limits)['status']
+    if ext in ('png','jpg','jpeg','webp','bmp','gif'):
+        return _image(raw,ext)
+    if ext in ('txt','csv','tsv','rtf'):
+        valid = plain(raw,ext)
+    elif ext in ('doc','xls','ppt'):
+        valid = legacy(raw,ext,limits)
+    else:
+        valid = media(raw,ext,SPEC['mediaRecords'])
+    return 'passed' if valid else 'rejected'
 
 
 def inspect_file(raw, ext):
@@ -78,10 +161,8 @@ if __name__ == '__main__':
     data = sys.stdin.buffer.read(byte_limit(kind) + 1)
     if not 0 < len(data) <= byte_limit(kind):
         print('rejected')
-    elif kind == 'pdf':
-        from _inspection.pdf_inspection import inspect_pdf
-        print(inspect_pdf(data, excel.LIMITS['inspection'])['status'])
-    elif kind in ('jpg', 'jpeg', 'png'):
-        print(_image(data, kind))
     else:
-        print('rejected')
+        try:
+            print(_inspect(data,kind))
+        except (KeyError,IndexError,ValueError,UnicodeError,struct.error,csv.Error,OverflowError):
+            print('rejected')
