@@ -12,11 +12,27 @@ const root=fileURLToPath(new URL('../../',import.meta.url)),python=process.env.W
 const generated=spawnSync(python,['tests/helpers/knowledge-core-fixture.py'],{cwd:root,encoding:'utf8',env:{...process.env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8'}})
 assert.equal(generated.status,0,generated.stderr||generated.error?.message)
 const seed=JSON.parse(generated.stdout)
-const bundle=(await build({entryPoints:[fileURLToPath(new URL('./workhub-knowledge-core-flow-fixture.tsx',import.meta.url))],bundle:true,write:false,format:'iife',jsx:'automatic',loader:{'.css':'text'},define:{'import.meta.env':JSON.stringify({MODE:'test',VITE_SUPABASE_URL:'https://example.invalid',VITE_SUPABASE_ANON_KEY:'synthetic'}),'process.env.NODE_ENV':'"development"'},logLevel:'silent'})).outputFiles[0].text
+import { HwpDocument, initSync } from '@rhwp/core'
+const wasm=readFileSync(new URL(import.meta.resolve('@rhwp/core/rhwp_bg.wasm')))
+initSync({module:wasm})
+const hwp=HwpDocument.createEmpty()
+hwp.createBlankDocument()
+hwp.insertText(0,0,0,'합성 업무 매뉴얼')
+const legacy={name:'합성.HWP',mimeType:'application/x-hwp',buffer:Buffer.from(hwp.exportHwp())}
+hwp.free()
+const worker=(await build({entryPoints:[join(root,'apps/workhub/src/knowledge/hwp-worker.ts')],bundle:true,write:false,format:'iife',logLevel:'silent',plugins:[{
+ name:'local-engine',setup(api){
+  api.onResolve({filter:/rhwp_bg\.wasm\?url$/},()=>({path:'engine',namespace:'test'}))
+  api.onLoad({filter:/.*/,namespace:'test'},()=>({contents:"export default '/rhwp_bg.wasm'"}))
+ }
+}]})).outputFiles[0].text
+const bundle=(await build({entryPoints:[fileURLToPath(new URL('./workhub-knowledge-core-flow-fixture.tsx',import.meta.url))],bundle:true,write:false,format:'iife',jsx:'automatic',loader:{'.css':'text'},define:{'import.meta.url':JSON.stringify('http://127.0.0.1:5391/entry.js'),'import.meta.env':JSON.stringify({MODE:'test',VITE_SUPABASE_URL:'https://example.invalid',VITE_SUPABASE_ANON_KEY:'synthetic'}),'process.env.NODE_ENV':'"development"'},logLevel:'silent'})).outputFiles[0].text
 const browser=await launchBrowser(),context=await browser.newContext({viewport:{width:1024,height:900},acceptDownloads:true}),page=await context.newPage(),errors=[],external=[],passed=[]
 page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>dialog.accept())
 const origin='http://127.0.0.1:5391/'
 await context.route('**/*',route=>{if(!route.request().url().startsWith(origin)){external.push(route.request().url());return route.abort()}return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div></html>'})})
+await context.route(origin+'hwp-worker.ts',route=>route.fulfill({contentType:'text/javascript',body:worker}))
+await context.route(origin+'rhwp_bg.wasm',route=>route.fulfill({contentType:'application/wasm',body:wasm}))
 const button=name=>page.getByRole('button',{name,exact:true}),label=name=>page.getByLabel(name,{exact:true}),row=()=>page.locator('article').filter({has:page.getByRole('heading',{name:'출장 업무 매뉴얼',exact:true})})
 async function test(name,run){await page.goto(origin);await page.evaluate(value=>window.seed=value,seed);await page.addScriptTag({content:bundle});try{await page.getByRole('heading',{name:'이전 공지',exact:true}).waitFor();await run();assert.deepEqual(errors,[]);assert.deepEqual(external,[]);passed.push(name);console.log('  ✓ '+name)}catch(error){console.error(JSON.stringify(errors));console.error(await page.locator('body').innerText());throw error}}
 async function upload(extension='hwpx'){
@@ -29,6 +45,30 @@ async function save(){await button('확인한 내용으로 자료 초안 만들�
 async function publish(){await row().getByRole('button',{name:'게시 검토',exact:true}).click();await label('확인 근거 또는 사유').fill('원문과 누락 항목을 확인한 합성 자료');await button('확인한 변경 적용').click()}
 async function assertSingleImport(){assert.equal(await page.evaluate(()=>window.qa.sources.filter(s=>s.id.startsWith('imported-')).length),1);assert.equal(await page.evaluate(()=>window.qa.uploadCount),1);assert.equal(await page.evaluate(()=>window.qa.extractCount),1)}
 try{
+ await test('인수인계 양식과 HWP 변환 묶음을 원문 업로드 전에 받는다',async()=>{
+  await page.setViewportSize({width:360,height:830})
+  await page.getByText('자료 분류와 등록 준비 · 인수인계 양식',{exact:true}).click()
+  await label('준비할 자료').selectOption('handover')
+  await page.getByText(/개인 연락처와 미결 사항/).waitFor()
+  const [txt]=await Promise.all([page.waitForEvent('download'),button('인수인계 양식 받기 (TXT)').click()])
+  assert.match(readFileSync(await txt.path(),'utf8'),/전년도 사례/)
+  await button('파일에서 자료 가져오기').click()
+  const convert=label('변환할 HWP 선택')
+  await convert.and(page.locator(':enabled')).waitFor()
+  await convert.setInputFiles([legacy,{...legacy,name:'사본.hwp'},{...legacy,name:'오류.hwp',buffer:Buffer.from('bad')}])
+  await page.getByText('전체 3개 · 변환본 1개 · 중복 또는 보류 2개',{exact:true}).waitFor({timeout:60000})
+  assert.match(await page.locator('body').innerText(),/중복 · 1번째 원본과 동일/)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  const [zip]=await Promise.all([page.waitForEvent('download'),button('변환본과 자료 목록 받기 (ZIP)').click()])
+  assert.equal(zip.suggestedFilename(),'학교 자료 변환.zip')
+  assert.equal(await page.evaluate(()=>window.qa.uploadCount),0)
+  await convert.setInputFiles(legacy)
+  await button('변환한 HWPX 올리고 본문 확인').click({timeout:60000})
+  await page.waitForFunction(()=>window.qa.uploadCount===1)
+  assert.equal(await page.evaluate(()=>window.qa.ports.filter(p=>p.kind==='upload')[0].path.endsWith('.hwpx')),true)
+  assert.equal(await page.evaluate(()=>window.qa.writes),0)
+  await page.setViewportSize({width:1024,height:900})
+ })
  for(const extension of ['hwpx','xlsx'])await test(`${extension}: 검색 중 가져온 원본을 초안→명시 게시→자료 질의→같은 판·원본 다운로드로 이어간다`,async()=>{
   await label('학교 자료 검색').fill('이전 공지');await button('검색').click();await page.waitForFunction(()=>window.qa.calls.some(c=>c.name==='workhub_knowledge_list'&&c.args.p_query==='이전 공지'))
   await upload(extension);await label('확인·정리한 본문').waitFor()

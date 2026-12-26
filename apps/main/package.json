@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "postbuild": "node ../../scripts/knowledge-kit.mjs --notices",
     "preview": "vite preview"
   },
   "dependencies": {
