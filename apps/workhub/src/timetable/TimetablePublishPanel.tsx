@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { conflictReview, remainingSemester, type Semester } from './semester-review'
 import type { Membership } from '../contracts'
 import { useEditDraft } from '../app/edit-drafts'
 import { canonical, ServiceError } from '../services/service-values'
 import type { OperationCommand, OperationReceipt, OperationsView, PublishInput, PublishPreview, TimetableOperationsServer } from './operations-contracts'
-import { dateOffset, OperationChangeList } from './OperationChangeList'
+import { dateOffset, operationDate, OperationChangeList } from './OperationChangeList'
 import type { OperationsExtensions } from './operations-next-contracts'
 import { PublicationManifestPanel } from './PublicationManifestPanel'
 import type { PublicationCommitCommand, PublicationCommitReceipt } from './publication-execution-contracts'
@@ -32,11 +33,19 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
   const identity = view ? canonical(view) : ''
   const source = useRef(identity)
   const selected = view?.drafts.find(row => row.id === form.draftId && row.version === form.draftVersion)
+  const [scope, setScope] = useState<{ key:string; term?:Semester }>()
+  const choiceKey = JSON.stringify([member.id, selected?.id, selected?.version, view?.asOf])
+  const term = scope?.key === choiceKey ? scope.term : undefined
+  const fetching = Boolean(selected && server.semester && scope?.key !== choiceKey)
+  const today = view ? operationDate(view.asOf,view.timeZone) : ''
+  const remaining = term && remainingSemester(term,today)
+  const conflicts = useMemo(() => preview && view ? conflictReview(preview,view.timeZone) : undefined, [preview,view])
   const allowed = Boolean(view?.canPublish && !loading)
   const staleDraft = Boolean(form.draftId && !selected)
   const until = dateOffset(form.lastDay, 1)
   const input: PublishInput = { draftId: form.draftId, draftVersion: form.draftVersion, from: form.from, until }
-  const validInput = Boolean(selected && dateOffset(form.from, 0) && until && form.from < until)
+  const validInput = Boolean(selected && !fetching && dateOffset(form.from, 0) && until && form.from < until &&
+    (!term || form.from >= term.firstDay && form.lastDay <= term.lastDay))
   const expired = Boolean(preview && Date.parse(preview.expiresAt) <= now)
   const currentPreview = Boolean(preview && source.current === identity && canonical(preview.input) === canonical(input) && !expired)
   const blocked = Boolean(preview && (preview.blockers.length || preview.preserved.existingChanges === 'blocked'))
@@ -49,9 +58,25 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
     linkedDraft.current = key; onInitialDraftConsumed?.()
     if (form.dirty) { setLinkNotice('작성 중인 확정 입력을 보존했습니다. 연결한 초안으로 자동 교체하지 않습니다.'); return }
     if (!view.canPublish || !view.drafts.some(row => row.id === initialDraftId && row.version === initialDraftVersion)) { setLinkNotice('편성 화면에서 연결한 초안의 현재 판이나 확정 권한을 확인할 수 없습니다. 최신 저장 초안을 직접 선택해 주세요.'); return }
-    const next = { ...blank(view), draftId: initialDraftId, draftVersion: initialDraftVersion!, dirty: true }
+    const next = { ...blank(view), ...(server.semester ? {from:'', lastDay:''} : {}), draftId: initialDraftId, draftVersion: initialDraftVersion!, dirty: true }
     setForm(next); memory.save(next, true); setPreview(undefined); setConfirmed(false); setLinkNotice('편성 화면에서 저장한 초안을 선택했습니다. 적용 기간을 정하고 변경 영향을 확인해 주세요. 아직 학교 시간표로 확정하지 않았습니다.')
   }, [initialDraftId, initialDraftVersion, view, loading, locked, form.dirty, onInitialDraftConsumed])
+  useEffect(() => {
+    if (!allowed || !selected || !server.semester) return
+    let active = true
+    void server.semester(member.id,selected).then(result => {
+      if (!active) return
+      setScope({key:choiceKey,term:result})
+      const live = current.current.form
+      if (live.from || live.lastDay || !result || live.draftId !== selected.id || live.draftVersion !== selected.version) return
+      const range = remainingSemester(result,today)
+      if (range) {
+        const next = {...live,...range}
+        setForm(next); memory.save(next,true)
+      }
+    }).catch(() => { if (active) setScope({key:choiceKey}) })
+    return () => { active = false }
+  }, [choiceKey, allowed, server])
   useEffect(() => { onDirtyChange(form.dirty || previewing || publicationBusy); return () => onDirtyChange(false) }, [form.dirty, previewing, publicationBusy, onDirtyChange])
   useEffect(() => { if (!form.dirty && view && !initialDraftId) setForm(blank(view)) }, [view, form.dirty, initialDraftId])
   useEffect(() => {
@@ -76,7 +101,7 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
     finally { if (run === epoch.current) { requestRunning.current = false; setPreviewing(false) } }
   }
   async function publish() {
-    if (!canCommit || !preview || requestRunning.current) return
+    if (!validInput || !canCommit || !preview || requestRunning.current) return
     if (Date.parse(preview.expiresAt) <= Date.now()) { setNow(Date.now()); setConfirmed(false); return }
     requestRunning.current = true; setError('')
     try {
@@ -93,16 +118,33 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
   </section>
   return <section className="ttops-card" aria-labelledby={`${id}-title`}>
     <h3 id={`${id}-title`}>저장한 초안을 학교 시간표로 확정</h3>
-    <p className="ttops-muted">확정 전까지는 시간표가 바뀌지 않습니다.</p>
+    <p className="ttops-muted">확정 전까지는 시간표가 바뀌지 않습니다. 첫 편성은 학기 전체에, 학기 중에는 적용일부터 학기 말까지 주간 배치를 반복합니다. 휴업일과 이미 진행한 수업은 보존합니다.</p>
+    <p>학기 중 배치를 바꾸려면 편성 관리에서 기존 초안을 불러와 수정하고 새 이름으로 저장하세요. 하루만 바꾸려면 교환·변경 요청을 이용하세요.</p>
     {linkNotice && <p role="status">{linkNotice}</p>}
     {sourceNotice && <p role="status">{sourceNotice}</p>}
     <div ref={feedback} tabIndex={-1}>{error && <p role="alert" className="ttops-error">{error}</p>}</div>
     {!view?.drafts.length && <p role="status">편성 화면에서 초안을 먼저 저장해 주세요.</p>}
     <fieldset disabled={locked || previewing || publicationBusy} className="ttops-fields">
       <legend>1. 초안과 적용 기간</legend>
-      <label>확정할 저장 초안<select aria-label="확정할 저장 초안" value={form.draftId ? `${form.draftId}@${form.draftVersion}` : ''} onChange={event => { const draft = view!.drafts.find(row => `${row.id}@${row.version}` === event.target.value); change({ draftId: draft?.id ?? '', draftVersion: draft?.version ?? 0 }) }}>
+      <label>확정할 저장 초안<select aria-label="확정할 저장 초안" value={form.draftId ? `${form.draftId}@${form.draftVersion}` : ''} onChange={event => {
+        const draft = view!.drafts.find(row => `${row.id}@${row.version}` === event.target.value)
+        // 같은 초안의 새 판을 다시 선택하면 직접 정한 기간을 보존하고 검토만 다시 받는다.
+        const resetPeriod = server.semester && draft?.id !== form.draftId
+        change({ draftId: draft?.id ?? '', draftVersion: draft?.version ?? 0, ...(resetPeriod ? {from:'',lastDay:''} : {}) })
+      }}>
         <option value="">초안 선택</option>{staleDraft && <option value={`${form.draftId}@${form.draftVersion}`}>이전 초안 · 현재 판 재확인 필요</option>}{view!.drafts.map(draft => <option key={draft.id} value={`${draft.id}@${draft.version}`}>{draft.title} · {draft.version}판</option>)}
       </select></label>
+      {fetching && <p role="status">저장 초안과 대상 학기를 확인하고 있습니다.</p>}
+      {selected && server.semester && !fetching && !term && <p role="status">이 초안의 학기 기간을 확인하지 못했습니다. 적용 기간을 직접 입력하세요. 학교 서버에서 학기 범위를 다시 검사합니다.</p>}
+      {term && <>
+        <p><strong>{term.schoolYear}학년도 {term.label}</strong> · {term.firstDay} ~ {term.lastDay}</p>
+        <div className="ttboard-actions">
+          <button type="button" className="secondary" onClick={() => change({from:term.firstDay,lastDay:term.lastDay})}>학기 전체 선택</button>
+          <button type="button" className="secondary" disabled={!remaining} onClick={() => remaining && change({from:form.from >= remaining.from && form.from <= term.lastDay ? form.from : remaining.from, lastDay:term.lastDay})}>적용일부터 학기 말까지</button>
+        </div>
+        {today >= term.firstDay && <p>학기 중 변경은 내일 이후의 적용 시작일을 정하세요. 오늘을 포함하면 아직 시작하지 않은 오늘 수업도 바뀔 수 있습니다.</p>}
+        {form.from && form.lastDay && !validInput && <p role="alert">시작일과 마지막 날을 해당 학기 안에서 순서대로 정하세요.</p>}
+      </>}
       <div className="ttops-form-row"><label>적용 시작일<input aria-label="적용 시작일" type="date" value={form.from} onChange={event => change({ from: event.target.value })} /></label><label>적용 마지막 날<input aria-label="적용 마지막 날" type="date" value={form.lastDay} onChange={event => change({ lastDay: event.target.value })} /></label></div>
       <p className="ttops-muted">마지막 날까지 적용합니다. 학교 시간대: {view!.timeZone}</p>
       {staleDraft && <p role="alert" className="ttops-error">선택한 초안의 판이나 공개 권한이 바뀌었습니다. 최신 초안을 다시 선택해 주세요.</p>}
@@ -115,14 +157,20 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
       <h4 id={`${id}-preview`}>2. 적용 전 최종 확인</h4>
       <p><strong>{preview.input.from} ~ {dateOffset(preview.input.until, -1)}</strong>에 적용할 수업 {preview.changes.length}건을 확인했습니다.</p>
       <ul className="ttops-assurances"><li>적용 기간 앞뒤의 수업 보존</li><li>이미 진행한 수업과 연결 기록 보존</li><li>{preview.preserved.existingChanges === 'retained' ? '기존 수업 변경 내역 보존' : '기존 수업 변경 내역과 충돌 · 확정 불가'}</li></ul>
-      {preview.blockers.length > 0 && <div role="alert" className="ttops-error"><strong>먼저 해결해야 할 항목</strong><ul>{preview.blockers.map((blocker, index) => <li key={`${blocker.code}-${index}`}>{blocker.message}</li>)}</ul></div>}
+      {preview.blockers.length > 0 && <div className="ttops-error"><strong role="alert">먼저 해결해야 할 항목</strong>
+        {conflicts?.items.map((item,index) => <div key={index}><p>{item.message} {item.action}</p>
+          {item.lessons.length > 0 && <details><summary>해당 수업 {item.lessons.length}건 확인</summary>
+            <OperationChangeList changes={item.lessons} timeZone={view!.timeZone} /></details>}</div>)}
+        {conflicts?.next && <><p>시작일을 미루면 그 전까지 모든 학급이 기존 시간표와 교환을 유지합니다. 다시 검토한 뒤에만 확정할 수 있습니다.</p>
+          <button type="button" disabled={locked || publicationBusy || expired} onClick={() => change({from:conflicts.next})}>{conflicts.next}부터로 시작일 변경</button></>}
+      </div>}
       {preview.excludedDays.length > 0 && <details className="ttops-exclusions"><summary>편성에서 제외된 날짜 {preview.excludedDays.length}일</summary><ul>{preview.excludedDays.map(day => <li key={day.date}>{day.date} · {day.reason}</li>)}</ul></details>}
       <OperationChangeList changes={preview.changes} timeZone={view!.timeZone} />
       {preview.participants.length > 0 && <details><summary>영향을 받는 교사 {preview.participants.length}명</summary><p>{preview.participants.map(row => row.name).join(' · ')}</p></details>}
       {expired && <p role="alert" className="ttops-error">미리보기 유효 시간이 지났습니다. 변경 영향을 다시 확인해 주세요.</p>}
       {expired && <button type="button" className="secondary" disabled={locked || previewing || publicationBusy || !validInput} onClick={() => void inspect()}>같은 입력으로 변경 영향 다시 확인</button>}
       <label className="ttops-check"><input type="checkbox" checked={confirmed} disabled={locked || publicationBusy || expired || blocked} onChange={event => setConfirmed(event.target.checked)} />적용 기간과 변경 수업을 확인했으며, 학교 시간표로 확정합니다.</label>
-      <button type="button" disabled={!canCommit} onClick={() => void publish()}>확인한 시간표 확정</button>
+      <button type="button" disabled={!validInput || !canCommit} onClick={() => void publish()}>확인한 시간표 확정</button>
       <p className="ttops-muted">시간표 확정과 교사 메시지 발송은 별도입니다.</p>
     </section>}
     {form.dirty && !locked && <div className="ttops-reset">{discard ? <><p>기간과 초안 선택을 비웁니다. 이미 확정한 시간표는 바뀌지 않습니다.</p><button type="button" className="secondary" disabled={publicationBusy || previewing} onClick={() => update(blank(view))}>확정 입력 비우기</button><button type="button" className="secondary" disabled={publicationBusy || previewing} onClick={() => setDiscard(false)}>계속 작성</button></> : <button type="button" className="secondary" disabled={previewing || publicationBusy} onClick={() => setDiscard(true)}>확정 입력 정리</button>}</div>}

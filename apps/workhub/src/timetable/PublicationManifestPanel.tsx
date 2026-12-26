@@ -80,7 +80,7 @@ export function PublicationManifestPanel({ extensions, memberId, input, sourceKe
       {!manifest.totalChanges && <p role="status">변경 항목이 0건입니다. 확인 필요 항목과 적용 기간을 먼저 확인해 주세요. 실제 확정 요청은 보내지 않습니다.</p>}
       {verified && !expired && <p role="status">누락·중복 검증을 완료했습니다. 적용 범위를 확인한 뒤 확정하세요.</p>}
       {expired && <button type="button" className="secondary" disabled={disabled || running} onClick={() => void inspect()}>같은 입력으로 전체 영향 다시 확인</button>}
-      {manifest.blockerCount > 0 && <p role="alert">확인을 막는 항목이 있습니다. 초안과 조건을 수정한 뒤 다시 확인해 주세요.</p>}
+      {manifest.blockerCount > 0 && <p role="alert">확인을 막는 항목이 있습니다. 위의 ‘적용 전 변경 영향 확인’에서 교환과 충돌하는 수업을 확인하세요. 목록 한도를 넘으면 적용 기간을 나누어 확인하세요.</p>}
       {verified && <label className="ttops-check"><input type="checkbox" checked={confirmed} disabled={disabled || running || expired} onChange={event => setConfirmed(event.target.checked)} />전체 변경 {verified.manifest.totalChanges.toLocaleString('ko-KR')}건과 적용 기간을 확인했으며 학교 시간표로 확정합니다.</label>}
       <button type="button" disabled={!onCommand || disabled || running || expired || !verified || !confirmed} onClick={() => void commit()}>{submitting ? '학기 시간표 확정 중…' : '검증한 학기 시간표 확정'}</button>
       {!onCommand && <p className="ttops-muted">학기 전체 확정 서버 연결을 준비 중입니다. 미리보기만으로는 시간표가 바뀌지 않습니다.</p>}

@@ -56,6 +56,7 @@ export interface OperationReceipt {
   status: 'published' | RequestState; recordedAt: string; changedLessons: { id: string; version: number }[]
 }
 export interface TimetableOperationsServer {
+  semester?(memberId: string, choice: PublishDraftChoice): Promise<import('./semester-review').Semester | undefined>
   /** 원키의 처리 또는 영구 닫힘이 확인된 때만 입력 잠금을 해제한다. */
   abandon?(memberId: string, command: OperationCommand, requestKey: string): Promise<RequestAbandonResult<OperationReceipt>>
   readiness(memberId: string): Promise<OperationsReadiness>
