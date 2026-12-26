@@ -7,16 +7,26 @@ import json
 import uuid
 
 
-def paths(cur, school, manager):
-    # 매 실행일·기본표가 달라도 같은 학급 안에서 교사 공강이 맞는 실제 순환을 찾는다.
+def candidates(cur, school):
+    # 고정·공동 수업은 이동할 수 없어도 교사 시간을 차지한다. 후보와 별개로
+    # 학교 전체의 미취소 수업에서 목적 교시와 실제로 겹치는 교사를 구한다.
     cur.execute("""SELECT id,version,teacher_ids[1],starts_at,ends_at,publication_id,groups->0->>'id',
-            date_trunc('week',starts_at AT TIME ZONE 'Asia/Seoul'),allowed_slot_ids
-        FROM workhub.timetable_lessons
+            date_trunc('week',starts_at AT TIME ZONE 'Asia/Seoul'),
+            ARRAY(SELECT unnest(o.teacher_ids) FROM workhub.timetable_lessons o
+                  WHERE o.school_id=l.school_id AND o.state<>'cancelled'
+                    AND o.starts_at<l.ends_at AND l.starts_at<o.ends_at) AS busy_teachers
+        FROM workhub.timetable_lessons l
         WHERE school_id=%s AND state='scheduled' AND starts_at>now()
           AND NOT pinned AND changed_by<>'school_day' AND cardinality(teacher_ids)=1
+          AND EXISTS (SELECT 1 FROM workhub.timetable_publications p
+                      WHERE p.school_id=l.school_id AND p.id=l.publication_id AND p.basis_id=l.basis_id)
         ORDER BY starts_at,id""",(school,))
-    rows = cur.fetchall()
-    occupied = {(r[2],r[3]) for r in rows}
+    return cur.fetchall()
+
+
+def paths(cur, school, manager):
+    # 같은 학급의 교시를 순환하고 참여 교사가 서로 다르므로, 목적 교시에서 본인만 비어 있으면 된다.
+    rows = candidates(cur, school)
     found = {}
     for first in rows:
         if first[2]!=manager:
@@ -27,7 +37,7 @@ def paths(cur, school, manager):
                 continue
             for group in permutations(pool,size-1):
                 ring = [*group,first]
-                if len({r[2] for r in ring})==size and all((r[2],ring[(i+1)%size][3]) not in occupied for i,r in enumerate(ring)):
+                if len({r[2] for r in ring})==size and all(r[2] not in ring[(i+1)%size][8] for i,r in enumerate(ring)):
                     found[size] = ring
                     break
         if len(found)==2:
@@ -49,6 +59,16 @@ def tests(I):
                          JOIN workhub.accounts a ON a.id=m.account_id WHERE m.school_id=%s""",(school,))
             ids = dict(cur.fetchall())
             admin = next(k for k,v in ids.items() if v==str(I.H.ADMIN))
+            # 임의로 붙는 수업 ID에 따라 고정 수업이 우연히 교환 경로에 걸리는 경우를 항상 재현한다.
+            rows = candidates(cur, school)
+            lesson, peer = next((a,b) for a in rows for b in rows
+                                if a[3:5]==b[3:5] and a[2]!=b[2] and a[6]!=b[6])
+            cur.execute('SAVEPOINT pinned_occupancy')
+            cur.execute("UPDATE workhub.timetable_lessons SET pinned=true WHERE id=%s",(lesson[0],))
+            available = {r[0]:r[8] for r in candidates(cur, school)}
+            check('TC1 고정 수업은 후보에서 제외해도 교사 점유는 유지',
+                  lesson[0] not in available and lesson[2] in available[peer[0]])
+            cur.execute('ROLLBACK TO pinned_occupancy')
             selected = paths(cur,school,tm)
             rev, = row("""SELECT coalesce(max(revision),0) FROM workhub.timetable_manager_grants
                             WHERE school_id=%s AND membership_id=%s""",(school,tm))
