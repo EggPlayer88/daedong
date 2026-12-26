@@ -319,6 +319,22 @@ check('같은 교과를 다른 강좌와 교사가 나눠 맡아도 회차 순�
   assert.ok(m.validatePlacements(b,other).valid)
   assert.equal(m.readBrowserCandidates(b,a,[other]),null)
 })
+check('주제선택 내부 순환만으로 학생의 과목·요일이 달라졌다고 세지 않는다', () => {
+  const b = basis()
+  b.slots[1].day = 2
+  b.resources.push({ id:'t2', kind:'teacher', label:'다른 담당', capacity:1 })
+  b.lessons[1].resourceIds[0] = 't2'
+  const a = ok(b).placements, other = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  for (const [left, right] of [['국어(주제) 1회','수학(주제) 2회'], ['사회㈜','주제선택']]) {
+    b.lessons[0].label = left
+    b.lessons[1].label = right
+    assert.ok(m.validatePlacements(b,other).valid)
+    assert.equal(m.readBrowserCandidates(b,a,[other]),null)
+  }
+  b.lessons[0].label = '국어(독서)'
+  b.lessons[1].label = '수학(독서)'
+  assert.equal(m.readBrowserCandidates(b,a,[other]).length,2)
+})
 check('두 교시 묶음과 단일 교시가 겹친 날은 실제 세 교시 몰림으로 센다', () => {
   const b=basis()
   b.slots.push({...b.slots[0],id:'end',startMinute:640,endMinute:685},

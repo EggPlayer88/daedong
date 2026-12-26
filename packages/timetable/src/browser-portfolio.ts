@@ -31,7 +31,7 @@ export interface Reviewed {
 }
 
 // 기초판은 교과 대신 강좌를 식별한다. 같은 반의 동일 표시명도 한 교과로 보수적으로 합친다.
-// 준비 단계에서 붙이는 회차는 제외하고 교사 이름이나 괄호 안 의미는 추측하지 않는다.
+// 주제선택 내부 순환은 학생의 과목 이동이 아니다. 명시한 주제 표기 외의 괄호는 그대로 둔다.
 export function courseKeys(basis: TimetableBasis) {
   const byLabel = new Map<string, string>()
   const students = new Set(basis.resources.filter(r => ['class', 'student_group'].includes(r.kind)).map(r => r.id))
@@ -45,7 +45,8 @@ export function courseKeys(basis: TimetableBasis) {
   }
   for (const l of basis.lessons) {
     const name = l.label.normalize('NFC').trim().replace(/\s+\d+회$/, '').replace(/\s+/g, ' ')
-    const label = JSON.stringify([l.resourceIds.find(id => students.has(id)), name])
+    const subject = /(?:\(\s*주제\s*\)|㈜)$/.test(name) ? '주제선택' : name
+    const label = JSON.stringify([l.resourceIds.find(id => students.has(id)), subject])
     const prior = byLabel.get(label), course = keys.get(l.id)!
     if (!prior) byLabel.set(label, course)
     else if (root(prior) !== root(course)) parent.set(root(course), root(prior))
