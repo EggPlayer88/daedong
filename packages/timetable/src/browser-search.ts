@@ -129,10 +129,17 @@ export function solveBrowserPortfolio(
     if (performance.now() >= until - 12) break
     // 새 출발안과 상위 여러 안의 재탐색을 번갈아 한 가지 배치에 수렴하는 것을 피한다.
     // 제약이 많아 새 출발안이 잘 나오지 않아도 유효안 다섯 개가 쌓일 때까지 기다리지 않는다.
-    const refine = pool.length > 0 && (pool.length >= 5 || (missing && attempt > 1)) && attempt % 3 !== 0
+    // 두 안이 있으면 서로 다른 세 번째 배치 중 벌점이 가장 가까운 안을 다시 다듬는다.
+    // 마감 직전에는 새 기초 배치에 남은 시간을 다 쓰지 않도록 이미 검증한 안에서 출발한다.
+    const close = missing && chosen.length === 2 && attempt % 3 === 0
+      ? [...pool].sort(ranked).find(r => cleanWeek(r) && chosen.every(c => c !== r && distinctWeeks(c, r)))
+      : undefined
+    const late = missing && pool.length > 0 && performance.now() >= initial
+    const refine = !!close || late || (pool.length > 0 && (pool.length >= 5 || (missing && attempt > 1)) && attempt % 3 !== 0)
     const shuffle = refine && missing && attempt % 3 === 2
     let input: Placement[]
     if (!attempt && original) input = original.candidate.placements
+    else if (close) input = close.candidate.placements
     else if (refine) {
       const leaders: Reviewed[] = []
       for (const r of [...pool].sort(ranked)) {
@@ -159,7 +166,7 @@ export function solveBrowserPortfolio(
     // 최저 벌점 근처의 작은 변경과 다른 요일까지 넓힌 교환을 번갈아 시도한다.
     const iterations = refine ? Math.ceil(work / (shuffle ? 2 : 4)) : work
     const heat = shuffle ? 63 + random() * 32 : refine ? 20 + random() * 24 : 130
-    const improved = exchangeWeek(ctx, input, random, iterations, until, false, true, heat, missing && refine)
+    const improved = exchangeWeek(ctx, input, random, iterations, until, false, true, heat, missing && refine && !close)
     const row = review(improved)
     if (!row) continue
     pool.push(row)
