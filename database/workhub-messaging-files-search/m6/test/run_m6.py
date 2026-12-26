@@ -96,6 +96,30 @@ def run():
         baseline.apply(baseline.stage_file('database/workhub-timetable/'+stage.lower(),stage+'-01'))
     current = baseline.read(baseline.stage_file('database/workhub-timetable/td1','INT-26'))
     check('날짜별 수업 TD1 포함 INT-26 원본 18행 정상',verify(current))
+    # TW1이 포함된 통합본에서만 선택한 순서를 추가 검증한다. 원본 18행 검증도 유지한다.
+    import tw1_checks
+    order = os.environ.get('M6F_TEST_TW1', '')
+    if order not in ('', 'before', 'after'):
+        raise ValueError('TW1 검증 순서는 before 또는 after만 지정하세요.')
+    active = False
+
+    def apply_tw1(source):
+        nonlocal active
+        check('TW1 설치 전 전용 점검표의 오용 거부',
+              any(row[2] == 'FAIL' for row in q(tw1_checks.render(source))))
+        check('TW1 설치 전 함수와 권한', [row[2] for row in q(tw1_checks.timetable('00'))] == ['ok'])
+        q(tw1_checks.timetable('01'))
+        check('TW1 설치 후 함수와 권한', [row[2] for row in q(tw1_checks.timetable('02'))] == ['ok', 'ok'])
+        check('TW1 설치 후 기존 대조표의 원문 불일치 재현',
+              any(row[2] == 'FAIL' for row in q(source)))
+        active = True
+        check('TW1 병행 점검표 18행 일치', verify(tw1_checks.render(source)))
+
+    def compatible(source):
+        return tw1_checks.render(source) if active else source
+
+    if order == 'before':
+        apply_tw1(current)
     school, admin = q("select school_id,m.id from workhub.memberships m join workhub.accounts a on m.account_id=a.id where auth_user_id=%s", (pg.ADMIN,))[0]
     users = [f'00000000-0000-0000-0000-{9000+i:012d}' for i in range(30)]
     members = ['mr-'+uid[-4:] for uid in users]
@@ -156,7 +180,7 @@ def run():
     mr1 = ROOT/'database/workhub-messaging-realtime/mr1'
     baseline.apply(next(mr1.glob('MR1-01_*.sql')))
     source = baseline.read(mr1/'MR1-02c_integrated.sql')
-    check('기존 메신저 실시간 수신과 시간표 포함 통합 점검', verify(source))
+    check('기존 메신저 실시간 수신과 시간표 포함 통합 점검', verify(compatible(source)))
 
     def capture():
         return {(kind, key):value for kind, key, value, _ in q(plan.g.gm.CATALOG_SQL)}
@@ -176,7 +200,7 @@ def run():
         for _, key in changed))
     delta = [dict(kind=k,key=name,attrs=after[(k,name)]) for k,name in changed]
     integrated = integrated_check(source, delta)
-    check('M6 통합 점검 18행 정상', verify(integrated) and 'M6-01' in q(integrated)[0][3])
+    check('M6 통합 점검 18행 정상', verify(compatible(integrated)) and 'M6-01' in q(compatible(integrated))[0][3])
     target=HERE/'M6-02c_integrated.sql'
     if os.environ.get('M6_CREATE_CHECK')=='1' and not target.exists():
         with target.open('x',encoding='utf8',newline='\n') as output:
@@ -317,7 +341,7 @@ def run():
     check('기존 권한과 메신저 외 정의 보존',before.keys()<=after.keys() and all(
         r['key'].startswith(('workhub_private.m6','workhub_private.p3_','public.workhub_message_search(')) for r in delta))
     integrated=transfer_check(integrated,delta)
-    check('M6F 포함 통합 점검',verify(integrated) and 'M6F-01' in q(integrated)[0][3])
+    check('M6F 포함 통합 점검',verify(compatible(integrated)) and 'M6F-01' in q(compatible(integrated))[0][3])
     target=HERE/'M6F-02c_integrated.sql'
     if os.environ.get('M6F_CREATE_CHECK')=='1' and not target.exists():
         with target.open('x',encoding='utf8',newline='\n') as output:
@@ -394,11 +418,13 @@ def run():
     configure('80')
     check('해제 후 기존 첨부 보존·검색과 새 업로드 중지',access(0)['ok'] and readiness()==original
           and not search('안내',who=0)['ok'] and not prepare('나.png',key='m6-disabled')['ok'])
-    check('해제 후 실시간·시간표 포함 통합 재점검',verify(integrated))
+    if order == 'after':
+        apply_tw1(integrated)
+    check('해제 후 실시간·시간표 포함 통합 재점검',verify(compatible(integrated)))
     with closing(pg.connect(db=baseline.DB)) as conn,conn.cursor() as cursor:
         cursor.execute('BEGIN')
         cursor.execute('GRANT EXECUTE ON FUNCTION public.workhub_message_search(text,jsonb,text) TO anon')
-        cursor.execute(integrated)
+        cursor.execute(compatible(integrated))
         check('통합 점검에서 검색 권한 변조 탐지',any(row[2]=='FAIL' for row in cursor.fetchall()))
         cursor.execute('ROLLBACK')
 
