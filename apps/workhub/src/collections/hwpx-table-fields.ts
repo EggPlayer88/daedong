@@ -38,6 +38,9 @@ export function mappedTable(paras: Element[], tables: Element[], simple: (p: Ele
   if (!tables.length || tables.some(t => inside(t,'tbl').length)) return
   const indexes = new Map(paras.map((p,i) => [p,i]))
   const intro: Anchor[] = []
+  const reviewHeadings = paras.some(p => trim(paragraphText(p)) === '□제출자') &&
+    paras.some(p => trim(paragraphText(p)) === '□검토의견')
+  const reviewer: Anchor[] = []
   let check = false
   for (const [i,p] of paras.entries()) {
     const text = paragraphText(p)
@@ -50,6 +53,9 @@ export function mappedTable(paras: Element[], tables: Element[], simple: (p: Ele
     }
     const choice = inlineRole(text,i)
     if (choice && single(p)) intro.push(choice)
+    else if (reviewHeadings && /^□(?:제출자|검토의견)$/.test(trim(text))) continue
+    else if (reviewHeadings && /^◦(?:소속|직급|성명)[:：]$/.test(trim(text)) && single(p))
+      reviewer.push({ ...item(i,trim(text).slice(1,-1)), inline:'append' })
     else if (text.includes('□')) {
       if (!/^\s*□[^□()]*[.。]\s*$/.test(text)) return
       check = true
@@ -66,8 +72,10 @@ export function mappedTable(paras: Element[], tables: Element[], simple: (p: Ele
   const people: Anchor[] = []
   let namesTable = 0
   const groups: { line: TableLine; anchors: Anchor[]; review?: string }[] = []
+  const reviews: typeof groups = []
   for (const [number,table] of tables.entries()) {
     const rows: Cell[][] = []
+    const spaces = new Set<number>()
     const active: Cell[] = []
     let valid = true
     // 실제 주소·병합 범위가 일치할 때만 위쪽 제목과 연결한다. 넓이를 따라 빈 격자를 만들지 않는다.
@@ -93,6 +101,7 @@ export function mappedTable(paras: Element[], tables: Element[], simple: (p: Ele
         }
         const text = ps.map(p => paragraphText(p).trim()).filter(Boolean).join(' ')
         const cell = { x,y,w,h,index,name:label(text),blank:h === 1 && ps.length === 1 && !!simple(ps[0]) }
+        if (h === 1 && ps.every(p => simple(p))) spaces.add(index)
         row.push(cell)
         end = x+w
         if (h > 1) active.push(cell)
@@ -102,6 +111,33 @@ export function mappedTable(paras: Element[], tables: Element[], simple: (p: Ele
       rows.push(row)
     }
     if (!valid || rows.length < 2) continue
+    // 검토의견 두 칸이 수정안과 사유로 갈라지는 표만 허용한다. 세로로 병합된 왼쪽
+    // 제목과 여러 빈 문단이 있는 본문은 문단 수가 아니라 실제 셀 주소로 연결한다.
+    if (rows.length === 3 && rows[0].length === 2 && rows[1].length === 2 && rows[2].length === 3) {
+      const [[original, parent], [revision, reason], data] = rows
+      const titles = [original,revision,reason]
+      const first = trim(original.name).replace(/예시[):：].*$/,'')
+      if (/^(?:원안|개정안)$/.test(first) && original.h === 2 && parent.h === 1 &&
+          trim(parent.name) === '검토의견' && trim(revision.name) === '수정안' && trim(reason.name) === '사유' &&
+          parent.x === original.x+original.w && parent.x === revision.x &&
+          reason.x === revision.x+revision.w && parent.w === revision.w+reason.w &&
+          data.every((c,i) => c.x === titles[i].x && c.w === titles[i].w &&
+            titles[i].y+titles[i].h === 2 && spaces.has(c.index))) {
+        const complete = reviewHeadings && reviewer.map(a => a.field.label).join() === '소속,직급,성명' &&
+          !intro.length && tables.length === 2 && number === 1
+        const anchors = complete ? [...reviewer] : []
+        data.forEach((c,i) => {
+          const a = item(c.index,i ? trim(titles[i].name) : first)
+          a.field.kind = 'long'
+          anchors.push(a)
+        })
+        const review = complete ? undefined :
+          '의견 표의 세 칸만 채웁니다. 작성자 정보와 다른 표는 비워 둡니다. 인적 사항이나 첨부가 필요하면 파일로 받으세요.'
+        reviews.push({ anchors, review, line:{ fields:anchors.map(a => a.field), table:number+1, row:0 } })
+        continue
+      }
+    }
+    if (reviewHeadings) continue
     // 작성자와 학생의 동명 항목은 반드시 행 이름까지 포함한다.
     if (rows.length === 2 && rows.every((r,i) => r.length >= 3 &&
         trim(r[0].name) === (i ? '학생' : '작성자') && trim(r[r.length-2].name) === '성명' &&
@@ -174,6 +210,8 @@ export function mappedTable(paras: Element[], tables: Element[], simple: (p: Ele
       groups.push({ anchors, review, line: { fields, location, table:number+1, row:block.row } })
     }
   }
+  // 같은 문서의 구분 선택표가 의견을 쓰는 표로 섞이지 않도록 한다.
+  if (reviews.length) groups.splice(0,groups.length,...reviews)
   if (!groups.length) return
   const byId = new Map(groups.flatMap(g => g.anchors).map(a => [a.field.id,a]))
   return {

@@ -67,6 +67,58 @@ function position(ref: string) {
   return { name: match[1], x: col(match[1]), y: Number(match[2]) }
 }
 
+// 좁은 고정 폭의 칸에 한 줄 답변을 넣으면 Excel이 옆 칸 경계에서 글자를 잘라 인쇄한다.
+// 원래 서식은 다른 셀과 공유하므로 새 응답 셀에만 복제한 정렬 서식을 연결한다.
+function fitAnswerText(parts: Package, sheet: Document) {
+  const path = 'xl/styles.xml'
+  const columns = all(sheet,'col')
+  const widths = new Map<string,number>()
+  const copies = new Map<number,number>()
+  let styles: XMLDocument | undefined
+  let formats: Element | undefined
+  let originals: Element[] = []
+  function apply(cell: Element, id: string, text: string) {
+    if (!parts.has(path) || !columns.length || /[\r\n]/.test(text)) return
+    if (!widths.has(id)) {
+      const x = col(id)
+      const rule = columns.find(c => Number(attr(c,'min')) <= x && x <= Number(attr(c,'max')))
+      widths.set(id,rule ? Number(attr(rule,'width')) : 0)
+    }
+    const width = widths.get(id)!
+    // 열 너비는 기본 숫자 글자 단위다. 한글은 두 칸으로 추정하고 원본의 줄 바꿈은 우선한다.
+    if (!(width > 0) || text.replace(/[^\x00-\x7f]/g,'xx').length < width) return
+    if (!styles) {
+      styles = read(parts,path)
+      formats = all(styles,'cellXfs')[0]
+      if (formats) originals = children(formats,'xf')
+    }
+    const index = Number(attr(cell,'s'))
+    const original = originals[index]
+    if (!formats || !original || !attr(cell,'s')) return
+    const known = copies.get(index)
+    if (known !== undefined) {
+      cell.setAttribute('s',String(known))
+      return
+    }
+    const xf = original.cloneNode(true) as Element
+    let alignment = children(xf,'alignment')[0]
+    if (alignment && (['wrapText','shrinkToFit'].some(k => ['1','true'].includes(attr(alignment,k))) ||
+        attr(alignment,'textRotation') || /^(fill|justify|distributed)$/.test(attr(alignment,'horizontal')))) return
+    if (!alignment) {
+      alignment = styles.createElementNS(xf.namespaceURI, 'alignment')
+      xf.insertBefore(alignment,xf.firstChild)
+    }
+    alignment.setAttribute('shrinkToFit','1')
+    xf.setAttribute('applyAlignment','1')
+    const next = originals.length + copies.size
+    formats.appendChild(xf)
+    formats.setAttribute('count',String(next+1))
+    copies.set(index,next)
+    cell.setAttribute('s',String(next))
+  }
+  return { apply, save: () => { if (styles && copies.size) save(parts,path,styles) } }
+}
+
 function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed {
   const book = read(parts, 'xl/workbook.xml'),
     sheets = all(book, 'sheet')
@@ -96,7 +148,11 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
   if (
     doc.documentElement.localName !== 'worksheet' ||
     !ns ||
-    all(doc, 'sheetProtection').length ||
+    // Excel은 셀 선택 옵션만 남아 있고 보호 플래그가 없으면 시트를 잠그지 않는다.
+    // 암호·잠금 설정이나 알 수 없는 속성이 있으면 기존처럼 원본 쓰기를 거부한다.
+    all(doc, 'sheetProtection').some(p => !p.attributes.length || p.childElementCount ||
+      Array.from(p.attributes).some(a => !['selectLockedCells','selectUnlockedCells'].includes(a.name) ||
+        !['0','1','true','false'].includes(a.value))) ||
     all(doc, 'col').some((e) => ['1', 'true'].includes(attr(e, 'hidden')))
   )
     return fail()
@@ -162,7 +218,35 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
   checkTitle(cells.map(value).filter(Boolean).join(' '))
   let body = rows.slice(rows.indexOf(header) + 1)
   const first = headings[0]
-  const serial = sequence(first.label) ? first.id : ''
+  // 학생 번호와 혼동하지 않도록 첫 열 '번호'는 연속 순번과 명시적 예시가 함께 있는 경우만 인정한다.
+  const exampleCell = body[0] && children(body[0], 'c')[1]
+  const numberedExample = compact(first.label) === '번호' && body.length > 1 && !!exampleCell &&
+    /^\(예시\)/.test(compact(value(exampleCell))) &&
+    body.slice(0,2).every((row,i) => {
+      const cell = byRef.get(first.id + attr(row,'r'))
+      return cell && value(cell) === String(i+1)
+    })
+  const serial = sequence(first.label) || numberedExample ? first.id : ''
+  // 인쇄 영역이 명시된 단일 표에서만 그 범위로 제한한다. 이미 공개된 배정은 유지한다.
+  const print = all(book,'definedName').filter(e => attr(e,'name') === '_xlnm.Print_Area' &&
+    Number(attr(e,'localSheetId')) === sheets.indexOf(sheet))
+  let printNote = ''
+  if (registering && print.length) {
+    const area = print.length === 1 &&
+      /^(?:'(?:[^']|'')+'|[^!,;]+)!\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)$/.exec(print[0].textContent ?? '')
+    if (!area || area[0].slice(0,area[0].lastIndexOf('!')).replace(/^'|'$/g,'').replaceAll("''","'") !== attr(sheet,'name') ||
+        headings.some(h => col(h.id) < col(area[1]) || col(h.id) > col(area[3])) ||
+        Number(attr(header,'r')) < Number(area[2]) || Number(attr(header,'r')) >= Number(area[4]))
+      return fileOnly('xlsx','인쇄 범위에 모든 항목이 들어가는지 확인해 주세요. 현재 양식은 파일로 받으세요.')
+    const outside = body.filter(r => Number(attr(r,'r')) > Number(area[4]))
+    if (outside.some(r => children(r,'c').some(c =>
+      all(c,'f').length || (value(c) && !(position(attr(c,'r')).name === serial && /^\d+$/.test(value(c)))))))
+      return fileOnly('xlsx','인쇄 범위 밖에도 내용이 있습니다. 인쇄 범위를 확인한 뒤 다시 올리거나 파일로 받으세요.')
+    if (outside.length) {
+      body = body.slice(0,body.length-outside.length)
+      printNote = '인쇄 범위인 ' + area[4] + '행까지만 연결합니다. 더 필요하면 엑셀에서 인쇄 영역을 넓혀 다시 올리세요. '
+    }
+  }
   // 합계 행의 수식은 입력 열을 계산 전용으로 만들지 않는다.
   const stop = (text: string) => new RegExp(limits.stopHint).test(text) ||
     /^(?:합계|소계|총계|총합|총인원|평균)$/.test(compact(text))
@@ -183,7 +267,8 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
       const data = children(row,'c').filter(c => value(c))
       if (data.length < 2 || position(attr(data[0],'r')).name !== serial) break
       const marker = /^\d+$/.test(value(data[0])) ? data[1] : data[0]
-      if (!/^(?:예시|작성예시|예제|ex)(?:$|[.)）:：])/i.test(compact(value(marker)))) break
+      if (!/^(?:예시|작성예시|예제|ex)(?:$|[.)）:：])/i.test(compact(value(marker))) &&
+          !(numberedExample && /^\(예시\)/.test(compact(value(marker))))) break
       examples.push(row)
     }
   }
@@ -197,6 +282,13 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
       return fail('예시 수식이 다른 칸까지 사용합니다. 원본 파일로 받으세요.')
     body = rest
   }
+  // 예시를 제외한 행에 동의가 미리 적혀 있으면 다른 사람의 동의로 이어 쓰지 않는다.
+  if (registering && headings.some(h => /개인정보.*동의|동의서|서약/.test(compact(h.label)) &&
+      body.some(r => {
+        const cell = byRef.get(h.id + attr(r,'r'))
+        return cell && (value(cell) || all(cell,'f').length)
+      })))
+    return fileOnly('xlsx','동의 여부가 이미 적혀 있습니다. 신청자마다 원본에서 직접 확인한 파일로 받으세요.')
   const computed = new Set<string>()
   for (const row of body) {
     const data = children(row, 'c')
@@ -298,7 +390,8 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
         choices.delete(id)
         if (overlap || refs.length !== 1 || start !== end || attr(validation, 'type') !== 'list') continue
         const formula = children(validation, 'formula1')[0]?.textContent?.trim() ?? ''
-        const values = limits.binaryOptions.find((pair) => formula === '"' + pair.join(',') + '"')
+        const values = limits.binaryOptions.find((pair) => formula === '"' + pair.join(',') + '"') ??
+          (/^"[Oo],[Xx]"$/.test(formula) ? formula.slice(1,-1).split(',') : undefined)
         if (values && Number(first) === Number(attr(header, 'r')) + 1 && Number(last) >= Number(first))
           choices.set(id, { values, last: Number(last) })
       }
@@ -387,9 +480,10 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
   const write: Writer = (output, fields, answers) => {
     const current = read(output, key),
       targetRows = new Map(all(current, 'row').map((r) => [Number(attr(r, 'r')), r]))
+    const fit = fitAnswerText(output,current)
     for (const { row, values } of answers) {
       const line = targetRows.get(row)
-      if (!line || !targets.some((r) => r.id === row)) return fail()
+      if (!line || (saved && !saved.rows.includes(row)) || !targets.some((r) => r.id === row)) return fail()
       fields.forEach((field, i) => {
         const v = values[i]
         if (!v) return
@@ -410,6 +504,7 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
           cell.appendChild(current.createElementNS(ns, 'v')).textContent = v.trim()
         } else {
           // 수식 기호로 시작하는 답변도 일반 문자열로 기록한다.
+          fit.apply(cell,field.id,v)
           cell.setAttribute('t', 'inlineStr')
           const t = cell
             .appendChild(current.createElementNS(ns, 'is'))
@@ -419,6 +514,7 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
         }
       })
     }
+    fit.save()
     // 오래된 계산 결과를 보여주지 않도록 원래 수식은 남기고 다시 계산하게 한다.
     for (const f of all(current, 'f'))
       if (f.parentElement) for (const v of children(f.parentElement, 'v')) v.remove()
@@ -439,7 +535,7 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
     skipped: headings.filter(h => h !== identity && !fields.some(f => f.id === h.id)).map(h => h.label),
     rows: targets,
     title: attr(sheet, 'name'),
-    note: '제출 단위마다 한 행을 채웁니다. 기존 값과 수식은 그대로 둡니다.',
+    note: printNote + '제출 단위마다 한 행을 채웁니다. 기존 값과 수식은 그대로 둡니다.',
     studentOnly,
     exampleRows: sampleOnly ? examples.map(r => Number(attr(r,'r'))) : undefined,
     reviewNote: registering && serial
@@ -548,6 +644,15 @@ function documentForm(parts: Package, registering: boolean, saved?: Plan): Parse
     const indexes = new Map(paras.map((p, i) => [p, i]))
     if (registering && paras.some(p => /^(?:제출자)?연락처[:：]0\d+-/.test(compact(p.textContent ?? ''))))
       return fileOnly('hwpx', '연락처 일부가 이미 입력되어 있습니다. 원본에서 나머지를 작성해 주세요.')
+    if (registering) {
+      const text = compact(bodyText)
+      if (tables.some(t => all(t,'tbl').length))
+        return fileOnly('hwpx','표 안에 다른 표가 있습니다. 선택 표시와 본문을 원본에서 작성해 주세요.')
+      if (/출품번호/.test(text) && /제작동기|제작결과|작품설명/.test(text))
+        return fileOnly('hwpx','출품번호와 작품 설명이 함께 있습니다. 작품 본문과 그림까지 파일로 받으세요.')
+      if (/PDF(?:파일)?로(?:변환하여)?제출|PDF스캔파일로제출/i.test(text))
+        return fileOnly('hwpx','PDF 제출 안내가 있는 문서입니다. 원본 안내에 따라 작성한 파일로 받으세요.')
+    }
     // 새 위치 표식으로 저장한 계획만 병합 칸과 관계 선택을 다시 계산한다.
     // 기존 p 문단 계획은 종전의 위치 검사로만 복원한다.
     if (sections.length === 1 && (registering || saved?.fields.some(f => /^[dr]0_/.test(f.id))) &&
@@ -667,6 +772,7 @@ function documentForm(parts: Package, registering: boolean, saved?: Plan): Parse
             .trim()
       }
       if (registering && !parent && tables.length && /(?:의견서|신청서|계획서|보고서|명단|설명서|참관록)(?:양식)?$/.test(compact(context))) continue
+      if (registering && !parent && /^(?:※|[▪▶●])|제출(?:해|하|할|처|$)/.test(context.trim())) continue
       if (!context || context.length > limits.labelLength) continue
       const f = makeField('p' + section + '_' + index, context)
       if (!f.label) continue

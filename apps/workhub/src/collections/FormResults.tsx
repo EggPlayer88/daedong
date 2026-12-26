@@ -275,6 +275,7 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
   }
   const invalid = rows.some((r) => r.problem || (r.submission && !r.values))
   const count = rows.filter((r) => r.submission && !r.problem).length
+  const multiLine = rows.filter(r => r.values?.some(v => /[\r\n]/.test(v))).length
   async function download(table = false) {
     if (disabled || controller.current) return
     const current = new AbortController()
@@ -286,7 +287,8 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
       const file = await prepareAnswerExport(server, member, date, detail, mode, table, current.signal)
       if (current.signal.aborted) return
       requestBlobDownload(file.blob, file.name)
-      setMessage('다운로드를 요청했습니다. ' + file.name)
+      setMessage('다운로드를 요청했습니다. ' + file.name +
+        (!table && p?.format === 'xlsx' ? ' · 좁은 칸의 긴 답변은 글자가 작아질 수 있으니 인쇄 전에 확인하세요.' : ''))
     } catch (e) {
       if (!current.signal.aborted)
         setMessage(
@@ -335,6 +337,10 @@ export function FormResults({ server, member, date, detail, disabled, onBusy }: 
         />
       )}
       {detail.request.reviewMode === 'none' && <small>별도 검토가 없어 접수한 제출본이 완료본입니다.</small>}
+      {p.format !== 'form' && multiLine > 0 && (
+        <small>줄바꿈이 포함된 제출본이 {multiLine}부 있습니다. 인쇄 전에 {p.format === 'xlsx'
+          ? '행 높이를' : '표의 쪽 나눔을'} 확인하세요. 전체 답변은 CSV에서도 볼 수 있습니다.</small>
+      )}
       <details>
         <summary>항목별 답변 보기</summary>
         <div className="qf-table">
