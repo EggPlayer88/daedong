@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { TimetableBoard } from './TimetableBoard'
+import { TimetableBrowserCandidates } from './TimetableBrowserCandidates'
 import { prepareScopedSolve } from './foundation'
 import { timetableLabels } from './display-labels'
 import { TimetableAdjustmentPanel } from './TimetableAdjustmentPanel'
@@ -15,12 +16,15 @@ export function TimetableComposeStep({
   model: Pick<
     ReturnType<typeof useTimetableDesigner>,
     | 'applyAdjustment'
+    | 'adoptBrowserCandidate'
     | 'assistantServer'
     | 'basis'
+    | 'browserCandidates'
     | 'canEdit'
     | 'candidateCheck'
     | 'conditionPending'
     | 'current'
+    | 'dismissBrowserCandidates'
     | 'effective'
     | 'filter'
     | 'foundation'
@@ -53,13 +57,16 @@ export function TimetableComposeStep({
   >
 }) {
   const {
+    adoptBrowserCandidate,
     applyAdjustment,
     assistantServer,
     basis,
+    browserCandidates,
     canEdit,
     candidateCheck,
     conditionPending,
     current,
+    dismissBrowserCandidates,
     effective,
     filter,
     foundation,
@@ -116,11 +123,14 @@ export function TimetableComposeStep({
                 <h2 ref={stepHeading} tabIndex={-1} className="timetable-editor-heading">
                   3. 배치 만들기와 조정
                 </h2>
-                <p>수업을 선택해 이동하거나 서로 바꾸세요.</p>
+                <p>{browserCandidates ? '후보를 살펴보고 작업 초안에 반영할 배치를 선택하세요.'
+                  : session.placements ? '수업을 선택해 이동하거나 서로 바꾸세요.'
+                  : '같은 조건으로 최대 세 가지 배치를 찾아 비교합니다.'}</p>
               </div>
               <div className="timetable-actions">
                 <button
                   type="button"
+                  className={browserCandidates ? 'secondary' : undefined}
                   disabled={
                     !canEdit ||
                     conditionPending ||
@@ -130,7 +140,7 @@ export function TimetableComposeStep({
                   }
                   onClick={() => void generate()}
                 >
-                  {session.placements ? '다시 계산' : '배치 만들기'}
+                  {session.placements || browserCandidates ? '다시 계산' : '배치 만들기'}
                 </button>
                 {solving && (
                   <button
@@ -154,10 +164,20 @@ export function TimetableComposeStep({
                 <p className="timetable-muted">
                   이번 탐색 {result.stats.nodes.toLocaleString()}개 ·{' '}
                   {Math.round(result.stats.elapsedMs)}ms
-                  {result.score !== null ? ` · 선호 벌점 ${result.score}` : ''} · 최적해 보장 없음
+                  {result.score !== null && !browserCandidates ? ` · 선호 벌점 ${result.score}` : ''} · 최적해 보장 없음
                 </p>
               </details>
             )}
+            {browserCandidates && effective ? (
+              <TimetableBrowserCandidates
+                basis={effective}
+                candidates={browserCandidates}
+                disabled={!canEdit || conditionPending}
+                hasDraft={Boolean(session.placements)}
+                onAdopt={adoptBrowserCandidate}
+                onDismiss={dismissBrowserCandidates}
+              />
+            ) : <>
             {session.placements && !session.conditionsChanged && candidateCheck && (
               <p
                 className={candidateCheck.valid ? 'timetable-validation' : 'timetable-error'}
@@ -276,6 +296,7 @@ export function TimetableComposeStep({
                 )}
               </div>
             )}
+            </>}
           </section>
           {current.drafts.length > 0 && (
             <section className="timetable-card">

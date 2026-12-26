@@ -10,6 +10,7 @@ import {
   validateSolveResult,
 } from '../../../../packages/timetable/src/validate'
 import type { TimetableIssue, SolveResult } from '../../../../packages/timetable/src/types'
+import type { BrowserCandidate } from '../../../../packages/timetable/src/browser-portfolio'
 import { timetableConditions, timetableWeekStart } from './server'
 import type {
   TimetableReadiness,
@@ -142,6 +143,12 @@ export function useTimetableDesigner({
     [notice, setNotice] = useState(''),
     [issues, setIssues] = useState<TimetableIssue[]>([]),
     [result, setResult] = useState<SolveResult>()
+  // 후보는 검토 중인 화면에만 둔다. 직접 채택할 때까지 초안과 편집 이력에 기록하지 않는다.
+  const [preview, setPreview] = useState<{
+    session: DraftSession
+    basis: TimetableBasis
+    candidates: (BrowserCandidate | Pick<BrowserCandidate, 'placements'>)[]
+  }>()
   const [selectedLesson, setSelectedLesson] = useState(''),
     [filter, setFilter] = useState(''),
     [aiText, setAiText] = useState(aiMemory.initial?.text ?? ''),
@@ -182,6 +189,7 @@ export function useTimetableDesigner({
       if (!otherTargetLocks.current && !latest?.dirty) {
         currentSession.current = undefined
         setSession(undefined)
+        setPreview(undefined)
         memory.save(undefined, false)
         setResult(undefined)
         setIssues([])
@@ -393,6 +401,7 @@ export function useTimetableDesigner({
   }, [step])
   function update(next: DraftSession | undefined) {
     currentSession.current = next
+    setPreview(undefined)
     setSession(next)
     memory.save(next, Boolean(next?.dirty))
   }
@@ -473,6 +482,7 @@ export function useTimetableDesigner({
     if (!viewable || stale) {
       solver.current?.cancel()
       setSelectedLesson('')
+      setPreview(undefined)
     }
   }, [viewable, stale])
   useEffect(() => {
@@ -675,6 +685,29 @@ export function useTimetableDesigner({
     )
     return true
   }
+  const browserCandidates = preview && preview.session === session && preview.basis === effective
+    ? preview.candidates : undefined
+  function adoptBrowserCandidate(index: number) {
+    const candidate = browserCandidates?.[index]
+    if (
+      !candidate || operation.current || currentSession.current !== session ||
+      !liveBasis.current.allowed || liveBasis.current.basis !== effective
+    ) return
+    if (session?.placements && !session.conditionsChanged && !placementChanges(session.placements, candidate.placements).length) {
+      setPreview(undefined)
+      setResult(undefined)
+      setNotice('현재 작업 배치와 같아 편집 이력을 그대로 유지했습니다.')
+      return
+    }
+    // 편집 중 고정을 포함한 최신 기준을 다른 후보의 채택과 같은 경로로 다시 검사한다.
+    adoptEngineCandidate(candidate.placements)
+  }
+  function dismissBrowserCandidates() {
+    if (operation.current) return
+    setPreview(undefined)
+    setResult(undefined)
+    setNotice('후보 비교를 닫았습니다. 기존 입력과 배치는 그대로입니다.')
+  }
   function toggleWorkingLock(lessonId: string) {
     if (
       !session?.placements ||
@@ -785,7 +818,7 @@ export function useTimetableDesigner({
     const epoch = life.current,
       source = canonical(effective)
     try {
-      const task = runSolver(structuredClone(solveBasis))
+      const task = runSolver(structuredClone(solveBasis), { portfolio: !scopeResourceId })
       // 계산기가 뒤늦게 응답해도 중지한 계산은 배치나 편집 이력을 바꾸지 않는다.
       const stopped = new Promise<never>((_, reject) => {
         solver.current = {
@@ -818,6 +851,17 @@ export function useTimetableDesigner({
       }
       if (!validateSolveResult(solveBasis, next)) {
         setError('계산 응답의 형식을 확인하지 못했습니다. 이전 배치와 입력은 유지합니다.')
+        return
+      }
+      if (!scopeResourceId && next.status === 'feasible' && (task.candidates || task.singlePreview)) {
+        const candidates = task.candidates ?? [{ placements: next.placements }]
+        if (!candidates.length || candidates.some(candidate => !validatePlacements(solveBasis, candidate?.placements).valid)) {
+          setError('계산 후보가 필수 조건을 통과하지 못했습니다. 이전 배치와 입력은 유지합니다.')
+          return
+        }
+        setPreview({ session, basis: effective, candidates })
+        setResult(next)
+        setStep('compose')
         return
       }
       setResult(next)
@@ -1078,6 +1122,7 @@ export function useTimetableDesigner({
 
   return {
     addCondition,
+    adoptBrowserCandidate,
     adoptEngineCandidate,
     aiLocked,
     aiOpenRequest,
@@ -1088,6 +1133,7 @@ export function useTimetableDesigner({
     assistantServer,
     basis,
     batchPending,
+    browserCandidates,
     busy,
     canEdit,
     candidateCheck,
@@ -1101,6 +1147,7 @@ export function useTimetableDesigner({
     current,
     discardConfirm,
     discardUnavailable,
+    dismissBrowserCandidates,
     effective,
     enabled,
     enterPractice,
