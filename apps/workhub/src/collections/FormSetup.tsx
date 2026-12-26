@@ -62,6 +62,7 @@ export function FormSetup({
     onSource(source)
     return () => onSource(undefined)
   }, [source, onSource])
+  const [shortOnly, setShortOnly] = useState(false)
   const [requested, setRequested] = useState('')
   const [keepFile, setKeepFile] = useState('')
   const [accepted, setAccepted] = useState('')
@@ -300,6 +301,7 @@ export function FormSetup({
     }
     if (!source.fields.length)
       return <p className="cs-muted">공통으로 비어 있는 열이 없습니다. 작성한 파일로 받습니다.</p>
+    const editable = source.fields.filter(f => !['unit', 'choice'].includes(f.kind))
     return (
       <div className="qf-callout" role="status">
         <strong>{source.fields.length}개 항목을 화면에서 받을 수 있어요</strong>
@@ -313,15 +315,17 @@ export function FormSetup({
             작성한 파일로 받기
           </button>
         </div>
-        {ai && (
+        {ai && editable.length > 0 && !fieldError(editable) && (
           <FormAssistant
             key={source.hash}
             memberId={memberId}
             server={ai}
-            fields={source.fields}
+            fields={editable}
             format={source.format}
             disabled={disabled}
-            onApply={(fields) => (fields.length ? start({ ...source, fields }) : setKeepFile(key))}
+            onApply={(fields) => (fields.length ? start({ ...source, fields: source.fields.flatMap(f =>
+              editable.includes(f) ? fields.filter(a => a.id === f.id) : [f],
+            ) }) : setKeepFile(key))}
           />
         )}
       </div>
@@ -341,6 +345,8 @@ export function FormSetup({
     line
   const candidates = chosen?.fields ?? source?.fields
   const remaining = candidates?.filter((f) => !plan.fields.some((a) => a.id === f.id)) ?? []
+  const short = manual ? [] : plan.fields.filter(f => f.kind === 'text')
+  const canFilter = short.length > 0 && short.length < plan.fields.length && !fieldError(plan.fields)
   const ask = plan.fields.filter((f) => !['unit', 'choice'].includes(f.kind))
   return (
     <section className="qf-panel" aria-label="간편 작성 설정">
@@ -381,7 +387,15 @@ export function FormSetup({
           </button>
         </div>
       )}
-      {plan.fields.map((f, i) => (
+      {plan.format==='xlsx' && !!source?.skipped?.length && <details className="ci-format">
+        <summary>원본대로 남겨 둘 열 {source.skipped.length}개</summary>
+        <p>{source.skipped.join(' · ')} — 모든 대상이 쓸 수 있는 빈칸만 질문으로 만들었습니다. 값과 수식은 유지합니다.</p>
+      </details>}
+      {canFilter && <label className="ci-line">
+        <input type="checkbox" checked={shortOnly} onChange={e=>setShortOnly(e.target.checked)} />
+        짧은 글로 분류된 문항만 확인 ({short.length}개)
+      </label>}
+      {plan.fields.map((f, i) => canFilter && shortOnly && f.kind!=='text' ? null : (
         <div className="qf-question" key={f.id}>
           <label>
             <small>
@@ -581,6 +595,7 @@ export function FormRows({
             <label>
               <small className="qf-key">엑셀 행</small>
               <select
+                data-ci-missing={row ? undefined : true}
                 aria-label={unit.label + ' 엑셀 행'}
                 value={row}
                 disabled={!choices.length}

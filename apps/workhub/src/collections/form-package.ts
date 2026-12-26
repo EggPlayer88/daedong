@@ -159,21 +159,27 @@ function spreadsheet(parts: Package): Parsed {
   const hasRoster = lastNameRow > 0
   let priorEntries = Boolean(identity && hasRoster && new RegExp(limits.nameHint).test(identity.label))
   // 드롭다운의 참조 수식이나 명단은 읽지 않고 한 열에 공통으로 지정한 짧은 이항 선택지만 사용한다.
-  const choices = new Map<string, string[]>()
+  const choices = new Map<string, { values: string[]; last: number }>()
   const validationCols = new Set<string>()
   for (const validation of all(doc, 'dataValidation')) {
-    const range = /^([A-Z]{1,3})([1-9]\d*):([A-Z]{1,3})([1-9]\d*)$/.exec(attr(validation, 'sqref'))
-    if (!range || range[1] !== range[3] || attr(validation, 'type') !== 'list') continue
-    const id = range[1]
-    if (validationCols.has(id)) {
-      choices.delete(id)
-      continue
+    const refs = attr(validation, 'sqref').trim().split(/\s+/)
+    for (const ref of refs) {
+      const range = /^([A-Z]{1,3})([1-9]\d*)(?::([A-Z]{1,3})([1-9]\d*))?$/.exec(ref)
+      if (!range) continue
+      const [, start, first, end = start, last = first] = range
+      for (const { id } of headings) {
+        if (col(id) < col(start) || col(id) > col(end)) continue
+        // 다른 규칙이 겹치거나 일부에만 적용되면 제목으로 선택지를 추측하지 않는다.
+        const overlap = validationCols.has(id)
+        validationCols.add(id)
+        choices.delete(id)
+        if (overlap || refs.length !== 1 || start !== end || attr(validation, 'type') !== 'list') continue
+        const formula = children(validation, 'formula1')[0]?.textContent?.trim() ?? ''
+        const values = limits.binaryOptions.find((pair) => formula === '"' + pair.join(',') + '"')
+        if (values && Number(first) === Number(attr(header, 'r')) + 1 && Number(last) >= Number(first))
+          choices.set(id, { values, last: Number(last) })
+      }
     }
-    validationCols.add(id)
-    const formula = children(validation, 'formula1')[0]?.textContent?.trim() ?? ''
-    const values = limits.binaryOptions.find((pair) => formula === '"' + pair.join(',') + '"')
-    if (values && Number(range[2]) === Number(attr(header, 'r')) + 1 && Number(range[4]) >= Number(range[2]))
-      choices.set(id, values)
   }
   for (const r of body) {
     const n = Number(attr(r, 'r'))
@@ -203,22 +209,27 @@ function spreadsheet(parts: Package): Parsed {
   }
   targets.sort((a, b) => a.id - b.id)
   for (const row of targets) if ((counts.get(row.label.normalize('NFC')) ?? 0) > 1) row.duplicate = true
+  // 원본에 쓸 때는 모든 배정 후보를 덮는 선택지만 사용한다.
+  function columnField(h: { id: string; label: string }): Field {
+    const field = makeField(h.id, h.label)
+    if (!validationCols.has(h.id)) return field
+    const list = choices.get(h.id)
+    if (list && targets.every(r => r.id <= list.last))
+      return { ...field, kind: 'choice', choices: [...list.values] }
+    return field.kind === 'choice' ? { ...field, kind: 'text', choices: undefined } : field
+  }
   const reusable =
     priorEntries &&
     headings.length <= guided.maxQuestions &&
     headings.every((h) => h.label.length <= limits.labelLength)
-      ? headings.map((h) => {
-          const f = makeField(h.id, h.label),
-            options = choices.get(h.id)
-          return options ? { ...f, kind: 'choice' as const, choices: options } : f
-        })
+      ? headings.map(columnField)
       : undefined
   if (!targets.length && !reusable)
     return fail('작성할 빈 행을 찾지 못했습니다. 양식에 빈 행을 남기거나 파일로 받으세요.')
   // 학급이나 부서 이름은 책임 교사 이름과 다를 수 있어 자동 입력은 담당자가 선택한다.
   const fields = headings
     .filter((h) => targets.length > 0 && targets.every((r) => writable(h.id, r.id)))
-    .map((h) => makeField(h.id, h.label))
+    .map((h) => columnField(h))
   if (fields.length > guided.maxQuestions) return fail('질문으로 바꿀 열이 많습니다. 작성한 파일로 받으세요.')
   if (!reusable && !fields.some((f) => f.kind !== 'unit'))
     return fail('기존 값이나 수식과 겹치지 않는 공통 빈 열이 없습니다.')
@@ -274,6 +285,7 @@ function spreadsheet(parts: Package): Parsed {
     format: 'xlsx',
     fields,
     headings: reusable,
+    skipped: headings.filter(h => h !== identity && !fields.some(f => f.id === h.id)).map(h => h.label),
     rows: targets,
     title: attr(sheet, 'name'),
     note: '제출 단위마다 한 행을 채웁니다. 기존 값과 수식은 그대로 둡니다.',
@@ -296,7 +308,14 @@ function documentForm(parts: Package): Parsed {
   const simple = (p: Element) => {
     const run = children(p, 'run')
     if (
-      run.length !== 1 ||
+      !run.length ||
+      // 한글이 같은 글자 스타일의 빈 칸을 여러 조각으로 나눈 경우에만 첫 조각에 쓴다.
+      run.slice(1).some(part =>
+        part.namespaceURI !== p.namespaceURI ||
+        attr(part, 'charPrIDRef') !== attr(run[0], 'charPrIDRef') ||
+        part.textContent?.trim() || part.children.length > 1 ||
+        Array.from(part.children).some(t => t.localName !== 't' || t.namespaceURI !== p.namespaceURI || t.children.length)
+      ) ||
       Array.from(p.children).some((c) => !['run', 'linesegarray'].includes(c.localName)) ||
       run[0].children.length > 1 ||
       p.namespaceURI !== 'http://www.hancom.co.kr/hwpml/2011/paragraph' ||
