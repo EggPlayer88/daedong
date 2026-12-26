@@ -5,6 +5,7 @@ import { days, slotLabel } from './designer-model'
 import { timetablePeriods } from './display-labels'
 import { prepareSlotOptions, type SlotOption } from './slot-options'
 import limits from './adjustments-limits.json'
+import { recommendSlot } from './slot-recommendation'
 
 type Props = {
   basis: TimetableBasis; placements: Placement[]; locks: string[]; selected: string
@@ -15,6 +16,9 @@ const status = { move: '이동', assign: '배치', swap: '맞교환', current: '
 export function TimetableSlotPicker({ basis, placements, locks, selected, selectionKey, disabled, active, onPreview }: Props) {
   const [checked, setChecked] = useState<{ key: string; results: Map<string, SlotOption> }>()
   const [picked, setPicked] = useState('')
+  const [suggestion, suggest] = useState<{key:string; review:ReturnType<typeof recommendSlot>}>()
+  const review = suggestion?.key === selectionKey ? suggestion.review : undefined
+  const best = review?.best
   const slots = useMemo(() => [...basis.slots].sort((a,b) => a.day-b.day || a.startMinute-b.startMinute || a.endMinute-b.endMinute), [basis])
   const periods = useMemo(() => timetablePeriods(basis.slots), [basis.slots])
   const groups = useMemo(() => [...new Set(slots.map(s => s.day))].map(day => ({ day, slots: slots.filter(s => s.day === day) })), [slots])
@@ -54,7 +58,7 @@ export function TimetableSlotPicker({ basis, placements, locks, selected, select
 
   function moveFocus(event:KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.tte-slot-day button:enabled')]
     const index = buttons.indexOf(event.target as HTMLButtonElement)
     if (index < 0) return
     const day = buttons[index].closest('.tte-slot-day')
@@ -71,6 +75,20 @@ export function TimetableSlotPicker({ basis, placements, locks, selected, select
   }
 
   return <div className="tte-slots" role="group" aria-label="교시별 이동 가능 여부" onKeyDown={moveFocus}>
+    {options?.size === slots.length && placements.length === basis.lessons.length && <div>
+      <button type="button" className="secondary" disabled={disabled}
+        onClick={() => suggest({key:selectionKey,review:recommendSlot(basis,placements,locks,selected,options)})}>
+        이동·맞교환 추천 찾기
+      </button>
+      {suggestion?.key === selectionKey && <p role="status">{!review ? '이 배치의 형평성을 비교할 수 없어 추천을 보류합니다.' : <>
+        {review.limited && '탐색 한도에 도달했습니다. '}검사한 이동·맞교환 {review.count}개 중 {best
+          ? <>추천 · 균형 벌점 {review.baseline.quality.totalPenalty} → {best.result.quality.totalPenalty} · 오전 4연속 {review.baseline.morningRuns} → {best.result.morningRuns} · 공강 {review.baseline.gaps} → {best.result.gaps}
+            <button type="button" disabled={disabled} onClick={() => { setPicked(best.slot); onPreview(best.option.command) }}>
+              {slotLabel(basis,best.slot,periods)} {status[best.option.status]} 추천안 미리보기
+            </button></>
+          : '기준을 개선하는 추천을 찾지 못했습니다.'}
+      </>}</p>}
+    </div>}
     {groups.map(group => <div key={group.day} className="tte-slot-day">
       <strong>{days[group.day-1]}</strong>
       <div className="tte-day-options">{group.slots.map(slot => {

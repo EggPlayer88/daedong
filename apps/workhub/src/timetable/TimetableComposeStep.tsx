@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { TimetableDraftFairness } from './TimetableDraftFairness'
 import { TimetableBoard } from './TimetableBoard'
 import { TimetableBrowserCandidates } from './TimetableBrowserCandidates'
 import { prepareScopedSolve } from './foundation'
@@ -97,6 +98,7 @@ export function TimetableComposeStep({
     navigateHistory,
     workingLocks,
   } = model
+  const editor = useRef<HTMLDivElement>(null)
   const scope = useMemo(() => {
     if (!filter || !effective || !session?.placements || !candidateCheck?.valid || session.conditionsChanged) return
     const prepared = prepareScopedSolve(effective, session.placements, session.lockedLessonIds, filter)
@@ -198,6 +200,20 @@ export function TimetableComposeStep({
                   previous={session.previous}
                   previousBasis={session.previousBasis}
                 />
+                {candidateCheck?.valid && (
+                  <TimetableDraftFairness
+                    basis={effective}
+                    placements={session.placements}
+                    locks={workingLocks}
+                    disabled={!canEdit || conditionPending}
+                    onInspect={(resourceId, lessonId) => {
+                      setFilter(resourceId)
+                      setSelectedLesson(lessonId)
+                      setError('')
+                      requestAnimationFrame(() => editor.current?.querySelector<HTMLElement>('.tte-review h3')?.focus())
+                    }}
+                  />
+                )}
                 {assistantServer && !practice && (
                   <button
                     type="button"
@@ -214,7 +230,7 @@ export function TimetableComposeStep({
                   </button>
                 )}
                 <style>{editStyles}</style>
-                <div className="tte-editor" onKeyDown={event => {
+                <div className="tte-editor" ref={editor} onKeyDown={event => {
                   if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey ||
                     (event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return
                   if (event.key === 'Escape' && selectedLesson && !locked) {
