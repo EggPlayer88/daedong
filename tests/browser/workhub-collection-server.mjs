@@ -616,6 +616,112 @@ try {
     assert.match(xml(3),/참석 여부.*>예<.*기타/)
     assert.deepEqual(out.slice(4),[true,true,true,true])
   },'lifecycle')
+  await test('복합 원본 한글은 체크 표시와 의견만 쓰고 안내문·기존 안건·날인은 건드리지 않는다',async()=>{
+    const key='Contents/section0.xml'
+    const p=s=>'<hp:p><hp:run charPrIDRef="5"><hp:t>'+s+'</hp:t></hp:run></hp:p>'
+    const build=(intro,rows,tail='')=>{
+      const files=unzipSync(formFile('hwpx'))
+      const content=rows.map((r,y)=>'<hp:tr>'+r.map((v,x)=>'<hp:tc><hp:subList>'+
+        (Array.isArray(v)?v:[v]).map(p).join('')+'</hp:subList><hp:cellAddr colAddr="'+x+'" rowAddr="'+y+
+        '"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>').join('')+'</hp:tr>').join('')
+      files[key]=strToU8('<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'+
+        intro.map(p).join('')+'<hp:p><hp:run><hp:tbl>'+content+'</hp:tbl></hp:run></hp:p>'+p(tail)+'</hs:sec>')
+      return Array.from(zipSync(files))
+    }
+    const checklist=[['순','확인 사항','예','아니오'],['1','확인했나요?','☐','☐'],['2','(해당 유치원) 준비했나요?','☐','☐']]
+    const opinion=[['안건명','기존 안건'],['의견구분',''],['제출의견',['(구체적으로 서술식 작성)','','']],['비고','']]
+    const law=[['규정 명','현행','제·개정(안)','의견'],['','','','']]
+    const docs=[build(['자체 점검표'],checklist),build(['사전 의견서'],opinion,'주소 :'),
+      build(['학칙 제·개정(안) 의견서','소속 :','성명 :'],law,'위원인 : (인)'),
+      build(['자체 점검표'],[checklist[0],['1','확인했나요?','■','☐']]),
+      build(['사전 의견서'],opinion,'서명 (인)'),build(['사전 의견서'],opinion,'연락처 : 010-0000-0000'),
+      build(['사전 의견서'],opinion,'사진 첨부')]
+    const result=await page.evaluate(async docs=>{
+      const result=[]
+      for(const [i,bytes] of docs.entries()){
+        const blob=new Blob([new Uint8Array(bytes)])
+        try{
+          const {source:s}=await window.inspectForm(blob,'hwpx')
+          if(i>=3){result.push(!!s.fileReason);continue}
+          const plan={fields:s.fields,hash:s.hash,rows:[],format:'hwpx'}
+          const saved=await window.inspectForm(blob,'hwpx','saved',plan)
+          const values=[['아니오',''],['수정','첫 줄\n다음 줄',''],['연구부','합성가','학칙','현행','변경','검토']][i]
+          const render=p=>saved.render(p,[{row:0,values}])
+          let denied=false
+          if(!i)try{render({...plan,fields:s.fields.map(f=>({...f,choices:['아니오','예']}))})}catch{denied=true}
+          result.push({denied,fields:s.fields,zip:Array.from(new Uint8Array(await render(plan).arrayBuffer()))})
+        }catch{result.push(true)}
+      }
+      return result
+    },docs)
+    const xml=i=>strFromU8(unzipSync(new Uint8Array(result[i].zip))[key])
+    assert(result[0].denied)
+    assert.deepEqual(result[0].fields.map(f=>f.required),[true,false])
+    assert.deepEqual(xml(0).match(/[■☐]/g),['☐','■','☐','☐'])
+    assert.match(xml(1),/기존 안건.*수정.*구체적으로 서술식 작성.*첫 줄<hp:lineBreak\/>다음 줄.*주소 :/)
+    assert.match(xml(2),/소속 : 연구부.*성명 : 합성가.*변경.*검토.*위원인 : \(인\)/)
+    assert.deepEqual(result.slice(3),[true,true,true,true])
+  },'lifecycle')
+  await test('복합 원본 도서명·병합 용도와 별표를 구분하고 확인 전에는 빈 행을 배정하지 않는다',async()=>{
+    const sheet='xl/worksheets/sheet1.xml'
+    const book=(unsafe=false)=>{
+      const f=unzipSync(formFile('xlsx'))
+      const row=(n,values)=>'<row r="'+n+'">'+values.map((v,i)=>'<c r="'+String.fromCharCode(i+65)+n+'" s="0"'+
+        (v?' t="inlineStr"><is><t>'+v+'</t></is></c>':'/>')).join('')+'</row>'
+      f[sheet]=strToU8('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'+
+        row(1,['순번','서 명(*)','저자(*)','출판사(*)','ISBN(*)','용도(*)','','가격'])+
+        row(2,['1','','','','','',unsafe===true?'기존 값':'',''])+row(3,['2',unsafe==='later'?'기존 도서':'','','','','','',''])+
+        row(4,['신청자','(인)'])+'</sheetData><mergeCells>'+
+        [1,2,3].map(n=>'<mergeCell ref="F'+n+':G'+n+'"/>').join('')+'</mergeCells></worksheet>')
+      return Buffer.from(zipSync(f))
+    }
+    const checked=await page.evaluate(async docs=>{
+      const blob=new Blob([new Uint8Array(docs[0])])
+      const {source:s}=await window.inspectForm(blob,'xlsx')
+      const plan={format:'xlsx',hash:s.hash,rows:[3],fields:s.fields}
+      const saved=await window.inspectForm(blob,'xlsx','saved',plan)
+      const render=(row,fields=plan.fields)=>saved.render({...plan,fields},[{row,values:['새 책','글쓴이','가상출판','00001','수업','5000']}])
+      const denied=[]
+      for(const run of [()=>render(2),()=>render(4),()=>render(3,plan.fields.map(f=>f.id==='book_F'?{...f,id:'book_G'}:f)),
+        async()=>{
+          const blocked=await window.inspectForm(new Blob([new Uint8Array(docs[1])]),'xlsx')
+          await blocked.render({...plan,hash:blocked.source.hash},[{row:3,values:['새 책','글쓴이','가상출판','00001','수업','5000']}])
+        }]){
+        try{await run();denied.push(false)}catch{denied.push(true)}
+      }
+      const protectedRows=[]
+      for (const doc of docs.slice(1)){
+        const {source}=await window.inspectForm(new Blob([new Uint8Array(doc)]),'xlsx')
+        protectedRows.push([source.fileReason,source.rows.length,source.fields.length])
+      }
+      return {protectedRows,denied,rows:s.rows.map(r=>r.id),zip:Array.from(new Uint8Array(await render(3).arrayBuffer()))}
+    },[Array.from(book()),Array.from(book(true)),Array.from(book('later'))])
+    for(const [reason,rows,fields] of checked.protectedRows){
+      assert.match(reason,/작성된 행/)
+      assert.equal(rows+fields,0)
+    }
+    assert.deepEqual(checked.rows,[2,3])
+    assert.deepEqual(checked.denied,[true,true,true,true])
+    assert.match(strFromU8(unzipSync(new Uint8Array(checked.zip))[sheet]),/새 책.*00001.*F3.*수업.*G3" s="0"\/>.*5000.*신청자.*\(인\)/)
+    const button=name=>page.getByRole('button',{name,exact:true})
+    await page.setViewportSize({width:320,height:800})
+    await button('새 수합 만들기').click()
+    await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('도서 신청.xlsx'),buffer:book()})
+    await button('별표 5개만 받기').click()
+    assert.equal(await page.getByLabel('질문 1',{exact:true}).inputValue(),'도서명')
+    assert.equal(await page.getByLabel('질문 6',{exact:true}).count(),0)
+    for(const name of ['일반교사','공동교사'])await page.getByRole('checkbox',{name,exact:true}).check()
+    const row=page.getByLabel('일반교사 엑셀 행',{exact:true})
+    await button('빈 행에 순서대로 연결 미리보기').click()
+    assert.equal(await row.inputValue(),'0')
+    await page.getByRole('region',{name:'빈 행 연결 미리보기'}).getByRole('button',{name:'취소'}).click()
+    assert.equal(await row.inputValue(),'0')
+    await button('빈 행에 순서대로 연결 미리보기').click()
+    await button('확인한 2개 행 연결').click()
+    assert.equal(await row.inputValue(),'2')
+    assert.equal(await page.getByLabel('공동교사 엑셀 행',{exact:true}).inputValue(),'3')
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  },'lifecycle')
   await test('인쇄 영역 안의 예시 아래만 배정하고 좁은 엑셀 답변은 공유 서식을 바꾸지 않고 인쇄한다',async()=>{
     const sheet='xl/worksheets/sheet1.xml',styles='xl/styles.xml',book='xl/workbook.xml'
     const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
