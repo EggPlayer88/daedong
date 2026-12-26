@@ -1,5 +1,6 @@
 import policy from '../_assets/browser-policy.json'
-import { evaluateBalancedQuality } from './balanced'
+import { evaluateBalancedQuality, type BalancedQuality } from './balanced'
+import { refineWeek } from './browser-refine'
 import type { Placement, SolveOptions, SolveResult, TimetableBasis, TimetableIssue, TimetableLesson, TimetableSlot } from './types'
 import { validateBasis, validatePlacements } from './validate'
 export type { Placement, SolveOptions, SolveResult, TimetableBasis } from './types'
@@ -21,6 +22,11 @@ export function withinBrowserQualityBudget(basis: TimetableBasis) {
 
 /** 첫 유효안을 보존하고 남은 한도에서 분산 배치를 비교한다. 최적성은 주장하지 않는다. */
 export function solveTimetable(value: unknown, options: SolveOptions = {}): SolveResult {
+  return solveInOrder(value, options)
+}
+
+/** 추가 탐색도 같은 제약 검사와 복구 절차를 쓴다. 동률 순서만 바꾸고 수업 식별자는 보존한다. */
+export function solveInOrder(value: unknown, options: SolveOptions, priority?: ReadonlyMap<string, number>): SolveResult {
   const started = clock()
   let nodes = 0, cutoff = false
   const result = (status: SolveResult['status'], placements: Placement[] = [], issues: TimetableIssue[] = [], score: number | null = null, exhausted = false): SolveResult => ({
@@ -38,13 +44,17 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     return result('invalid', [], [{ code: 'INVALID_OPTIONS', message: '브라우저 탐색 시간·횟수 한도를 확인해 주세요.', path: 'options' }])
   }
   const basis = value as TimetableBasis, deadline = started + maxMs
-  const timedOut = () => { if (clock() >= deadline) cutoff = true; return cutoff }
+  let stopAt = deadline
+  const timedOut = () => { if (clock() >= stopAt) cutoff = true; return cutoff }
   const slots = new Map(basis.slots.map(s => [s.id, s])), resources = new Map(basis.resources.map(r => [r.id, r]))
   const fixed = new Map(basis.fixed.map(f => [f.lessonId, f.slotId]))
   const weights = new Map<string, Map<string, number>>()
   for (const preference of basis.preferences) { const row = weights.get(preference.lessonId) ?? new Map<string, number>(); row.set(preference.slotId, preference.weight); weights.set(preference.lessonId, row) }
   const penalty = (lessonId: string, slotId: string) => weights.get(lessonId)?.get(slotId) ?? 0
-  const lessons = [...basis.lessons].sort((a, b) => order(a.id, b.id))
+  const byPriority = (a: TimetableLesson, b: TimetableLesson) =>
+    (priority?.get(a.id) ?? 0) - (priority?.get(b.id) ?? 0) || order(a.id, b.id)
+  const lessons = [...basis.lessons].sort(byPriority)
+  let searchOrder = lessons
   const domains = new Map<string, TimetableSlot[]>()
   const unavailable = new Map<string, TimetableBasis['unavailable']>(), availability = new Map<string, Map<string, boolean>>()
   for (const row of basis.unavailable) { const rows = unavailable.get(row.resourceId) ?? []; rows.push(row); unavailable.set(row.resourceId, rows) }
@@ -113,7 +123,7 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     if (assigned.size === lessons.length) return true
     if (timedOut()) return false
     let chosen: TimetableLesson | undefined, choices: TimetableSlot[] = []
-    for (const lesson of lessons) {
+    for (const lesson of searchOrder) {
       if (assigned.has(lesson.id)) continue
       const possible = domains.get(lesson.id)!
       if (!possible.length) return false
@@ -161,16 +171,35 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
     }
     return false
   }
-  if (!visit()) return cutoff
+  // 같은 우선순위를 반복하거나 전체 수업도 놓지 못할 만큼 작은 한도는 쪼개지 않는다.
+  // 첫 탐색에서 한도에 걸린 경우만 남은 예산으로 재시도한다. 성공 경로의 동점 순서는 보존한다.
+  const reserve = Math.floor(maxNodes / 5)
+  const load = new Map(basis.courseLoads.map(row => [row.courseId, row.periods]))
+  const retry = reserve >= lessons.length && lessons.some((l, i) => i > 0 && load.get(l.courseId)! > load.get(lessons[i - 1].courseId)!)
+  if (retry) {
+    nodeLimit -= reserve
+    stopAt -= Math.max(0, deadline - clock()) / 5
+  }
+  let found = visit()
+  stopAt = deadline
+  nodeLimit = maxNodes
+  if (!found && retry && cutoff && clock() < deadline) {
+    // 실패한 가지의 점유와 허용 교시는 visit에서 이미 복원했다. 노드 수·전체 시한은 초기화하지 않는다.
+    cutoff = false
+    searchOrder = [...lessons].sort((a, b) => load.get(b.courseId)! - load.get(a.courseId)! || byPriority(a, b))
+    found = visit()
+  }
+  if (!found) return cutoff
     ? result('unknown', [], [{ code: 'SEARCH_LIMIT', message: '탐색 한도 안에 유효안을 찾지 못했습니다. 편성 불가능으로 확정하지 않습니다.', path: 'options' }])
     : result('infeasible', [], [{ code: 'SEARCH_EXHAUSTED', message: ('입력된 모든 허용 배치를 확인했지만 조건을 함께 만족하는 안이 없습니다.' + conflictExample).slice(0, 2000), path: 'basis' }], null, true)
   const snapshot = () => lessons.map(l => ({ lessonId: l.id, slotId: assigned.get(l.id)!.id }))
-  let placements = snapshot()
+  let placements = snapshot(), quality: BalancedQuality | undefined
   const validated = validatePlacements(basis, placements)
   if (!validated.valid) return result('invalid', [], [{ code: 'INTERNAL_VALIDATION_FAILED', message: '계산 결과의 독립 검증에 실패했습니다. 이 후보는 사용할 수 없습니다.', path: 'placements' }, ...validated.issues])
   // 불가시간 대조 비용이 큰 입력은 첫 유효안을 바로 반환한다. 추가 탐색의 실패·한도는 첫 안을 무효화하지 않는다.
-  if (nodes + lessons.length <= maxNodes && !timedOut() && withinBrowserQualityBudget(basis)
-    && new Set(basis.slots.map(s => s.day)).size > 1 && lessons.some(l => domains.get(l.id)!.length > 1)) {
+  const canImprove = nodes + lessons.length <= maxNodes && !timedOut() && withinBrowserQualityBudget(basis)
+    && new Set(basis.slots.map(s => s.day)).size > 1 && lessons.some(l => domains.get(l.id)!.length > 1)
+  if (canImprove) {
     // 각 수업의 선호 벌점도 첫 안보다 나빠지지 않는 교시만 남긴다.
     for (const p of placements) domains.set(p.lessonId, domains.get(p.lessonId)!.filter(s => penalty(p.lessonId, s.id) <= penalty(p.lessonId, p.slotId)))
     improve = true
@@ -222,10 +251,24 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
         const first = evaluateBalancedQuality(basis, placements)
         if (!timedOut()) {
           const second = evaluateBalancedQuality(basis, alternate)
-          if (second.preferencePenalty <= first.preferencePenalty && second.totalPenalty < first.totalPenalty) placements = alternate
+          if (second.preferencePenalty <= first.preferencePenalty && second.totalPenalty < first.totalPenalty) {
+            placements = alternate
+            quality = second
+          } else quality = first
         }
       }
     }
+  }
+  // 기존 선택안의 품질과 검사 시간을 지키고, 여유가 있는 경우만 요일을 넘는 부분 교환을 검토한다.
+  // 분산 탐색의 내부 횟수 한도는 전체 시한과 구분한다. 분산안이 없어도 첫 완성안은 부분 교환할 수 있다.
+  const late = () => clock() >= deadline
+  if (canImprove && !late() && nodes < maxNodes
+    && lessons.reduce((n, l) => n + l.allowedSlotIds.length * l.resourceIds.length, 0) <= policy.maxDomainEntries) {
+    const exhausted = () => nodes >= maxNodes || late()
+    quality ??= evaluateBalancedQuality(basis, placements)
+    if (quality.totalPenalty && !late()) placements = refineWeek(basis, placements, quality, domains, penalty, {
+      late, exhausted, take() { if (exhausted()) return false; nodes++; return true },
+    })
   }
   return result('feasible', placements, [], placements.reduce((sum, p) => sum + penalty(p.lessonId, p.slotId), 0))
 }

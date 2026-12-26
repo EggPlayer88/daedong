@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
-import { syntheticBrowserWeek } from './helpers/timetable-browser-week.mjs'
-const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';`)
+import { mixedBrowserWeek, syntheticBrowserWeek } from './helpers/timetable-browser-week.mjs'
+import { makeQualitySchool } from './helpers/timetable-quality-fixtures.mjs'
+const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';export * from '../packages/timetable/src/browser-spread';export * from '../packages/timetable/src/browser-exchange';export * from '../packages/timetable/src/browser-portfolio';export * from '../packages/timetable/src/browser-search';`)
 let count = 0
 function check(name, fn) { fn(); count++; console.log('  ✓ ' + name) }
 const clone = structuredClone
@@ -44,6 +45,41 @@ check('고정 수업의 허용 교시와 공동 교사가 많으면 추가 평�
   assert.equal(ok(b).stats.nodes, 2)
 })
 const invalid = (b, code) => { const r = m.validateBasis(b); assert.equal(r.valid, false); assert.ok(r.issues.some(x => x.code === code), JSON.stringify(r)); assert.equal(m.solveTimetable(b, options).status, 'invalid') }
+// 슬롯 이름이나 블록 길이가 달라도 같은 분에 실제로 쓰는 자원 수를 독립 계산한다.
+function verifySchoolWeek(b, result, { penalty, preference }) {
+  assert.equal(result.status, 'feasible', b.id)
+  assert.ok(result.stats.nodes <= options.maxNodes, b.id)
+  assert.equal(m.validateSolveResult(b, result), true)
+  const slots = new Map(b.slots.map(s => [s.id, s]))
+  const assignments = new Map(result.placements.map(p => [p.lessonId, p.slotId]))
+  const capacity = new Map(b.resources.map(r => [r.id, r.capacity]))
+  const occupied = new Map(), hours = new Map()
+  assert.equal(result.placements.length, b.lessons.length)
+  assert.equal(assignments.size, b.lessons.length)
+  for (const f of b.fixed) assert.equal(assignments.get(f.lessonId), f.slotId, f.lessonId)
+  for (const lesson of b.lessons) {
+    const slot = slots.get(assignments.get(lesson.id))
+    assert.ok(slot && lesson.allowedSlotIds.includes(slot.id), lesson.id)
+    assert.equal(slot.periods, lesson.periods, lesson.id)
+    hours.set(lesson.courseId, (hours.get(lesson.courseId) ?? 0) + slot.periods)
+    for (const id of lesson.resourceIds) {
+      const key = id + '/' + slot.day
+      if (!occupied.has(key)) occupied.set(key, new Uint16Array(24 * 60))
+      const row = occupied.get(key)
+      for (let t = slot.startMinute; t < slot.endMinute; t++) assert.ok(++row[t] <= capacity.get(id), key)
+    }
+  }
+  for (const u of b.unavailable) {
+    const row = occupied.get(u.resourceId + '/' + u.day)
+    if (row) assert.ok(row.subarray(u.startMinute, u.endMinute).every(n => !n), u.resourceId)
+  }
+  for (const load of b.courseLoads) assert.equal(hours.get(load.courseId), load.periods, load.courseId)
+  const score = b.preferences.reduce((sum, p) => sum + (assignments.get(p.lessonId) === p.slotId ? p.weight : 0), 0)
+  assert.equal(result.score, score)
+  assert.ok(score <= preference, b.id + ' 선호 벌점 ' + score)
+  const quality = m.evaluateBalancedQuality(b, result.placements)
+  if (penalty !== null) assert.ok(quality.totalPenalty <= penalty, b.id + ' 균형 벌점 ' + quality.totalPenalty)
+}
 check('모든 수업을 시수에 맞게 배치하고 독립 검증을 통과한다', () => { const b = basis(), original = clone(b), r = ok(b); assert.equal(r.placements.length, 2); assert.equal(r.optimal, false); assert.equal(r.stats.exhausted, false); assert.deepEqual(b, original) })
 check('22명·9학급 주 288교시에서 선호·고정·협력교사·공용실을 지키고 첫 유효안보다 분산한다', () => {
   const b = syntheticBrowserWeek(), original = clone(b)
@@ -66,7 +102,105 @@ check('22명·9학급 주 288교시에서 선호·고정·협력교사·공용�
   assert.ok(after.teacherGapMinutes <= before.teacherGapMinutes)
   assert.ok(after.courseDailyPairs < before.courseDailyPairs)
   assert.ok(after.teacherDailyExcess < before.teacherDailyExcess)
+  verifySchoolWeek(b, chosen, { penalty: 5744, preference: 0 })
+  assert.ok(after.totalPenalty < 5744 && after.courseDailyPairs < 30)
+  assert.ok(after.courseAdjacency <= 158 && after.teacherGapMinutes <= 1800)
+  const times = new Map(chosen.placements.map(p => [p.lessonId, b.slots.findIndex(s => s.id === p.slotId)]))
+  const calendar = id => b.lessons.filter(l => l.resourceIds.includes(id) || l.courseId === id).map(l => times.get(l.id))
+  const days = indices => [1,2,3,4,5].map(day => indices.filter(i => b.slots[i].day === day).sort((a,b) => a-b))
+  for (const c of b.courseLoads) assert.ok(days(calendar(c.courseId)).every(day => day.length < 4), c.courseId)
+  // #196 각 교사의 공강 교시·최대 연속·하루 최대·요일 편차·일별 초과 제곱합을 개별 대조한다.
+  const limits = [
+    [2,5,5,1,0],[0,3,3,1,0],[5,3,3,1,0],[2,3,3,1,0],[0,3,3,1,0],[1,3,3,1,0],[1,3,3,1,0],
+    [3,5,5,1,0],[2,3,3,2,0],[2,3,3,1,0],[0,3,3,1,0],[1,3,3,1,0],[0,3,3,1,0],[4,3,5,4,5],
+    [5,5,5,1,0],[2,3,3,2,0],[1,3,3,1,0],[1,3,3,1,0],[1,3,3,1,0],[1,3,3,2,0],[2,3,4,3,1],[4,2,2,1,0],
+  ]
+  for (const [i,limit] of limits.entries()) {
+    const indices = calendar('t'+i), rows = days(indices), target = Math.ceil(indices.length / rows.length)
+    const hours = rows.map(day => day.length), max = Math.max(...hours)
+    let peak = 0, gaps = 0
+    for (const day of rows) {
+      if (!day.length) continue
+      gaps += day.at(-1) - day[0] + 1 - day.length
+      let run = 0
+      for (const [j,slot] of day.entries()) {
+        run = slot === day[j-1]+1 ? run+1 : 1
+        peak = Math.max(peak,run)
+      }
+    }
+    const actual = [gaps,peak,max,max-Math.min(...hours),hours.reduce((sum,n)=>sum+Math.max(0,n-target)**2,0)]
+    assert.ok(actual.every((n,j)=>n<=limit[j]), '교사 '+i+' '+actual+' / '+limit)
+  }
   assert.deepEqual(b, original)
+})
+check('주당 만남과 가능한 요일에 따라 피할 수 있는 이웃 요일만 구분한다', () => {
+  const pattern = (...days) => m.coursePattern(days.map(day=>({day})), 0b11111)
+  assert.ok(pattern(1,2).spacing > pattern(1,2,4).spacing)
+  assert.equal(pattern(1,3,5).spacing,0)
+  assert.equal(pattern(1,2,4,5).spacing,0)
+  assert.equal(pattern(1,2,3,4).spacing,2)
+  assert.equal(pattern(1,2,3,4,5).spacing,0)
+  assert.equal(pattern(1,1,1,2).heavy,1)
+  assert.equal(m.coursePattern([{day:1,periods:2},{day:2,periods:1}],0b11).spacing,0)
+  assert.equal(m.coursePattern([{day:1},{day:7}],0b1000001).adjacent,0)
+  assert.equal(m.coursePattern([{day:1},{day:2},{day:6}],0b100011).spacing,0)
+})
+check('2·3회 강좌의 이웃 수업을 마지막 한 번의 맞교환으로 줄이고 고정·선호를 보호한다', () => {
+  const b = basis()
+  b.slots = Array.from({length:5},(_,i)=>({...b.slots[0],id:'s'+(i+1),day:i+1}))
+  b.lessons = ['a','a','b','b','b'].map((courseId,i)=>({...b.lessons[0],courseId,id:'l'+(i+1),allowedSlotIds:['s1','s2','s3','s4','s5']}))
+  b.courseLoads = [{courseId:'a',periods:2},{courseId:'b',periods:3}]
+  b.fixed = [2,3,5].map(i=>({lessonId:'l'+i,slotId:'s'+i}))
+  const solve = n => m.solveTimetable(b,{...options,maxNodes:n})
+  const initial=solve(10), improved=solve(11)
+  assert.equal(m.evaluateBalancedQuality(b,initial.placements).courseAdjacency,3)
+  assert.equal(improved.stats.nodes,11)
+  assert.equal(m.evaluateBalancedQuality(b,improved.placements).courseAdjacency,0)
+  assert.equal(m.validateSolveResult(b,improved),true)
+  b.preferences=[{lessonId:'l1',slotId:'s4',weight:1}]
+  assert.deepEqual(ok(b).placements,initial.placements)
+  b.preferences=[]
+  b.fixed.push({lessonId:'l1',slotId:'s1'})
+  assert.deepEqual(ok(b).placements,initial.placements)
+})
+check('단일 교시가 없는 묶음 시간이 끼면 교사 공강과 연속을 추정하지 않는다', () => {
+  const b=basis()
+  const [first,last]=b.slots
+  last.startMinute=720;last.endMinute=765
+  const grid=m.teachingGrid([first,last,{...first,id:'block',periods:2,startMinute:600,endMinute:710}])
+  assert.equal(m.teacherLoad('t1',[first,last],grid,m.balancedContext(b)),null)
+})
+// #196의 동일 입력과 기존 균형 벌점으로 대조한다. 회전 2는 이전 엔진이 5만 회 한도에서 중단됐다.
+const mixedPenalties = [4940, 5291, null, 4918, 5472, 4886]
+for (const [rotation, penalty] of mixedPenalties.entries()) {
+  check('주 2~5회 혼합 9학급의 고정·공동교사·실험실·시수·선호·품질을 지킨다 · 순서 ' + rotation, () => {
+    const b = mixedBrowserWeek(rotation), original = clone(b)
+    assert.equal(b.lessons.length, 288)
+    assert.equal(b.fixed.length, 9)
+    for (const id of ['lab', 't21']) assert.equal(b.lessons.filter(l => l.resourceIds.includes(id)).length, 9)
+    if (penalty === null) {
+      const interrupted = m.solveTimetable(b, { ...options, maxNodes: b.lessons.length - 1 })
+      assert.equal(interrupted.status, 'unknown')
+      assert.equal(interrupted.stats.exhausted, false)
+      assert.ok(interrupted.stats.nodes < b.lessons.length)
+      assert.equal(interrupted.issues[0].code, 'SEARCH_LIMIT')
+      assert.deepEqual(interrupted.placements, [])
+      assert.deepEqual(b, original)
+    }
+    verifySchoolWeek(b, m.solveTimetable(b, options), { penalty, preference: rotation === 4 ? 3 : 0 })
+    assert.deepEqual(b, original)
+  })
+}
+check('3·6학급의 공동 수업, 학생 집단, 실험실 수용량과 2교시 블록을 부분 동결 전후에 지킨다', () => {
+  for (const [classes, full, partial] of [[3, [1810, 2], [1966, 38]], [6, [4468, 7], [4463, 86]]]) {
+    const { basis: b, witness } = makeQualitySchool({ classes, complex: true })
+    verifySchoolWeek(b, m.solveTimetable(b, options), { penalty: full[0], preference: full[1] })
+    const fixed = new Set(b.fixed.map(f => f.lessonId))
+    b.fixed.push(...witness.filter((p, i) => i % 5 !== 0 && !fixed.has(p.lessonId)))
+    const original = clone(b)
+    verifySchoolWeek(b, m.solveTimetable(b, options), { penalty: partial[0], preference: partial[1] })
+    assert.deepEqual(b, original)
+  }
 })
 check('교시 이름이 달라도 실제 시각이 겹치면 교사 중복을 거절한다', () => { const b = basis(); b.slots[1].startMinute = 560; b.fixed = [{ lessonId: 'l1', slotId: 's1' }, { lessonId: 'l2', slotId: 's2' }]; const r = m.solveTimetable(b, options); assert.equal(r.status, 'infeasible'); assert.equal(r.stats.exhausted, true); assert.ok(m.validatePlacements(b, b.fixed).issues.some(i => i.code === 'RESOURCE_COLLISION')) })
 check('실제 종료와 시작이 같은 경계는 서로 겹치지 않는다', () => { const b = basis(); b.fixed = [{ lessonId: 'l1', slotId: 's1' }, { lessonId: 'l2', slotId: 's2' }]; ok(b); assert.equal(m.overlaps(b.slots[0], b.slots[1]), false) })
@@ -135,6 +269,117 @@ function oracleValid(b, placements) {
   }
   return true
 }
+check('브라우저 전체 편성은 검증한 시간표만 반환하고 학생 시간표가 같은 복제본을 거부한다', () => {
+  const b = basis()
+  b.slots[1].day = 2
+  const before = clone(b)
+  const checkpoints = []
+  const {result, alternatives} = m.solveBrowserPortfolio(b, x => checkpoints.push(x), 71)
+  assert.ok(m.validateSolveResult(b, result))
+  assert.ok(checkpoints.length)
+  for (const x of checkpoints) assert.ok(m.validateSolveResult(b, x.result))
+  assert.deepEqual(b, before)
+  const a = result.placements, other = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  assert.equal(m.readBrowserCandidates(b, a, [other]).length, 2)
+  assert.equal(m.readBrowserCandidates(b, a, [[...a].reverse()]), null)
+  assert.equal(m.readBrowserCandidates(b, a, [other, a]), null)
+  assert.equal(m.readBrowserCandidates(b, a, [other, other, other]), null)
+  assert.equal(m.readBrowserCandidates(b, a, [other.slice(1)]), null)
+  assert.ok(m.readBrowserCandidates(b, a, alternatives))
+  b.fixed = [a[0]]
+  assert.equal(m.readBrowserCandidates(b, a, [other]), null)
+  b.fixed = a
+  assert.deepEqual(m.solveBrowserPortfolio(b).alternatives, [])
+  b.unavailable = [{resourceId:'t1', day:1, startMinute:540, endMinute:585}]
+  assert.equal(m.solveBrowserPortfolio(b).result.status, 'infeasible')
+})
+check('다른 수업 ID, 같은 강좌 순번 맞교환, 같은 날만 바꾼 안, 과도한 선호 손실은 세 안으로 세지 않는다', () => {
+  const b = basis()
+  const a = ok(b).placements, swapped = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  assert.equal(m.readBrowserCandidates(b,a,[swapped]),null)
+  b.slots[1].day=2
+  b.preferences=[{...swapped[0],weight:999}]
+  assert.equal(m.readBrowserCandidates(b,a,[swapped]),null)
+  b.preferences=[]
+  b.lessons[1].courseId='course1'
+  b.courseLoads=[{courseId:'course1',periods:2}]
+  assert.equal(m.readBrowserCandidates(b,a,[swapped]),null)
+  b.slots.push({...b.slots[0],id:'same'})
+  assert.equal(m.prepareExchange(b),null)
+  assert.equal(m.solveBrowserPortfolio(b).alternatives,undefined)
+})
+check('같은 교과를 다른 강좌와 교사가 나눠 맡아도 회차 순서만 바꾼 안은 제외한다', () => {
+  const b = basis()
+  b.slots[1].day = 2
+  b.resources.push({ id:'t2', kind:'teacher', label:'두 번째 교사', capacity:1 })
+  b.lessons[1].resourceIds[0] = 't2'
+  b.lessons[0].label = '국어 1회'
+  b.lessons[1].label = '국어 2회'
+  const a = ok(b).placements, other = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  assert.ok(m.validatePlacements(b,other).valid)
+  assert.equal(m.readBrowserCandidates(b,a,[other]),null)
+})
+check('주제선택 내부 순환만으로 학생의 과목·요일이 달라졌다고 세지 않는다', () => {
+  const b = basis()
+  b.slots[1].day = 2
+  b.resources.push({ id:'t2', kind:'teacher', label:'다른 담당', capacity:1 })
+  b.lessons[1].resourceIds[0] = 't2'
+  const a = ok(b).placements, other = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  for (const [left, right] of [['국어(주제) 1회','수학(주제) 2회'], ['사회㈜','주제선택']]) {
+    b.lessons[0].label = left
+    b.lessons[1].label = right
+    assert.ok(m.validatePlacements(b,other).valid)
+    assert.equal(m.readBrowserCandidates(b,a,[other]),null)
+  }
+  b.lessons[0].label = '국어(독서)'
+  b.lessons[1].label = '수학(독서)'
+  assert.equal(m.readBrowserCandidates(b,a,[other]).length,2)
+})
+check('두 교시 묶음과 단일 교시가 겹친 날은 실제 세 교시 몰림으로 센다', () => {
+  const b=basis()
+  b.slots.push({...b.slots[0],id:'end',startMinute:640,endMinute:685},
+    {...b.slots[0],id:'block',periods:2,endMinute:630})
+  b.lessons[0].periods=2
+  b.lessons[0].allowedSlotIds=['block']
+  b.lessons[1].allowedSlotIds=['end']
+  b.lessons[1].courseId='course1'
+  b.courseLoads=[{courseId:'course1',periods:3}]
+  const a=ok(b).placements
+  const [r]=m.readBrowserCandidates(b,a,[])
+  assert.equal(r.longest,3)
+  assert.equal(r.triples,1)
+  assert.equal(r.quality.courseDailyPairs,1)
+})
+check('고정·불가·원어민·교실·수업별 선호를 지키고 시간 소진 시 원안을 보존한다', () => {
+  const b=syntheticBrowserWeek(), a=ok(b).placements, copy=clone(a)
+  const ctx=m.prepareExchange(b)
+  assert.ok(ctx)
+  const review=m.browserReviewer(b)
+  const first=review(a)
+  let seed=91
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+  for(const polish of [false,true]){
+    assert.deepEqual(m.exchangeWeek(ctx,a,random,1000,0,polish),a)
+    const next=m.exchangeWeek(ctx,a,random,30000,performance.now()+3000,polish,true)
+    assert.ok(m.validatePlacements(b,next).valid)
+    assert.deepEqual(a,copy)
+    for(const p of b.preferences)if(!a.some(x=>x.lessonId===p.lessonId&&x.slotId===p.slotId)){
+      assert.ok(!next.some(x=>x.lessonId===p.lessonId&&x.slotId===p.slotId))
+    }
+    if(polish)for(const [id,t] of review(next).teachers){
+      assert.ok(t.gaps<=first.teachers.get(id).gaps&&t.runs<=first.teachers.get(id).runs)
+    }
+  }
+  const fake=clone(first)
+  fake.candidate.quality.totalPenalty--
+  assert.ok(m.improvesWeek(first,fake))
+  fake.teachers.values().next().value.gaps++
+  assert.ok(!m.improvesWeek(first,fake))
+  fake.teachers.values().next().value.gaps--
+  fake.teachers.values().next().value.runs++
+  assert.ok(!m.improvesWeek(first,fake))
+})
+
 let oracleCombinations = 0
 function oracle(b, i = 0, acc = []) { if (i === b.lessons.length) { oracleCombinations++; return oracleValid(b, acc) }; let found = false; for (const id of b.lessons[i].allowedSlotIds) found = oracle(b, i + 1, [...acc, { lessonId: b.lessons[i].id, slotId: id }]) || found; return found }
 check('고정 시드 96개 작은 문제를 모든 배치의 독립 오라클과 대조한다', () => {
