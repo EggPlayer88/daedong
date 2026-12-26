@@ -25,13 +25,6 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        # 이 브랜치의 보호된 미리보기에서만 고정된 합성 예제를 확인하고 최종 반영 전 제거한다.
-        import os
-        if (os.environ.get('VERCEL_ENV') == 'preview' and
-                os.environ.get('VERCEL_GIT_COMMIT_REF') == 'feat/messenger-files-search' and
-                self.path.partition('?')[2] == 'm6f=synthetic-27'):
-            from _preview_m6f import verify
-            return self._send(200, verify())
         self.send_response(405)
         self.send_header("Allow", "POST")
         self.send_header("Cache-Control", "no-store")
