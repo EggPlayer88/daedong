@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ComposeAid } from './ComposeAid'
+import { RequestLabel, CorrectionInfo, UnchangedFiles } from './CollectionContext'
 import { FileHelp, IntakeChecks } from './IntakeChecks'
 import { IntakeStart, CollectionFollowup } from './IntakeStart'
 import { FormRows, FormSetup } from './FormSetup'
@@ -147,6 +149,15 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
       expectedVersion: selectedUnit.version, reason: answer.reason,
       ...(answer.correctionRequestId ? { correctionRequestId: answer.correctionRequestId } : {}) }
   }
+  // 동일한 목록을 사용하되 제출할 일이 보이면 교사가 해당 건부터 열 수 있게 한다.
+  const hasOwnSubmission = list?.items.some(request => request.status === 'published' &&
+    Array.isArray(request.units) && request.units.some(unit => unit?.responsibleMemberId === member.id ||
+      unit?.contributorMemberIds?.includes(member.id)))
+  const intakeStart = list && readiness?.available && !hasWork && <IntakeStart key={member.id} paged={Boolean(cursor)} list={list} server={server}
+                ai={model.ai} member={member} roster={allowedMembers} date={date}
+                disabled={!canStartEditor} onStart={seed=>startEditor(false,seed)}
+                onReuse={request=>void model.reuseCollection(request)}
+                onOpen={id=>{focusNext('detail');setSession({selectedId:id});setNotice('');setError('')}}/>
   const editingPlan=readPlan(session.editor?.input)
   const quickEdit=isQuick(session.editor?.input)
   const quick=isQuick(detail?.request)
@@ -319,7 +330,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
             </button>
             {!hasWork && !personalQuick && !personalFile && <button
               type="button"
-              className="cs-primary"
+              className={hasOwnSubmission ? undefined : 'cs-primary'}
               data-cs-focus="create-button"
               disabled={!canStartEditor}
               onClick={() => startEditor()}
@@ -872,6 +883,10 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       }
                     />
                   </label>
+                  {model.ai && !pendingFile && !session.editor!.saving && <ComposeAid
+                    server={model.ai} memberId={member.id} members={allowedMembers}
+                    input={session.editor!.input} staged={Boolean(session.editor!.staged?.length)}
+                    disabled={inputBlocked} change={input=>setSession({...session,editor:{...session.editor!,input}})}/>}
                 </section>
                   <CollectionTargetPicker
                     validation={unitValidation}
@@ -1035,7 +1050,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               </fieldset>
               <footer className="cs-compose-footer wh-compose-footer">
                 <p role="status">
-                  {pendingFile?'위에서 파일 사용 방법을 확인해 주세요.':issue && readPlan(session.editor!.input)?.format==='xlsx' && !session.editor!.saving ? issue : session.editor!.saving
+                  {pendingFile?'위에서 파일 사용 방법을 확인해 주세요.':!session.editor!.saving && !unitValidation?.valid ?
+                    '제출 대상을 선택하세요. 저장해도 교사에게 공개되지 않습니다.' : issue && readPlan(session.editor!.input)?.format==='xlsx' && !session.editor!.saving ? issue : session.editor!.saving
                     ? session.upload
                       ? '양식을 확인 중입니다. 완료된 파일만 초안에 연결합니다.'
                       : '초안과 양식을 저장 중입니다…'
@@ -1711,6 +1727,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <p>{instructionsOf(detail!.request)}</p>
                 {filesView(detail!.request.fileCollection!.templates,{kind:'template',requestId:detail!.request.id,version:detail!.request.version})}
               </details>}
+              {!(quick && submitReviewCurrent) && <CorrectionInfo detail={detail!} unitId={selectedUnit!.id}
+                selected={session.answer!.correctionRequestId} date={date} closed={Boolean(submissionClosed)} />}
               {!quick&&submissionGuide && <CollectionSubmissionGuide guidance={submissionGuide} />}
               {answerClosed && (
                 <p role="status" className="cs-warning">
@@ -1719,12 +1737,12 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 </p>
               )}
               {quick&&!(submitReview&&submitReviewCurrent)&&<div className="qf-context">
-                <strong>{rowName||selectedUnit!.label} · {correction?'보완 ':''}{correction?.dueDate??detail!.request.dueDate}까지</strong>
+                <strong>{rowName||selectedUnit!.label} · {correction?'보완 ':hadSubmission?'최초 기한 ':''}{correction?.dueDate??detail!.request.dueDate}까지</strong>
                 {instructionsOf(detail!.request)&&<p className="qf-preserve">{instructionsOf(detail!.request)}</p>}
               </div>}
               <fieldset className="wh-compose-body" hidden={Boolean(quick&&submitReview&&submitReviewCurrent)} disabled={inputBlocked}>
                 <legend className="cs-sr-only">{quick?'답변 작성':'제출 파일'}</legend>
-                {quick ? activePlan&&!planError(detail!.request)&&<FormAnswers plan={activePlan} unit={selectedUnit!.label}
+                {quick ? activePlan&&!planError(detail!.request)&&<FormAnswers key={JSON.stringify([detail!.request.id,selectedUnit!.id,member.id,activePlan])} plan={activePlan} unit={selectedUnit!.label}
                   value={session.answer!.input.text} ai={model.ai} memberId={member.id} disabled={inputBlocked||answerClosed}
                   change={text=>{setSubmitReview(undefined);setSession({...session,answer:{...session.answer!,input:{...session.answer!.input,text}}})}}/> : <>
                 {picker(
@@ -1738,6 +1756,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   session.answer!.input.files ?? [],
                 )}
                 <FileHelp />
+                <UnchangedFiles templates={detail!.request.fileCollection?.templates}
+                  files={session.answer!.input.files}/>
                 {incomingFile?.requestId === session.answer!.requestId && (
                   <button
                     type="button"
@@ -1808,7 +1828,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   </label>
                 )}
                 </>}
-                {quick&&answerProblem&&<p className="cs-warning" role="status">{answerProblem}</p>}
+                {quick&&answerProblem&&(!activePlan||planError(detail!.request)||submissionGuide?.savedCurrent)&&
+                  <p className="cs-warning" role="status">{answerProblem}</p>}
                 {quick&&!answerProblem&&submissionGuide?.savedCurrent&&!submissionGuide.canSubmit&&<p className="cs-warning">{submissionGuide.message}</p>}
                 {hadSubmission && (
                   <label>
@@ -1854,6 +1875,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                         .map((value, index) => (
                           <option key={value.id} value={value.id}>
                             보완 {index + 1} · {value.dueDate}까지
+                            {detail!.supplements.length > 1 && detail!.submissions.filter(s=>s.unitId===value.unitId && s.id===value.submissionId)
+                              .map(s=>' · '+s.revision+'차 제출')}
                           </option>
                         ))}
                     </select>
@@ -1905,6 +1928,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               {needsReview && submitReview && (
                 <section className="cs-conversation-submit-review" aria-label={quick?'답변 최종 제출 확인':'대화 수합 최종 제출 확인'}>
                   <h4>{hadSubmission ? '보완·재제출 내용을 확인하세요' : '이 내용으로 최종 제출할까요?'}</h4>
+                  {!quick && <UnchangedFiles templates={detail!.request.fileCollection?.templates}
+                    files={session.answer!.original?.files}/>}
                   {submitReviewCurrent && <p className="ci-progress">초안 저장됨 · 아래에서 {hadSubmission?'다시 제출':'최종 제출'}하면 접수됩니다.</p>}
                   <dl>
                     <dt>수합</dt><dd>{submitReview.request.title}</dd>
@@ -1931,11 +1956,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
           )}
           {!session.editor && !selectedId && list && (
             <>
-              {readiness?.available && !hasWork && <IntakeStart key={member.id} paged={Boolean(cursor)} list={list} server={server}
-                ai={model.ai} member={member} roster={allowedMembers} date={date}
-                disabled={!canStartEditor} onStart={seed=>startEditor(false,seed)}
-                onReuse={request=>void model.reuseCollection(request)}
-                onOpen={id=>{focusNext('detail');setSession({selectedId:id});setNotice('');setError('')}}/>}
+              {!hasOwnSubmission && intakeStart}
               <div className="cs-list" aria-label="수합 목록">
                 {list.items.length ? (
                   list.items.map((request) => (
@@ -1953,7 +1974,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                         setNotice('')
                       }}
                     >
-                      <strong>{request.title}</strong>
+                      <RequestLabel request={request} memberId={member.id}/>
                       <span className="cs-list-meta">
                         <time dateTime={request.dueDate}>{request.dueDate}까지</time>{' '}
                         <span>
@@ -1974,7 +1995,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   <p className="cs-empty">현재 볼 수 있는 수합이 없습니다.</p>
                 )}
               </div>
-              <nav className="cs-actions" aria-label="수합 목록 페이지">
+              {(history.length > 0 || !!list.nextCursor) && <nav className="cs-actions" aria-label="수합 목록 페이지">
                 <button
                   type="button"
                   disabled={locked || !history.length}
@@ -1996,7 +2017,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 >
                   다음 페이지
                 </button>
-              </nav>
+              </nav>}
+              {hasOwnSubmission && intakeStart}
             </>
           )}
         </>
