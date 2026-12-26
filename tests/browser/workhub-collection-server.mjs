@@ -616,6 +616,95 @@ try {
     assert.match(xml(3),/참석 여부.*>예<.*기타/)
     assert.deepEqual(out.slice(4),[true,true,true,true])
   },'lifecycle')
+  await test('인쇄 영역 안의 예시 아래만 배정하고 좁은 엑셀 답변은 공유 서식을 바꾸지 않고 인쇄한다',async()=>{
+    const sheet='xl/worksheets/sheet1.xml',styles='xl/styles.xml',book='xl/workbook.xml'
+    const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+    const build=(area,protection='selectLockedCells="1"',consent=false)=>{
+      const files=unzipSync(formFile('xlsx'))
+      const row=(n,values)=>'<row r="'+n+'">'+values.map((v,i)=>
+        '<c r="'+String.fromCharCode(65+i)+n+'" s="0"'+(v?' t="inlineStr"><is><t>'+v+'</t></is></c>':'/>')).join('')+'</row>'
+      files[book]=strToU8(strFromU8(files[book]).replace('</workbook>',
+        '<definedNames><definedName localSheetId="0" name="_xlnm.Print_Area">참가!$A$1:'+area+'</definedName></definedNames></workbook>'))
+      files[styles]=strToU8('<styleSheet xmlns="'+ns+'"><cellXfs count="1"><xf fontId="0" borderId="1"><alignment horizontal="center"/></xf></cellXfs></styleSheet>')
+      files[sheet]=strToU8('<worksheet xmlns="'+ns+'"><cols><col min="2" max="2" width="10"/></cols><sheetData>'+
+        row(1,['번호','부서',consent?'개인정보 제공동의':'참석 여부'])+row(2,['1','(예시)연구부','O'])+
+        row(3,['2','',consent?'여':''])+row(4,['3','',''])+row(5,['4'])+row(6,[''])+'</sheetData><sheetProtection '+protection+'/>'+
+        '<dataValidations><dataValidation type="list" sqref="C2:C4"><formula1>"O,X"</formula1></dataValidation></dataValidations></worksheet>')
+      return Array.from(zipSync(files))
+    }
+    const out=await page.evaluate(async docs=>{
+      const inspect=i=>window.inspectForm(new Blob([new Uint8Array(docs[i])]),'xlsx')
+      const {source:s}=await inspect(0)
+      const plan={format:'xlsx',hash:s.hash,fields:s.fields,rows:[4,3],names:['','']}
+      const saved=await window.inspectForm(new Blob([new Uint8Array(docs[0])]),'xlsx','saved',plan)
+      const rows=[{row:4,values:['교육과정연구기획부','O']},{row:3,values:['과학부','X']}]
+      const zip=Array.from(new Uint8Array(await saved.render(plan,rows).arrayBuffer()))
+      const oldPlan={...plan,rows:[5],names:['']}
+      const old=await window.inspectForm(new Blob([new Uint8Array(docs[0])]),'xlsx','saved',oldPlan)
+      const legacy=await old.render(oldPlan,[{...rows[0],row:5}]).arrayBuffer()
+      const denied=[]
+      for(const run of [()=>inspect(1),()=>saved.render(plan,[{...rows[0],row:5}]),()=>saved.render(plan,[{...rows[0],row:2}])]){
+        try{await run();denied.push(false)}catch{denied.push(true)}
+      }
+      return {zip,legacy:Array.from(new Uint8Array(legacy)),rows:s.rows.map(r=>r.id),examples:s.exampleRows,choices:s.fields[1].choices,denied,
+        outside:(await inspect(2)).source.fileReason,consent:(await inspect(3)).source.fileReason}
+    },[build('$C$4'),build('$C$4','sheet="1"'),build('$B$4'),build('$C$4',undefined,true)])
+    assert.deepEqual(out.rows,[3,4])
+    assert.deepEqual(out.examples,[2])
+    assert.deepEqual(out.choices,['O','X'])
+    assert.deepEqual(out.denied,[true,true,true])
+    assert.match(out.outside,/인쇄 범위/)
+    assert.match(strFromU8(unzipSync(new Uint8Array(out.legacy))[sheet]),/B5.*교육과정연구기획부/)
+    assert.match(out.consent,/동의/)
+    const files=unzipSync(new Uint8Array(out.zip)),xml=strFromU8(files[sheet])
+    assert.match(xml,/\(예시\)연구부.*B3" s="0".*과학부.*B4" s="1".*교육과정연구기획부.*C4" s="0"/)
+    assert.match(strFromU8(files[styles]),/count="2".*horizontal="center"\/>.*borderId="1".*horizontal="center" shrinkToFit="1"/)
+  },'lifecycle')
+  await test('의견서 본문 세 칸과 제출자를 연결하고 예시·인적 사항·중첩 선택표를 구분한다',async()=>{
+    const key='Contents/section0.xml'
+    const p=s=>'<hp:p><hp:run charPrIDRef="3"><hp:t>'+s+'</hp:t></hp:run></hp:p>'
+    const cell=(x,y,content,w=1,h=1)=>'<hp:tc><hp:subList>'+content+'</hp:subList><hp:cellAddr colAddr="'+x+'" rowAddr="'+y+
+      '"/><hp:cellSpan colSpan="'+w+'" rowSpan="'+h+'"/></hp:tc>'
+    const table=content=>'<hp:p><hp:run><hp:tbl><hp:tr>'+content+'</hp:tr></hp:tbl></hp:run></hp:p>'
+    const build=raw=>{
+      const files=unzipSync(formFile('hwpx'))
+      files[key]=strToU8('<hp:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'+raw+'</hp:sec>')
+      return Array.from(zipSync(files))
+    }
+    const opinion=table(cell(0,0,p('개정안')+p('예시) 제 ○ 조'),1,2)+cell(1,0,p('검토의견'),2)+
+      '</hp:tr><hp:tr>'+cell(1,1,p('수정안'))+cell(2,1,p('사유'))+'</hp:tr><hp:tr>'+
+      cell(0,2,p('')+p(''))+cell(1,2,p(''))+cell(2,2,p('')))
+    const intro=table(cell(0,0,p('학칙 검토의견')))+['□ 제출자','◦ 소속 :','◦ 직급 :','◦ 성명 :','□ 검토의견'].map(p).join('')
+    const docs=[build(intro+opinion),build(p('학부모명 / 자녀명 / 전화번호')+opinion),
+      build(table(cell(0,0,opinion))),build(p('▪ PDF로 변환하여 제출')+p('')),
+      build(p('출품번호')+p('')+p('작품 제작 동기')+p('')),build(intro+opinion+p('위원인 : (인)'))]
+    const result=await page.evaluate(async data=>{
+      const out=[]
+      for(const [i,bytes] of data.entries()){
+        const blob=new Blob([new Uint8Array(bytes)])
+        try{
+          const {source:s}=await window.inspectForm(blob,'hwpx')
+          const item={names:s.fields.map(f=>f.label),review:!!s.tableLines,reason:s.fileReason}
+          if(i<2){
+            const plan={format:'hwpx',hash:s.hash,rows:[],fields:s.fields}
+            const saved=await window.inspectForm(blob,'hwpx','saved',plan)
+            const values=['제2조','기한 변경\n사전 안내','준비 시간 확보']
+            if(!i)values.unshift('가상중','교사','합성가')
+            item.zip=Array.from(new Uint8Array(await saved.render(plan,[{row:0,values}]).arrayBuffer()))
+          }
+          out.push(item)
+        }catch(e){out.push({reason:e.message})}
+      }
+      return out
+    },docs)
+    assert.deepEqual(result[0].names,['소속','직급','성명','개정안','수정안','사유'])
+    assert.deepEqual(result[1].names,['개정안','수정안','사유'])
+    assert.equal(result[1].review,true)
+    const xml=i=>strFromU8(unzipSync(new Uint8Array(result[i].zip))[key])
+    assert.match(xml(0),/소속 : 가상중.*직급 : 교사.*성명 : 합성가.*예시\) 제 ○ 조.*제2조.*기한 변경<hp:lineBreak\/>사전 안내.*준비 시간 확보/)
+    assert.match(xml(1),/학부모명 \/ 자녀명 \/ 전화번호.*제2조/)
+    for(const [i,hint] of [/표 안/,/PDF/,/출품번호/,/서명/].entries())assert.match(result[i+2].reason,hint)
+  },'lifecycle')
   await test('공개 학교 양식과 같은 구조에서 순번·수식·두 줄 머리글과 본문을 구분한다',async()=>{
     const sheet = 'xl/worksheets/sheet1.xml'
     const build = (format,xml) => {
