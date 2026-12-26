@@ -22,6 +22,11 @@ export function withinBrowserQualityBudget(basis: TimetableBasis) {
 
 /** 첫 유효안을 보존하고 남은 한도에서 분산 배치를 비교한다. 최적성은 주장하지 않는다. */
 export function solveTimetable(value: unknown, options: SolveOptions = {}): SolveResult {
+  return solveInOrder(value, options)
+}
+
+/** 추가 탐색도 같은 제약 검사와 복구 절차를 쓴다. 동률 순서만 바꾸고 수업 식별자는 보존한다. */
+export function solveInOrder(value: unknown, options: SolveOptions, priority?: ReadonlyMap<string, number>): SolveResult {
   const started = clock()
   let nodes = 0, cutoff = false
   const result = (status: SolveResult['status'], placements: Placement[] = [], issues: TimetableIssue[] = [], score: number | null = null, exhausted = false): SolveResult => ({
@@ -46,7 +51,9 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
   const weights = new Map<string, Map<string, number>>()
   for (const preference of basis.preferences) { const row = weights.get(preference.lessonId) ?? new Map<string, number>(); row.set(preference.slotId, preference.weight); weights.set(preference.lessonId, row) }
   const penalty = (lessonId: string, slotId: string) => weights.get(lessonId)?.get(slotId) ?? 0
-  const lessons = [...basis.lessons].sort((a, b) => order(a.id, b.id))
+  const byPriority = (a: TimetableLesson, b: TimetableLesson) =>
+    (priority?.get(a.id) ?? 0) - (priority?.get(b.id) ?? 0) || order(a.id, b.id)
+  const lessons = [...basis.lessons].sort(byPriority)
   let searchOrder = lessons
   const domains = new Map<string, TimetableSlot[]>()
   const unavailable = new Map<string, TimetableBasis['unavailable']>(), availability = new Map<string, Map<string, boolean>>()
@@ -179,7 +186,7 @@ export function solveTimetable(value: unknown, options: SolveOptions = {}): Solv
   if (!found && retry && cutoff && clock() < deadline) {
     // 실패한 가지의 점유와 허용 교시는 visit에서 이미 복원했다. 노드 수·전체 시한은 초기화하지 않는다.
     cutoff = false
-    searchOrder = [...lessons].sort((a, b) => load.get(b.courseId)! - load.get(a.courseId)! || order(a.id, b.id))
+    searchOrder = [...lessons].sort((a, b) => load.get(b.courseId)! - load.get(a.courseId)! || byPriority(a, b))
     found = visit()
   }
   if (!found) return cutoff

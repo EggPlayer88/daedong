@@ -49,23 +49,25 @@ export function teachingGrid(slots: TimetableSlot[]) {
 
 export function teacherLoad(id: string, slots: TimetableSlot[], grid: ReturnType<typeof teachingGrid>, context: Context) {
   const loads: number[] = []
-  let gaps = 0, peak = 0, excess = 0, minutes = 0
+  let gaps = 0, peak = 0, excess = 0, minutes = 0, runs = 0
   for (const [day, periods] of grid) {
     const rows = slots.filter(s => s.day === day).sort((a, b) => a.startMinute - b.startMinute)
     const count = rows.reduce((n, s) => n + s.periods, 0)
     loads.push(count)
     if (!count) continue
     excess += Math.max(0, count - context.targets.get(id)!) ** 2
-    let last = -1, run = 0
+    let last = -1, run = 0, dailyPeak = 0
     for (const slot of rows) {
       const first = periods.findIndex(p => p.startMinute === slot.startMinute)
       const end = first + slot.periods - 1
       if (first < 0 || first <= last || periods[end]?.endMinute !== slot.endMinute) return null
       if (last >= 0 && first > last + 1) { gaps += first - last - 1; run = 0 }
       run += slot.periods
-      peak = Math.max(peak, run)
+      dailyPeak = Math.max(dailyPeak, run)
       last = end
     }
+    if (dailyPeak >= 4) runs++
+    peak = Math.max(peak, dailyPeak)
     // 기존 균형 벌점과 동일하게 실제 수업 가능 시간만 분으로 누적한다.
     const start = rows[0].startMinute, end = rows[rows.length - 1].endMinute
     for (const [a, b] of context.calendars.get(JSON.stringify([id, day])) ?? []) {
@@ -74,5 +76,5 @@ export function teacherLoad(id: string, slots: TimetableSlot[], grid: ReturnType
     minutes -= rows.reduce((n, s) => n + s.endMinute - s.startMinute, 0)
   }
   const max = Math.max(...loads)
-  return { gaps, peak, excess, minutes, max, range: max - Math.min(...loads) }
+  return { gaps, peak, runs, excess, minutes, max, range: max - Math.min(...loads) }
 }

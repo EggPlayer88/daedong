@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 import { mixedBrowserWeek, syntheticBrowserWeek } from './helpers/timetable-browser-week.mjs'
 import { makeQualitySchool } from './helpers/timetable-quality-fixtures.mjs'
-const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';export * from '../packages/timetable/src/browser-spread';`)
+const m = await loadBrowserModule(`export * from '../packages/timetable/src/validate';export * from '../packages/timetable/src/solver';export * from '../packages/timetable/src/balanced';export * from '../packages/timetable/src/browser-spread';export * from '../packages/timetable/src/browser-exchange';export * from '../packages/timetable/src/browser-portfolio';export * from '../packages/timetable/src/browser-search';`)
 let count = 0
 function check(name, fn) { fn(); count++; console.log('  ✓ ' + name) }
 const clone = structuredClone
@@ -269,6 +269,101 @@ function oracleValid(b, placements) {
   }
   return true
 }
+check('브라우저 전체 편성은 검증한 시간표만 반환하고 학생 시간표가 같은 복제본을 거부한다', () => {
+  const b = basis()
+  b.slots[1].day = 2
+  const before = clone(b)
+  const checkpoints = []
+  const {result, alternatives} = m.solveBrowserPortfolio(b, x => checkpoints.push(x), 71)
+  assert.ok(m.validateSolveResult(b, result))
+  assert.ok(checkpoints.length)
+  for (const x of checkpoints) assert.ok(m.validateSolveResult(b, x.result))
+  assert.deepEqual(b, before)
+  const a = result.placements, other = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  assert.equal(m.readBrowserCandidates(b, a, [other]).length, 2)
+  assert.equal(m.readBrowserCandidates(b, a, [[...a].reverse()]), null)
+  assert.equal(m.readBrowserCandidates(b, a, [other, a]), null)
+  assert.equal(m.readBrowserCandidates(b, a, [other, other, other]), null)
+  assert.equal(m.readBrowserCandidates(b, a, [other.slice(1)]), null)
+  assert.ok(m.readBrowserCandidates(b, a, alternatives))
+  b.fixed = [a[0]]
+  assert.equal(m.readBrowserCandidates(b, a, [other]), null)
+  b.fixed = a
+  assert.deepEqual(m.solveBrowserPortfolio(b).alternatives, [])
+  b.unavailable = [{resourceId:'t1', day:1, startMinute:540, endMinute:585}]
+  assert.equal(m.solveBrowserPortfolio(b).result.status, 'infeasible')
+})
+check('다른 수업 ID, 같은 강좌 순번 맞교환, 같은 날만 바꾼 안, 과도한 선호 손실은 세 안으로 세지 않는다', () => {
+  const b = basis()
+  const a = ok(b).placements, swapped = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  assert.equal(m.readBrowserCandidates(b,a,[swapped]),null)
+  b.slots[1].day=2
+  b.preferences=[{...swapped[0],weight:999}]
+  assert.equal(m.readBrowserCandidates(b,a,[swapped]),null)
+  b.preferences=[]
+  b.lessons[1].courseId='course1'
+  b.courseLoads=[{courseId:'course1',periods:2}]
+  assert.equal(m.readBrowserCandidates(b,a,[swapped]),null)
+  b.slots.push({...b.slots[0],id:'same'})
+  assert.equal(m.prepareExchange(b),null)
+  assert.equal(m.solveBrowserPortfolio(b).alternatives,undefined)
+})
+check('같은 교과를 다른 강좌와 교사가 나눠 맡아도 회차 순서만 바꾼 안은 제외한다', () => {
+  const b = basis()
+  b.slots[1].day = 2
+  b.resources.push({ id:'t2', kind:'teacher', label:'두 번째 교사', capacity:1 })
+  b.lessons[1].resourceIds[0] = 't2'
+  b.lessons[0].label = '국어 1회'
+  b.lessons[1].label = '국어 2회'
+  const a = ok(b).placements, other = a.map(p => ({...p, slotId:p.slotId==='s1'?'s2':'s1'}))
+  assert.ok(m.validatePlacements(b,other).valid)
+  assert.equal(m.readBrowserCandidates(b,a,[other]),null)
+})
+check('두 교시 묶음과 단일 교시가 겹친 날은 실제 세 교시 몰림으로 센다', () => {
+  const b=basis()
+  b.slots.push({...b.slots[0],id:'end',startMinute:640,endMinute:685},
+    {...b.slots[0],id:'block',periods:2,endMinute:630})
+  b.lessons[0].periods=2
+  b.lessons[0].allowedSlotIds=['block']
+  b.lessons[1].allowedSlotIds=['end']
+  b.lessons[1].courseId='course1'
+  b.courseLoads=[{courseId:'course1',periods:3}]
+  const a=ok(b).placements
+  const [r]=m.readBrowserCandidates(b,a,[])
+  assert.equal(r.longest,3)
+  assert.equal(r.triples,1)
+  assert.equal(r.quality.courseDailyPairs,1)
+})
+check('고정·불가·원어민·교실·수업별 선호를 지키고 시간 소진 시 원안을 보존한다', () => {
+  const b=syntheticBrowserWeek(), a=ok(b).placements, copy=clone(a)
+  const ctx=m.prepareExchange(b)
+  assert.ok(ctx)
+  const review=m.browserReviewer(b)
+  const first=review(a)
+  let seed=91
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+  for(const polish of [false,true]){
+    assert.deepEqual(m.exchangeWeek(ctx,a,random,1000,0,polish),a)
+    const next=m.exchangeWeek(ctx,a,random,30000,performance.now()+3000,polish,true)
+    assert.ok(m.validatePlacements(b,next).valid)
+    assert.deepEqual(a,copy)
+    for(const p of b.preferences)if(!a.some(x=>x.lessonId===p.lessonId&&x.slotId===p.slotId)){
+      assert.ok(!next.some(x=>x.lessonId===p.lessonId&&x.slotId===p.slotId))
+    }
+    if(polish)for(const [id,t] of review(next).teachers){
+      assert.ok(t.gaps<=first.teachers.get(id).gaps&&t.runs<=first.teachers.get(id).runs)
+    }
+  }
+  const fake=clone(first)
+  fake.candidate.quality.totalPenalty--
+  assert.ok(m.improvesWeek(first,fake))
+  fake.teachers.values().next().value.gaps++
+  assert.ok(!m.improvesWeek(first,fake))
+  fake.teachers.values().next().value.gaps--
+  fake.teachers.values().next().value.runs++
+  assert.ok(!m.improvesWeek(first,fake))
+})
+
 let oracleCombinations = 0
 function oracle(b, i = 0, acc = []) { if (i === b.lessons.length) { oracleCombinations++; return oracleValid(b, acc) }; let found = false; for (const id of b.lessons[i].allowedSlotIds) found = oracle(b, i + 1, [...acc, { lessonId: b.lessons[i].id, slotId: id }]) || found; return found }
 check('고정 시드 96개 작은 문제를 모든 배치의 독립 오라클과 대조한다', () => {
