@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords, summarizeLedger, changed, render,
+const { compareOperatingSlots, loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords, summarizeLedger, changed, render,
   closeout, needsReview, renderCloseout, filterNames, reviewFilters, reviewSlots } =
   await loadBrowserModule(`
     import { renderToStaticMarkup } from 'react-dom/server'
@@ -11,10 +11,27 @@ const { loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords,
     export const renderCloseout = (summary, busy=false) => renderToStaticMarkup(
       <LedgerCloseout summary={summary} busy={busy} onInspect={()=>{}} onFilter={()=>{}}/>)
     export * from '../apps/workhub/src/timetable/studio/operation-ledger'
+    export * from '../apps/workhub/src/timetable/studio/sync-operations'
     export * from '../apps/workhub/src/timetable/studio/operation-ledger-source'
     export * from '../apps/workhub/src/timetable/studio/ledger-closeout'
     export * from '../apps/workhub/src/timetable/studio/ledger-review'
   `)
+
+{
+  const date='2026-11-11', group='1-2'
+  const common={date,group,planned:'수학',actual:'수학',state:'일치'}
+  const slots=[{...common,period:1},{...common,period:2,exchange:'교환'},{...common,period:3},
+    {...common,period:4,actual:'역사',state:'교과 차이'}, {...common,period:5,actual:'',state:'고사 인정'}]
+  const result=compareOperatingSlots({slots,gaps:[]},{receiptDays:{[date]:'updated','2026-11-12':'kept'},
+    apiSlots:[[date,group,1,'수학'],[date,group,2,'국어'],[date,group,4,'역사'],[date,group,6,'역사']]})
+  assert.equal(result.matched,1)
+  assert.equal(result.incomplete,1)
+  assert.deepEqual(result.rows.map(r=>r.period),[2,3,4,5,6])
+  for(const [index,hint] of ['교환 보존','미수신','시수표 검토','고사 인정','운영 수업 미확인'].entries()) {
+    assert.ok(result.rows[index].advice.includes(hint))
+  }
+  assert.equal(slots[1].actual,'수학')
+}
 const check = async (name, fn) => { await fn(); console.log('  ✓ ' + name) }
 const date = '2026-09-10', period = {from:date,to:date}
 const term = { id:'term', name:'2학기', from:'2026-08-01', until:'2027-03-01' }

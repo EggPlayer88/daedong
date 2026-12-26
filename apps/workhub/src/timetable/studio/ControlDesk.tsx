@@ -7,12 +7,13 @@ import { localTime } from './internal'
 import { AnnualRefresh, RefreshProgress } from './AnnualRefresh'
 import { SourceDetail, SourceDifferences } from './SourceDifferences'
 import { useSyncImpact } from './SyncImpact'
+import { SyncOperations } from './SyncOperations'
 import {
   failedWindow, pendingWindows, readWindow, refreshDays, syncThrough, yearWindows, type AnnualProgress, type AnnualReport,
 } from './annual-refresh'
 import {
-  contains, editPlan, keyAt, maxChoices, publicationDelta, publishSpans, readDesk, selectedChanges, syncSpan, termFor,
-  readPublicationCheck, type PublicationCheck, type PublicationConflict,
+  completeReceipt, contains, editPlan, keyAt, maxChoices, publicationDelta, publishSpans, readDesk, selectedChanges, syncSpan, termFor,
+  readPublicationCheck, reviewableDesk, type PublicationCheck, type PublicationConflict,
   validDate, validSpan, verifyDeskReceipt, type Choice, type Correction, type Desk, type DeskIntent, type Span,
 } from './desk'
 import { editImpact } from './edit-impact'
@@ -34,8 +35,8 @@ const when=(d:string)=>d.slice(5).replace('-','/')+' '+weekday(d)
 const dateLabel=(span:Span)=>span.from===span.to?span.from:span.from+' ~ '+span.to
 const vacated=(reason:PublicationConflict[5])=>reason==='취소'||reason==='이동 전'
 const statusText={
-  none:'',updated:'최신 자료',recent:'30분 내 조회',
-  kept:'누락된 교시는 기존 표 유지',empty:'나이스 수업 없음 · 기존 표 유지',
+  none:'',updated:'수신 완료',recent:'기존 수신본으로 비교',
+  kept:'일부 자료 확인 필요 · 기존 표 유지',empty:'수신된 수업 없음 · 기존 표 유지',
 }
 const denied=['CANCELLED','FORBIDDEN','INACTIVE_MEMBERSHIP','UNAUTHENTICATED']
 
@@ -45,7 +46,7 @@ export function ControlDesk(props:Props) {
   const {year,rows,internal}=register, term=termFor(year)
   const base=validDate(initial.date,term)?initial.date:validDate(date,term)?date:register.cutoff
   const [tab,open]=useState(initial.tab)
-  const [desk,load]=useState<Desk>(), [review,show]=useState<Review>()
+  const [loadedDesk,load]=useState<Desk>(), [review,show]=useState<Review>()
   const [draft,fill]=useState<DeskIntent>({...initial,tab:'edit',action:initial.action??'change',
     date:initial.date??base,otherDate:initial.otherDate??initial.date??base})
   const [choices,select]=useState(new Map<string,Choice>()), [dirty,mark]=useState(false)
@@ -59,6 +60,7 @@ export function ControlDesk(props:Props) {
   const [changed,remember]=useState(false)
   const [queried,setQueried]=useState<Span>()
   const [annual,setAnnual]=useState<AnnualReport>(), [progress,setProgress]=useState<AnnualProgress>()
+  const desk=useMemo(()=>loadedDesk&&reviewableDesk(loadedDesk,annual),[loadedDesk,annual])
   const stopping=useRef(false)
   const through=initial.syncYear?syncThrough(year):undefined
   const syncRequested=useRef(initial.tab==='sync'&&initial.syncYear===true)
@@ -133,7 +135,7 @@ export function ControlDesk(props:Props) {
     }
     if(code==='CONFLICT'||code==='IDEMPOTENCY_CONFLICT'){
       reset();stop('검토 중 시간표가 바뀌었습니다. 최신 시간표에서 다시 확인해 주세요.')
-    }else if(code==='INVALID_INPUT')warn('기간이나 교시를 확인해 주세요. 보호된 고사·휴업 교시는 변경할 수 없습니다.')
+    }else if(code==='INVALID_INPUT')warn('기간과 교시를 확인해 주세요. 고사는 보호되며 같은 반에 휴업과 수업이 섞이면 확정할 수 없습니다.')
     else if(code==='NOT_READY'||code==='KEY_MISSING')warn('나이스 연동 설정을 확인해 주세요.')
     else if(writing){
       reset();stop('처리 결과가 확인되지 않았습니다. 다시 보내지 말고 새 시간표와 공개 기간을 확인해 주세요.')
@@ -145,7 +147,7 @@ export function ControlDesk(props:Props) {
     loading.current=true
     const id=++generation.current
     note(refresh?'나이스에서 불러오는 중…':'학급표와 공개 상태 확인 중…');warn('')
-    if(refresh)remember(true)
+    if(refresh){remember(true);setAnnual(undefined)}
     try{
       const raw=await server.desk(member,year,refresh?'refresh':'inspect',{from:span.from,to:span.to})
       if(id!==generation.current)return
@@ -305,6 +307,9 @@ export function ControlDesk(props:Props) {
           </nav>
         </div>
         {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} queried={queried} group={group} pick={pick} choices={choices} select={select} impact={syncImpact}
+          operations={props.connection&&desk.apiSlots&&queried?.from===sync.from&&queried.to===sync.to?
+            <SyncOperations connection={props.connection} member={member} register={register} server={server}
+              onAccessLost={onAccessLost} desk={desk} span={sync} disabled={!allowed||locked}/>:null}
           year={year} annual={annual} through={through} refreshYear={retry=>void refreshYear(retry)}
           term={term} span={sync} setSpan={changeSync} refresh={()=>void inspect(true)}
           preview={()=>preview({action:'apply',plan:selectedChanges(desk.changes,choices)})}/>
@@ -334,16 +339,22 @@ function Dates({span,term,setSpan}:{span:Span;term:Span;setSpan:(value:Span)=>vo
 const pageSize=40
 type SyncProps={
   impact:ReturnType<typeof useSyncImpact>
+  operations:ReactNode
   queried?:Span
   year:number;annual?:AnnualReport;through?:string;refreshYear:(retry:boolean)=>void
   desk:Desk;group:string;pick:(v:string)=>void;choices:Map<string,Choice>;select:(v:Map<string,Choice>)=>void
   term:Span;span:Span;setSpan:(v:Span)=>void;refresh:()=>void;preview:()=>void
 }
-function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear,impact}:SyncProps){
+function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear,impact,operations}:SyncProps){
   const [page,move]=useState(0), [filter,choose]=useState('all')
   const [detail,show]=useState<{id:string;trigger:HTMLButtonElement}>()
   const inspect=(id:string,trigger:HTMLButtonElement)=>show({id,trigger})
   const {changes,refreshStatus:status}=desk
+  const report=desk.receiptDays??annual
+  const incomplete=(day:string)=>!!report?.[day]&&!completeReceipt(report[day])
+  const dayEntries=Object.entries(desk.receiptDays??{})
+  const held=dayEntries.filter(([,state])=>state==='kept'||state==='failed')
+  const emptyDays=dayEntries.filter(([,state])=>state==='empty')
   const classes=[...new Set(changes.map(r=>r[1]))].sort(sorted)
   const filtered=changes.filter(row=>(!group||row[1]===group)&&
     (filter==='all'||filter===row[5]||filter==='selected'&&choices.has(keyAt(row))||
@@ -362,6 +373,7 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
     select(next)
   }
   return <>
+    <small>조회는 나이스 원본만 갱신합니다. 한 칸씩 유지하거나 반영할 수 있고, 최종 확인 전에는 시수표와 교사별 시간표가 그대로입니다.</small>
     <div className="hr-detail hd-sync">
       <div className="hd-ranged">
         <div className="hd-query">
@@ -373,12 +385,20 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
           <button type="button" disabled={!valid||!!count} onClick={refresh}>최신 자료 조회</button>
         </div>
         {!valid?<p role="alert">학년도 안에서 최대 {refreshDays}일을 선택해 주세요.</p>:status!=='none'&&
-          <p role="status" className={status==='empty'||status==='kept'?'hr-attention':'hr-muted'}>
-            {queried&&dateLabel(queried)+' · '}{statusText[status]}
+          <p role="status" className={status==='empty'||status==='kept'||held.length?'hr-attention':'hr-muted'}>
+            {queried&&dateLabel(queried)+' · '}{statusText[held.length?'kept':status]}
+            {!!dayEntries.length&&' · 대조 가능 '+dayEntries.filter(([,state])=>completeReceipt(state)).length+'일'}
           </p>}
+        {!!(held.length||emptyDays.length)&&<details open={!!held.length}>
+          <summary>누락·실패 {held.length}일 · 자료 없음 {emptyDays.length}일</summary>
+          {!!held.length&&<p className="hr-attention">{held.map(([d,state])=>when(d)+(state==='failed'?' 조회 실패':' 일부 누락')).join(', ')}</p>}
+          {!!emptyDays.length&&<p>{emptyDays.map(([d])=>when(d)).join(', ')} 자료 없음</p>}
+          <small>수업이 취소된 것으로 추정하지 않습니다. 이전 수신본을 유지하므로 해당 날짜는 다시 조회하세요.</small>
+        </details>}
       </div>
       <AnnualRefresh year={year} through={through} report={annual} start={refreshYear} disabled={!!count}/>
     </div>
+    {operations}
     {impact.summary}
     {desk.sourceComparison&&<SourceDifferences key={desk.version} year={year} data={desk.sourceComparison} inspect={inspect}/>}
     {detail&&<SourceDetail desk={desk} id={detail.id} impact={impact} back={()=>{
@@ -391,7 +411,7 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
         <select aria-label="나이스 비교 범위" value={filter} onChange={e=>{choose(e.target.value);move(0)}}>
           <option value="all">학년도 전체</option><option value="range">위 기간만</option>
           <option value="unselected">미선택 교시</option><option value="selected">선택한 교시</option>
-          <option value="excel">엑셀</option><option value="manual">직접 편집</option><option value="exam">고사 보호</option>
+          <option value="excel">엑셀</option><option value="manual">관리실·직접 편집</option><option value="exam">고사 보호</option>
         </select>
         <select aria-label="나이스 비교 학급" value={group} onChange={e=>{pick(e.target.value);move(0)}}>
           <option value="">전체 학급</option>
@@ -408,14 +428,18 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
       <table><thead><tr><th>날짜 · 학급</th><th>현재</th><th>나이스</th><th>적용할 기준</th></tr></thead>
         <tbody>{visible.map(row=>{
           const [day,c,p,before,after,source,available]=row, id=keyAt(row), action=choices.get(id)
-          const basis=source==='exam'?'고사 보호':source==='excel'?'엑셀':'편집', label=day+' '+c+'반 '+p+'교시'
+          const basis=source==='exam'?'고사 보호':source==='excel'?'엑셀':'관리실', label=day+' '+c+'반 '+p+'교시'
+          const received=desk.sourceComparison?.received[day]
           return <tr key={id} data-active={!!action}>
             <th scope="row"><button type="button" className="hd-inspect" aria-haspopup="dialog"
               aria-label={label+' 시수 증감'} onClick={e=>inspect(id,e.currentTarget)}>
               {when(day)} · {c}반 {p}교시 <span>시수 증감</span>
             </button></th>
             <td data-caption="현재">{before||'빈칸'} <small className="hd-basis">{basis}</small></td>
-            <td data-caption="나이스">{after||'빈칸'}</td>
+            <td data-caption="나이스">{after||'빈칸'}
+              <small className="hd-basis">{received?'수신 '+localTime(received):'초기 자료'}</small>
+              {incomplete(day)&&<small className="hr-attention">이전 자료 · 재조회 필요</small>}
+            </td>
             <td><div className="hr-controls">
               <button type="button" aria-label={label+' 현재 유지'} aria-pressed={action==='keep'}
                 disabled={!canAdd&&!action} onClick={()=>toggle(id,'keep')}>현재 유지</button>
@@ -425,7 +449,8 @@ function SyncPanel({desk,queried,group,pick,choices,select,term,span,setSpan,ref
           </tr>
         })}</tbody>
       </table>
-    </div>:<p className="hr-muted" role="status">{changes.length?'조건에 맞는 교시가 없습니다.':'판단이 필요한 차이가 없습니다.'}</p>}
+    </div>:<p className="hr-muted" role="status">{changes.length?'조건에 맞는 교시가 없습니다.':
+      held.length||status==='empty'?'확인된 변경이 없습니다. 미수신 날짜는 다시 조회하세요.':'판단이 필요한 차이가 없습니다.'}</p>}
     {!!changes.length&&<div className="hr-line hd-actions">
       {last>0&&<div className="hr-controls">
         <button type="button" disabled={!index} onClick={()=>move(index-1)}>이전</button>

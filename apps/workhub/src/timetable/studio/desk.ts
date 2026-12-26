@@ -42,6 +42,23 @@ export function publishSpans(today:string,term:Span) {
 
 type Scope = Pick<Membership,'id'|'schoolId'>
 type Refresh = 'none'|'updated'|'recent'|'kept'|'empty'
+export const refreshDays = 14
+export type AnnualReport = Record<string,'updated'|'recent'|'empty'|'kept'|'exam'|'failed'>
+
+export function readReceiptDays(raw:unknown,span:Span):AnnualReport {
+  const input=record(raw), result:AnnualReport={}
+  for(let d=span.from;d<=span.to;d=addDays(d,1)){
+    const status=input[d]
+    if(status!=='updated'&&status!=='recent'&&status!=='empty'&&status!=='kept'&&status!=='exam'&&status!=='failed')return fail()
+    result[d]=status
+  }
+  if(Object.keys(input).length!==Object.keys(result).length)return fail()
+  return result
+}
+
+export function completeReceipt(day:AnnualReport[string]|undefined) {
+  return day==='updated'||day==='recent'||day==='exam'
+}
 type Position = [date:string,group:string,period:number]
 export type Diff = [...Position,current:string,api:string,source:'excel'|'manual'|'exam',selectable:boolean]
 export type Decision = [...Position,choice:'keep'|'api']
@@ -52,7 +69,21 @@ export type Desk = {
   publishedAt:string|null; published:Span[]; approvedCount:number; subjects:string[]; changes:Diff[]
   publicationChanges?:PublicationChange[]
   sourceComparison?:SourceComparison
+  apiSlots?:Edit[]
+  receiptDays?:AnnualReport
 }
+
+// 누락일은 이전 원본을 볼 수 있지만, 이번 선택과 시수 변동 가정에는 함께 섞지 않는다.
+export function reviewableDesk(desk:Desk,annual?:AnnualReport):Desk {
+  const report=desk.receiptDays??annual
+  if(!report)return desk
+  const changes=desk.changes.map((row):Diff=>{
+    if(!row[6]||!report[row[0]]||completeReceipt(report[row[0]]))return row
+    return [row[0],row[1],row[2],row[3],row[4],row[5],false]
+  })
+  return {...desk,changes}
+}
+
 export const keyAt=([date,group,p]:[...Position,...unknown[]])=>[date,group,p].join('/')
 const natural=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
 const label=(v:unknown):v is string=>typeof v==='string'&&v.length<=200&&v.trim()===v&&!/[\x00-\x1f\x7f]/u.test(v)
@@ -116,7 +147,26 @@ export function readDesk(raw:unknown,member:Scope,year:number,span:Span):Desk {
     })
   }
   const comparison=r.sourceComparison===undefined?undefined:readSourceComparison(r.sourceComparison,year,changes)
+  // 일부 반만 온 날, 실패한 날의 수업을 기존 수신본으로 채워 최신 자료처럼 비교하지 않는다.
+  let receiptDays:AnnualReport|undefined,apiSlots:Edit[]|undefined
+  if(r.receiptDays!==undefined||r.apiSlots!==undefined){
+    if(status==='none'||!validSpan(span,term,refreshDays)||!Array.isArray(r.apiSlots)||r.apiSlots.length>100000)return fail()
+    const days=readReceiptDays(r.receiptDays,span), keys=new Set<string>(), received=new Set<string>()
+    apiSlots=r.apiSlots.map((row:unknown)=>{
+      if(!Array.isArray(row)||row.length!==4)return fail()
+      const [d,c,p,subject]=row
+      if(!validDate(d,span)||!completeReceipt(days[d])||!comparison?.received[d]||
+        typeof c!=='string'||!/^[1-9]\d?-[1-9]\d?$/.test(c)||!natural(p)||p<1||p>20||!label(subject)||!subject)return fail()
+      const id=keyAt([d,c,p])
+      if(keys.has(id))return fail()
+      keys.add(id);received.add(d)
+      return [d,c,p,subject]
+    })
+    if(Object.keys(days).some(d=>completeReceipt(days[d])&&!received.has(d)))return fail()
+    receiptDays=days
+  }
   return {token:r.token,version:r.version,fetchedAt:stamp(r.fetchedAt),refreshStatus:status as Refresh,
+    ...(receiptDays&&{receiptDays,apiSlots}),
     ...(comparison&&{sourceComparison:comparison}),
     publishedAt:stamp(r.publishedAt),approvedCount:r.approvedCount,published,subjects,changes,publicationChanges}
 }
@@ -176,7 +226,7 @@ export function selectedChanges(diffs:Diff[],selected:Map<string,Choice>):Correc
     if(choice==='api'&&(!allowed||source==='exam'))return fail()
     decisions.push([day,c,p,choice])
     rows.push([day,c,p,current,choice==='api'?api:current,
-      choice==='api'?'나이스 반영':source==='exam'?'고사 보호':source==='excel'?'엑셀 유지':'편집 유지'])
+      choice==='api'?'나이스 반영':source==='exam'?'고사 보호':source==='excel'?'엑셀 유지':'관리실 유지'])
   }
   if(decisions.length!==selected.size||decisions.length>maxChoices)return fail()
   return {decisions,edits:[],rows}

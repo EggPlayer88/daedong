@@ -99,7 +99,7 @@ export function InternalTimetable({year,member,school,server,status,current,hasP
     {!preview&&status.confirmedAt&&<div>
       <h3>확정된 기간</h3>
       <Coverage ranges={status.ranges}/>
-      <small>최근 확정 {localTime(status.confirmedAt)} · 자동 갱신에서 보호 중</small>
+      <small>최근 확정 {localTime(status.confirmedAt)} · 나이스 조회 시 확정본 유지</small>
     </div>}
     <div className="hr-internal-upload">
       <div><strong>{files.length?files.length+'개 선택 · '+number(Math.ceil(files.reduce((sum,f)=>sum+f.size,0)/1024))+'KB':'엑셀로 비교하기'}</strong>
@@ -132,7 +132,7 @@ export function InternalTimetable({year,member,school,server,status,current,hasP
           <div>
             <label><input type="checkbox" disabled={!!busy} checked={checked} onChange={e=>check(e.target.checked)}/>
               {school}의 시간표와 전체 적용 범위를 확인했습니다.</label>
-            <small>기간 내 빈칸까지 적용하고 자동 갱신에서 보호합니다.{hasPlan?' 작성 중인 보강 검토안은 초기화됩니다.':''}</small>
+            <small>기간 내 빈칸까지 적용하고 나이스 조회 시 확정본을 유지합니다.{hasPlan?' 작성 중인 보강 검토안은 초기화됩니다.':''}</small>
           </div>
           <button type="button" className="hr-primary" disabled={!checked||!current||!!busy} onClick={()=>void send(true)}>내부 시간표 확정</button>
         </div>}

@@ -438,7 +438,7 @@ function HoursBoard(props:Loaded) {
         {canEdit&&shared&&<button type="button" disabled={!props.current||locked} onClick={()=>openPanel('targets')}>공동 자료</button>}
         {register.desk&&<details>
           <summary>갱신·공개 기록</summary>
-          <small>자동 조회 매일 06:00{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
+          <small>시간표 담당자가 요청할 때만 조회{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
             {register.desk.publishedAt?' · 최근 공개 '+localTime(register.desk.publishedAt):' · 학급표 미공개'}</small>
         </details>}
       </div>

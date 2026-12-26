@@ -38,6 +38,6 @@ export function AnnualRefresh({year,report,disabled,start,through}:{
         <p>나이스 조회 제한으로 같은 기간의 새 자료는 최대 30분 뒤에 받을 수 있습니다.</p>
       </details>}
     </div>}
-    <small>누락일은 기존 표 유지 · 엑셀, 직접 편집, 선택한 값과 교사 공개본 보호</small>
+    <small>누락일은 기존 표 유지 · 검토 전에는 기존 수업과 빈칸 모두 보호</small>
   </section>
 }

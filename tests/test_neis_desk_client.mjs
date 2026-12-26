@@ -92,6 +92,25 @@ const original={received:{[from]:'2026-12-19T03:00:00Z'},ranges:[{from:'2026-03-
   confirmedAt:'2026-12-17T10:05:00Z',rows:[['2026-03-12','3-1',7,'수학','역사','수학','pending'],
     [from,'1-2',1,'국어','수학','수학','adopted'],[from,'2-1',1,'','여름방학','','kept']]}
 assert.deepEqual(read({sourceComparison:original}).sourceComparison.rows,original.rows)
+const receiptDays={[from]:'recent',[to]:'kept'}, apiSlots=[[from,'1-2',1,'수학']]
+const received={sourceComparison:original,receiptDays,apiSlots}
+assert.deepEqual(read(received).apiSlots,apiSlots)
+assert.deepEqual(read(received).receiptDays,receiptDays)
+const later=[to,'1-2',2,'국어','수학','manual',true]
+const partialDesk=read({...received,changes:[...changes.slice(0,1),later]})
+const checked=m.reviewableDesk(partialDesk)
+assert.deepEqual(checked.changes.map(r=>r[6]),[true,false])
+assert.equal(partialDesk.changes[1][6],true)
+assert.throws(()=>m.selectedChanges(checked.changes,new Map([[to+'/1-2/2','api']])))
+assert.equal(m.selectedChanges(checked.changes,new Map([[to+'/1-2/2','keep']])).rows[0][4],'국어')
+assert.equal(m.reviewableDesk(read({changes:[later]}),{[to]:'failed'}).changes[0][6],false)
+for(const bad of [{apiSlots:null},{apiSlots:[]},{apiSlots:[...apiSlots,...apiSlots]},
+  {apiSlots:[[to,'1-2',1,'수학']]},{apiSlots:[[from,'1-2',1,'']]},{apiSlots:[[from,'1-2',0,'국어']]},
+  {receiptDays:{}},{receiptDays:{...receiptDays,[to]:'오류'}},{receiptDays:{...receiptDays,[to]:'exam'}},
+  {sourceComparison:{...original,received:{}}},{refreshStatus:'none'}])
+  assert.throws(()=>read({...received,...bad}))
+assert.deepEqual(read({receiptDays:{[from]:'failed',[to]:'empty'},apiSlots:[],refreshStatus:'kept'}).apiSlots,[])
+console.log('  ✓ 조회한 날짜별 수신 상태·원본 교시를 검산하고 누락·중복·범위 밖 자료를 거부한다')
 for(const patch of [{received:{'2025-11-20':original.confirmedAt}},{rows:[...original.rows,original.rows[0]]},
   {rows:[[from,'1-2',1,'국어','수학','영어','adopted']]},{rows:[[from,'1-2',1,'','수학','','pending']]}])
   assert.throws(()=>read({sourceComparison:{...original,...patch}}))
