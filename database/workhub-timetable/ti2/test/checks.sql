@@ -4,6 +4,19 @@ SELECT pg_temp.expect(pg_temp.request()->'blockers'='[]','단독 대강 종전 �
 SAVEPOINT single;
 SELECT pg_temp.commit_plan();
 SELECT pg_temp.expect(pg_temp.request()->'blockers' @> '[{"code":"LATEST_UNAVAILABLE"}]' AND (SELECT publication_id='pub-old' FROM workhub.timetable_lessons WHERE id='old'),'동의 후 변경한 불가 시간은 원판이 유지된 수업도 차단');
+DO $approval$
+DECLARE l workhub.timetable_lessons; n workhub.timetable_lessons;
+BEGIN
+ SELECT * INTO l FROM workhub.timetable_lessons WHERE id='old';
+ n:=l; n.teacher_ids:=ARRAY['Y']; n.uses:=jsonb_set(l.uses,'{0,id}','"Y"'); n.course_id:='history'; n.label:='역사';
+ PERFORM pg_temp.expect(workhub_private.ti2_problem(l,n,'replace_course','Asia/Seoul')='LATEST_UNAVAILABLE','교과 보강 최신판 불가');
+ n:=l; n.uses:=n.uses||'[{"id":"Y","kind":"teacher","capacity":1}]';n.teacher_ids:=ARRAY['X','Y'];
+ PERFORM pg_temp.expect(workhub_private.ti2_problem(l,n,'reopen','Asia/Seoul')='LATEST_UNAVAILABLE','재개 수업의 모든 교사 검사');
+ n:=l;n.starts_at:=n.starts_at+interval '1 minute';
+ PERFORM pg_temp.expect(workhub_private.ti2_problem(l,n,'substitute','Asia/Seoul')='FIXED_OR_SLOT','시작 시각 변경 확인');
+ n:=l;n.state:='cancelled';
+ PERFORM pg_temp.expect(workhub_private.ti2_problem(l,n,'cancel','Asia/Seoul') IS NULL,'정상 휴강 유지');
+END $approval$;
 UPDATE workhub.timetable_publications SET published_at='2026-12-01' WHERE id='pub-new';
 SELECT pg_temp.expect(pg_temp.request()->'blockers' @> '[{"code":"POLICY_UNKNOWN"}]','발행 시각이 같아 최신판 모호');
 ROLLBACK TO single;
