@@ -10,7 +10,7 @@ export type CourseReplacement = {
 }
 export type InterventionInput =
   | CourseReplacement
-  | { kind: 'substitute'; lessonId: string; expectedVersion: number; substituteTeacherId: string; reason: string }
+  | { kind: 'substitute'; lessonId: string; expectedVersion: number; substituteTeacherId: string; replacedTeacherId?: string; reason: string }
   | { kind: 'cancel'; lessonId: string; expectedVersion: number; reason: string }
   | { kind: 'makeup'; lessonId: string; expectedVersion: number; target: OperationTime; reason: string }
   | { kind: 'reopen'; schoolDayChangeId: string; reason: string }

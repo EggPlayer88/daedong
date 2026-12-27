@@ -1,0 +1,28 @@
+ALTER TABLE workhub.timetable_school_day_changes ADD COLUMN changed_lessons jsonb;
+CREATE TABLE workhub.timetable_makeup_links(school_id text,original_lesson_id text, other_id text, relation text);
+CREATE TABLE workhub.timetable_execution_records(school_id text,lesson_id text);
+CREATE TABLE workhub.timetable_exchange_lessons(school_id text,lesson_id text,request_id text);
+CREATE TABLE workhub.timetable_exchange_requests(id text);
+CREATE TABLE workhub.timetable_interventions(school_id text,id text,kind text,plan jsonb,input jsonb);
+CREATE TABLE workhub.timetable_intervention_policies(school_id text);
+CREATE TABLE workhub.courses(school_id text,id text,valid_from date,valid_to date);
+INSERT INTO workhub.courses VALUES ('school','math','2026-01-01','2027-03-01'),('school','history','2026-01-01','2027-03-01');
+CREATE TABLE workhub.memberships(school_id text,id text,account_id text,valid_from date,valid_to date,version int,permission_version int);
+INSERT INTO workhub.memberships SELECT 'school',x,x,'2026-01-01','2027-03-01',1,1 FROM unnest(ARRAY['X','Y','Z','manager','admin']) x;
+CREATE TABLE workhub.accounts(id text,version int,permission_version int);
+INSERT INTO workhub.accounts SELECT account_id,1,1 FROM workhub.memberships;
+CREATE FUNCTION workhub_private.js_trim(text) RETURNS text LANGUAGE sql AS $$SELECT btrim($1)$$;
+ALTER TABLE workhub.timetable_basis_revisions ADD COLUMN term_id text DEFAULT 'term';
+ALTER TABLE workhub.memberships ADD UNIQUE (school_id,id);
+ALTER TABLE workhub.courses ADD UNIQUE (school_id,id),ADD COLUMN academic_year_id text DEFAULT 'year',ADD COLUMN subject_id text DEFAULT 'subject';
+CREATE TABLE workhub.year_subjects(school_id text,id text,academic_year_id text,name text);
+INSERT INTO workhub.year_subjects VALUES ('school','subject','year','수학');
+UPDATE workhub.timetable_publications SET published_at='2026-12-01';
+
+CREATE FUNCTION workhub_private.tm1_manager(workhub_private.actor_context) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION workhub_private.t3_member(text,text) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS(SELECT FROM workhub.memberships WHERE school_id=$1 AND id=$2) $$;
+CREATE FUNCTION workhub_private.t3_live(workhub.timetable_interventions,timestamptz) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION workhub_private.t2_req_live(workhub.timetable_exchange_requests,timestamptz) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION workhub_private.t3_approvers(text,date) RETURNS TABLE(account_id text) LANGUAGE sql AS $$ SELECT 'admin'::text $$;
+CREATE FUNCTION workhub_private.t2_teachers(text[]) RETURNS jsonb LANGUAGE sql AS $$ SELECT to_jsonb($1) $$;
+CREATE FUNCTION workhub_private.af1_makeup_needed(workhub.timetable_lessons) RETURNS boolean LANGUAGE sql as $$SELECT true$$;

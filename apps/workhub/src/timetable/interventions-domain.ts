@@ -58,7 +58,10 @@ export function interventionInputProblem(input: InterventionInput, source: Inter
   if (lesson.state !== (input.kind === 'makeup' ? 'cancelled' : 'scheduled')) return '선택한 수업의 상태가 바뀌었습니다. 대상 수업을 다시 선택해 주세요.'
   if (input.kind === 'substitute') {
     if (!source.teachers.some(row => row.id === input.substituteTeacherId)) return '현재 학교의 대강 교사를 선택해 주세요.'
-    if (lesson.teachers.length === 1 && lesson.teachers[0].id === input.substituteTeacherId) return '현재 담당 교사와 다른 대강 교사를 선택해 주세요.'
+    if (lesson.teachers.some(row => row.id === input.substituteTeacherId)) return '현재 담당 교사와 다른 대강 교사를 선택해 주세요.'
+    if (lesson.teachers.length > 1 ? !lesson.teachers.some(t => t.id === input.replacedTeacherId) : !!input.replacedTeacherId)
+      return '공동수업에서 교체할 교사 한 명을 다시 선택해 주세요.'
+    if (/창체|창의적체험활동|[(]창[)]|자율(·자치)?활동|동아리활동|봉사활동|진로활동/.test(lesson.label.replace(/\s/g, ''))) return '창체는 담임 배정을 유지해야 합니다. 담임이 참여하는 수업으로 다시 조정해 주세요.'
   }
   if (input.kind !== 'makeup') return Date.parse(lesson.time.startsAt) <= now ? '이미 시작한 수업은 변경할 수 없습니다.' : null
   const start = Date.parse(input.target.startsAt), end = Date.parse(input.target.endsAt)
@@ -106,9 +109,10 @@ export function interventionInput(raw: unknown): InterventionInput {
         roomIds:rooms,pick:{className,date:isoDate(date),period:version(period),from:text(from,100,true),to:text(to,100,true)}}
     }
     if (kind === 'reopen') { exact(value, ['kind', 'schoolDayChangeId', 'reason']); return { kind, schoolDayChangeId: identifier(value.schoolDayChangeId), reason: text(value.reason, limits.reason, true) } }
-    exact(value, ['kind', 'lessonId', 'expectedVersion', 'reason', ...(kind === 'substitute' ? ['substituteTeacherId'] : kind === 'makeup' ? ['target'] : [])])
+    exact(value, ['kind', 'lessonId', 'expectedVersion', 'reason', ...(kind === 'substitute' ? ['substituteTeacherId', ...('replacedTeacherId' in value ? ['replacedTeacherId'] : [])] : kind === 'makeup' ? ['target'] : [])])
     const base = { lessonId: identifier(value.lessonId), expectedVersion: version(value.expectedVersion), reason: text(value.reason, limits.reason, true) }
-    if (kind === 'substitute') return { kind, ...base, substituteTeacherId: identifier(value.substituteTeacherId) }
+    if (kind === 'substitute') return { kind, ...base, substituteTeacherId: identifier(value.substituteTeacherId),
+      ...('replacedTeacherId' in value ? { replacedTeacherId: identifier(value.replacedTeacherId) } : {}) }
     if (kind === 'makeup') return { kind, ...base, target: time(value.target) }
     return { kind, ...base }
   })
@@ -143,7 +147,17 @@ function checkMeaning(input: InterventionInput, list: OperationLessonChange[], s
             !same(before.groupNames,after.groupNames)||after.label===before.label||
             after.teachers.length!==1||after.teachers[0].id!==input.teacherId||after.roomNames.length!==input.roomIds.length) fail()
       }
-      if (input.kind === 'substitute' && (before.state !== 'scheduled' || after.state !== 'scheduled' || after.teachers.length !== 1 || after.teachers[0].id !== input.substituteTeacherId || same(before.teachers, after.teachers))) fail()
+      if (input.kind === 'substitute') {
+        if (before.state !== 'scheduled' || after.state !== 'scheduled' || before.teachers.some(t => t.id === input.substituteTeacherId)) fail()
+        const removed = input.replacedTeacherId
+        if (removed) {
+          if (before.teachers.length < 2 || !before.teachers.some(t => t.id === removed)) fail()
+        } else if (source && before.teachers.length !== 1) fail()
+        // 예전 일괄 대강 이력은 읽을 수 있지만 새 미리보기는 선택한 담당 한 명만 바꾼다.
+        const retained = removed ? before.teachers.filter(t => t.id !== removed) : []
+        if (after.teachers.length !== retained.length + 1 || !after.teachers.some(t => t.id === input.substituteTeacherId)
+            || retained.some(t => !after.teachers.some(a => a.id === t.id && a.name === t.name))) fail()
+      }
       if (input.kind === 'cancel' && (before.state !== 'scheduled' || after.state !== 'cancelled' || !same(before.teachers, after.teachers))) fail()
       if (input.kind === 'reopen' && (before.state !== 'cancelled' || after.state !== 'scheduled' || !same(before.teachers, after.teachers))) fail()
       if (source) {
@@ -217,6 +231,10 @@ function request(raw: unknown, memberId: string, asOf: string): InterventionRequ
     if (['accept', 'reject'].includes(action) && (state !== 'awaiting_consent' || !participants.some(row => row.id === memberId && row.response === 'pending'))) fail()
     if (action === 'withdraw' && !requesterIsViewer) fail()
     if (['approve', 'rejectApproval'].includes(action) && (state !== 'awaiting_approval' || !all || requesterIsViewer || participants.some(row => row.id === memberId))) fail()
+  }
+  if (input.kind === 'substitute' && !input.replacedTeacherId && (changed[0]?.before?.teachers.length ?? 0) > 1) {
+    // 구판 요청은 철회·반려만 가능하다.
+    for (const key of ['accept', 'approve'] as const) if (actions.includes(key)) actions.splice(actions.indexOf(key), 1)
   }
   return { id: identifier(raw.id), version: version(raw.version), proposalHash: hash(raw.proposalHash), state, kind: input.kind, input, requester, requesterIsViewer, createdAt, expiresAt, reason: input.reason, changes: changed, participants, actions }
 }

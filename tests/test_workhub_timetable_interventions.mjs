@@ -322,4 +322,40 @@ await test('보강 길이·미래 시각·자정 경계는 원수업 기준으�
   assert.match(api.interventionInputProblem({ ...i, target: { startsAt: '2026-10-22T14:30:00.000Z', endsAt: '2026-10-22T15:15:00.000Z' } }, s, now), /같은 날/)
   assert.equal(api.interventionInputProblem({ ...i, target: { startsAt: '2026-10-22T14:15:00.000Z', endsAt: '2026-10-22T15:00:00.000Z' } }, s, now), null)
 })
+await test('공동수업 대강은 교체 대상 한 명을 명시하고 나머지 담당을 유지한다', () => {
+  const s = source(), partner = teacher('m3')
+  s.teachers.push(partner)
+  s.lessons[0].teachers.push(partner)
+  const i = { ...input(), replacedTeacherId: 'm1' }
+  assert.deepEqual(api.interventionInput(i), i)
+  assert.match(api.interventionInputProblem(input(), s, now), /교체할 교사/)
+  assert.match(api.interventionInputProblem({ ...i, replacedTeacherId: 'm2' }, s, now), /교체할 교사/)
+  assert.match(api.interventionInputProblem({ ...i, substituteTeacherId: 'm3' }, s, now), /다른 대강/)
+  assert.equal(api.interventionInputProblem(i, s, now), null)
+  const p = preview()
+  p.input = i
+  p.changes[0].before.teachers.push(partner)
+  p.changes[0].after.teachers.push(partner)
+  p.participants.push(partner)
+  assert.deepEqual(api.parseInterventionPreview(p, i, s, now).changes[0].after.teachers, [teacher('m2'), partner])
+  assert.deepEqual(api.interventionCommand(api.interventionSubmit(p)).preview.input, i)
+  const lost = structuredClone(p)
+  lost.changes[0].after.teachers.pop()
+  invalid(() => api.parseInterventionPreview(lost, i, s, now))
+  invalid(() => api.parseInterventionPreview({ ...lost, input: input() }, input(), s, now))
+  const wrong = structuredClone(p)
+  wrong.changes[0].after.teachers[1] = teacher()
+  invalid(() => api.parseInterventionPreview(wrong, i, s, now))
+  assert.match(api.interventionInputProblem(i, source(), now), /교체할 교사/)
+})
+await test('창체 필수 담당과 대강 역할 미확인 보류를 설명한다', () => {
+  const s = source()
+  s.lessons[0].label = '창의적 체험 활동 1회'
+  assert.match(api.interventionInputProblem(input(), s, now), /담임/)
+  s.lessons[0].label = '(창)자율·자치활동'
+  assert.match(api.interventionInputProblem(input(), s, now), /담임/)
+  const p = preview()
+  p.blockers = [{ code: 'ROLE_UNKNOWN', message: '역할 확인 필요', lessonIds: ['l1'] }]
+  assert.equal(api.parseInterventionPreview(p, input(), source(), now).blockers[0].code, 'ROLE_UNKNOWN')
+})
 console.log(`시간표 실제 운영 확장 ${total}건 통과`)
