@@ -513,5 +513,12 @@ function TaskContents({ task }: { task: PersonalTask }) {
 export function TaskDueSummary({ tasks, date, state, disabled = false, onOpenTasks }: { tasks: readonly PersonalTask[]; date: string; state: 'loading' | 'error' | 'ready'; disabled?: boolean; onOpenTasks?: (filter?: TaskDueFilter) => void }) {
   if (state !== 'ready') return null
   const summary = summarizeTasks(tasks, date)
-  return <div className="task-due-summary" role="group" aria-label="개인 업무 기한 요약">{TASK_DUE_FILTERS.map(filter => <button type="button" className={`task-due-tile task-due-${filter}`} key={filter} disabled={disabled || !onOpenTasks} aria-label={`${taskDueLabels[filter]} 업무 ${summary.counts[filter]}개 보기`} onClick={() => onOpenTasks?.(filter)}><span>{taskDueLabels[filter]}</span><strong>{summary.counts[filter]}<small>개</small></strong></button>)}</div>
+  return <div className="task-due-summary" role="group" aria-label="개인 업무 기한 요약">
+    {TASK_DUE_FILTERS.map(filter => <button type="button" className={`task-due-tile task-due-${filter}`}
+      key={filter} data-has-work={summary.counts[filter] > 0 || undefined}
+      disabled={disabled || !onOpenTasks} aria-label={`${taskDueLabels[filter]} 업무 ${summary.counts[filter]}개 보기`}
+      onClick={() => onOpenTasks?.(filter)}>
+      <span>{taskDueLabels[filter]}</span><strong>{summary.counts[filter]}<small>개</small></strong>
+    </button>)}
+  </div>
 }

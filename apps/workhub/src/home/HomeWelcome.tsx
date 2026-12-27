@@ -36,7 +36,9 @@ export function HomeWelcome({ member, date, headingRef, onOpenAssistant, onOpenD
   return <header className="home-welcome" data-daily-start={canStartDaily ? '' : undefined}>
     <div className="home-welcome-body">
       <Campus />
-      <time dateTime={date}>{day.format(new Date(date + 'T00:00:00Z'))}</time>
+      <div className="home-welcome-date">
+        <Glyph name="day" /><time dateTime={date}>{day.format(new Date(date + 'T00:00:00Z'))}</time>
+      </div>
       <h1 ref={headingRef} tabIndex={-1} aria-label="오늘" aria-describedby={id}>
         <span id={id}>{teacher}, 안녕하세요</span>
       </h1>
@@ -61,8 +63,8 @@ export function HomeWelcome({ member, date, headingRef, onOpenAssistant, onOpenD
       </form>
       {/* 직접 쓴 글은 별도 검토한다. 바로가기는 입력 내용과 무관한 두 조회만 연다. */}
       {canStartDaily && !question && <div className="home-daily-start" role="group" aria-label="업무 바로 보기">
-        <Action kind="plain" onClick={() => onOpenDaily('overview')}>오늘 브리핑<Glyph name="right" /></Action>
-        <Action kind="plain" onClick={() => onOpenDaily('upcoming')}>미리 준비할 일<Glyph name="right" /></Action>
+        <Action kind="plain" onClick={() => onOpenDaily('overview')}><Glyph name="brief" />오늘 브리핑<Glyph name="right" /></Action>
+        <Action kind="plain" onClick={() => onOpenDaily('upcoming')}><Glyph name="plan" />미리 준비할 일<Glyph name="right" /></Action>
       </div>}
       <p id={id + '-hint'}>비서에서 확인 후 보내세요. 상담·건강 정보는 입력하지 마세요.</p>
     </div>

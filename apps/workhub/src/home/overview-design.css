@@ -18,7 +18,7 @@
   --home-row: calc(var(--dd-row) - 4px);
   --home-row-pad: calc((var(--dd-row) - var(--dd-hit)) / 2 + 1px);
   --home-inset: var(--dd-pad);
-  --home-space: 14px;
+  --home-space: 13px;
   font: 500 var(--dd-size)/1.55 var(--dd-font);
   color: var(--dd-ink);
   letter-spacing: -.024em;
@@ -30,7 +30,7 @@
 .ws-shell.dd-ui .ui-home-main .daily-overview .daily-overview-supplementary {
   padding: calc(var(--dd-pad) - 10px) var(--home-inset) calc(var(--dd-pad) - 8px);
   background: var(--dd-paper);
-  border: 1px solid var(--dd-line);
+  border: 1px solid color-mix(in srgb, var(--dd-line) 72%, var(--dd-paper));
   border-radius: var(--dd-radius);
   box-shadow: var(--dd-shadow);
 }
@@ -46,8 +46,10 @@
   display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
 }
 .dd-ui .ui-home-main .daily-overview :is(.count,.dd-count) {
-  background: transparent; min-width: 0; height: auto; padding: 0; color: var(--dd-brand);
-  font: 680 calc(var(--dd-section) * .9)/1.4 var(--dd-font);
+  display: inline-grid; place-items: center; align-self: center;
+  background: var(--dd-sky); min-width: 1.76em; height: 1.76em; padding: 0 .42em;
+  color: var(--dd-brand); border-radius: .66em;
+  font: 720 var(--dd-small)/1 var(--dd-font); letter-spacing: -.016em;
 }
 .dd-ui .ui-home-main .daily-overview .dd-head :is(button,.home-calendar-actions .home-register-action,.ttagenda-all) {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--dd-hit); gap: 3px;
@@ -55,6 +57,9 @@
   font: 560 var(--dd-small)/1.45 var(--dd-font); letter-spacing: -.02em; background: transparent;
 }
 .dd-ui .ui-home-main .daily-overview .dd-head button:last-child { margin-right: -6px }
+.dd-ui .ui-home-main .daily-overview .dd-head :is(.home-calendar-actions .home-register-action,.task-primary) {
+  color: var(--dd-brand); font-weight: 650;
+}
 .dd-ui .ui-home-main .daily-overview .dd-head button:hover:enabled { background: var(--dd-quiet); color: var(--dd-ink); filter: none }
 .dd-ui .ui-home-main .daily-overview :is(.dd-head,.home-lesson-summary,.card-arrow) svg { width: 16px; height: 16px }
 .dd-ui .ui-home-main .daily-overview [aria-expanded=true] .dd-icon { transform: rotate(180deg) }
@@ -71,7 +76,8 @@
 }
 .ws-shell.dd-ui .ui-home-main .daily-overview .home-today .home-event-card { min-height: calc(var(--home-row) * 1.3333) }
 .dd-ui .ui-home-main .daily-overview :is(.home-overview-items li button,.home-event-card,.ttagenda li button):hover:enabled {
-  background: var(--dd-quiet); box-shadow: -6px 0 var(--dd-quiet),6px 0 var(--dd-quiet);
+  background: var(--dd-quiet); box-shadow: -7px 0 var(--dd-quiet),7px 0 var(--dd-quiet);
+  border-radius: 10px;
 }
 .dd-ui .ui-home-main .daily-overview :is(.home-overview-content,.home-event-card .event-body) { gap: 2px }
 .dd-ui .ui-home-main .daily-overview :is(.home-overview-title,.home-event-card .event-title) {
@@ -86,6 +92,12 @@
 
 /* 확인할 일 */
 .dd-ui .ui-home-main .home-overview .home-overview-icon { width: 42px; height: 42px; border-radius: 14px }
+.dd-ui .ui-home-main .home-overview li+li { border: 0 }
+.dd-ui .ui-home-main .home-overview .home-overview-items li { position: relative }
+.dd-ui .ui-home-main .home-overview li+li::before {
+  content: ''; position: absolute; inset: 0 0 auto calc(42px + var(--home-space));
+  border-top: 1px solid var(--dd-line); pointer-events: none;
+}
 .dd-ui .ui-home-main .home-overview .home-overview-icon .ws-tossface { font-size: 24px }
 .dd-ui .ui-home-main .home-overview .is-urgent .home-overview-content { grid-template-columns: minmax(0,1fr) auto; column-gap: 10px }
 .dd-ui .ui-home-main .home-overview .is-urgent .home-overview-title { display: contents }
@@ -95,12 +107,19 @@
   grid-area: 1/2/3; align-self: center; font-size: var(--dd-label); padding: 4px 9px;
   background: var(--dd-rose); color: var(--dd-danger); border-radius: 8px;
 }
-.dd-ui .ui-home-main .daily-overview .home-overview-counts { gap: 4px 8px; margin: 4px 0 0 }
+.dd-ui .ui-home-main .daily-overview .home-overview-counts {
+  gap: 0; margin: 10px 0 0; background: var(--dd-quiet); border-radius: var(--dd-control);
+}
 .dd-ui .ui-home-main .daily-overview .home-overview-counts>div { flex: 1 1 auto; max-width: 100% }
 .dd-ui .ui-home-main .daily-overview .home-overview-counts :is(button,div>span) {
   flex-flow: row wrap; align-items: center; justify-content: center; min-height: var(--dd-hit);
   padding: 5px 8px; gap: 0 4px; font: 550 var(--dd-small)/1.45 var(--dd-font);
-  background: var(--dd-quiet); color: var(--dd-body); border-radius: var(--dd-control);
+  border: 0; background: transparent; color: var(--dd-body); border-radius: var(--dd-control);
+}
+.dd-ui .ui-home-main .home-overview-counts div+div { position: relative }
+.dd-ui .ui-home-main .home-overview-counts div+div::before {
+  content: ''; position: absolute; inset: 50% auto auto 0; height: 1em; transform: translateY(-50%);
+  border-left: 1px solid color-mix(in srgb,var(--dd-field) 30%,transparent); pointer-events: none;
 }
 .dd-ui .ui-home-main .daily-overview .home-overview-counts strong { font-size: var(--dd-small); color: var(--dd-brand) }
 .dd-ui .ui-home-main .daily-overview .home-overview-counts button:hover:enabled { background: var(--dd-sky) }
@@ -111,11 +130,13 @@
   min-height: var(--dd-row); color: var(--dd-body); border-radius: 10px;
 }
 .dd-ui .ui-home-main .daily-overview .home-lesson strong { color: var(--dd-ink); font-weight: 650 }
+.dd-ui .ui-home-main .daily-overview .home-lesson[data-highlight] strong { color: var(--dd-brand-hover) }
 .dd-ui .ui-home-main .daily-overview .home-lesson small:last-child { justify-self: end }
 .dd-ui .ui-home-main .daily-overview .ttagenda li .home-lesson[data-highlight] {
-  --lesson-fill: color-mix(in srgb,var(--dd-sky) 65%,var(--dd-paper));
-  background: var(--lesson-fill); box-shadow: -6px 0 var(--lesson-fill),6px 0 var(--lesson-fill);
+  --lesson-fill: color-mix(in srgb,var(--dd-sky) 76%,var(--dd-paper));
+  background: var(--lesson-fill); box-shadow: -8px 0 var(--lesson-fill),8px 0 var(--lesson-fill);
 }
+.ws-shell.dd-ui .ui-home-main .daily-overview .ttagenda li .home-lesson[data-highlight]:hover:enabled { --lesson-fill: var(--dd-sky) }
 .dd-ui .ui-home-main .daily-overview .home-lesson .ttagenda-highlight {
   font-size: var(--dd-label); font-weight: 650; padding: 4px 9px; background: var(--dd-brand); color: var(--dd-on-brand);
 }
@@ -148,7 +169,7 @@
 .dd-ui .ui-home-main .daily-overview .task-compact .task-card-content {
   display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 10px; align-items: center;
 }
-.dd-ui .ui-home-main .daily-overview .task-compact .task-card h3 { margin: 0; font: 560 var(--dd-size)/1.4 var(--dd-font); letter-spacing: -.024em }
+.dd-ui .ui-home-main .daily-overview .task-compact .task-card h3 { margin: 0; font: 640 var(--dd-size)/1.4 var(--dd-font); letter-spacing: -.024em }
 .dd-ui .ui-home-main .daily-overview .task-compact .task-meta { justify-content: flex-end; gap: 0 8px; color: var(--dd-muted) }
 .dd-ui .ui-home-main .daily-overview .task-compact .task-overdue { color: var(--dd-danger) }
 .dd-ui .ui-home-main .daily-overview .task-compact .task-notes { grid-column: 1/-1; margin: 0 }
@@ -167,15 +188,20 @@
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 .dd-ui .ui-home-main .daily-overview .task-compact .task-due-summary {
-  display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 0;
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; margin: 12px 0 0;
 }
 .dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile {
-  flex: 1 1 auto; gap: 4px; justify-content: center; padding: 4px 6px; background: var(--dd-quiet);
-  border-radius: var(--dd-control); min-height: var(--dd-hit); color: var(--dd-body);
+  display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center;
+  min-width: 0; padding: 9px 4px; border: 0; background: var(--dd-quiet);
+  border-radius: var(--dd-control); min-height: var(--dd-hit); color: var(--dd-muted); font-size: var(--dd-small);
 }
-.dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile strong { font-size: var(--dd-small); color: var(--dd-brand) }
-.dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile small { margin: 0 }
-.dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile:hover:enabled { background: var(--dd-sky) }
+.dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile strong { font-size: var(--dd-section); color: var(--dd-body); line-height: 1.3 }
+.dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile:not([data-has-work]) strong { color: var(--dd-muted); font-weight: 560 }
+.dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile small { margin: 0 0 0 2px; font-size: var(--dd-label); font-weight: 550; color: inherit }
+.dd-ui .ui-home-main .daily-overview .task-compact .task-due-today[data-has-work] { background: var(--dd-sky); color: var(--dd-brand-hover) }
+.dd-ui .ui-home-main .daily-overview .task-compact .task-due-overdue[data-has-work] { background: var(--dd-rose); color: var(--dd-danger) }
+.dd-ui .ui-home-main .daily-overview .task-compact [data-has-work]:is(.task-due-overdue,.task-due-today) strong { color: inherit }
+.dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile:hover:enabled { box-shadow: inset 0 0 0 1px currentColor }
 .dd-ui .ui-home-main .daily-overview .task-compact :is(.task-list-heading,.task-empty-actions) {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 8px; margin: 4px 0 0;
 }
@@ -204,13 +230,21 @@
   .dd-ui .ui-home-main .home-overview .is-urgent small { grid-column: 1/-1 }
   .dd-ui .ui-home-main .daily-overview .task-compact .task-card-content { grid-template-columns: minmax(0,1fr) }
   .dd-ui .ui-home-main .daily-overview .task-compact .task-meta { justify-content: flex-start }
-  .dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile { flex-basis: 44% }
+  .dd-ui .ui-home-main .home-overview li+li::before { inset-inline-start: calc(34px + var(--home-space)) }
+  .dd-ui .ui-home-main .daily-overview .home-overview-counts { gap: 4px; background: transparent }
+  .dd-ui .ui-home-main .daily-overview .home-overview-counts :is(button,div>span) { background: var(--dd-quiet); padding-inline: 5px }
+  .dd-ui .ui-home-main .home-overview-counts div+div::before { display: none }
+  .dd-ui .ui-home-main .daily-overview .home-overview-counts button .dd-icon { display: none }
   .ws-shell.dd-ui .ui-home-main .daily-overview .ttagenda li .home-lesson { grid-template-columns: 1.15fr 1fr auto; gap: 2px 7px; padding: 7px 0 }
   .dd-ui .ui-home-main .daily-overview .home-lesson .home-lesson-room { grid-area: 2/1/3/3 }
   .dd-ui .ui-home-main .daily-overview .home-lesson small:last-child { grid-area: 1/3/3/4 }
   .dd-ui .ui-home-main .daily-overview .task-editor.wh-composer .task-form-row { grid-template-columns: minmax(0,1fr) }
 }
 @container home-card (max-width: 300px) {
+  .dd-ui .ui-home-main .home-overview li+li::before { inset-inline-start: 0 }
+  .dd-ui .ui-home-main .daily-overview .task-compact .task-due-summary { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile { flex-direction: row; flex-wrap: wrap; gap: 6px; padding: 5px 4px }
+  .dd-ui .ui-home-main .daily-overview .task-compact .task-due-tile strong { font-size: var(--dd-size) }
   .dd-ui .ui-home-main .home-overview .home-overview-icon { display: none }
   .dd-ui .ui-home-main .daily-overview .home-overview-counts :is(button,div>span) { padding-inline: 4px; column-gap: 2px }
   .dd-ui .ui-home-main .daily-overview .home-calendar-heading .home-calendar-actions:has(.home-register-action) { justify-content: space-between; flex: 1 0 100% }
