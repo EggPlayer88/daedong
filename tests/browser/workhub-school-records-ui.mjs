@@ -35,6 +35,16 @@ try{
   await student();await field('수업 찾기').fill('검색 결과 없는 수업');assert.equal(await field('수업 선택').inputValue(),'course-a');await page.getByText('검색 결과 0개 · 전체 1개 · 검색 밖의 선택한 수업은 유지합니다.',{exact:true}).waitFor();assert.match(await page.locator('.teaching-student-context').innerText(),/합성 학생 가/);assert.equal(await writes(),0);assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.name==='workhub_teaching_counseling').length),0)
   await field('수업 찾기').fill('');await capture('course-and-student-records',page.locator('.teaching-workspace'))
  })
+ await check('좁은 화면에서 선택한 학생의 기록으로 바로 이동하고 선택을 유지한 채 명부로 돌아온다','teaching',async()=>{
+  await page.setViewportSize({width:390,height:844})
+  await student()
+  assert.equal(await page.locator('.teaching-student-context h3').evaluate(el=>document.activeElement===el),true)
+  await button('학생 바꾸기').click()
+  assert.equal(await page.locator('.teaching-roster h3').evaluate(el=>document.activeElement===el),true)
+  assert.equal(await field('수업 선택').inputValue(),'course-a')
+  assert.equal(await button('합성 학생 가 1학년 1반 1번').getAttribute('aria-current'),'true')
+  assert.equal(await writes(),0)
+ })
  await check('담당 교사 검색은 선택한 교사와 수업 입력을 유지하고 명시 저장 전에는 쓰지 않는다','teaching',async()=>{
   await openTeachingTools(page,'course');await button('수업·담당 등록').click();await field('수업 이름').fill('1반 토론 수업');await field('학기').selectOption('term-a');await field('교과').selectOption('subject-a');await field('합성 교사').check();await field('담당 교사 찾기').fill('다른 교사');assert.equal(await field('합성 교사').isChecked(),true);assert.equal(await field('수업 이름').inputValue(),'1반 토론 수업');assert.equal(await field('수업 시작일').inputValue(),'2026-08-13');assert.equal(await field('수업 선택').isDisabled(),true);assert.equal(await writes(),0);await capture('course-registration',page.locator('.teaching-editor'))
  })
