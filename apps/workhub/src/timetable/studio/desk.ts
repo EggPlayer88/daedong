@@ -208,11 +208,16 @@ export function publicationDelta(changes:PublicationChange[]|undefined,span:Span
 
 const reasons = ['승인 보강','운영표','취소','이동 전','중복 배치','교과 미확인','중복 승인'] as const
 export type PublicationConflict = [...Position, current:string, actual:string, reason:typeof reasons[number]]
+const examReasons=['고사 과목 미확인','운영 취소','중복 배치','교과 미확인','교과 차이'] as const
+const releaseReasons=['하루 누락','휴업 혼재','휴업 정정','운영 미확인','전교 휴업 미확인'] as const
+type ExamIssue=[...Position,exam:string,actual:string,reason:typeof examReasons[number]]
+type ReleaseDay=[date:string,group:string,previous:number,reason:typeof releaseReasons[number]]
 export function readPublicationCheck(raw:unknown,member:Scope,year:number,version:number,span:Span) {
   const r=scoped(raw,member,year)
   if(r.contract!=='desk.publication-check.v1'||r.version!==version||r.from!==span.from||r.to!==span.to||
     !validSpan(span,termFor(year))||!natural(r.matched)||!natural(r.unlinked)||!natural(r.unmatched)||!natural(r.superseded)||
-    !Array.isArray(r.conflicts)||r.conflicts.length>100000)return fail()
+    !Array.isArray(r.conflicts)||r.conflicts.length>100000||!Array.isArray(r.exams)||r.exams.length>100000||
+    !Array.isArray(r.releaseDays)||r.releaseDays.length>366*classNames.length)return fail()
   const seen=new Set<string>()
   const conflicts:PublicationConflict[]=r.conflicts.map((row:unknown)=>{
     if(!Array.isArray(row)||row.length!==6||!validDate(row[0],span)||!label(row[1])||!/^[1-9]\d?-[1-9]\d?$/.test(row[1])||
@@ -223,9 +228,30 @@ export function readPublicationCheck(raw:unknown,member:Scope,year:number,versio
     seen.add(key)
     return row as PublicationConflict
   })
+  // 고사와 보강 충돌이 한 칸에 함께 있을 수도 있다. 항목별 중복만 차단한다.
+  seen.clear()
+  const exams:ExamIssue[]=r.exams.map((row:unknown)=>{
+    if(!Array.isArray(row)||row.length!==6||!validDate(row[0],span)||!classNames.includes(row[1])||
+      !natural(row[2])||!row[2]||row[2]>20||!label(row[3])||!row[3]||!label(row[4])||
+      !examReasons.includes(row[5])||!!row[4] !== (row[5]==='교과 차이'))return fail()
+    const key=keyAt([row[0],row[1],row[2]])
+    if(seen.has(key))return fail()
+    seen.add(key)
+    return row as ExamIssue
+  })
+  seen.clear()
+  const releaseDays:ReleaseDay[]=r.releaseDays.map((row:unknown)=>{
+    if(!Array.isArray(row)||row.length!==4||!validDate(row[0],span)||!classNames.includes(row[1])||
+      !natural(row[2])||row[2]>20||(!row[2]&&row[3]!=='휴업 혼재')||!releaseReasons.includes(row[3]))return fail()
+    const key=row[0]+'/'+row[1]
+    if(seen.has(key))return fail()
+    seen.add(key)
+    return row as ReleaseDay
+  })
+  const blockedDays=releaseDays.filter(row=>row[3]!=='휴업 정정').length
   const token=r.reviewToken
-  if(conflicts.length?token!==null:typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token))return fail()
-  return {conflicts,token:typeof token==='string'?token:null,matched:r.matched,unlinked:r.unlinked,unmatched:r.unmatched,
+  if(conflicts.length||blockedDays?token!==null:typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token))return fail()
+  return {conflicts,exams,releaseDays,blockedDays,token:typeof token==='string'?token:null,matched:r.matched,unlinked:r.unlinked,unmatched:r.unmatched,
     superseded:r.superseded,gaps:!!(r.unlinked||r.unmatched||r.superseded)}
 }
 export type PublicationCheck=ReturnType<typeof readPublicationCheck>

@@ -6,7 +6,7 @@ from datetime import datetime
 from _provider import day, hash_value, NeisError
 from _hwpx_basic import CheckError
 from _internal_timetable import _check, _key, _index, _days, _term, _category, school_key, protected
-from _desk_state import (fields, views, stamp, next_revision, _slot, _overlay, ranges, differences,
+from _desk_state import (fields, views, stamp, next_revision, _slot, _position, _overlay, ranges, differences,
                          publication_changes, source_comparison, last_received)
 from _internal_store import load, append
 
@@ -256,6 +256,46 @@ def _apply_batch(config, candidate, working, steps):
     return count
 
 
+def _release_days(config, desk, working, span, unmatched_dates):
+    # 주간·학기 공개도 날짜와 반마다 검사한다. 행사 한 칸이나 다른 날의 정상 수업으로
+    # 기존 수업·고사를 통째로 지울 수 없다. 학년 휴업은 해당 반들에 휴업만 있어야 한다.
+    start, end = span
+    active = {"수업·활동", "고사"}
+    before, teaching_before, kinds = {}, set(), {}
+    for slot, (_, kind) in desk["released"].items():
+        date, group, _ = _position(config, slot)
+        if start <= date <= end:
+            before[date, group] = before.get((date, group), 0) + 1
+            if kind in active:
+                teaching_before.add((date, group))
+    for date, _, group, _, _, _, kind in working:
+        if start <= date <= end and kind != "학기 경계":
+            kinds.setdefault((date, group), set()).add(kind)
+    teaching = {date for (date, _), values in kinds.items() if active & values}
+    holiday = {"휴업·방학"}
+    corrections = []
+    for date, group in sorted(before.keys() | kinds.keys()):
+        values = kinds.get((date, group), set())
+        count = before.get((date, group), 0)
+        if holiday & values and values != holiday:
+            reason = "휴업 혼재"
+        elif count and not values:
+            # 이미 교사가 본 휴업·행사도 다음 파일의 빈 날짜로 지우지 않는다.
+            reason = "하루 누락"
+        elif (date, group) not in teaching_before or active & values:
+            continue
+        elif values != holiday:
+            reason = "하루 누락"
+        elif date in unmatched_dates:
+            reason = "운영 미확인"
+        elif date not in teaching and not all(kinds.get((date, c)) == holiday for c in config["classes"]):
+            reason = "전교 휴업 미확인"
+        else:
+            reason = "휴업 정정"
+        corrections.append([date, group, count, reason])
+    return corrections
+
+
 def _publish(config, candidate, data, working, review):
     start, end = _span(config, data)
     selected = set(_days(start, end))
@@ -286,6 +326,8 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
              "apply": {"token","decisions","edits"}, "apply_batch": {"token","steps"},
              "publication_check": {"token","from","to"},
              "publish": {"token","from","to","reviewToken","acceptGaps"}}
+    if action == "publish":
+        shape[action].update(body.keys() & {"acceptExams", "acceptClosures"})
     _check(action in shape and set(body) == shape[action])
     scope = {"schoolId": school_id, "memberId": member, "year": config["year"]}
     # 전체 갱신도 매번 기존 N1 범위·권한·최근 조회 검사를 통과한다.
@@ -326,16 +368,24 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
     _check(isinstance(body["token"], str) and re.fullmatch("[0-9a-f]{64}", body["token"]))
     if not hmac.compare_digest(token, body["token"]):
         raise CheckError("CONFLICT", 409)
+    final_checks = [] if action == "publish" else None
     if action in ("publication_check", "publish"):
         from _publication_review import review_publication
         # 검토 때와 실제 공개 직전에 같은 소속으로 다시 조회한다. 화면이 넘긴 과목은 쓰지 않는다.
-        review = review_publication(read_schedule, scope, config, working, _span(config, body), token)
+        span = _span(config, body)
+        review = review_publication(read_schedule, scope, config, working, span, token, final_checks=final_checks)
+        changes_by_day = _release_days(config, desk, working, span, set(review.pop("unmatchedDates")))
+        review["releaseDays"] = changes_by_day
+        if any(reason != "휴업 정정" for *_, reason in changes_by_day):
+            review["reviewToken"] = None
         if action == "publication_check":
             verify()
             return {"data": {**scope, **review, "version": state["version"]}}
         if (not review["reviewToken"] or not isinstance(body["reviewToken"], str)
                 or not re.fullmatch("[0-9a-f]{64}", body["reviewToken"])
                 or not hmac.compare_digest(body["reviewToken"], review["reviewToken"])
+                or body.get("acceptExams", False) is not bool(review["exams"])
+                or body.get("acceptClosures", False) is not bool(changes_by_day)
                 or body["acceptGaps"] is not bool(review["unlinked"] or review["unmatched"] or review["superseded"])):
             raise CheckError("CONFLICT", 409)
     candidate = next_revision(config, state, school, member)
@@ -352,7 +402,7 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
     else:
         count = _publish(config, candidate, body, working, review)
     verify()
-    append(client, config, candidate)
+    append(client, config, candidate, before_write=final_checks[0] if final_checks is not None else None)
     verify()
     return {"data": {**scope, "contract": "desk.receipt.v1", "version": candidate["version"],
                      "action": action, "count": count}}

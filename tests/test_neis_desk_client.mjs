@@ -28,7 +28,7 @@ console.log('  ✓ 나이스 기간은 학년도 내 14일, 지난 수업·오�
 
 const scope={memberId:member.id,schoolId,year:2026}
 const preflight={...scope,contract:'desk.publication-check.v1',from,to,version:2,reviewToken:'a'.repeat(64),
-  conflicts:[],matched:42,unlinked:1,unmatched:0,superseded:0}
+  conflicts:[],exams:[],releaseDays:[],matched:42,unlinked:1,unmatched:0,superseded:0}
 const readCheck=patch=>m.readPublicationCheck({...preflight,...patch},member,2026,2,{from,to})
 assert.equal(readCheck({}).gaps,true)
 assert.equal(readCheck({unlinked:0}).gaps,false)
@@ -42,6 +42,18 @@ for(const patch of [{schoolId:'x'},{memberId:'x'},{version:3},{year:2027},{from:
   ...[{},[mismatch,mismatch],[[term.from,...mismatch.slice(1)]],[[...mismatch.slice(0,5),'무시']]].map(conflicts=>({reviewToken:null,conflicts}))])
   assert.throws(()=>readCheck(patch))
 console.log('  ✓ 공개 검토의 소속·판·기간·교시·미연결과 충돌 상태를 확인한다')
+{
+const lost=[from,'2-3',6,'하루 누락'],closure=[from,'2-3',6,'휴업 정정'],exam=[from,'2-3',3,'수학','영어','교과 차이']
+assert.equal(readCheck({releaseDays:[lost],reviewToken:null}).blockedDays,1)
+assert.equal(readCheck({releaseDays:[closure]}).blockedDays,0)
+assert.deepEqual(readCheck({exams:[exam]}).exams,[exam])
+for(const patch of [{releaseDays:[lost]}, {releaseDays:[closure],reviewToken:null},
+  {releaseDays:[[from,'2-3',0,'하루 누락']],reviewToken:null},{releaseDays:[closure,closure]},
+  {exams:undefined},{exams:null},{exams:[exam,exam]},{exams:[[...exam.slice(0,4),'','교과 차이']]},
+  {exams:[['2026-03-01',...exam.slice(1)]]},{exams:[mismatch]},{releaseDays:null}])
+  assert.throws(()=>readCheck(patch))
+console.log('  ✓ 고사 운영 차이·휴업 정정·하루 누락별 날짜, 중복, 차단 토큰 검증')
+}
 const windows=m.yearWindows(2026)
 for(const [year,days,final] of [[2026,365,'2027-02-28'],[2027,366,'2028-02-29']]){
   const spans=m.yearWindows(year)

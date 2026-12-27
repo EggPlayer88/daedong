@@ -229,12 +229,14 @@ export function ControlDesk(props:Props) {
   }
   const invalidBatch=review?.action==='apply_batch'&&(props.hoursStatus==='pending'||
     !!(props.report&&editImpact(props.report,rows,review.plan).error))
-  async function approve(){
+  async function approve(exams:boolean,closures:boolean){
     if(!allowed||loading.current||!desk||!review||!checked||done||halt||obsolete||invalidBatch)return
     const action=review.action
     if(review.action==='publish'&&(!review.result.token||
       (review.result.unmatched&&holidayCorrection(rows,desk.published,review.span))))return
-    const body=review.action==='publish'?{token:desk.token,...review.span,reviewToken:review.result.token,acceptGaps:review.result.gaps}:
+    if(review.action==='publish'&&((!!review.result.exams.length!==exams)||(!!review.result.releaseDays.length!==closures)))return
+    const body=review.action==='publish'?{token:desk.token,...review.span,reviewToken:review.result.token,acceptGaps:review.result.gaps,
+      ...(exams&&{acceptExams:true}),...(closures&&{acceptClosures:true})}:
       review.action==='apply_batch'?{token:desk.token,steps:review.steps}:
       {token:desk.token,edits:review.plan.edits,decisions:review.plan.decisions}
     const id=++generation.current
@@ -298,7 +300,7 @@ export function ControlDesk(props:Props) {
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
       {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked&&!invalidBatch}
         context={props} impact={tab==='sync'?syncImpact.summary:impact}
-        check={check} correct={correct} onBack={()=>{check(false);show(undefined);warn('')}} approve={()=>void approve()}/>
+        check={check} correct={correct} onBack={()=>{check(false);show(undefined);warn('')}} approve={approve}/>
       :<>
         <div className="hr-line hd-tools">
           <nav className="hr-controls hr-nav" aria-label="학급표 관리 도구">
@@ -690,16 +692,45 @@ function PublishPanel({desk,register,date,span,term,setSpan,preview,context}:Pub
 
 function ScheduleCheck({result,correct}:{result:PublicationCheck;correct:(row:PublicationConflict)=>void}){
   const [limit,more]=useState(20)
-  const {conflicts,matched,unlinked,unmatched,superseded}=result
+  const {conflicts,exams,releaseDays,blockedDays,matched,unlinked,unmatched,superseded}=result
   return <div className="hr-detail">
     <div className="hr-line">
       {conflicts.length?<strong role="alert" className="hr-attention">공개 보류 · {num(conflicts.length)}칸 조정 필요</strong>
+        :!!blockedDays?<strong role="alert" className="hr-attention">공개 보류 · 학급별 하루 수업 확인 필요</strong>
+        :exams.length||releaseDays.length?<strong className="hr-attention">공개 전 별도 확인 필요</strong>
         :<strong className="hr-met">승인·운영 대조 완료</strong>}
       <small>운영표 일치 {num(matched)}칸</small>
       {!!unlinked&&<small className="hr-attention">운영표 미연결 {num(unlinked)}칸</small>}
       {!!unmatched&&<small className="hr-attention">학급·교시 미확인 {num(unmatched)}건</small>}
       {!!superseded&&<small className="hr-attention">연간 승인 후 재변경 {num(superseded)}건</small>}
     </div>
+    {!!releaseDays.length&&<>
+      {!!blockedDays&&<p role="alert">수업이 통째로 빠졌거나 휴업이 불분명합니다. 날짜별 학급표와 운영표를 확인하고 휴업이면 해당 반에 휴업만 표시해 주세요.</p>}
+      <div className="hr-scroll hd-table" tabIndex={0}>
+        <table aria-label="학급별 하루 수업 변경">
+          <thead><tr><th>날짜 · 학급</th><th>현재 공개</th><th>확인 사항</th></tr></thead>
+          <tbody>{releaseDays.map(([day,group,count,reason])=>
+            <tr key={day+group}><th scope="row">{when(day)} · {group}반</th>
+              <td data-caption="현재 공개">{num(count)}교시분</td>
+              <td data-caption="확인 사항" className="hr-attention">{reason}</td>
+            </tr>)}</tbody>
+        </table>
+      </div>
+    </>}
+    {!!exams.length&&<>
+      <p className="hr-attention">고사 운영 차이 {num(exams.length)}칸 · 고사 일정과 운영표를 대조하세요. 공개 시 확정한 고사 과목을 유지합니다.</p>
+      <div className="hr-scroll hd-table" tabIndex={0}>
+        <table aria-label="고사 운영 차이">
+          <thead><tr><th>날짜 · 학급</th><th>학급표 고사</th><th>운영표</th><th>확인 사항</th></tr></thead>
+          <tbody>{exams.map(row=><tr key={keyAt(row)}>
+            <th scope="row">{when(row[0])} · {row[1]}반 {row[2]}교시</th>
+            <td data-caption="학급표 고사">{row[3]}</td>
+            <td data-caption="운영표">{row[4]||'–'}</td>
+            <td data-caption="확인 사항">{row[5]}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </>}
     {!!conflicts.length&&<div className="hr-scroll hd-table" tabIndex={0}>
       <table aria-label="공개 전 조정할 교시">
         <thead><tr><th>날짜 · 학급</th><th>학급표</th><th>승인·운영</th><th>확인</th></tr></thead>
@@ -722,9 +753,13 @@ function ScheduleCheck({result,correct}:{result:PublicationCheck;correct:(row:Pu
 function FinalReview({review,register,desk,school,checked,check,onBack,approve,impact,context,correct}:{
   correct:(row:PublicationConflict)=>void
   impact:ReactNode;context:EditContext
-  review:Review;register:Register;desk:Desk;school:string;checked:boolean;check:(v:boolean)=>void;onBack:()=>void;approve:()=>void
+  review:Review;register:Register;desk:Desk;school:string;checked:boolean;check:(v:boolean)=>void;onBack:()=>void;approve:(exams:boolean,closures:boolean)=>void
 }){
+  const [examChecked,checkExam]=useState(false)
+  const [closureChecked,checkClosure]=useState(false)
   const publish=review.action==='publish'
+  const exams=publish&&review.result.exams.length>0
+  const closures=publish&&review.result.releaseDays.length>0
   const closed=publish&&holidayCorrection(register.rows,desk.published,review.span)
   const unresolved=closed&&review.result.unmatched>0
   const cleared=publish?0:review.plan.rows.filter(r=>r[3]&&!r[4]).length
@@ -747,13 +782,18 @@ function FinalReview({review,register,desk,school,checked,check,onBack,approve,i
     </>}
     {unresolved&&<p role="alert">학급·교시를 연결하지 못한 운영 수업이 남아 휴업 정정을 보류합니다. 해당 날짜의 운영표를 먼저 확인하세요.</p>}
     {publish&&(!review.result.token||unresolved)?<button type="button" onClick={onBack}>공개 기간 다시 선택</button>:<div className="hr-line hd-confirm">
+      {exams&&<label><input type="checkbox" checked={examChecked} onChange={e=>checkExam(e.target.checked)}/>
+        고사 운영 차이를 확인했고 확정된 고사 과목을 유지합니다.</label>}
+      {closures&&!closed&&<label><input type="checkbox" checked={closureChecked} onChange={e=>checkClosure(e.target.checked)}/>
+        휴업으로 바뀌는 날짜와 학급을 확인했습니다.</label>}
       <label><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>
         {school} {closed?'이 날짜의 기존 수업과 전교 휴업을 확인했고 모든 학급에 휴업으로 정정 공개합니다.':
           publish?review.result.gaps?'기간과 빈칸을 확인했고 대조되지 않은 교시는 학급표대로 공개합니다.':
           '전체 학급표의 공개 기간과 빈칸을 확인했습니다.':'학급표에만 반영하고 교사 공개본은 유지합니다.'}</label>
       <div className="hr-controls">
         <button type="button" onClick={onBack}>다시 편집</button>
-        <button type="button" disabled={!checked} className="hr-primary" onClick={approve}>{publish?'교사에게 공개':'학급표 확정'}</button>
+        <button type="button" disabled={!checked||(exams&&!examChecked)||(closures&&!closed&&!closureChecked)}
+          className="hr-primary" onClick={()=>approve(exams&&examChecked,closures&&(closed||closureChecked))}>{publish?'교사에게 공개':'학급표 확정'}</button>
       </div>
     </div>}
   </>

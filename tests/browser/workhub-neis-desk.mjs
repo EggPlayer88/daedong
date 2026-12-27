@@ -44,6 +44,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   // 9학급의 같은 날 1교시를 기준으로, 더 보기 뒤에 나오는 2-1 한 칸만 대조한다.
   const classes=Array.from({length:9},(_,i)=>(1+Math.floor(i/3))+'-'+(1+i%3))
   const closedRows=classes.map(c=>[date,2,c,1,'토요휴업일','','휴업·방학'])
+  const classClosure=[...register.rows,closedRows.find(row=>row[2]==='1-2')]
   const earlier=Array.from({length:30},(_,i)=>['2026-12-'+String(Math.floor(i/2)+1).padStart(2,'0'),
     2,'2-1',1+i%2,'국어','국어','수업·활동'])
   const dayRows=[...earlier,...classes.map(c=>[date,2,c,1,'수학','수학','수업·활동'])]
@@ -75,7 +76,11 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       const moved=window.scenario==='movedCheck'
       const blocked=window.scenario==='blockedCheck'||moved
       return {data:{...scope,contract:'desk.publication-check.v1',from:body.from,to:body.to,version:3,
-        reviewToken:blocked?null:'d'.repeat(64),matched:2,unlinked:body.from===date&&window.scenario!=='closed'?1:0,unmatched:window.scenario==='unresolved-closure'?1:0,superseded:0,
+        exams:window.scenario==='examCheck'?[[date,'1-1',2,'영어','수학','교과 차이']]:[],
+        releaseDays:window.scenario==='missingDay'?classes.map(c=>[date,c,6,'하루 누락'])
+          :window.scenario==='closed'?classes.map(c=>[date,c,6,'휴업 정정'])
+          :window.scenario==='classClosure'?[[date,'1-2',6,'휴업 정정']]:[],
+        reviewToken:blocked||window.scenario==='missingDay'?null:'d'.repeat(64),matched:2,unlinked:body.from===date&&window.scenario!=='closed'?1:0,unmatched:window.scenario==='unresolved-closure'?1:0,superseded:0,
         conflicts:moved?[[date,'1-1',1,'수학','','이동 전']]:blocked?[[date,'1-1',1,'수학','과학','승인 보강']]:[]}}
     }
     if(action==='share'){
@@ -128,7 +133,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     if(window.scenario==='lost')throw Error('lost')
     if(window.scenario==='conflict')throw new NeisError('CONFLICT')
     if(window.scenario==='denied')throw new NeisError('FORBIDDEN')
-    const count=action==='publish'?(window.scenario==='closed'?closedRows:register.rows).filter(r=>r[0]>=body.from&&r[0]<=body.to&&r[6]!=='학기 경계').length:
+    const count=action==='publish'?(window.scenario==='closed'?closedRows:window.scenario==='classClosure'?classClosure:register.rows).filter(r=>r[0]>=body.from&&r[0]<=body.to&&r[6]!=='학기 경계').length:
       action==='apply_batch'?new Set(body.steps.flat().map(r=>r.slice(0,3).join('/'))).size:body.decisions.length+body.edits.length
     return {data:{...scope,contract:'desk.receipt.v1',action,count,version:4}}
   }
@@ -158,6 +163,8 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     window.calls=[];window.scenario=scenario;window.locked=false;window.closedDesk=''
     const impact=['closed','unresolved-closure','partial-closure'].includes(scenario)
       ?{register:{...register,rows:scenario==='partial-closure'?closedRows.slice(1):closedRows}}
+      :scenario==='classClosure'?{register:{...register,rows:classClosure}}
+      :scenario==='missingDay'?{register:{...register,rows:register.rows.filter(r=>r[0]!==date)}}
       :scenario==='operating'?{connection:operating}:scenario==='single'?{report:dayReport,hoursStatus:'school',register:{...register,rows:dayRows,cutoff:date}}
       :['impact','retry-impact'].includes(scenario)?{report:syncReport,hoursStatus:'school',connection:{...connection,
       rpcVerified:async (name,params)=>{
@@ -626,8 +633,39 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await final('교사에게 공개')
   await by('새 시간표 확인').waitFor()
-  assert.deepEqual((await calls())[2].body,{token:'b'.repeat(64),from:'2026-12-17',to:'2026-12-17',reviewToken:'d'.repeat(64),acceptGaps:false})
+  assert.deepEqual((await calls())[2].body,{token:'b'.repeat(64),from:'2026-12-17',to:'2026-12-17',reviewToken:'d'.repeat(64),acceptGaps:false,acceptClosures:true})
   console.log('  ✓ 일부 학급 휴업·연결 미확인 차단, 기공개 하루의 전교 휴업 단독 정정과 최종 재확인')
+  await page.setViewportSize({width:1120,height:850})
+  await page.setViewportSize({width:320,height:800})
+  await start({tab:'publish',date:'2026-12-17',to:'2026-12-18'},'missingDay')
+  await by('공개 범위 검토').click()
+  await page.getByText(/학급별 하루 수업 확인 필요/).waitFor()
+  assert.equal(await page.getByRole('table',{name:'학급별 하루 수업 변경'}).locator('tbody tr').count(),9)
+  assert.equal(await by('교사에게 공개').count(),0)
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect','publication_check'])
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await by('공개 기간 다시 선택').click()
+  await by('공개 범위 검토').waitFor()
+  console.log('  ✓ 다음 날 수업이 정상이어도 기존 공개일 아홉 반 전체 누락이면 공개 차단')
+  for(const scenario of ['examCheck','classClosure']){
+    await start({tab:'publish'},scenario)
+    await by('공개 범위 검토').click()
+    const exam=scenario==='examCheck'
+    const label=exam?'고사 운영 차이':'학급별 하루 수업 변경'
+    const detail=page.getByRole('table',{name:label})
+    await detail.waitFor()
+    assert.deepEqual(await detail.locator('tbody td').allTextContents(),exam?['영어','수학','교과 차이']:['6교시분','휴업 정정'])
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await page.getByLabel(/기간과 빈칸을 확인했고/).check()
+    assert.equal(await by('교사에게 공개').isDisabled(),true)
+    await page.getByLabel(exam?/고사 운영 차이를 확인했고/:/휴업으로 바뀌는 날짜/).check()
+    await by('교사에게 공개').click()
+    await by('새 시간표 확인').waitFor()
+    const body=(await calls())[2].body
+    assert.equal(body.acceptExams,exam?true:undefined)
+    assert.equal(body.acceptClosures,exam?undefined:true)
+  }
+  console.log('  ✓ 320px에서 고사 과목 차이와 학급별 휴업은 각각 따로 확인한 뒤 공개')
   await page.setViewportSize({width:1120,height:850})
   await start({tab:'publish'},'failedCheck')
   await by('공개 범위 검토').click()

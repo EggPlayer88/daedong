@@ -230,6 +230,27 @@ def _compare(call, scope, config, working, span, token):
             conflicts[key] = [*key, sources[key][4] if key in sources else "", actual, reason]
 
     # 먼저 운영표에서 교환·이동·취소까지 대조한다. 취소한 옛 수업은 대체 수업과 중복 집계하지 않는다.
+    # 지필고사는 확정 교과를 보존한다. 운영표와 다른 교시만 별도 확인 대상으로 보낸다.
+    exams = []
+    for key, row in sorted(sources.items()):
+        if row[6] != "고사":
+            continue
+        live = active.get(key, [])
+        actual = ""
+        if not planned(key):
+            reason = "고사 과목 미확인"
+        elif not live and key in cancelled:
+            reason = "운영 취소"
+        elif len(live) > 1:
+            reason = "중복 배치"
+        elif live and (not live[0] or live[0] not in official or len(kinds[key[1], live[0]]) > 1):
+            reason = "교과 미확인"
+        elif live and _subject(planned(key)) != live[0]:
+            reason, actual = "교과 차이", official[live[0]]
+        else:
+            continue
+        exams.append([*key, row[4], actual, reason])
+
     matched = set()
     for key in set(active) | cancelled:
         if key in sources and sources[key][6] == "고사":
@@ -292,8 +313,9 @@ def _compare(call, scope, config, working, span, token):
                    and key not in active and key not in cancelled and key not in accepted and key not in conflicts)
     # TA1은 후속 변경된 과거 판의 연간 건수만 제공한다. 선택 기간의 확정 충돌과 구분한다.
     review = {"contract": "desk.publication-check.v1", "from": start, "to": end,
-              "conflicts": [conflicts[k] for k in sorted(conflicts)], "matched": len(matched),
-              "unlinked": unlinked, "unmatched": unmatched, "superseded": approvals["conflicts"]}
+              "conflicts": [conflicts[k] for k in sorted(conflicts)], "matched": len(matched), "exams": exams,
+              "unlinked": unlinked, "unmatched": unmatched, "superseded": approvals["conflicts"],
+              "unmatchedDates": sorted({date for date, _ in unplaced})}
     evidence = [token, scope, span, roster["revision"], sorted(versions), sorted(accepted.items()), review]
     if departures:
         evidence.append(sorted(departures))
@@ -301,7 +323,32 @@ def _compare(call, scope, config, working, span, token):
     return review
 
 
-def review_publication(read, scope, config, working, span, token):
+def _recheck_publication(call, snapshots, roster):
+    # 읽은 범위와 조회 시각 그대로 다시 요청한다. 서버는 그 뒤에 승인된 교환,
+    # 범위 밖으로 이동한 수업, 새 수업도 검사한다. 비어 있던 구간도 생략하지 않는다.
+    def check(snapshot):
+        start, until, as_of, versions = snapshot
+        refs = call("workhub_timetable_operations_references", "timetable-operations.next.v1",
+                    {"p_from": start, "p_until": until, "p_source_as_of": as_of})
+        _require((refs["from"], refs["until"], refs["asOf"]) == (start, until, as_of)
+                 and isinstance(refs["lessons"], list))
+        latest = [(r["lessonId"], r["version"]) for r in refs["lessons"]]
+        if (any(type(v) is not int or not isinstance(i, str) for i, v in latest)
+                or sorted(latest) != versions):
+            raise CheckError("CONFLICT", 409)
+
+    try:
+        _require(bool(snapshots) and bool(roster))
+        if call("workhub_teacher_roster_get", "teacher-roster.v1", {})["revision"] != roster[0]:
+            raise CheckError("CONFLICT", 409)
+        with ThreadPoolExecutor(max_workers=min(3, len(snapshots))) as pool:
+            list(pool.map(check, snapshots))
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError, OverflowError):
+        raise CheckError("INVALID_RESPONSE", 502) from None
+
+
+def review_publication(read, scope, config, working, span, token, *, final_checks=None):
+    snapshots, roster = [], []
     def call(name, contract, params):
         value = read(name, params)
         _require(isinstance(value, dict) and value.get("contract") == contract
@@ -312,9 +359,19 @@ def review_publication(read, scope, config, working, span, token):
                 raise CheckError(code, 403 if code == "FORBIDDEN" else 409)
             raise CheckError("QUERY_FAILED", 502)
         _require(isinstance(value.get("data"), dict))
-        return value["data"]
+        data = value["data"]
+        if final_checks is not None:
+            if name == "workhub_timetable_operations_get":
+                snapshots.append((data["from"], data["until"], data["asOf"],
+                                  sorted((x["id"], x["version"]) for x in data["lessons"])))
+            elif name == "workhub_teacher_roster_get":
+                roster.append(data["revision"])
+        return data
 
     try:
-        return _compare(call, scope, config, working, span, token)
+        result = _compare(call, scope, config, working, span, token)
+        if final_checks is not None:
+            final_checks.append(lambda: _recheck_publication(call, snapshots, roster))
+        return result
     except (KeyError, IndexError, TypeError, AttributeError, ValueError, OverflowError):
         raise CheckError("INVALID_RESPONSE", 502) from None
