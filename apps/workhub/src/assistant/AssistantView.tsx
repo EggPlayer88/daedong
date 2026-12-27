@@ -203,7 +203,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           <span><span className="assistant-scope-prefix">자료 범위 · </span><strong>{session.mode === 'school' ? '학교 공통 자료' : '내가 볼 수 있는 자료와 업무'}</strong></span>
         </p>
         <details className="assistant-scope-settings">
-          <summary>자료 범위 변경</summary>
+          <summary>자료 범위 변경<Glyph name="down" /></summary>
           <div className="assistant-modes" role="group" aria-label="비서의 자료 범위">
             <button
               type="button"
@@ -264,7 +264,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           disabled={locked || busy || starterBlocked}
           onClick={model.newConversation}
         >
-          새 대화
+          <Glyph name="add" />새 대화
         </button>
       </div>}
       {model.workHints.length > 0 && <WorkHints items={model.workHints} onOpen={model.openHint} />}
@@ -347,7 +347,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                     <p className="assistant-text">{readConversationPrompt(exchange.prompt).prompt}</p>
                   </div>
                   <div className="assistant-answer-heading">
-                    <h4>AI 답변</h4>
+                    <h4><Glyph name="sparkle" />AI 답변</h4>
                     {exchange.execution && (
                       <p className="assistant-execution">
                         {exchange.execution.quality === 'quick'
@@ -623,32 +623,10 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               onCompositionEnd={() => setComposing(false)}
               onChange={(event) => update({ ...latest.current, prompt: event.target.value })}
             />
-            <span id={`${uid}-prompt-hint`} className="assistant-hint">
-              {Array.from(session.prompt).length} / {model.promptLimit}자 · 상담·건강 정보 입력 금지
-
+            <span id={`${uid}-prompt-hint`} className="assistant-hint assistant-prompt-hint">
+              <span>상담·건강 정보 입력 금지</span>
+              <span>{Array.from(session.prompt).length} / {model.promptLimit}자</span>
             </span>
-            {model.sourceLabel && !session.prompt && (
-              <div className="assistant-page-actions">
-                <button type="button" disabled={starterBlocked || !workspaceEditable}
-                  onClick={model.useOriginal}>{model.sourceLabel}<Glyph name="right" /></button>
-              </div>
-            )}
-            {!model.sourceLabel && model.nextQueries.length > 0 && (
-              <div className="assistant-page-actions" role="group" aria-label="방금 본 목록에서 이어서">
-                {model.nextQueries.map(item => <button type="button" key={item.prompt} disabled={starterBlocked}
-                  onClick={() => model.pickQuery(item)}>{item.label}<Glyph name="right" /></button>)}
-              </div>
-            )}
-            {!model.sourceLabel && [model.pageActions, model.preparationActions].map((actions, i) => actions.length > 0 && (
-              <div key={i} className="assistant-page-actions" role="group" aria-label={i ? '업무 미리 확인' : '현재 화면에서 시작'}>
-                {actions.map(action => (
-                  <button type="button" key={action.prompt} disabled={starterBlocked}
-                    onClick={() => startPageAction(action)}>
-                    {action.label}<Glyph name={action.select ? 'add' : 'right'} />
-                  </button>
-                ))}
-              </div>
-            ))}
             {Array.from(session.prompt).length > model.promptLimit && (
               <p role="alert">
                 질문은 {model.promptLimit}자 이내로 줄여 주세요. 입력은 자동으로 자르지
@@ -671,7 +649,12 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 </div>
               </div>
               <details className="assistant-request-settings">
-                <summary>요청 설정 <span>{intentLabels[session.intent]}</span><span className="assistant-compose-model"> · {calendarFollowup ? '일정' : draftFollowup ? '초안' : session.intent === 'student_record_draft' ? ASSISTANT_ROUTING.models.review.label : ASSISTANT_ROUTING.models.quick.label}</span></summary>
+                <summary>
+                  요청 설정
+                  <span>{intentLabels[session.intent]}</span>
+                  <span className="assistant-compose-model">· {calendarFollowup ? '일정' : draftFollowup ? '초안' : session.intent === 'student_record_draft' ? ASSISTANT_ROUTING.models.review.label : ASSISTANT_ROUTING.models.quick.label}</span>
+                  <Glyph name="down" />
+                </summary>
                 <div className="assistant-intent-row">
                   <label htmlFor={`${uid}-intent`}>요청 종류</label>
                   <select
@@ -709,6 +692,14 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               {canContinueDraft && <button type="button" className="assistant-primary" disabled={!workspaceEditable} onClick={startDraftFollowup}>
                 {workspaceCommand?.kind === 'messageDraft' ? '수신자 이어서 선택' : '기한·대상 이어서 입력'}
               </button>}
+              <button
+                type="button"
+                className="assistant-quiet"
+                disabled={composing || busy || draftSearching || memoryLocked || Boolean(recovery.request) || !session.prompt || (model.workspaceOperation.locked && !model.canCorrect)}
+                onClick={() => update({ ...latest.current, prompt: '' })}
+              >
+                질문 비우기
+              </button>
               {!model.topic && <button
                 type="submit"
                 ref={submitButton}
@@ -722,20 +713,34 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                   (session.intent === 'student_record_draft' && !session.studentContext && !workspaceCommand)
                 }
               >
-                {submitLabel}
+                {submitLabel}{!model.localCommand && <Glyph name="send" />}
               </button>}
-              {model.quickInput ? <span className="assistant-hint assistant-local-note">바로 검토는 무료 · AI 요청은 학교 예산 사용</span>
+              {model.quickInput ? <span className="assistant-hint assistant-local-note"><span>바로 검토는 무료</span> · <span>AI 요청은 학교 예산 사용</span></span>
                 : (model.localCommand || model.topic) && <span className="assistant-hint assistant-local-note">AI 사용료 없이 처리</span>}
-              <button
-                type="button"
-                className="assistant-quiet"
-                disabled={composing || busy || draftSearching || memoryLocked || Boolean(recovery.request) || !session.prompt || (model.workspaceOperation.locked && !model.canCorrect)}
-                onClick={() => update({ ...latest.current, prompt: '' })}
-              >
-                질문 비우기
-              </button>
             </div>
           </form>
+          {model.sourceLabel && !session.prompt && (
+            <div className="assistant-page-actions">
+              <button type="button" disabled={starterBlocked || !workspaceEditable}
+                onClick={model.useOriginal}>{model.sourceLabel}<Glyph name="right" /></button>
+            </div>
+          )}
+          {!model.sourceLabel && model.nextQueries.length > 0 && (
+            <div className="assistant-page-actions" role="group" aria-label="방금 본 목록에서 이어서">
+              {model.nextQueries.map(item => <button type="button" key={item.prompt} disabled={starterBlocked}
+                onClick={() => model.pickQuery(item)}>{item.label}<Glyph name="right" /></button>)}
+            </div>
+          )}
+          {!model.sourceLabel && [model.pageActions, model.preparationActions].map((actions, i) => actions.length > 0 && (
+            <div key={i} className="assistant-page-actions" role="group" aria-label={i ? '업무 미리 확인' : '현재 화면에서 시작'}>
+              {actions.map(action => (
+                <button type="button" key={action.prompt} disabled={starterBlocked}
+                  onClick={() => startPageAction(action)}>
+                  {action.label}<Glyph name={action.select ? 'add' : 'right'} />
+                </button>
+              ))}
+            </div>
+          ))}
           {continuing && planCard}
           {!model.pageContext && !model.dailyContext && !model.canCorrect && !readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
             <div className="assistant-welcome">
@@ -864,7 +869,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           <button type="button" className="assistant-quiet assistant-reconnect" disabled={busy || loading || memoryLocked} onClick={() => setRefresh((value) => value + 1)}>연결 다시 확인</button>
           {workspaceActions && !continuing && !session.contextId && !session.references.length && !session.studentContext && (
             <details className="assistant-command-help">
-              <summary>대화로 할 수 있는 일</summary>
+              <summary>대화로 할 수 있는 일<Glyph name="down" /></summary>
               <p className="assistant-hint">업무 조회나 초안 검토는 Ctrl 또는 ⌘ + Enter로 시작하세요. Enter는 줄바꿈입니다.</p>
               <div className="assistant-command-examples">
               {['오늘 업무 요약해줘', goalExample, completeExample, '미리 준비할 일 보여줘', '수합 진행률 보여줘', '마감 임박한 수합 확인해줘', '지난 업무 다시 준비해줘', '미제출·지연 업무 보여줘', '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
@@ -875,7 +880,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             </details>
           )}
           <details className="assistant-budget-disclosure">
-            <summary>학교 AI 예산 · 기본 {ASSISTANT_ROUTING.models.quick.label}</summary>
+            <summary>학교 AI 예산 · 기본 {ASSISTANT_ROUTING.models.quick.label}<Glyph name="down" /></summary>
             {schoolStatus ? (
               <SchoolAiBudget status={schoolStatus} />
             ) : (
@@ -887,7 +892,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             </p>
           </details>
           <details className="assistant-history">
-            <summary>이전 대화 {threads.length}개</summary>
+            <summary>이전 대화 {threads.length}개<Glyph name="down" /></summary>
             {!loading && !readError && ready?.available && !threads.length && (
               <p className="assistant-hint">
                 아직 저장된 대화가 없습니다. 첫 답변을 받은 뒤 여기서 다시 열 수 있습니다.

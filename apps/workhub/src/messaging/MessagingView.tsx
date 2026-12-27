@@ -1,4 +1,6 @@
 import { useRef } from 'react'
+import { Glyph } from '../design/Symbol'
+import type { ThreadSummary } from './contracts'
 import { type MessageDraft } from './composer'
 import { MessagePreview } from './MessagePreview'
 import { SentDeliveryPanel } from './SentDeliveryPanel'
@@ -15,9 +17,16 @@ import composerStyles from '../app/composer-layout.css?inline'
 import inboxStyles from './inbox-ui.css?inline'
 import assistantStyles from './assistant-messaging.css?inline'
 import coherentStyles from './messaging-coherent.css?inline'
+import pageStyles from './messaging-page.css?inline'
 import { timeLabel, sourceLabels } from './workspace-model'
 import { MessageLiveOptions } from './message-live-context'
 import type { useMessagingWorkspace } from './useMessagingWorkspace'
+
+function threadTitle(thread: ThreadSummary, memberId: string) {
+  return thread.title || thread.participants.filter(person => person.memberId !== memberId)
+    .map(person => person.name).join(', ')
+}
+
 export function MessagingView({ model }: { model: ReturnType<typeof useMessagingWorkspace> }) {
   const {
     showThreadList,
@@ -342,7 +351,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                               const body = important ? draft.body.slice(noticePrefix.length) : noticePrefix + draft.body
                               setDraft({ ...draft, body })
                               focusBody()
-                            }}>중요 공지</button>
+                            }}><Glyph name="alert" />중요 공지</button>
                         )}
                         <span id={`${id}-count`}>{draft.body.length.toLocaleString()} / {readiness?.limits?.bodyCharacters.toLocaleString()}자</span>
                       </div>
@@ -388,7 +397,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                       type="submit"
                       disabled={busy || fileLocked || replyBlocked}
                     >
-                      받는 사람과 내용 확인
+                      받는 사람과 내용 확인{!assistant && <Glyph name="right" />}
                     </button>
                     {dirty && (
                       <button type="button" disabled={busy || fileLocked} onClick={() => setFolded(true)}>
@@ -402,7 +411,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
   ) : null
   return (
     <section className="messaging-workspace" data-presentation={model.presentation} data-writing={writing} aria-labelledby={`${id}-heading`}>
-      <style>{messagingStyles + composerStyles + inboxStyles + assistantStyles + coherentStyles}</style>
+      <style>{messagingStyles + composerStyles + inboxStyles + assistantStyles + coherentStyles + (assistant ? '' : pageStyles)}</style>
       <header className="messaging-header ws-page-intro">
         <div>
           <h2 id={`${id}-heading`} tabIndex={-1} ref={heading}>
@@ -416,7 +425,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           disabled={!usable || locked || dirty}
           onClick={() => start()}
         >
-          새 메시지
+          새 메시지<Glyph name="add" />
         </button>}
       </header>
       {openRequest && (openRequest.fromInbox ? tab === 'messages' : onReturnToSource) && (
@@ -558,10 +567,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               disabled={busy || fileLocked || Boolean(preview)}
               onClick={() => changeTab('messages')}
             >
-              대화
+              <Glyph name="chat" />대화
             </button>
             <button type="button" aria-pressed={tab === 'inbox'} disabled={busy || fileLocked || Boolean(preview)} onClick={() => changeTab('inbox')}>
-              업무 알림
+              <Glyph name="alert" />업무 알림
             </button>
           </div>}
           {assistant && tab === 'messages' && !composing && !pending && !delivered && !composeRequest && !openedId && <button type="button" className="messaging-primary" onClick={() => start()}>메시지 작성</button>}
@@ -577,7 +586,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   }}
                 >
                   <label htmlFor={`${id}-search`}>
-                    대화 검색
+                    <span className={assistant ? undefined : 'messaging-sr-only'}>대화 검색</span>
+                    {!assistant && <Glyph name="search" />}
                     <input
                       type="search"
                       id={`${id}-search`}
@@ -595,21 +605,19 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 {threadError && <p role="alert">{threadError}</p>}
                 {loadingThreads && <p className={liveActive && threads.items.length ? 'messaging-sr-only' : undefined} role="status">대화를 불러오는 중…</p>}
                 <ul className="messaging-list" ref={model.threadList}>
-                  {threads.items.map((thread) => (
-                    <li key={thread.id}>
+                  {threads.items.map((thread) => {
+                    const title = threadTitle(thread, member.id)
+                    return <li key={thread.id}>
                       <button
                         type="button"
                         aria-current={selected?.id === thread.id}
                         disabled={busy || fileLocked || Boolean(preview)}
                         onClick={event => openThread(thread.id, undefined, event.currentTarget)}
                       >
-                        <strong>
-                          {thread.title ||
-                            thread.participants
-                              .filter((item) => item.memberId !== member.id)
-                              .map((item) => item.name)
-                              .join(', ')}
-                        </strong>
+                        {!assistant && <span className="messaging-avatar" aria-hidden="true" data-kind={thread.kind}>
+                          {thread.kind === 'direct' && !thread.title && title ? Array.from(title)[0] : <Glyph name="chat" />}
+                        </span>}
+                        <strong>{title}</strong>
                         <small>
                           {timeLabel(thread.updatedAt)} ·{' '}
                           {thread.kind === 'group' ? '단체 대화' : '1:1 대화'}
@@ -621,7 +629,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         )}
                       </button>
                     </li>
-                  ))}
+                  })}
                 </ul>
                 {!loadingThreads && !threadError && !threads.items.length && (
                   <div className="messaging-empty">
@@ -643,23 +651,20 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 {openedId && (
                   <div className="messaging-actions messaging-thread-nav">
                     <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}>
+                      {!assistant && <Glyph name="back" />}
                       {assistant ? '발송 결과로 돌아가기' : model.fromSearch ? '검색 결과로 돌아가기' : '대화 목록으로 돌아가기'}
                     </button>
                     {!assistant && messages.length > 5 && <button type="button" onClick={() => {
                       const latest = model.messageList.current?.querySelector<HTMLLIElement>('li:last-child')
                       latest?.focus({ preventScroll: true })
                       latest?.scrollIntoView({ block: 'center' })
-                    }}>맨 아래로</button>}
+                    }}>맨 아래로<Glyph name="down" /></button>}
                   </div>
                 )}
                 {selected ? (
                   <>
                     <header className="messaging-thread-heading"><h3 ref={threadHeading} tabIndex={-1}>
-                      {selected.title ||
-                        selected.participants
-                          .filter((item) => item.memberId !== member.id)
-                          .map((item) => item.name)
-                          .join(', ')}
+                      {threadTitle(selected, member.id)}
                     </h3>
                     <p className="messaging-muted">
                       {selected.kind === 'group' ? '단체 대화' : '1:1 대화'} · 참여자 {selected.participants.length}명
@@ -695,7 +700,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     )}
                     <MessageList model={model} />
                     {loadingMessages && <p className={liveActive ? 'messaging-sr-only' : undefined} role="status">메시지를 불러오는 중…</p>}
-                    <div className="messaging-actions">
+                    <div className="messaging-actions messaging-reply-actions">
                       <button
                         type="button"
                         className="messaging-primary"
@@ -708,7 +713,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         }
                         onClick={() => start(selected)}
                       >
-                        답장
+                        {!assistant && <Glyph name="chat" />}답장
                       </button>
                       {earlierUnread === 0 ? (
                         <button type="button" disabled={readDisabled} onClick={markThroughOpened}>
@@ -767,6 +772,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   </>
                 ) : (
                   <div className="messaging-empty">
+                    {!assistant && <Glyph name="messages" />}
                     <strong>대화를 선택해 주세요.</strong>
                     <p>목록에서 대화를 열면 메시지와 첨부 파일을 확인할 수 있습니다.</p>
                   </div>
@@ -814,7 +820,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                           })
                         }
                       >
-                        읽음으로 표시
+                        {!assistant && <Glyph name="check" />}읽음으로 표시
                       </button>
                     )}
                     {item.source && onOpenSource && canOpenSource?.(item.source) && (
@@ -827,6 +833,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         {openingSource === item.id
                           ? `${sourceLabels[item.source.module]} 원본 확인 중…`
                           : `${sourceLabels[item.source.module]} 원본 열기`}
+                        {!assistant && <Glyph name="right" />}
                       </button>
                     )}
                   </div>
@@ -835,6 +842,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               )}</NoticeGroups>
               {!loadingInbox && !inboxError && inbox.items.length === 0 && (
                 <div className="messaging-empty">
+                  {!assistant && <Glyph name="alert" />}
                   <strong>조건에 맞는 알림이 없습니다.</strong>
                   <p>
                     {unreadOnly
