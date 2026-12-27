@@ -33,6 +33,8 @@ export function conflictReview(preview:PublishPreview, zone:string) {
       return [change]
     })
     const action = blocker.code === 'EXISTING_REQUEST' ? '교환·변경 요청에서 처리 상태를 확인한 뒤 다시 검토하세요.'
+      : blocker.code === 'FINAL_CONSTRAINT' ? '불가 시간이나 고정 조건과 충돌하는 교환은 먼저 다시 조정하세요. 경계에 걸린 주는 온전히 포함하거나 제외하세요.'
+      : blocker.code === 'REPLACED_WEEK' ? '기존 차시와 새 차시의 연결을 확인하고 해당 주의 교환을 먼저 정리하세요.'
       : blocker.code === 'INCOMPLETE_WEEK' ? '기존 수업만 취소되지 않도록 다음 주부터 적용하거나 초안을 조정하세요.'
       : blocker.code === 'RESOURCE_CONFLICT' || blocker.code === 'PINNED_WEEK'
       ? '교환을 유지하려면 충돌한 주를 제외하거나 편성 관리에서 해당 수업을 조정하세요.'

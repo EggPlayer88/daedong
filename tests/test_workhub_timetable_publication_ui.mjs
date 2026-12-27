@@ -47,6 +47,12 @@ check('교환 원일과 새 날짜가 다른 주라면 양쪽 주를 보호한�
   assert.equal(review({...preview,input:{...input,until:'2026-11-02'}}).next,undefined)
   assert.equal(review({...preview,blockers:[...preview.blockers,{code:'BASIS_OUTDATED',lessonIds:[]}]}).next,undefined)
   assert.equal(review({...preview,blockers:[{code:'EXISTING_REQUEST',lessonIds:[lesson.id]}]}).items[0].lessons.length,1)
+  for(const code of ['FINAL_CONSTRAINT','REPLACED_WEEK']){
+    const {items,next}=review({...preview,blockers:[{code,lessonIds:[lesson.id]}]})
+    assert.equal(next,'2026-11-02')
+    assert.match(items[0].action,/교환/)
+    assert.equal(review({...preview,blockers:[{code,lessonIds:[]}]}).next,undefined)
+  }
   assert.equal(input.from,'2026-10-19')
 })
 console.log(`시간표 운영 화면 렌더 검사: ${count}개 통과`)

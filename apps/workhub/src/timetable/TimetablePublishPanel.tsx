@@ -165,6 +165,7 @@ export function TimetablePublishPanel({ server, member, view, loading, locked, o
           <button type="button" disabled={locked || publicationBusy || expired} onClick={() => change({from:conflicts.next})}>{conflicts.next}부터로 시작일 변경</button></>}
       </div>}
       {preview.excludedDays.length > 0 && <details className="ttops-exclusions"><summary>편성에서 제외된 날짜 {preview.excludedDays.length}일</summary><ul>{preview.excludedDays.map(day => <li key={day.date}>{day.date} · {day.reason}</li>)}</ul></details>}
+      <p className="ttops-muted">시각이 같아도 고정·불가 조건 또는 교시 기준이 바뀌면 검토 목록에 포함됩니다. 확정 후에는 교사 공개본과 다시 대조하세요.</p>
       <OperationChangeList changes={preview.changes} timeZone={view!.timeZone} />
       {preview.participants.length > 0 && <details><summary>영향을 받는 교사 {preview.participants.length}명</summary><p>{preview.participants.map(row => row.name).join(' · ')}</p></details>}
       {expired && <p role="alert" className="ttops-error">미리보기 유효 시간이 지났습니다. 변경 영향을 다시 확인해 주세요.</p>}
