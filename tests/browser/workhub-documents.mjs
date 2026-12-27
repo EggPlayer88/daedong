@@ -11,6 +11,29 @@ async function start(scenario='',presentation='page'){await page.goto('http://12
 async function test(name,run,scenario='',presentation='page'){await start(scenario,presentation);try{await run()}catch(error){console.error(await page.locator('body').innerText());console.error(await page.evaluate(()=>({scenario:window.scenario,calls:window.calls,pending:window.pending.count(),active:window.document.activeElement?.id,fields:[...window.document.querySelectorAll('form[aria-label="문서 초안 작성"] input, form[aria-label="문서 초안 작성"] textarea')].map(field=>({id:field.id,value:field.value,valid:field.validity.valid}))})));throw error}count++;console.log('  ✓ '+name)}
 async function compose(){await page.getByRole('button',{name:'새 문서 작성'}).click();await page.getByLabel('문서 제목',{exact:true}).fill('내 행사 안내');await page.getByLabel('문서 본문',{exact:true}).fill('기록할 본문')}
 try{
+ await test('인수인계 바로가기는 긴 본문의 입력 위치만 옮기고 제목이 겹치면 임의로 이동하지 않는다',async()=>{
+  await page.getByRole('button',{name:'인수인계 매뉴얼',exact:true}).click()
+  const links=page.getByRole('group',{name:'인수인계 항목 바로가기'})
+  const editor=page.getByLabel('문서 본문',{exact:true})
+  const body=(await editor.inputValue()).replace('업무 개요\n','업무 개요\n'+'보존할 기존 입력\n'.repeat(45))
+  await editor.fill(body)
+  await editor.evaluate(el=>{el.scrollTop=0})
+  await links.getByText('1 / 6 입력').waitFor()
+  await links.getByRole('button',{name:'담당·연락 · 비어 있음'}).click()
+  assert.equal(await editor.evaluate(el=>el===document.activeElement),true)
+  const index=body.indexOf('담당·연락\n')+'담당·연락\n'.length
+  assert.deepEqual(await editor.evaluate(el=>[el.selectionStart,el.selectionEnd]),[index,index])
+  await page.waitForFunction(()=>document.activeElement.scrollTop>0,null,{timeout:1500})
+  assert.equal(await editor.inputValue(),body)
+  await page.keyboard.insertText('도서관')
+  assert.equal(await editor.inputValue(),body.slice(0,index)+'도서관'+body.slice(index))
+  await links.getByText('2 / 6 입력').waitFor()
+  await links.getByRole('button',{name:'업무 개요 · 입력 있음'}).click()
+  assert.equal(await editor.evaluate(el=>el.selectionStart),'업무 개요\n'.length)
+  await editor.fill(body+'\n업무 개요')
+  assert.equal(await links.count(),0)
+  assert.equal(await page.evaluate(()=>window.calls.length+window.aiRequests.length),0)
+ })
  await test('인수인계 매뉴얼의 여섯 항목을 작성해 비공개 초안으로 저장하고 다시 열어 내려받는다',async()=>{
   await page.getByRole('button',{name:'인수인계 매뉴얼',exact:true}).click();
   const sections=['업무 개요','연간 일정','처리 순서','참고 문서','미결 사항','담당·연락'];

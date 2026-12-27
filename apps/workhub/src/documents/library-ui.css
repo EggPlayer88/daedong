@@ -129,3 +129,168 @@
 .documents-assistant-pane :where(input,textarea,select){max-width:100%}
 .documents-assistant-pane .documents-tabs{width:100%;flex-wrap:wrap}
 .documents-assistant-pane .documents-tabs button{flex:1 1 9rem}
+
+/* 문서함과 학교 자료는 페이지와 AI 옆자리에서 실제로 남은 너비를 기준으로 줄을 바꾼다. */
+.document-library-ui { container: library / inline-size }
+.document-library-ui .dd-icon { width: 18px; height: 18px; flex: none }
+.document-library-ui :is(button,strong):has(> .dd-icon) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.document-library-ui :is(.library-reader-title,.manual-outline-heading) {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+}
+.document-library-ui .library-reader-title h3 {
+  margin: 0; scroll-margin-top: 92px; scroll-margin-bottom: 100px;
+  font-size: var(--dd-section,1.15rem); letter-spacing: -.035em; line-height: 1.4;
+}
+.document-library-ui .library-reader-title > button { display: none }
+.document-library-ui .library-reader-title + p { margin-top: -6px }
+.document-library-ui .documents-list strong:has(> .dd-icon) { align-items: start; justify-content: start }
+.document-library-ui .documents-list strong .dd-icon { margin-top: .18em; color: var(--ui-muted,#526781) }
+.document-library-ui .documents-list [aria-current=true] strong,
+.document-library-ui .documents-list [aria-current=true] .dd-icon { color: var(--ui-accent,#195ad6) }
+.document-library-ui .documents-editor .manual-outline {
+  border-radius: var(--dd-control,12px); padding: 12px; background: var(--ui-surface-muted,#f2f5f9);
+}
+.document-library-ui .manual-outline-heading { margin-bottom: 8px; font-size: var(--ui-small-size,14px) }
+.document-library-ui .manual-outline-heading span { font-weight: 650; color: var(--ui-accent,#195ad6) }
+.document-library-ui .manual-outline-links {
+  display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px;
+}
+.document-library-ui .manual-outline-links button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 4px; min-height: 44px; font-size: var(--ui-small-size,14px); line-height: 1.38; font-weight: 600;
+}
+.document-library-ui .manual-outline-links button span {
+  display: grid; place-items: center; border-radius: 50%; width: 20px; height: 20px; flex: none;
+  font-size: var(--dd-label,13px); color: var(--ui-muted,#4d637f); background: var(--ui-surface-muted,#f2f5f9);
+}
+.document-library-ui .manual-outline-links [data-filled=true] span { color: var(--dd-success,#087458); background: var(--dd-mint,#ddf7ee) }
+.document-library-ui .manual-outline-links .dd-icon { width: 15px; height: 15px; stroke-width: 2.5 }
+.document-library-ui .documents-editor .library-ai-draft { color: var(--ui-accent,#195ad6) }
+.document-library-ui .documents-editor:has(.manual-outline) textarea { scroll-margin-block: 96px }
+.ws-shell .document-library-ui .documents-editor fieldset textarea,
+.ws-shell .dd-ui .document-library-ui.knowledge textarea { min-height: clamp(9rem,29dvh,16rem) }
+.ws-shell .document-library-ui .documents-editor:has(.manual-outline) textarea { min-height: clamp(11rem,32dvh,18rem) }
+.document-library-ui .knowledge-find { justify-content: flex-end }
+.document-library-ui .knowledge-find-controls { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 100% }
+.document-library-ui .knowledge-find-controls [role=status] { padding-right: 6px; color: var(--ui-accent,#195ad6); font-size: var(--ui-small-size,14px) }
+.document-library-ui .knowledge-find-controls button {
+  min-width: 44px; min-height: 44px; padding: 7px; gap: 3px; font-size: var(--ui-small-size,14px); font-weight: 600;
+}
+.document-library-ui .knowledge-find-controls .dd-icon { width: 16px; height: 16px }
+.document-library-ui .knowledge-find input { scroll-margin-block: 96px }
+.document-library-ui .knowledge-body {
+  padding: 14px; max-height: min(46dvh,480px); overflow: auto; background: var(--ui-surface-muted,#f2f5f9);
+  border-radius: var(--dd-control,12px); line-height: 1.8; scroll-margin-block: 90px;
+}
+.document-library-ui .knowledge-body mark { border-radius: 3px; padding-block: 2px }
+
+/* 학교 자료의 근거·기간과 원문 확인, AI 요청을 서로 다른 층으로 구분한다. */
+.dd-ui .document-library-ui :is(.ws-page-intro,.documents-header) { margin: 0; gap: 10px }
+.dd-ui .document-library-ui .ws-page-intro h2 { font-size: var(--dd-title); font-weight: 740; letter-spacing: -.045em }
+.dd-ui .document-library-ui .library-list-heading h3 { margin: 0; font-size: var(--dd-section); letter-spacing: -.03em }
+.dd-ui .document-library-ui :is(.library-source-meta,.knowledge-muted,.library-list-heading span) { font-size: var(--dd-small); line-height: 1.55 }
+.dd-ui .document-library-ui :is(.documents-panel,.documents-editor,.knowledge-list article,.knowledge-citation):where(:not(.guided-setup,.guided-setup *)) {
+  padding: var(--dd-pad); border: 1px solid var(--dd-line); border-radius: var(--dd-radius); background: var(--dd-paper); box-shadow: var(--dd-shadow);
+}
+.dd-ui .document-library-ui :is(.documents-filters,.knowledge-find,.library-detail-actions,.library-source-actions,.documents-header,.knowledge-actions,.documents-editor) button,
+.dd-ui .document-library-ui.knowledge > form[role=search] button {
+  font-size: var(--dd-small); font-weight: 620; min-height: var(--dd-hit); line-height: 1.4; border-radius: var(--dd-control);
+}
+.dd-ui .document-library-ui :is(.documents-filters,.knowledge-find,.library-source-fields,.documents-editor) input:not([type=checkbox]),
+.dd-ui .document-library-ui.knowledge > form[role=search] input {
+  min-width: 0; min-height: 46px; color: var(--dd-ink); font: 500 var(--dd-size)/1.5 var(--dd-font);
+  background: var(--dd-paper); padding: 9px 13px; border-radius: var(--dd-control);
+}
+.dd-ui .document-library-ui :is(.documents-filters,.knowledge-find,.library-source-fields) input:not([type=checkbox]):not(:focus),
+.dd-ui .document-library-ui.knowledge > form[role=search] input:not(:focus) { border-color: var(--dd-field) }
+.dd-ui .document-library-ui :is(.documents-filters,.library-source-fields,.knowledge-find,.documents-editor) label,
+.dd-ui .document-library-ui.knowledge > form[role=search] label {
+  font-size: var(--dd-small); color: var(--dd-body); font-weight: 620;
+}
+.dd-ui .document-library-ui.knowledge > form[role=search],
+.dd-ui .document-library-ui .documents-filters { align-items: end; gap: 8px; border: 0; padding: 0 }
+.dd-ui .document-library-ui.knowledge > form[role=search] label { flex: 1 1 0; min-width: 0 }
+.dd-ui .document-library-ui.knowledge > form[role=search] button,
+.dd-ui .document-library-ui .documents-filters button[type=submit] {
+  min-height: 46px; color: var(--dd-brand); background: var(--dd-sky); border-color: transparent; padding-inline: 18px;
+}
+.dd-ui .document-library-ui .documents-filters button[type=submit] { display: inline-flex; gap: 5px; align-items: center; justify-content: center }
+.dd-ui .document-library-ui .documents-filters .documents-check {
+  width: auto; min-height: var(--dd-hit); padding-inline: 8px; display: inline-flex; align-items: center; gap: 7px;
+}
+.dd-ui .document-library-ui .documents-filters .documents-check input { margin: 0; width: 18px; height: 18px; accent-color: var(--dd-brand) }
+.dd-ui .document-library-ui .knowledge-list { gap: 14px; min-width: 0 }
+.dd-ui .document-library-ui .knowledge-list article { padding: 18px 20px; min-width: 0; gap: 10px; grid-template-columns: minmax(0,1fr) }
+.dd-ui .document-library-ui .knowledge-list article header { align-items: baseline; gap: 6px }
+.dd-ui .document-library-ui .knowledge-list article header > div { flex: 1 1 10rem; gap: 3px; min-width: 0 }
+.dd-ui .document-library-ui .knowledge-list article h3 { font-size: calc(var(--dd-size) + 2px); letter-spacing: -.03em }
+.dd-ui .document-library-ui .knowledge-published {
+  background: var(--dd-mint); color: var(--dd-success); border-radius: 8px; padding: 3px 9px;
+  font-size: var(--dd-label); font-weight: 650;
+}
+.dd-ui .document-library-ui .library-source-meta { color: var(--dd-body); gap: 3px }
+.dd-ui .document-library-ui .library-source-meta span + span { color: var(--dd-muted) }
+.dd-ui .document-library-ui .knowledge-list article > details { border: 0; min-width: 0 }
+.dd-ui .document-library-ui .knowledge-list article > details > summary {
+  display: flex; align-items: center; justify-content: space-between; min-height: var(--dd-hit);
+  padding: 8px 12px; border-radius: var(--dd-control); background: var(--dd-quiet); color: var(--dd-body); font-size: var(--dd-small);
+}
+.dd-ui .document-library-ui .knowledge-list article > details > summary::after {
+  content: ''; width: 8px; height: 8px; border-bottom: 1.6px solid; border-right: 1.6px solid; transform: rotate(45deg) translateY(-2px); margin-right: 4px;
+}
+.dd-ui .document-library-ui .knowledge-list article > details[open] > summary::after { transform: rotate(225deg) translateY(-2px) }
+.dd-ui .document-library-ui.knowledge > .dd-ui:has(.knowledge-compare) { padding: 0 }
+.dd-ui .document-library-ui .knowledge-compare { background: transparent; border: 0; padding: 0 }
+.dd-ui .document-library-ui .knowledge-compare > summary { font-size: var(--dd-small); color: var(--dd-brand); padding-block: 6px }
+.dd-ui .document-library-ui .knowledge-list article > details + div > button {
+  font-size: var(--dd-small); min-height: var(--dd-hit); color: var(--dd-body); font-weight: 600;
+}
+.dd-ui .document-library-ui .library-source-actions { gap: 6px; padding-top: 10px }
+.dd-ui .document-library-ui .knowledge-primary:not(:disabled) { background: var(--dd-brand); color: var(--dd-on-brand); border-color: var(--dd-brand) }
+.dd-ui .document-library-ui.knowledge .knowledge-primary:disabled { background: var(--dd-quiet); color: var(--dd-muted); border-color: transparent; opacity: 1 }
+.dd-ui .document-library-ui .documents-list { gap: 4px }
+.dd-ui .document-library-ui .documents-list li + li { border-top: 1px solid var(--dd-line); padding-top: 4px }
+.dd-ui .document-library-ui .documents-list button { padding: 12px; gap: 5px; border: 0; border-radius: var(--dd-control) }
+.dd-ui .document-library-ui .documents-list button[aria-current=true] { box-shadow: inset 3px 0 var(--dd-brand) }
+.dd-ui .document-library-ui .library-document-meta { background: var(--dd-quiet); border-radius: var(--dd-control); border: 0; padding: 12px 14px }
+.dd-ui .document-library-ui .library-detail-actions { border: 0; padding: 0; gap: 6px }
+.dd-ui .document-library-ui .library-document-body { margin: 0; color: var(--dd-body); padding: 6px 0 }
+.dd-ui .document-library-ui .library-metadata :is(select,textarea), .dd-ui .document-library-ui .documents-editor textarea {
+  font: 500 var(--dd-size)/1.55 var(--dd-font); color: var(--dd-ink); padding: 10px 13px; border-radius: var(--dd-control);
+}
+.dd-ui .document-library-ui .documents-editor > fieldset > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.dd-ui .document-library-ui .documents-editor .library-ai-draft { color: var(--dd-brand); background: var(--dd-sky); border-color: transparent }
+.dd-ui .document-library-ui :is(.documents-list,.manual-outline-links) button:hover:enabled,
+.dd-ui .document-library-ui .knowledge-list article > details > summary:hover { color: var(--dd-brand); background: var(--dd-sky) }
+@container library (min-width: 780px) {
+  .document-library-ui .library-browse-grid { grid-template-columns: minmax(264px,.85fr) minmax(0,2fr) }
+  .document-library-ui .library-metadata { grid-template-columns: minmax(0,1.7fr) minmax(330px,1.4fr) minmax(154px,.75fr); align-items: end }
+  .document-library-ui .library-metadata > :first-child { grid-column: auto }
+}
+@container library (max-width: 779px) {
+  .document-library-ui .library-browse-grid, .document-library-ui .knowledge-list { grid-template-columns: minmax(0,1fr) }
+  .document-library-ui .library-reader-title > button { display: inline-flex; color: var(--ui-accent,#195ad6); font-size: var(--ui-small-size,14px) }
+  .document-library-ui .manual-outline-links { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .dd-ui .document-library-ui .documents-filters { display: grid; grid-template-columns: minmax(0,1fr) auto }
+  .dd-ui .document-library-ui .documents-filters > label:first-child { width: 100%; min-width: 0 }
+  .dd-ui .document-library-ui .documents-filters button[type=submit] { padding-inline: 12px }
+  .dd-ui .document-library-ui :is(.documents-panel,.documents-editor,.knowledge-list article) { padding: 14px }
+  .dd-ui .document-library-ui .library-source-actions button { padding-inline: 10px }
+  .dd-ui .document-library-ui .knowledge-list article header > div { flex-basis: 8rem }
+  .dd-ui .document-library-ui .ws-page-intro h2 { font-size: calc(var(--dd-size) + 7px) }
+  .dd-ui .document-library-ui .library-metadata { grid-template-columns: minmax(0,1fr); gap: 9px }
+  .dd-ui .document-library-ui .library-metadata .documents-fields { grid-template-columns: minmax(0,1fr) minmax(155px,1fr); gap: 9px }
+  .dd-ui .document-library-ui .library-metadata input[type=date] { padding-inline: 7px }
+}
+@container library (max-width: 404px) {
+  .document-library-ui .manual-outline-links button { gap: 3px; padding-inline: 2px }
+  .dd-ui .document-library-ui .ws-page-intro > .knowledge-actions { gap: 6px }
+  .dd-ui .document-library-ui .ws-page-intro button { padding-inline: 10px }
+  .dd-ui .document-library-ui .knowledge-list article > details + div > button { padding-inline: 10px }
+}
+@container library (max-width: 353px) {
+  .document-library-ui .manual-outline-links { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .dd-ui .document-library-ui .library-metadata .documents-fields { grid-template-columns: minmax(0,1fr) }
+}
