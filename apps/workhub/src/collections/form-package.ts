@@ -406,7 +406,11 @@ function spreadsheet(parts: Package, registering: boolean, saved?: Plan): Parsed
       if (c && value(c) && !stop(value(c))) lastNameRow = Number(attr(r, 'r'))
     }
   const hasRoster = lastNameRow > 0
-  let priorEntries = Boolean(identity && hasRoster && new RegExp(limits.nameHint).test(identity.label))
+  // 역할 열에 적힌 명단도 원본 공유 전에 확인하되, 제출자 이름을 자동 입력할 열로 보지는 않는다.
+  let priorEntries = Boolean(identity && hasRoster && (
+    new RegExp(limits.nameHint).test(identity.label) ||
+    (registering && new RegExp(limits.rosterRoleHint).test(identity.label))
+  ))
   // 드롭다운의 참조 수식이나 명단은 읽지 않고 한 열에 공통으로 지정한 짧은 이항 선택지만 사용한다.
   const choices = new Map<string, { values: string[]; last: number }>()
   const validationCols = new Set<string>()

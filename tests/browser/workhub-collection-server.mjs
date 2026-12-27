@@ -843,12 +843,15 @@ try {
       hangul(p('사업명')+p('')+p('신청인 (인)')+p('')),
       hangul(table([['활동명','']])+p('계획서 예시')+table([['활동명','예제']])),
       hangul(table([['○ 의견구분',''],['○ 제출의견','(구체적으로 서술식 작성)'],['○ 비고','']])+p('성명(단체명) :')+p('연 락 처 :')),
+      excel([['순번','담임','참가 인원'],['1','가상교사',null]]),
+      excel([['순번','교사','참가 인원'],['1','가상교사',null]]),
+      excel([['순번','담임','참가 인원'],['1',null,null]]),
     ]
     const data=await page.evaluate(async docs=>{
       const items=[]
       for(const [n,bytes] of docs.entries()){
         const blob=new Blob([new Uint8Array(bytes)])
-        const inspect=purpose=>window.inspectForm(blob,n<6?'xlsx':'hwpx',purpose)
+        const inspect=purpose=>window.inspectForm(blob,n<6||n>=15?'xlsx':'hwpx',purpose)
         try{
           const {source:s}=await inspect()
           const f=s.headings??s.fields
@@ -893,6 +896,11 @@ try {
     assert(data[13].file&&!data[13].heads)
     assert(data[14].file)
     assert.deepEqual(data[14].labels,['의견구분','제출의견','비고'])
+    for (const item of data.slice(15,17)) {
+      assert.equal(item.heads,true,'작성된 교사 명단은 원본 공유 전 확인')
+      assert(!item.labels.includes('가상교사'))
+    }
+    assert.equal(data[17].heads,false,'순번만 있는 양식은 기존 명단이 아님')
     const btn=name=>page.getByRole('button',{name,exact:true})
     await btn('새 수합 만들기').click()
     await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('학급.hwpx'),buffer:Buffer.from(examples[10])})
