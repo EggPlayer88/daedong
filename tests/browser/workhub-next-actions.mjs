@@ -1,7 +1,7 @@
 // 홈 원본과 대화 흐름을 실제 앱 컴포넌트로 연결한다. 학교 데이터와 통신은 합성 자료로 대체한다.
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { browser, page, output, go, test, noWrites, messageDetail } from './workhub-cross-module-harness.mjs'
+import { browser, page, output, go, test, noWrites, homeMessage, messageDetail } from './workhub-cross-module-harness.mjs'
 
 const button = name => page.getByRole('button', { name, exact: true })
 const input = () => page.getByLabel('질문 또는 부탁할 일', { exact: true })
@@ -17,6 +17,22 @@ async function request(prompt, label) {
 }
 
 try {
+  await test('메시지에서 본문을 넘기지 않고 다른 대화를 찾은 뒤 검색어를 다시 고른다', async () => {
+    await homeMessage().click()
+    await messageDetail().getByText('가온 홈 원본 내용', { exact: true }).waitFor()
+    await button('AI 비서').first().click()
+    await page.getByRole('group', { name: '현재 화면에서 시작' }).waitFor()
+    assert.equal(await input().inputValue(), '')
+    await request('여기서 다른 대화 찾아줘', '메시지에서 찾기')
+    const results = page.getByRole('region', { name: '대화에서 찾은 자료' })
+    await results.getByRole('button', { name: /목록의 다른 대화/ }).waitFor()
+    assert.doesNotMatch(await results.innerText(), /가온 홈 원본 내용|목록의 다른 대화 내용/)
+    await page.screenshot({ path: join(output, 'message-search.png') })
+    await button('검색어 수정').click()
+    assert.equal(await input().inputValue(), '메시지에서 다른 대화 찾아줘')
+    assert.equal(await input().evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), '다른 대화')
+    await localOnly()
+  })
   await test('홈에서 제안한 대화를 열면 목록 첫 항목이 아닌 실제 원본을 찾고 읽음 처리를 하지 않는다', async () => {
     await go('AI 비서')
     const hint = hints().getByRole('button', { name: /안 읽은 대화 확인/ })

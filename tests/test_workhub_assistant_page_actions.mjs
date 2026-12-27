@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { assistantPageActions, parseWorkspaceCommand, render, teacherPilotPages } = await loadBrowserModule(`
+const { assistantPageActions, pageSearchCommand, editPageSearch, parseWorkspaceCommand, render, teacherPilotPages } = await loadBrowserModule(`
   import { renderToStaticMarkup } from 'react-dom/server'
   import { AssistantPanel } from '../apps/workhub/src/assistant/AssistantPanel'
   import { initial } from '../apps/workhub/src/assistant/workspace-model'
   import { createEditDrafts, EditDraftsProvider } from '../apps/workhub/src/app/edit-drafts'
   import { createPendingRequests, PendingRequestsProvider, recoveryScope } from '../apps/workhub/src/app/pending-requests'
-  export { assistantPageActions } from '../apps/workhub/src/assistant/page-actions'
+  export { assistantPageActions, pageSearchCommand, editPageSearch } from '../apps/workhub/src/assistant/page-actions'
   export { parseWorkspaceCommand } from '../apps/workhub/src/assistant/workspace-commands'
   export { teacherPilotPages } from '../apps/workhub/src/participation/teacher-pilot-access'
 
@@ -50,9 +50,25 @@ for (const [page, wanted] of Object.entries(expected)) {
     return command.view ?? command.task ?? command.kinds?.[0] ?? command.kind
   })
   assert.deepEqual(types, wanted, page)
+  const action = list.find(item => item.scope)
+  if (action) {
+    const command = pageSearchCommand('여기서 행사 결과 찾아줘', action, date)
+    assert.deepEqual(command, parseWorkspaceCommand(action.scope + '에서 행사 결과 찾아줘', date))
+    assert.equal(editPageSearch(command, action, date).text, '행사 결과')
+    assert.deepEqual(pageSearchCommand('혹시 이 화면에서 행사 결과 검색해 줄래요?', action, date), command)
+  } else assert.equal(pageSearchCommand('여기서 행사 결과 찾아줘', action, date).kind, 'clarify')
   assert.deepEqual(forPage(page, { availablePages: [] }), [])
 }
 assert.deepEqual(assistantPageActions(undefined, date), [])
+const search = forPage('messages').find(item => item.scope)
+assert.equal(pageSearchCommand('회의 찾아줘', search, date), undefined)
+assert.equal(pageSearchCommand('여기서 공지를 작성해줘', search, date), undefined)
+for (const phrase of ['여기서 회의 찾아주고 연수 찾아줘','여기서 학교 자료에서 연수 찾아줘','여기서 찾아줘'])
+  assert.equal(pageSearchCommand(phrase, search, date)?.kind, 'clarify', phrase)
+assert.equal(editPageSearch(parseWorkspaceCommand('문서함에서 회의 찾아줘', date), search, date), undefined)
+assert.equal(editPageSearch(parseWorkspaceCommand('검색: 회의', date), search, date), undefined)
+assert.ok(render(actions, { prompt: '여기서 회의 찾아줘' }).includes('메시지에서 찾기'))
+assert.ok(!render({ ...actions, availableSearchKinds: [] }, { prompt: '여기서 회의 찾아줘' }).includes('메시지에서 찾기'))
 assert.deepEqual(forPage('assistant', { availablePages: ['assistant'] }), [])
 assert.deepEqual(forPage('assistant', { availablePages: ['assistant','tasks'] }).map(item => item.label), ['지난 업무 활용'])
 for (const invalid of [undefined, null, 'messages', {}]) {

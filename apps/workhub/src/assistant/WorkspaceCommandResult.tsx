@@ -2,12 +2,13 @@ import { searchKindLabels, type SearchItem } from '../search/contracts'
 import type { AssistantWorkspaceSearchResult } from './workspace-model'
 import type { TaskChangeCommand } from './task-change-command'
 
-export function WorkspaceCommandResult({ prompt, query, result, disabled, onOpen, taskChange, onDismiss }: {
+export function WorkspaceCommandResult({ prompt, query, result, disabled, onOpen, onEdit, taskChange, onDismiss }: {
   prompt: string
   query: string
   result: AssistantWorkspaceSearchResult
   disabled: boolean
   onOpen: (item: SearchItem) => void
+  onEdit?: () => void
   taskChange?: TaskChangeCommand
   onDismiss?: () => void
 }) {
@@ -15,7 +16,10 @@ export function WorkspaceCommandResult({ prompt, query, result, disabled, onOpen
     Number.isSafeInteger(item.version) && item.version! > 0) : result.items
   return (
     <section className="assistant-workspace-result" aria-label={taskChange ? '변경할 내 할 일' : '대화에서 찾은 자료'}>
-      <p className="assistant-command-question">{prompt}</p>
+      <div className="assistant-search-request">
+        <p className="assistant-command-question">{prompt}</p>
+        {onEdit && <button className="assistant-quiet" type="button" onClick={onEdit} disabled={disabled}>검색어 수정</button>}
+      </div>
       <div className="assistant-workspace-result-heading">
         <h3>{taskChange ? '변경할 내 할 일 선택' : query + ' 검색 결과'}</h3><span>추가 AI 호출 없음</span>
       </div>
