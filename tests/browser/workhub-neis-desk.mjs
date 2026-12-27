@@ -13,6 +13,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   import { createNeisServer } from './apps/workhub/src/neis/server'
   import { NeisError } from './apps/workhub/src/neis/contracts'
   import { computeHours } from './apps/workhub/src/timetable/studio/analysis'
+  import { OperationStatus } from './apps/workhub/src/timetable/studio/OperationStatus'
   import { ControlDesk } from './apps/workhub/src/timetable/studio/ControlDesk'
   import { HoursWorkspace } from './apps/workhub/src/timetable/studio/HoursWorkspace'
   import { TimetableWorkspace } from './apps/workhub/src/timetable/TimetableWorkspace'
@@ -42,6 +43,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     .concat({className:'3-1',subject:'수학',hours:1}),register.cutoff,date,2026)
   // 9학급의 같은 날 1교시를 기준으로, 더 보기 뒤에 나오는 2-1 한 칸만 대조한다.
   const classes=Array.from({length:9},(_,i)=>(1+Math.floor(i/3))+'-'+(1+i%3))
+  const closedRows=classes.map(c=>[date,2,c,1,'토요휴업일','','휴업·방학'])
   const earlier=Array.from({length:30},(_,i)=>['2026-12-'+String(Math.floor(i/2)+1).padStart(2,'0'),
     2,'2-1',1+i%2,'국어','국어','수업·활동'])
   const dayRows=[...earlier,...classes.map(c=>[date,2,c,1,'수학','수학','수업·활동'])]
@@ -55,6 +57,8 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     getIdentity:async()=>({userId:'u',approved:true})}
   const request=async payload=>{
     window.calls.push(payload)
+    if(payload.kind==='teacher_publication')return {data:{...scope,contract:'teacher-publication.v1',
+      from:payload.from,to:payload.to,published:[date],rows:[[date,'1-1',1,'역사','수업·활동']]}}
     if(window.scenario==='operating'&&payload.kind==='class_hours')return {data:{...scope,contract:'class-hours.v1',
       ...register,coverageEnd:'2027-02-28',rows:[...register.rows.slice(0,2),['2027-02-28',2,'1-1',1,'방학','','휴업·방학']],
       internal:{version:window.deskVersion,confirmedAt:null,ranges:[],canConfirm:true}}}
@@ -71,7 +75,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       const moved=window.scenario==='movedCheck'
       const blocked=window.scenario==='blockedCheck'||moved
       return {data:{...scope,contract:'desk.publication-check.v1',from:body.from,to:body.to,version:3,
-        reviewToken:blocked?null:'d'.repeat(64),matched:2,unlinked:body.from===date?1:0,unmatched:0,superseded:0,
+        reviewToken:blocked?null:'d'.repeat(64),matched:2,unlinked:body.from===date&&window.scenario!=='closed'?1:0,unmatched:window.scenario==='unresolved-closure'?1:0,superseded:0,
         conflicts:moved?[[date,'1-1',1,'수학','','이동 전']]:blocked?[[date,'1-1',1,'수학','과학','승인 보강']]:[]}}
     }
     if(action==='share'){
@@ -104,12 +108,13 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         })),
         apiSlots:[[date,'1-1',1,'국어'],[date,'1-1',2,'사회']],
       }:{}),
+      ...(window.scenario==='reopen'&&action==='inspect'?{heldDays:{[date]:'failed',[tomorrow]:'kept'}}:{}),
       publishedAt:'2026-12-16T04:15:00+00:00',published:[['2026-03-12',date]],approvedCount:3,
       ...(window.scenario==='through'?{sourceComparison:{confirmedAt:'2026-12-17T01:00:00Z',
         received:{[date]:'2026-12-18T03:00:00Z'},ranges:[{from:date,to:tomorrow,semester:2,count:4}],
         rows:[[date,'1-1',1,'미술','국어','수학','pending'],[date,'2-1',1,'역사','사회','사회','adopted'],
           [tomorrow,'2-1',2,'','국어','','kept']]}}:{}),
-      publicationChanges:window.scenario==='bulk'?Array.from({length:82},(_,i)=>[
+      publicationChanges:window.scenario==='closed'?classes.map(c=>[date,c,1,'수학','토요휴업일']):window.scenario==='bulk'?Array.from({length:82},(_,i)=>[
         new Date(Date.UTC(2026,2,12+i)).toISOString().slice(0,10),'3-1',7,'수학','영어',
       ]):[['2026-03-12','3-1',7,'역사','수학'],[date,'1-1',1,'미술','수학'],
         [date,'1-1',4,'도덕',''],[date,'2-1',1,'','사회']],
@@ -117,13 +122,13 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       subjects:['국어','수학','영어','사회','과학','역사'],changes:window.scenario==='single'?[]:[
         ['2026-03-12','3-1',7,'수학',window.scenario==='retry-impact'?'캠프':'사회','excel',true],
         [date,'1-1',1,'수학','국어','manual',true],
-        [date,'1-1',2,'영어','사회','exam',false],[tomorrow,'1-1',3,'과학','','manual',true],
+        [date,'1-1',2,'영어','사회','exam',false],[tomorrow,'1-1',3,'과학',window.scenario==='impact'?'캠프':'','manual',true],
       ],
     }}
     if(window.scenario==='lost')throw Error('lost')
     if(window.scenario==='conflict')throw new NeisError('CONFLICT')
     if(window.scenario==='denied')throw new NeisError('FORBIDDEN')
-    const count=action==='publish'?register.rows.filter(r=>r[0]>=body.from&&r[0]<=body.to&&r[6]!=='학기 경계').length:
+    const count=action==='publish'?(window.scenario==='closed'?closedRows:register.rows).filter(r=>r[0]>=body.from&&r[0]<=body.to&&r[6]!=='학기 경계').length:
       action==='apply_batch'?new Set(body.steps.flat().map(r=>r.slice(0,3).join('/'))).size:body.decisions.length+body.edits.length
     return {data:{...scope,contract:'desk.receipt.v1',action,count,version:4}}
   }
@@ -151,7 +156,9 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   const root=createRoot(document.getElementById('root'))
   window.start=(initial,scenario)=>{
     window.calls=[];window.scenario=scenario;window.locked=false;window.closedDesk=''
-    const impact=scenario==='operating'?{connection:operating}:scenario==='single'?{report:dayReport,hoursStatus:'school',register:{...register,rows:dayRows,cutoff:date}}
+    const impact=['closed','unresolved-closure','partial-closure'].includes(scenario)
+      ?{register:{...register,rows:scenario==='partial-closure'?closedRows.slice(1):closedRows}}
+      :scenario==='operating'?{connection:operating}:scenario==='single'?{report:dayReport,hoursStatus:'school',register:{...register,rows:dayRows,cutoff:date}}
       :['impact','retry-impact'].includes(scenario)?{report:syncReport,hoursStatus:'school',connection:{...connection,
       rpcVerified:async (name,params)=>{
         window.calls.push({name})
@@ -165,6 +172,16 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         onRefresh={()=>window.closedDesk='reload'} onLock={value=>window.locked=value}
         onAccessLost={()=>window.closedDesk='lost'}/>
     </main></StrictMode>)
+  }
+  window.mountStatus=()=>{
+    window.calls=[];window.scenario='reopen';window.jump=null
+    const current={...register,desk:{pending:2,unpublished:1}}
+    root.render(<main className="hr-studio"><style>{css}</style>
+      <OperationStatus key={++nonce} server={server} connection={operating} date={date} member={member}
+        register={current} effective={current} items={[{className:'1-1',subject:'수학',delta:-2,status:'short'}]}
+        current ready onAccessLost={()=>window.jump='lost'} review={i=>window.jump=i} ledger={()=>window.jump='ledger'}
+        refresh={()=>window.jump='refresh'} subject={i=>window.jump=i.subject} operations={()=>{}} inbox={()=>{}}/>
+    </main>)
   }
   window.mountHours=(studio=false)=>{
     window.calls=[];window.scenario='ok';window.summary=0
@@ -341,6 +358,29 @@ try{
   await by('다시 편집').click()
   await by('선택 초기화').click()
   console.log('  ✓ 관리실 열기는 저장본만 조회, 명시한 기간만 수신, 누락일 채택과 확인 없는 반영 차단')
+  await page.setViewportSize({width:320,height:800})
+  await start({tab:'sync'},'reopen')
+  await page.getByText('이전 조회에서 누락·실패 2일 · 자료 없음 0일').waitFor()
+  for(const label of ['현재 유지','나이스 반영']){
+    assert.equal(await by('2026-12-17 1-1반 1교시 '+label).isDisabled(),true)
+  }
+  await by('이 페이지 미선택 칸 유지').click()
+  await page.getByText('현재 유지 1 · 나이스 반영 0 · 미선택 3').waitFor()
+  await by('선택 초기화').click()
+  await by('2026-12-17 1-1반 1교시 시수 증감').click()
+  await page.getByRole('dialog').getByText(/이전 자료입니다/).waitFor()
+  await by('목록으로 돌아가기').click()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.getByRole('button',{name:/조회 실패$/}).click()
+  assert.equal(await page.getByLabel('시작일').inputValue(),'2026-12-17')
+  assert.equal(await page.getByLabel('종료일').inputValue(),'2026-12-17')
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect'])
+  await by('최신 자료 조회').click()
+  await page.waitForFunction(()=>!document.querySelector('button[aria-label$="1교시 나이스 반영"]')?.disabled)
+  assert.equal(await by('2026-12-17 1-1반 1교시 나이스 반영').isEnabled(),true)
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect','refresh'])
+  console.log('  ✓ 320px 재접속 시 보류일 단건·일괄 선택과 시수 가정 차단, 명시적 재수신 복구')
+  await page.setViewportSize({width:1120,height:850})
   await start({tab:'sync'},'operating')
   await by('최신 자료 조회').click()
   await page.evaluate(()=>window.deskVersion=4)
@@ -572,6 +612,23 @@ try{
   await by('새 시간표 확인').waitFor()
   assert.deepEqual((await calls())[1].body.edits,[['2026-12-17','1-1',4,'국어']])
   console.log('  ✓ 교환·보강 초안 자동 실행 금지, 같은 반 교환, 고사 차단, 선택 과목만 반영')
+  await page.setViewportSize({width:320,height:800})
+  await start({tab:'publish'},'partial-closure')
+  assert.equal(await by('공개 범위 검토').isDisabled(),true)
+  await start({tab:'publish'},'unresolved-closure')
+  await by('공개 범위 검토').click()
+  await page.getByText(/휴업 정정을 보류/).waitFor()
+  assert.equal(await by('교사에게 공개').count(),0)
+  await start({tab:'publish'},'closed')
+  await page.getByText(/전교 휴업 정정입니다/).waitFor()
+  await by('공개 범위 검토').click()
+  await page.getByText(/모든 학급에 휴업으로 정정 공개합니다/).waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await final('교사에게 공개')
+  await by('새 시간표 확인').waitFor()
+  assert.deepEqual((await calls())[2].body,{token:'b'.repeat(64),from:'2026-12-17',to:'2026-12-17',reviewToken:'d'.repeat(64),acceptGaps:false})
+  console.log('  ✓ 일부 학급 휴업·연결 미확인 차단, 기공개 하루의 전교 휴업 단독 정정과 최종 재확인')
+  await page.setViewportSize({width:1120,height:850})
   await start({tab:'publish'},'failedCheck')
   await by('공개 범위 검토').click()
   await page.getByText(/공개를 보류했습니다/).waitFor()
@@ -948,4 +1005,30 @@ try{
   assert.deepEqual(await calls(),[])
   assert.deepEqual(faults,[])
   console.log('  ✓ 주간 승인함은 열 때만 조회 · 연쇄 교환·이동·휴강의 원 요청 이동 · 선택한 주 복귀 · 320px · 자동 쓰기 없음')
+  await page.setViewportSize({width:320,height:800})
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.evaluate(()=>{document.documentElement.style.fontSize='20px';window.mountStatus()})
+  await by('교환·공개본 점검').waitFor()
+  assert.deepEqual(await calls(),[])
+  await by('교환·공개본 점검').click()
+  const status=page.getByRole('region',{name:'시간표 운영 현황'})
+  await status.getByText('학년도 수신 보류 2일').waitFor()
+  // 승인함 시험의 고정 시계보다 미래인 운영판을 수치로 표시하지 않는다.
+  await status.getByText(/운영 수업과 공개본을 대조하지 못했습니다/).waitFor()
+  await page.clock.setFixedTime(new Date('2026-12-17T05:17:00.000Z'))
+  await by('교환·공개본 점검').click()
+  await status.getByRole('button',{name:/1-1 1교시 · 공개 역사 → 운영 수학/}).click()
+  assert.deepEqual(await page.evaluate(()=>window.jump),{tab:'publish',date:'2026-12-17'})
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+  await page.evaluate(()=>window.scenario='stale')
+  await by('교환·공개본 점검').click()
+  await by('최신 시수표로 다시 확인').click()
+  assert.equal(await page.evaluate(()=>window.jump),'refresh')
+  assert.equal(await status.getByText(/공개 역사/).count(),0)
+  await page.evaluate(()=>window.scenario='ok')
+  await by('교환·공개본 점검').click()
+  await status.getByText(/공개 역사/).waitFor()
+  assert.ok((await calls()).every(c=>c.name||c.action==='inspect'||c.kind==='teacher_publication'))
+  assert.deepEqual(faults,[])
+  console.log('  ✓ 운영 현황의 교사 공개본 대조·누락일·이전 판 차단·재확인·320px 확대·외부 호출 없음')
 }finally{await browser.close()}

@@ -5,7 +5,7 @@ import { parseRegister, type Register } from './register'
 import { effectiveRegister, loadReplacements, mergeReplacements } from './replacements'
 import type { NeisServer } from '../../neis/server'
 import { recoveryScope } from '../../services/recovery-scope'
-import { loadLedger } from './operation-ledger-source'
+import { loadComparisonLedger } from './operation-ledger-source'
 import type { Ledger } from './operation-ledger'
 import { compareOperatingSlots } from './sync-operations'
 
@@ -51,7 +51,7 @@ export function SyncOperations({ connection, member, register, desk, span, disab
         set({source, status:'시수표와 승인된 교과가 다릅니다. 보강 승인 내역부터 확인하세요.', busy:false})
         return
       }
-      const ledger = await loadLedger({connection:source.connection, member, active,
+      const ledger = await loadComparisonLedger({connection:source.connection, member, active,
         progress:(n,total) => { if(active()) set({source, status:`운영표 확인 중 ${n}/${total}`, busy:true}) },
       }, span, effectiveRegister(live,approved.rows), live)
       if (active() && ledger) set({source, ledger, status:'', busy:false})
@@ -70,6 +70,10 @@ export function SyncOperations({ connection, member, register, desk, span, disab
     {current?.status && <p role="status">{current.status}</p>}
     {comparison && current?.ledger && <>
       <p role="status">{span.from} ~ {span.to} · 일치 {comparison.matched}칸 · 확인 필요 {comparison.rows.length}칸</p>
+      {comparison.excluded > 0 && <p>집계 제외 내역 일치 {comparison.excluded}칸은 수업 수에 포함하지 않습니다.</p>}
+      {current.ledger.coverageEnd && span.to > current.ledger.coverageEnd && <p className="hr-attention">
+        시수표에 입력된 마지막 날짜는 {current.ledger.coverageEnd}입니다. 이후의 운영 수업과 나이스 수신분은 추가 일자 검토용이며 시수에 반영하지 않았습니다.
+      </p>}
       {current.ledger.gaps.length > 0 && <details open><summary>연결 보류 수업이 있어 전체 일치를 판단할 수 없습니다</summary>
         <ul>{current.ledger.gaps.map(g => <li key={g.date+g.reason}>{g.date} · {g.reason} {g.count}건</li>)}</ul>
       </details>}

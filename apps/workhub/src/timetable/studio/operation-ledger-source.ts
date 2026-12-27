@@ -12,6 +12,7 @@ import { createTimetableOperationsExtensions } from '../operations-next-server'
 import { createTimetableOperationsServer } from '../operations-server'
 import type { OperationsView } from '../operations-contracts'
 import type { Register } from './register'
+import { refreshDays } from './desk'
 import { createLedger, type LedgerSlot, type RecordCheck, type Span } from './operation-ledger'
 
 type Context = {
@@ -30,11 +31,22 @@ function stillCurrent({ connection, member, active }: Context) {
   }
 }
 
-export async function loadLedger(ctx: Context, span: Span, register: Register, original = register) {
+export function loadLedger(ctx: Context, span: Span, register: Register, original = register) {
+  return readLedger(ctx, span, register, original, false)
+}
+
+// 수신 직후에는 시수표 마지막 행 뒤에도 새 수업이 있을 수 있다.
+// 이 범위는 읽기 전용 대조에서만 허용한다. 시수 마감·수업안은 기존 범위 그대로다.
+export function loadComparisonLedger(ctx: Context, span: Span, register: Register, original = register) {
+  return readLedger(ctx, span, register, original, true)
+}
+
+async function readLedger(ctx: Context, span: Span, register: Register, original: Register, comparison: boolean) {
   const { connection, member, progress } = ctx
   const current = stillCurrent(ctx)
   const year = range('classes', span.from, register.year)
-  if (span.from < year.from || span.from > iso(span.to) || span.to > register.coverageEnd ||
+  const end = comparison ? addDays(span.from,refreshDays - 1) : register.coverageEnd
+  if (span.from < year.from || span.from > iso(span.to) || span.to > end ||
       span.to > year.to || original.year !== register.year) throw new ServiceError('INVALID_INPUT')
   if (!current()) return
   const roster = createTeacherRosterServer(connection)
