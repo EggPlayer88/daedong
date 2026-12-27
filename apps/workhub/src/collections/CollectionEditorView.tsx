@@ -8,6 +8,8 @@ import { FormAnswers } from './FormAnswers'
 import { FormProof, FormResults } from './FormResults'
 import { type QuestionSource, answerError, instructionsOf, isQuick, limits, planError, readPlan, readableAnswer, remapUnits, withPlan } from './quick-form'
 import type { CollectionRequest } from '../workflows/types'
+import { Glyph } from '../design/Symbol'
+import { StatusTag, type Tone } from '../design/Primitives'
 import formStyles from './quick-form.css?inline'
 import { collectionStateLabel } from './presentation'
 import { CollectionOperations } from './CollectionOperations'
@@ -26,9 +28,18 @@ import { CollectionUnitWorkbench } from './CollectionUnitWorkbench'
 import styles from './collection-server.css?inline'
 import composerStyles from '../app/composer-layout.css?inline'
 import coherentStyles from './collection-coherent.css?inline'
+import pageStyles from './collection-page.css?inline'
 import { ComposerOptions } from '../app/ComposerOptions'
 import { inputOf, same } from './collection-editor-model'
 import type { useCollectionEditor } from './useCollectionEditor'
+
+// 접수 여부와 기한은 기존 판정 문구를 그대로 쓰고, 색은 읽기 보조로만 쓴다.
+const listTones: Partial<Record<string, Tone>> = {
+  '접수 중': 'info',
+  '기한 지남 · 접수 중': 'warning',
+  '공개됨 · 접수 상태 확인 필요': 'warning',
+  '담당자 초안': 'assistant',
+}
 function ConversationDetails({ enabled, summary, children }: { enabled: boolean; summary: string; children: ReactNode }) {
   return enabled ? <details className="cs-conversation-details"><summary>{summary}</summary>{children}</details> : <>{children}</>
 }
@@ -313,8 +324,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
   }
   const publishCurrent = Boolean(publishReview && detail && same(publishReview, detail.request))
   return (
-    <section ref={panelRef} className="collection-server collection-coherent" aria-label="서버 문서 수합">
-      <style>{styles + composerStyles + coherentStyles + formStyles}</style>
+    <section ref={panelRef} className="collection-server collection-coherent" aria-label="서버 문서 수합" data-cs-page={assistant ? undefined : ''}>
+      <style>{styles + composerStyles + coherentStyles + formStyles + (assistant ? '' : pageStyles)}</style>
       <header className="cs-heading ws-page-intro">
         <div>
           <h2>{assistant ? '수합 작업' : '문서 수합'}</h2>
@@ -335,7 +346,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               disabled={!canStartEditor}
               onClick={() => startEditor()}
             >
-              새 수합 만들기
+              <Glyph name="add" />새 수합 만들기
             </button>}
           </div>
         )}
@@ -727,7 +738,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                         <label className="cs-file-picker cs-template-picker"
                           onDragOver={event=>event.preventDefault()}
                           onDrop={event=>{event.preventDefault();if(!inputBlocked)selectTemplates(Array.from(event.dataTransfer.files))}}>
-                          <span className="cs-template-prompt">양식 파일 선택 <small>또는 여기에 끌어 놓기</small></span>
+                          <span className="cs-template-prompt"><Glyph name="file" />양식 파일 선택 <small>또는 여기에 끌어 놓기</small></span>
                           <input
                             className="cs-sr-only"
                             type="file"
@@ -1087,14 +1098,14 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
             </p>
           )}
           {detail && !session.editor && (
-            <section className="cs-card" aria-label="수합 상세" hidden={Boolean(canShowAnswer && (quick || (personalFile && myUnit)))}>
+            <section className="cs-card cs-detail" aria-label="수합 상세" hidden={Boolean(canShowAnswer && (quick || (personalFile && myUnit)))}>
               {!publishCurrent && <div className="cs-heading">
                 <div>
                   <h3 tabIndex={-1} data-cs-focus="detail">
                     {detail.request.title}
                   </h3>
                   <p>
-                    {detail.request.dueDate}까지 ·{' '}
+                    <time dateTime={detail.request.dueDate}><Glyph name="clock" />{detail.request.dueDate}까지</time> ·{' '}
                     {detail.request.status === 'draft'
                       ? '담당자 초안'
                       : submissionClosed
@@ -1116,7 +1127,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     setDetail(undefined)
                   }}
                 >
-                  목록으로
+                  <Glyph name="back" />목록으로
                 </button>
               </div>}
               {!publishCurrent && <p className="cs-instructions">{instructionsOf(detail.request)}</p>}
@@ -1156,64 +1167,72 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   첨부한 뒤 최종 제출을 확인하세요.
                 </p>
               )}
-              {!hasWork && <CollectionFollowup detail={detail} member={member} date={date} ai={model.ai}
-                disabled={locked||blocked} closed={Boolean(submissionClosed)}/>}
-              {model.reminder && operations && detail.request.status === 'published' && (
-                <CollectionReminder bridge={model.reminder} server={operations} request={detail.request}
-                  member={member} date={date} state={operationState} disabled={locked || blocked}
-                  onRefresh={() => setReload(value => value + 1)} />
-              )}
-              {operations && detail.request.status === 'published' && (
-                <ConversationDetails enabled={assistant} summary="접수 상태·마감 관리">
-                <CollectionOperations
-                  key={detail.request.id}
-                  server={operations}
-                  member={member}
-                  requestId={detail.request.id}
-                  date={date}
-                  disabled={Boolean(
-                    busy ||
-                      pending ||
-                      session.editor ||
-                      session.answer ||
-                      session.upload ||
-                      session.review ||
-                      session.management ||
-                      session.conflict ||
-                      exportBusy,
-                  )}
-                  revision={reload + revision}
-                  onLock={setOperationsLocked}
-                  onState={setOperationState}
-                  onChanged={() => setReload((value) => value + 1)}
-                />
-                </ConversationDetails>
-              )}
-              {!publishCurrent && !(personalFile&&myUnit) && (!quick || detail.request.managerMemberId===member.id) && filesView(detail.request.fileCollection?.templates ?? [], {
-                kind: 'template',
-                requestId: detail.request.id,
-                version: detail.request.version,
-              })}
-              {detail.request.status === 'published' &&
-                detail.request.managerMemberId === member.id &&
-                !session.answer && !publishCurrent && (
-                  <div className="qf-reuse"><button type="button" disabled={locked||!readiness?.available} onClick={()=>void model.reuseCollection()}>같은 양식으로 새 수합</button></div>
+              <div className="cs-followup">
+                {!hasWork && <CollectionFollowup detail={detail} member={member} date={date} ai={model.ai} showProgress={!assistant}
+                  disabled={locked||blocked} closed={Boolean(submissionClosed)}/>}
+                {model.reminder && operations && detail.request.status === 'published' && (
+                  <CollectionReminder bridge={model.reminder} server={operations} request={detail.request}
+                    member={member} date={date} state={operationState} disabled={locked || blocked}
+                    onRefresh={() => setReload(value => value + 1)} />
                 )}
-              {detail.request.status==='published' && detail.request.managerMemberId===member.id && quick &&
-                <FormResults key={detail.request.id} detail={detail} server={server} member={member} date={date}
-                  disabled={Boolean(busy||pending||dirty||restoring||!enabled||exportBusy)} onBusy={setExportBusy}/>}
-              {detail.request.status==='published' && detail.request.managerMemberId===member.id && !quick && detail.request.fileCollection && (
-                  <ConversationDetails enabled={assistant} summary="담당자 전체 내려받기">
-                  <CollectionServerExport
-                    server={server}
-                    member={member}
-                    requestId={detail.request.id}
-                    date={date}
-                    disabled={Boolean(busy || pending || dirty || restoring || !enabled)}
-                    onBusyChange={setExportBusy}
-                  />
+              </div>
+              <div className="cs-detail-tools">
+                {operations && detail.request.status === 'published' && (
+                  <ConversationDetails enabled={assistant} summary="접수 상태·마감 관리">
+                    <CollectionOperations
+                      key={detail.request.id}
+                      server={operations}
+                      member={member}
+                      requestId={detail.request.id}
+                      date={date}
+                      disabled={Boolean(
+                        busy ||
+                          pending ||
+                          session.editor ||
+                          session.answer ||
+                          session.upload ||
+                          session.review ||
+                          session.management ||
+                          session.conflict ||
+                          exportBusy,
+                      )}
+                      revision={reload + revision}
+                      onLock={setOperationsLocked}
+                      onState={setOperationState}
+                      onChanged={() => setReload((value) => value + 1)}
+                    />
                   </ConversationDetails>
                 )}
+                {!publishCurrent && !(personalFile&&myUnit) && (!quick || detail.request.managerMemberId===member.id) && filesView(detail.request.fileCollection?.templates ?? [], {
+                  kind: 'template',
+                  requestId: detail.request.id,
+                  version: detail.request.version,
+                })}
+                {detail.request.status === 'published' &&
+                  detail.request.managerMemberId === member.id &&
+                  !session.answer && !publishCurrent && (
+                    <div className="qf-reuse">
+                      <button type="button" disabled={locked || !readiness?.available} onClick={() => void model.reuseCollection()}>
+                        <Glyph name="copy" />같은 양식으로 새 수합
+                      </button>
+                    </div>
+                  )}
+                {detail.request.status==='published' && detail.request.managerMemberId===member.id && quick &&
+                  <FormResults key={detail.request.id} detail={detail} server={server} member={member} date={date}
+                    disabled={Boolean(busy||pending||dirty||restoring||!enabled||exportBusy)} onBusy={setExportBusy}/>}
+                {detail.request.status==='published' && detail.request.managerMemberId===member.id && !quick && detail.request.fileCollection && (
+                  <ConversationDetails enabled={assistant} summary="담당자 전체 내려받기">
+                    <CollectionServerExport
+                      server={server}
+                      member={member}
+                      requestId={detail.request.id}
+                      date={date}
+                      disabled={Boolean(busy || pending || dirty || restoring || !enabled)}
+                      onBusyChange={setExportBusy}
+                    />
+                  </ConversationDetails>
+                )}
+              </div>
               {!publishReview && detail.request.status === 'draft' &&
                 detail.request.managerMemberId === member.id && (
                   <div className="cs-actions">
@@ -1958,39 +1977,41 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
             <>
               {!hasOwnSubmission && intakeStart}
               <div className="cs-list" aria-label="수합 목록">
+                {!assistant && list.items.length > 0 && <div className="cs-list-head" aria-hidden="true">
+                  <span>수합 제목</span><span>제출 기한</span><span>진행 상태</span>
+                </div>}
                 {list.items.length ? (
-                  list.items.map((request) => (
-                    <button
-                      type="button"
-                      className="cs-list-item"
-                      data-cs-focus="list-item"
-                      data-cs-key={request.id}
-                      key={request.id}
-                      disabled={locked}
-                      onClick={() => {
-                        focusNext('detail')
-                        setSession({ selectedId: request.id })
-                        setError('')
-                        setNotice('')
-                      }}
-                    >
-                      <RequestLabel request={request} memberId={member.id}/>
-                      <span className="cs-list-meta">
-                        <time dateTime={request.dueDate}>{request.dueDate}까지</time>{' '}
-                        <span>
-                          {collectionStateLabel(
-                            request.status,
-                            request.dueDate,
-                            statuses?.today ?? date,
-                            statuses?.items.find(
-                              (row) =>
-                                row.requestId === request.id && row.version === request.version,
-                            )?.phase,
-                          )}
+                  list.items.map((request) => {
+                    const state = collectionStateLabel(
+                      request.status,
+                      request.dueDate,
+                      statuses?.today ?? date,
+                      statuses?.items.find(row => row.requestId === request.id && row.version === request.version)?.phase,
+                    )
+                    return (
+                      <button
+                        type="button"
+                        className="cs-list-item"
+                        data-cs-focus="list-item"
+                        data-cs-key={request.id}
+                        key={request.id}
+                        disabled={locked}
+                        onClick={() => {
+                          focusNext('detail')
+                          setSession({ selectedId: request.id })
+                          setError('')
+                          setNotice('')
+                        }}
+                      >
+                        <RequestLabel request={request} memberId={member.id}/>
+                        <span className="cs-list-meta">
+                          <time dateTime={request.dueDate}>{request.dueDate}까지</time>{' '}
+                          {assistant ? <span>{state}</span> : <StatusTag tone={listTones[state]}>{state}</StatusTag>}
                         </span>
-                      </span>
-                    </button>
-                  ))
+                        <Glyph name="right" />
+                      </button>
+                    )
+                  })
                 ) : (
                   <p className="cs-empty">현재 볼 수 있는 수합이 없습니다.</p>
                 )}
