@@ -18,6 +18,11 @@ import{createEditDrafts,EditDraftsProvider}from'./apps/workhub/src/app/edit-draf
 const original=${JSON.stringify(fixture)};
 const member={id:'manager',userId:'manager-user',schoolId:'school-one',role:'school_admin',name:'관리자',active:true,validFrom:'2020-01-01',validThrough:'2100-12-31',departmentIds:[],gradeIds:[],subjectIds:[]};
 const successor={...structuredClone(original),id:'successor-plan',title:'새 주간표',from:'2026-12-15'};
+if (window.scenario === 'mixedWeek') {
+  successor.from='2026-12-16'
+  const a=successor.lessons.find(l=>l.id==='lesson_6'), b=successor.lessons.find(l=>l.id==='lesson_20')
+  ;[a.slotId,b.slotId]=[b.slotId,a.slotId]
+}
 const stored={revision:4,terms:[{id:original.termId,name:'합성 학기',from:'2026-08-01',until:'2027-03-01'}],teachers:structuredClone(original.teachers),members:[],classes:[],plans:[{version:2,state:'published',plan:structuredClone(original)},{version:1,state:'draft',plan:successor}],links:[]};
 window.calls=[];window.pending=createPendingRequests();window.stored=stored;window.original=JSON.stringify(stored.plans[0]);window.today='2026-12-07';const memory=createEditDrafts(),receipts=new Map(),closed=new Set();let cutoff=null;
 const server={async get(){const out=structuredClone(stored);if(cutoff)out.plans[0].plan.until=cutoff;return out},
@@ -46,6 +51,16 @@ try {
  await test('전환 SQL 미설치 응답은 입력을 보존하고 원인 안내',async()=>{await page.getByRole('button',{name:'기본표 전환 미리보기',exact:true}).click();await page.getByRole('alert').filter({hasText:'서버의 전환 기능 설치 상태'}).waitFor();assert.equal(await page.getByLabel('시간표 이름').inputValue(),'새 주간표');assert.equal(await page.getByLabel('전환할 기존 기본표').inputValue(),fixture.id);assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.stage==='commit').length),0)},'missing')
  await test('기준판 충돌은 새 입력을 지우거나 자동 재전송하지 않음',async()=>{await review();await confirm();await page.getByRole('alert').waitFor();assert.equal(await page.getByLabel('시간표 이름').inputValue(),'새 주간표');assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.stage==='commit').length),1);assert.equal(await page.evaluate(()=>window.pending.count()),0)},'conflict')
  await test('기준 날짜가 바뀌면 늦은 전환 미리보기 폐기',async()=>{await page.getByRole('button',{name:'기본표 전환 미리보기',exact:true}).click();await page.waitForFunction(()=>typeof window.release==='function');await page.evaluate(()=>window.setDate('2026-12-15'));await page.evaluate(()=>window.release());await page.getByRole('group',{name:'기존 기본표 전환',exact:true}).getByRole('alert').filter({hasText:'내일 이후'}).waitFor();assert.equal(await page.getByRole('heading',{name:'기본표 전환 확인',exact:true}).count(),0);assert(await page.getByRole('button',{name:'기본표 전환 미리보기',exact:true}).isDisabled());assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.stage==='commit').length),0)},'slow')
+ await test('좁은 화면에서 전환 주 과목 증감을 표시하고 잘못된 전환을 막음', async () => {
+   await page.setViewportSize({width:390,height:844})
+   await page.addStyleTag({content:readFileSync(new URL('../../apps/workhub/src/teacher-roster/teacher-roster.css',import.meta.url),'utf8')})
+   const alert=page.getByRole('alert').filter({hasText:'전환 주'})
+   await alert.waitFor()
+   assert.match(await alert.innerText(), /교과 14.*교과 24/)
+   assert(await alert.evaluate(e=>e.scrollWidth<=e.clientWidth+1))
+   assert(await page.getByRole('button',{name:'기본표 전환 미리보기',exact:true}).isDisabled())
+   assert.equal(await page.evaluate(()=>window.calls.length),0)
+ },'mixedWeek')
  await test('390px에서도 전환 조건·확인 버튼 표시',async()=>{await page.setViewportSize({width:390,height:844});await page.addStyleTag({content:readFileSync(new URL('../../apps/workhub/src/teacher-roster/teacher-roster.css',import.meta.url),'utf8')});await review();await page.getByRole('heading',{name:'기본표 전환 확인',exact:true}).scrollIntoViewIfNeeded();assert(await page.getByLabel('대상·적용 기간과 변경 내용을 확인했습니다.').isVisible());if(process.env.WORKHUB_QA_OUTPUT){mkdirSync(process.env.WORKHUB_QA_OUTPUT,{recursive:true});await page.screenshot({path:join(process.env.WORKHUB_QA_OUTPUT,'teacher-roster-transition-mobile.png'),fullPage:true})}})
  assert.deepEqual(errors,[]);console.log('기본표 전환 브라우저',n,'통과')
 } finally { await context.close(); await browser.close() }
