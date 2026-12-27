@@ -33,7 +33,9 @@ try {
   })
   await test('대화에서 진행 중인 업무를 다시 물으면 접어 둔 현황을 펼친다', async () => {
     await page.setViewportSize({ width: 320, height: 700 })
-    await go('AI 비서')
+    // 폭을 줄인 직후에는 PC 버튼이 잠시 남는다. 교체된 모바일 하단 메뉴로 직접 진입한다.
+    await page.getByRole('navigation', { name: '업무 메뉴', exact: true })
+      .getByRole('button', { name: 'AI 비서 열기', exact: true }).click()
     for (let i = 0; i < 2; i++) {
       await request('진행 중인 업무 보여줘', '업무 현황 보기')
       await progress().getByText('이 대화에서 이어 할 업무가 없습니다.', { exact: true }).waitFor()
