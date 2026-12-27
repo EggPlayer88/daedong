@@ -46,6 +46,11 @@ const connection:any = {
         return envelope({available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:50},attachments:'not_configured'})
       case 'workhub_message_threads': {
         // 새 글이 온 세 대화 외에 필터 적용 전까지 보이는 읽은 대화도 함께 둔다.
+        if(w.paged) {
+          if(args.p_cursor==='older')return envelope({items:[{...thread,id:'extra',title:'추가로 펼친 대화 '+thread.latestSequence}],nextCursor:null})
+          const rest=Array.from({length:49},(_,n)=>({...thread,id:'row-'+n,title:'합성 대화 '+n,unreadCount:0,readSequence:thread.latestSequence}))
+          return envelope({items:[structuredClone(thread),...rest],nextCursor:'older'})
+        }
         const list=[thread,...others]
         if(idx===6 && others.length)list.push({...thread,id:'seen',title:'이미 읽은 대화',readSequence:thread.latestSequence,unreadCount:0})
         return envelope({items:structuredClone(list.filter(t=>!args.p_unread_only||t.unreadCount)),nextCursor:null})
@@ -53,6 +58,7 @@ const connection:any = {
       case 'workhub_inbox_list':
         return envelope({items:[],nextCursor:null})
       case 'workhub_message_get':
+        if(w.failDetail){w.failDetail=false;throw Error('합성 일시 조회 오류')}
         return envelope({thread:structuredClone(thread),items:Array.from({length:thread.latestSequence},(_,i)=>({
           id:'message-'+i,schoolId:'school',threadId:'room',senderMemberId:'m-0',senderName:'발신 교사',
           sequence:i+1,body:'전달 자료 '+(i+1),createdAt:thread.updatedAt,attachments:[],

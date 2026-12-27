@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 const m = await loadBrowserModule(`
   export { createMessageFileServer, messageFileStatus, messageFileReadiness, MessageFileReservationEndedError } from '../apps/workhub/src/messaging/files'
+  export { checkMetadata, checkSignature } from '../apps/workhub/src/messaging/attachment-policy'
   export { createMessageFileCheck } from '../apps/workhub/src/messaging/message-file-check'
   export { MessagingError } from '../apps/workhub/src/messaging/contracts'
 `)
@@ -81,6 +83,67 @@ await check('첨부 처리 중 사용자·역할 변경은 이전 파일 응답�
   await rejects(() => h.server.prepare(scope.memberId, file(), policy, 'prepare-one'), 'CANCELLED')
 })
 const access = () => ({ threadId: 'thread', messageId: 'message', file: ref, bucket: 'workhub-message-files', path: 'school/sender/message-file/original.hwpx', ownerMemberId: 'sender', storageObjectId: 'object-one' })
+await check('승인된 확장 형식은 원본명·전용 경로·검사 결과가 일치해야 업로드와 다운로드를 허용한다', async () => {
+  const formats = [
+    ['pdf', 'pdf_structure_v1', [37,80,68,70,45]],
+    ['xlsx', 'xlsx_structure_v1', [80,75,3,4]],
+    ['png', 'image_structure_v1', [137,80,78,71,13,10,26,10]],
+    ['jpg', 'image_structure_v1', [255,216,255]],
+    ['jpeg', 'image_structure_v1', [255,216,255]],
+  ]
+  const approved = { ...policy, extensions: ['hwpx', ...formats.map(([ext]) => ext)] }
+  const state = { available: true, reason: 'ready', policy: approved, formats: 'message_files_v2' }
+  assert.deepEqual(m.messageFileReadiness(state).policy, approved)
+  assert.throws(() => m.messageFileReadiness({ ...state, available: false, reason: 'disabled' }))
+  assert.throws(() => m.messageFileReadiness({ ...state, available: false, reason: 'disabled', policy: null }))
+  for (const extension of ['html', 'svg', 'exe', 'zip', 'xlsm']) {
+    assert.throws(() => m.messageFileReadiness({ ...state, policy: { ...policy, extensions: ['hwpx', extension] } }))
+  }
+  for (const [ext, profile, raw] of formats) {
+    const bytes = new Uint8Array(raw)
+    const item = { ...ref, profile, bytes: bytes.length, name: '자료.' + ext.toUpperCase(), sha256: createHash('sha256').update(bytes).digest('hex') }
+    const file = new File([bytes], item.name)
+    const h = harness(name => {
+      if (name.endsWith('_access')) return envelope({ ...access(), file: item, path: access().path.replace('hwpx', ext) })
+      if (name.endsWith('_prepare')) return envelope({ ...intent(), path: intent().path.replace('hwpx', ext) })
+      return envelope(status('pending_basic'))
+    }, { async download() { return file }, async check() { return envelope({ ...status('ready'), file: item }) } })
+    const reservation = await h.server.prepare(scope.memberId, file, approved, 'm6-prepare')
+    await h.server.upload(scope.memberId, reservation, file)
+    assert.equal(h.uploads.length, 1)
+    assert.deepEqual((await h.server.complete(scope.memberId, ref.id, 'm6-complete')).file, item)
+    assert.equal((await h.server.download(scope.memberId, 'thread', 'message', item)).size, bytes.length)
+    await rejects(() => h.server.prepare(scope.memberId, file, policy, 'm6-off'), 'INVALID_INPUT')
+    await rejects(() => h.server.prepare(scope.memberId, new File([bytes], item.name, { type: 'text/html' }), approved, 'm6-bad'), 'INVALID_INPUT')
+    await rejects(() => h.server.prepare(scope.memberId, new File(['wrong'], item.name), approved, 'm6-fake'), 'INVALID_INPUT')
+    assert.throws(() => m.messageFileStatus({ ...status('ready'), file: { ...item, profile: ref.profile } }, ref.id))
+  }
+})
+await check('범용 정책은 버전·합계·개수와 ZIP 내부 형식을 전부 확인한다',async()=>{
+  const state={available:true,reason:'ready',policy:{...policy,extensions:['hwpx','txt','mp4']},formats:'message_files_v3',maxTotalBytes:209715200}
+  assert.deepEqual(m.messageFileReadiness(state).policy,state.policy)
+  for(const item of [{...state,maxTotalBytes:1},{...state,policy:{...state.policy,maxFiles:11}},
+    {...state,policy:{...policy,extensions:['hwpx','zip']}},{...state,policy:{...policy,extensions:['hwpx','exe']}},
+    {...state,policy:{...policy,extensions:['hwpx','txt','txt']}}]) assert.throws(()=>m.messageFileReadiness(item))
+  const h=harness(()=>{ throw Error('예약 전 차단해야 합니다') })
+  for(const [name,content] of [['가.exe.txt','내용'],['가.txt','MZ123'],['가.mp4','fake'],['가.js','code'],['파일\u202E.txt','ok']]){
+    await rejects(()=>h.server.prepare(scope.memberId,new File([content],name),state.policy,'unsafe'),'INVALID_INPUT')
+  }
+  assert.equal(h.calls.length,0)
+})
+await check('범용 파일도 원래 경로·해시·참여 권한이 일치할 때에만 내려받는다',async()=>{
+  const body=new File(['일정 안내'],'일정.txt',{type:'text/plain'})
+  const raw=new Uint8Array(await body.arrayBuffer()), file={...ref,bytes:raw.length,name:body.name,
+    sha256:createHash('sha256').update(raw).digest('hex'),profile:'message_transfer_v1'}
+  let swapped=false
+  const h=harness(name=>name.endsWith('_prepare')?envelope({...intent(),path:intent().path.replace('.hwpx','.txt')})
+    :envelope({...access(),file,path:access().path.replace('.hwpx',swapped?'.csv':'.txt')}),{async download(){return body}})
+  const reservation=await h.server.prepare(scope.memberId,body,{...policy,extensions:['hwpx','txt']},'batch-original')
+  await h.server.upload(scope.memberId,reservation,body)
+  assert.equal((await h.server.download(scope.memberId,'thread','message',file)).size,raw.length)
+  swapped=true
+  await rejects(()=>h.server.download(scope.memberId,'thread','message',file),'INVALID_RESPONSE')
+})
 await check('내려받기는 실제 메시지·원본 메타데이터·전후 권한을 확인한다', async () => {
   const h = harness(() => envelope(access()))
   const blob = await h.server.download(scope.memberId, 'thread', 'message', ref)
@@ -200,6 +263,33 @@ await check('복구 조회의 거절과 기한 만료는 파일을 성공 첨부
   const result = await h.server.status(scope.memberId, ref.id, { file: file(), policy })
   assert.equal(result.state, 'rejected'); assert.equal(result.file, null); assert.equal(h.uploads.length, 0)
 })
-console.log(`메신저 HWPX 전용 첨부 ${count}건 통과`)
+await check('배포 목록의 27개 형식은 브라우저의 이름·MIME·표식과 검사 결과가 일치한다', () => {
+  const spec = JSON.parse(readFileSync(new URL('../apps/main/api/messages/_assets/message-formats.json', import.meta.url)))
+  const pkg = 'PK\x03\x04', legacy = '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', iso = '\0\0\0\x18ftyp'
+  const cases = {
+    hwpx:['application/hwp+zip',pkg], hwp:['application/x-hwp',legacy],
+    doc:['application/msword',legacy], docx:['application/vnd.openxmlformats-officedocument.wordprocessingml.document',pkg],
+    xls:['application/vnd.ms-excel',legacy], xlsx:['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pkg],
+    ppt:['application/vnd.ms-powerpoint',legacy], pptx:['application/vnd.openxmlformats-officedocument.presentationml.presentation',pkg],
+    txt:['text/plain','ok'], csv:['text/csv','a,b'], tsv:['text/tab-separated-values','a\tb'],
+    rtf:['application/rtf','{\\rtf1}'], pdf:['application/pdf','%PDF-1.7'], zip:['application/zip',pkg],
+    png:['image/png','\x89PNG\r\n\x1a\n'], jpg:['image/jpeg','\xff\xd8\xff'], jpeg:['image/jpeg','\xff\xd8\xff'],
+    webp:['image/webp','RIFF0000WEBP'], gif:['image/gif','GIF89a'], bmp:['image/bmp','BM'], heic:['image/heic',iso],
+    wav:['audio/wav','RIFF0000WAVE'], mp3:['audio/mpeg','ID3'], m4a:['audio/mp4',iso],
+    mp4:['video/mp4',iso], mov:['video/quicktime',iso], avi:['video/x-msvideo','RIFF0000AVI '],
+  }
+  assert.deepEqual(Object.keys(cases).sort(),Object.keys(spec.formats).sort())
+  const config = m.messageFileReadiness({available:true,reason:'ready',formats:'message_files_v3',
+    policy:{ ...policy,extensions:Object.keys(spec.formats) },maxTotalBytes:spec.maxTotalBytes}).policy
+  for (const [ext,[type,signature]] of Object.entries(cases)) {
+    const bytes = Buffer.from(signature,'latin1'), name = '수업 자료.'+ext.toUpperCase()
+    assert.equal(m.checkMetadata(new File([bytes],name,{type}),config),ext)
+    m.checkSignature(bytes,ext)
+    assert.equal(m.messageFileStatus({...status('ready'),file:{...ref,name,bytes:bytes.length,
+      profile:spec.formats[ext]}},ref.id).file.name,name)
+    assert.throws(()=>m.checkMetadata(new File([bytes],name,{type:'application/x-msdownload'}),config))
+  }
+})
+console.log(`메신저 파일 첨부 ${count}건 통과`)
 
 
