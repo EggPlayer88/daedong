@@ -4,7 +4,7 @@ import type { SupabaseConnection } from '../connection/supabase-connection'
 import { canonical, exact, identifier, isoDate, text, version, ServiceError } from '../services/service-values'
 import { createScopedRpc } from '../services/scoped-rpc'
 import { TIMETABLE_OPERATIONS_API } from './operations-contracts'
-import { CHAIN_MAX, CHAIN_MIN, isChainSequence } from './operations-chain'
+import { CHAIN_MAX, CHAIN_MIN, isChainSequence, exchangeRestriction } from './operations-chain'
 import type { OperationTime, OperationTeacher, OperationLesson, OperationLessonChange, OperationBlocker, PublishInput, ExchangeInput, PublishPreview, ExchangePreview, ExchangeRequestView, RequestAction, RequestState, OperationsView, OperationsReadiness, OperationCommand, OperationReceipt, TimetableOperationsServer } from './operations-contracts'
 import limits from './operations-api-limits.json'
 
@@ -166,7 +166,8 @@ export function parseExchangePreview(v: unknown, command: ExchangeInput, source:
     const p = previewBase(v, command, exchangeInputRaw, now); checkExchangeChanges(p.changes, command.kind, source.timeZone)
     if (command.kind === 'chain') {
       const refs = [command, ...command.others]
-      if (!source.canRequest || p.changes.length !== refs.length) fail()
+      if (!source.canRequest || p.changes.length !== refs.length ||
+          !isChainSequence(p.changes.map(c => c.before!), source.timeZone, true, source.exchangeRules)) fail()
       for (const [index, ref] of refs.entries()) {
         const before = p.changes[index].before!
         const original = source.lessons.find(l => l.id === ref.lessonId)
@@ -229,7 +230,8 @@ function requestView(v: unknown, memberId: string, asOf: string, zone: string, c
 }
 export function parseOperationsView(v: unknown, memberId: string, from: string, until: string, now = Date.now()): OperationsView {
   return response(() => {
-    exact(v, ['asOf', 'timeZone', 'from', 'until', 'canPublish', 'canRequest', 'drafts', 'lessons', 'requests', 'publications'])
+    const hasRules = v != null && Object.hasOwn(v, 'exchangeRules')
+    exact(v, ['asOf', 'timeZone', 'from', 'until', 'canPublish', 'canRequest', 'drafts', 'lessons', 'requests', 'publications', ...(hasRules ? ['exchangeRules'] : [])])
     if (v.from !== from || v.until !== until) fail()
     const asOf = timestamp(v.asOf); if (Date.parse(asOf) > now + limits.clockSkewMs) fail()
     const timeZone = text(v.timeZone, 100, true); new Intl.DateTimeFormat('en', { timeZone })
@@ -246,7 +248,23 @@ export function parseOperationsView(v: unknown, memberId: string, from: string, 
       return { id: identifier(value.id), version: version(value.version), title: text(value.title, limits.title, true), ...period, publishedAt: timestamp(value.publishedAt) }
     })
     unique(publications.map(p => p.id))
-    return { asOf, timeZone, from, until, canPublish, canRequest, drafts, lessons, requests, publications }
+    const view: OperationsView = { asOf, timeZone, from, until, canPublish, canRequest, drafts, lessons, requests, publications }
+    // TX2 이전 응답도 읽는다. 새 필드가 하나라도 오면 같은 조회의 모든 수업을 빠짐없이 검증한다.
+    if (hasRules) {
+      const rules = v.exchangeRules
+      exact(rules, lessons.map(l => l.id))
+      view.exchangeRules = Object.fromEntries(lessons.map(l => {
+        const row = rules[l.id]
+        const linked = !!row && typeof row === 'object' && Object.hasOwn(row, 'exchangeVersion')
+        exact(row, ['scope', 'locked', ...(linked ? ['exchangeVersion'] : [])])
+        const exchangeVersion = linked ? version(row.exchangeVersion) : undefined
+        if (exchangeVersion !== undefined && (!canPublish || exchangeVersion < 2 || exchangeVersion >= l.version)) fail()
+        const locked = bool(row.locked)
+        if (locked && (l.canRequest || l.allowedTargets.length)) fail()
+        return [l.id, { scope: hash(row.scope), locked, ...(exchangeVersion !== undefined && {exchangeVersion}) }]
+      }))
+    }
+    return view
   })
 }
 export function parseOperationsReadiness(v: unknown): OperationsReadiness {
@@ -361,7 +379,7 @@ export function createTimetableOperationsServer(connection: SupabaseConnection, 
         if (!other || other.version !== ref.expectedVersion || other.state !== 'scheduled' || Date.parse(other.time.startsAt) <= now()) throw new ServiceError('CONFLICT')
         return other
       })
-      if (!isChainSequence([source, ...others], view.timeZone)) throw new ServiceError('INVALID_INPUT')
+      if (!isChainSequence([source, ...others], view.timeZone, true, view.exchangeRules)) throw new ServiceError('INVALID_INPUT')
     } else {
       const other = view.lessons.find(l => l.id === command.otherLessonId)
       if (!other || other.version !== command.otherExpectedVersion || other.state !== 'scheduled' || Date.parse(other.time.startsAt) <= now()) throw new ServiceError('CONFLICT')
@@ -427,10 +445,12 @@ export function createTimetableOperationsServer(connection: SupabaseConnection, 
           expectedStatus = p.participants.every(t => t.id === memberId) ? 'awaiting_approval' : 'awaiting_consent'
         }
       } else {
-        const row = current(memberId).requests.find(r => r.id === command.requestId)
+        const latest = current(memberId)
+        const row = latest.requests.find(r => r.id === command.requestId)
         if (!row || row.version !== command.expectedVersion || row.proposalHash !== command.proposalHash) throw new ServiceError('CONFLICT')
         if (!row.actions.includes(command.action) || Date.parse(row.expiresAt) <= now()) throw new ServiceError('FORBIDDEN')
         if (['approve', 'accept'].includes(command.action) && row.changes.some(c => Date.parse(c.before!.time.startsAt) <= now() || Date.parse(c.after.time.startsAt) <= now())) throw new ServiceError('CONFLICT')
+        if (['approve', 'accept'].includes(command.action) && exchangeRestriction(row, latest)) throw new ServiceError('CONFLICT')
         if (command.action === 'approve') expectedChanges = row.changes.map(c => ({ id: c.after.id, version: c.after.version }))
         expectedStatus = command.action === 'approve' ? 'applied' : command.action === 'withdraw' ? 'withdrawn' : command.action === 'reject' || command.action === 'rejectApproval' ? 'rejected' :
           row.participants.every(p => p.id === memberId || p.response === 'accepted') ? 'awaiting_approval' : 'awaiting_consent'

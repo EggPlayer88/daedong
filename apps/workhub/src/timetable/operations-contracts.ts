@@ -41,7 +41,10 @@ export interface ExchangeRequestView {
 }
 export interface PublicationView { id: string; version: number; title: string; from: string; until: string; publishedAt: string }
 export interface PublishDraftChoice { id: string; version: number; title: string }
+/** 수업을 공개한 판과 학급의 일치 여부만 대조한다. 초안·기초판 ID는 전달하지 않는다. */
+export type ExchangeRules = Readonly<Record<string, { scope: string; locked: boolean; exchangeVersion?: number }>>
 export interface OperationsView {
+  exchangeRules?: ExchangeRules
   asOf: string; timeZone: string; from: string; until: string; canPublish: boolean; canRequest: boolean
   drafts: PublishDraftChoice[]; lessons: OperationLesson[]; requests: ExchangeRequestView[]; publications: PublicationView[]
 }

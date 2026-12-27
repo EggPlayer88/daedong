@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
 const m = await loadBrowserModule(`
+  import {renderToStaticMarkup} from 'react-dom/server'
+  import {ExchangeChainFields} from '../apps/workhub/src/timetable/ExchangeChainFields'
+  export const choices=(view)=>renderToStaticMarkup(<ExchangeChainFields view={view} source={view.lessons[0]}
+    memberId="member-0" ids={['','']} onChange={()=>{}} lessonOption={l=>l.label} peopleLabels={new Map()}/>)
   export * from '../apps/workhub/src/timetable/operations-server'
   export * from '../apps/workhub/src/timetable/operations-chain'
   export * from '../apps/workhub/src/timetable/exchange-inbox'
@@ -71,6 +75,46 @@ async function receipt(args, status, changedLessons = []) {
 const parse = (view, viewer = 'manager') => m.parseOperationsView(view, viewer, from, until, now())
 const parsePreview = f => m.parseExchangePreview(f.preview, f.input, f.view, now())
 
+await check('부분 재확정 후 다른 공개판·고정 수업은 연쇄 신청 후보와 서버 회신 검산에서 모두 제외한다', async () => {
+  const f = fixture(), { lessons } = f.view
+  const [first, second] = lessons
+  const rules = f.view.exchangeRules = Object.fromEntries(lessons.map(l => [l.id,{scope:hash,locked:false}]))
+  assert.deepEqual(parse(f.view).exchangeRules,rules)
+  assert.ok(m.isChainSequence(lessons,zone,true,rules))
+  assert.ok(parsePreview(f))
+  rules[second.id].scope = 'f'.repeat(64)
+  assert.equal(m.isChainSequence(lessons,zone,true,rules), false)
+  assert.equal(m.isChainSequence([first,second],zone,false,rules), false)
+  assert.throws(() => parsePreview(f), invalid)
+  const api = service('member-0', () => f.view)
+  await api.server.get('member-0', from, until)
+  await assert.rejects(api.server.previewExchange('member-0', f.input), error('INVALID_INPUT'))
+  assert.equal(api.calls.length, 1)
+  const future = structuredClone(f.view)
+  for (const lesson of future.lessons) for (const t of [lesson.time, ...lesson.allowedTargets]) {
+    t.startsAt = t.startsAt.replace('2024-', '2080-')
+    t.endsAt = t.endsAt.replace('2024-', '2080-')
+  }
+  const html = m.choices(future)
+  assert.match(html, /같은 시간표로 함께 확정한 수업/)
+  assert.doesNotMatch(html, /시험 수업 1|eeeeeeeeeeee/)
+  future.exchangeRules[second.id].scope = hash
+  assert.match(m.choices(future), /시험 수업 1/)
+  rules[second.id] = {scope:hash,locked:true}
+  assert.throws(() => parse(f.view), invalid)
+  second.allowedTargets = []
+  assert.deepEqual(parse(f.view).exchangeRules,rules)
+  assert.equal(m.isChainSequence([first,second],zone,false,rules), false)
+  for (const mutate of [
+    r => delete r[second.id], r => r.extra = {...r[first.id]}, r => r[first.id].scope = 'not-a-scope',
+    r => r[first.id].locked = 1, r => r[second.id].draftId = 'never',
+  ]) {
+    const changed = structuredClone(f.view)
+    mutate(changed.exchangeRules)
+    assert.throws(() => parse(changed), invalid)
+  }
+})
+
 for (const n of [3, 4]) {
   await check(n + '교시 순환은 다음 자리만 허용되어도 성립하고 첫 수업 담당자가 한 번에 요청한다', async () => {
     const f = fixture(n), original = structuredClone(f)
@@ -106,6 +150,24 @@ for (const n of [3, 4]) {
     assert.equal(calls.filter(c => c.name.endsWith('_execute')).length, 1)
   })
 }
+
+await check('동의 후 주중 재확정으로 조건이 달라지면 승인을 막되 반려는 유지한다', async () => {
+  for (const reason of ['고정','공개판','허용 교시']) {
+    const {approvalView: view, request} = fixture()
+    view.lessons = structuredClone(view.lessons)
+    const rules = view.exchangeRules = Object.fromEntries(view.lessons.map(l=>[l.id,{scope:hash,locked:false}]))
+    assert.equal(m.exchangeRestriction(request,view),undefined)
+    const next = view.lessons[1]
+    if (reason==='공개판') rules[next.id].scope='c'.repeat(64)
+    else { next.allowedTargets=[];rules[next.id].locked=reason==='고정' }
+    const {server,calls}=service('manager',(name,args)=>name.endsWith('_get')?view:receipt(args,'rejected'))
+    const current=await server.get('manager',from,until)
+    assert.ok(m.exchangeRestriction(current.requests[0],current))
+    await assert.rejects(server.execute('manager',m.actionCommand(request,'approve'),key),error('CONFLICT'))
+    assert.equal(calls.length,1)
+    assert.equal((await server.execute('manager',m.actionCommand(request,'rejectApproval'),key+'-reject')).status,'rejected')
+  }
+})
 
 await check('3~4개 밖의 수업 수, 중복 ID, 잘못된 판, 별도 시간이나 승인자 삽입은 거절한다', () => {
   const { input } = fixture()

@@ -24,6 +24,7 @@ export type AvailabilityDay = {
   basis: TimetableBasis | null
   draftConditions?: Pick<TimetableBasis, 'fixed' | 'unavailable'>
   lessons: OperationLesson[]
+  exchangeRules?: OperationsView['exchangeRules']
   references?: OperationReferenceView['lessons']
   pendingLessonIds?: ReadonlySet<string>
   pendingCourses?: ReturnType<typeof pendingChanges>['courses']
@@ -82,6 +83,7 @@ function attachOperations(days: Map<string, AvailabilityDay>, dates: string[], v
   for (const date of dates) {
     const day = days.get(date)!
     day.asOf = view.asOf
+    day.exchangeRules = view.exchangeRules
     day.pendingLessonIds = pending.ids
     day.pendingReservations = pending.reservations
     day.references = []
