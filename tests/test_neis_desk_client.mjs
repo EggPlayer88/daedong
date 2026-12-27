@@ -115,6 +115,26 @@ for(const patch of [{received:{'2025-11-20':original.confirmedAt}},{rows:[...ori
   {rows:[[from,'1-2',1,'국어','수학','영어','adopted']]},{rows:[[from,'1-2',1,'','수학','','pending']]}])
   assert.throws(()=>read({sourceComparison:{...original,...patch}}))
 assert.deepEqual(read().changes,changes)
+// 재접속 시 최신 조회 응답은 없어도 이전 보류가 남아야 한다.
+const savedHold=read({refreshStatus:'none',heldDays:{[to]:'failed',[from]:'empty'},changes:[later]})
+assert.deepEqual(savedHold.heldDays,{[to]:'failed',[from]:'empty'})
+assert.equal(m.reviewableDesk(savedHold).changes[0][6],false)
+assert.equal(m.reviewableDesk(savedHold,{[from]:'updated'}).changes[0][6],false)
+assert.equal(m.reviewableDesk(read({changes:[[to,'1-2',2,'국어','','manual',true]]})).changes[0][6],false)
+for (const heldDays of [null,[],{[from]:'updated'},{[to]:'unknown'},{'2027-03-01':'failed'}]){
+  assert.throws(()=>read({heldDays}))
+}
+assert.throws(()=>read({...received,heldDays:{[from]:'kept'}}))
+const closed=Array.from({length:9},(_,i)=>[from,2,(1+Math.floor(i/3))+'-'+(1+i%3),1,'토요휴업일','','휴업·방학'])
+const dayOnly={from,to:from}
+assert.equal(m.holidayCorrection(closed,[{from,to}],dayOnly),true)
+for (const rows of [[],closed.slice(1),[...closed.slice(1),closed[2]],
+  [...closed,[from,2,'1-1',2,'수학','수학','수업·활동']],closed.map(row=>[...row.slice(0,4),'','','휴업·방학'])]){
+  assert.equal(m.holidayCorrection(rows,[{from,to}],dayOnly),false)
+}
+assert.equal(m.holidayCorrection(closed,[],dayOnly),false)
+assert.equal(m.holidayCorrection(closed,[{from,to}],{from,to}),false)
+console.log('  ✓ 재진입 시 보류 복원, 날짜·사유 검산, 공란 삭제 차단과 9학급 전교 휴업 단독 정정')
 const exam=[to,'1-2',2,'영어','사회','exam',false]
 assert.deepEqual(read({changes:[exam]}).changes,[exam])
 assert.throws(()=>read({changes:[[...exam.slice(0,6),true]]}))

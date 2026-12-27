@@ -78,11 +78,20 @@ def unpack(config, value, school, version):
                   {"school": school, "year": config["year"], "version": version,
                    "confirmedAt": None, "ranges": [], "rows": []})
         desk = body["desk"]
-        _check(isinstance(desk, dict) and set(desk) == set(fields({})))
+        # 보류 사유와 확인 시각은 정상 수신 시각과 별도로 보관한다. 이전 확정판은 그대로 검산한다.
+        _check(isinstance(desk, dict) and set(desk) - {"held"} == set(fields({})))
+        held = desk.get("held", {})
+        _check(isinstance(held, dict))
+        for d, entry in held.items():
+            _check(isinstance(entry, list) and len(entry) == 2 and entry[0] in ("failed", "kept", "empty"))
+            if entry[0] == "failed":
+                _check(entry[1] is None)
+            else:
+                _timestamp(entry[1])
         _check(isinstance(desk["dates"], list) and sorted(set(desk["dates"])) == desk["dates"])
         dates = set(desk["dates"])
         _check(isinstance(desk["received"], dict))
-        for d in dates | set(desk["received"]):
+        for d in dates | set(desk["received"]) | set(held):
             _check(day(d).isoformat() == d and config["from"] <= d <= config["to"])
         for t in desk["received"].values():
             _timestamp(t)
@@ -215,7 +224,9 @@ def differences(config, state, latest, working):
         exam = any(row and row[6] == "고사" for row in (api, here))
         _check(manual or exam or key[0] in dates)
         source = "exam" if exam else "manual" if manual else "excel"
-        changes.append([*key, a, b, source, not exam])
+        # 공개 원본의 부재만으로 관리실에서 추가한 수업을 삭제하지 않는다.
+        selectable = bool(b) and not exam and key[0] not in desk.get("held", {})
+        changes.append([*key, a, b, source, selectable])
     return changes
 
 

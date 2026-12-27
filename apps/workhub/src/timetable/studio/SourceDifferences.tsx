@@ -19,7 +19,8 @@ export function SourceDetail({desk,id,impact,back}:{desk:Desk;id:string;impact:I
   const [day,group,period,,api]=row
   const working=original?.[5]??pending?.[3]
   const {basis,notice,custom}=impact
-  const result=basis&&singleHourImpact(basis,original,pending)
+  const held=desk.heldDays?.[day]
+  const result=!held&&basis&&singleHourImpact(basis,original,pending)
   return <dialog className="hd-cell" aria-labelledby={title} ref={dialog} onClose={back}>
     <div className="hr-line">
       <h3 id={title}>{day} · {group}반 {period}교시</h3>
@@ -30,8 +31,9 @@ export function SourceDetail({desk,id,impact,back}:{desk:Desk;id:string;impact:I
       <div><small>현재 관리실</small><strong>{working||'빈칸'}</strong></div>
       <div><small>나이스 API</small><strong>{api||'빈칸'}</strong></div>
     </div>
-    <p>{decisionLabels[original?.[6]??'pending']} · 이 한 칸만 API와 맞춘다고 가정합니다. 선택과 시간표는 그대로입니다.</p>
-    {working===api?<strong>관리실과 API가 이미 일치해 추가 증감이 없습니다.</strong>
+    {held?<p className="hr-attention">이전 자료입니다. 정상 수신 후 다시 열어 시수 변동을 확인하세요.</p>
+      :<p>{decisionLabels[original?.[6]??'pending']} · 이 한 칸만 API와 맞춘다고 가정합니다. 선택과 시간표는 그대로입니다.</p>}
+    {held?null:working===api?<strong>관리실과 API가 이미 일치해 추가 증감이 없습니다.</strong>
     :!result||!basis?notice??<p className="hr-attention">시수 집계 자료를 확인한 뒤 비교할 수 있습니다.</p>
     :result.error!==undefined?<p className="hr-attention">{result.error}</p>
     :result.protectedCount?<strong>보호된 교시로 반영할 수 없습니다. 시수 변동 없음</strong>
@@ -51,8 +53,8 @@ export function SourceDetail({desk,id,impact,back}:{desk:Desk;id:string;impact:I
   </dialog>
 }
 
-export function SourceDifferences({data,year,inspect}:{
-  data:SourceComparison;year:number;inspect:(id:string,trigger:HTMLButtonElement)=>void
+export function SourceDifferences({data,year,inspect,heldDays}:{
+  data:SourceComparison;heldDays?:Desk['heldDays'];year:number;inspect:(id:string,trigger:HTMLButtonElement)=>void
 }){
   const [group,pick]=useState(''), [month,choose]=useState(''), [status,filter]=useState('')
   const [limit,more]=useState(25)
@@ -61,7 +63,7 @@ export function SourceDifferences({data,year,inspect}:{
   const groups=[...new Set(rows.map(r=>r[1]))].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}))
   const months=[...new Set(rows.map(r=>r[0].slice(0,7)))].sort()
   const pending=rows.filter(r=>r[6]==='pending').length
-  const dates=(day:string)=>received[day]?localTime(received[day]):'초기 자료'
+  const dates=(day:string)=>(received[day]?localTime(received[day]):'초기 자료')+(heldDays?.[day]?' · 이전 자료 · 재조회 필요':'')
   const exportRows=()=>download(year+'_엑셀_API_차이',[
     ['날짜','학급','교시','엑셀 원본','나이스 API','관리실','처리','해당 일자 API 수신'],
     ...matches.map(([day,c,p,x,a,w,s])=>[day,c,p,x,a,w,decisionLabels[s],dates(day)])])

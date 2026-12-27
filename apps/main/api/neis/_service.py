@@ -121,12 +121,28 @@ def class_hours(payload, authorization, client, provider=None, env=None):
 
         def sync(start, end, report=None):
             query("timetable", config, start, end, year)
-            result = refresh(client, provider or Provider(env.get("NEIS_API_KEY")), school_id,
-                             "timetable", year, start, end)
+
+            def failed():
+                return desk.failed_receipt(client, internal_config, school_id, start, end, guarded)
+
+            try:
+                result = refresh(client, provider or Provider(env.get("NEIS_API_KEY")), school_id,
+                                 "timetable", year, start, end)
+            except NeisError:
+                return failed()
+            except CheckError as error:
+                if error.code in ("QUERY_FAILED", "RESULT_UNKNOWN"):
+                    failed()
+                raise
             if result.get("status") not in ("updated", "recent"):
-                return "kept"
+                return failed()
             exact = {**args, "p_from": start, "p_to": end}
-            source = client.public_rpc("workhub_neis_status", exact, authorization)
+            try:
+                source = client.public_rpc("workhub_neis_status", exact, authorization)
+            except CheckError as error:
+                if error.code == "QUERY_FAILED":
+                    failed()
+                raise
             if (not isinstance(source, dict) or source.get("contract") != "neis.v1"
                     or source.get("configured") is not True or source.get("canManage") is not True
                     or source.get("schoolId") != school_id or not isinstance(source.get("source"), dict)
@@ -134,13 +150,13 @@ def class_hours(payload, authorization, client, provider=None, env=None):
                     or any(source.get(k) != v for k, v in {"memberId": member, **scope, "from": start, "to": end}.items())):
                 raise CheckError("FORBIDDEN", 403)
             if source.get("errorCode") or not source.get("fetchedAt"):
-                return "kept"
+                return failed()
             try:
                 status = desk.receive(client, internal_config, base, school_id, start, end,
                                       source["rows"], source["fetchedAt"], guarded,
                                       report=report, cached=result["status"] == "recent")
             except (NeisError, KeyError, TypeError, ValueError):
-                return "kept"
+                return failed()
             return "recent" if result["status"] == "recent" and status == "updated" else status
 
         check_manager()

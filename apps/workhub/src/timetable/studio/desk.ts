@@ -1,6 +1,7 @@
 import type { Membership } from '../../contracts'
 import { addDays, fail, iso, range, record } from '../../neis/contracts'
 import type { HoursRow } from './analysis'
+import { classes as classNames } from '../../../../main/api/neis/_assets/class-hours-profile.json'
 import { readSourceComparison, type SourceComparison } from './source-comparison'
 
 export type DeskIntent = {
@@ -64,6 +65,7 @@ export type Diff = [...Position,current:string,api:string,source:'excel'|'manual
 export type Decision = [...Position,choice:'keep'|'api']
 export type Edit = [...Position,subject:string]
 export type PublicationChange = [...Position,before:string,after:string]
+export type HeldDays = Record<string, 'empty'|'kept'|'failed'>
 export type Desk = {
   version:number; token:string; fetchedAt:string|null; refreshStatus:Refresh
   publishedAt:string|null; published:Span[]; approvedCount:number; subjects:string[]; changes:Diff[]
@@ -71,17 +73,20 @@ export type Desk = {
   sourceComparison?:SourceComparison
   apiSlots?:Edit[]
   receiptDays?:AnnualReport
+  heldDays?:HeldDays
 }
 
 // 누락일은 이전 원본을 볼 수 있지만, 이번 선택과 시수 변동 가정에는 함께 섞지 않는다.
 export function reviewableDesk(desk:Desk,annual?:AnnualReport):Desk {
-  const report=desk.receiptDays??annual
-  if(!report)return desk
+  const held={...desk.heldDays}
+  for(const [day,state] of Object.entries(desk.receiptDays??annual??{})){
+    if(state==='empty'||state==='kept'||state==='failed')held[day]=state
+  }
   const changes=desk.changes.map((row):Diff=>{
-    if(!row[6]||!report[row[0]]||completeReceipt(report[row[0]]))return row
+    if(!row[6]||(!held[row[0]]&&row[4]))return row
     return [row[0],row[1],row[2],row[3],row[4],row[5],false]
   })
-  return {...desk,changes}
+  return {...desk,changes,heldDays:held}
 }
 
 export const keyAt=([date,group,p]:[...Position,...unknown[]])=>[date,group,p].join('/')
@@ -165,10 +170,28 @@ export function readDesk(raw:unknown,member:Scope,year:number,span:Span):Desk {
     if(Object.keys(days).some(d=>completeReceipt(days[d])&&!received.has(d)))return fail()
     receiptDays=days
   }
+  const heldDays:HeldDays={}
+  if(r.heldDays!==undefined){
+    for(const [day,reason] of Object.entries(record(r.heldDays))){
+      if(!validDate(day,term)||completeReceipt(receiptDays?.[day])||
+        (reason!=='kept'&&reason!=='failed'&&reason!=='empty'))return fail()
+      heldDays[day]=reason
+    }
+  }
   return {token:r.token,version:r.version,fetchedAt:stamp(r.fetchedAt),refreshStatus:status as Refresh,
+    ...(r.heldDays!==undefined&&{heldDays}),
     ...(receiptDays&&{receiptDays,apiSlots}),
     ...(comparison&&{sourceComparison:comparison}),
     publishedAt:stamp(r.publishedAt),approvedCount:r.approvedCount,published,subjects,changes,publicationChanges}
+}
+
+// 기존 공개일의 모든 반에 명시적 휴업이 있어야 하루만 정정할 수 있다.
+export function holidayCorrection(rows:HoursRow[],published:Span[],span:Span) {
+  if(span.from!==span.to||!published.some(item=>contains(item,span.from)))return false
+  const selected=rows.filter(r=>r[0]===span.from&&r[6]!=='학기 경계')
+  const groups=new Set(selected.map(r=>r[2]))
+  return groups.size===classNames.length&&classNames.every(c=>groups.has(c))&&
+    selected.every(r=>r[6]==='휴업·방학'&&!!r[4]&&!r[5])
 }
 
 // 빈칸 복구·삭제를 과목 변경과 분리한다. 구버전의 미제공은 차이 없음으로 간주하지 않는다.

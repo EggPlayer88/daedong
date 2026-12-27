@@ -127,7 +127,15 @@ def _window(call, part):
         covered = any(p["from"] <= date < p["until"] for p in view["publications"])
         # 앞뒤 하루도 이동 결과의 최신 판을 확인하는 데만 쓰고, 교시·시수는 중복 집계하지 않는다.
         if lesson["id"] in moved and covered and lesson["state"] != "cancelled" and len(ref["groups"]) == 1:
-            positions[lesson["id"]] = (lesson["version"], a, b, lesson["label"], lesson["groupNames"][0],
+            # 공개 조건만 갱신한 경우 서버가 검증한 교환 판을 쓰되, 최종 확인에는 현재 판도 묶는다.
+            rules = view.get("exchangeRules", {})
+            _require(isinstance(rules, dict))
+            rule = rules.get(lesson["id"], {})
+            _require(isinstance(rule, dict))
+            linked = rule.get("exchangeVersion", lesson["version"])
+            if "exchangeVersion" in rule:
+                _require(type(linked) is int and 2 <= linked < lesson["version"])
+            positions[lesson["id"]] = (linked, a, b, lesson["label"], lesson["groupNames"][0], lesson["version"],
                                         ref["groups"][0]["id"])
         if not first <= date < until:
             continue
@@ -158,8 +166,8 @@ def _departures(call, results, start, end):
             raise CheckError("CONFLICT", 409)
         if current:
             row = current.pop()
-            if row[:-1] == (version, c, d, label, name):
-                yield a, b, row[-1], label, [identity, version, c.isoformat(), d.isoformat()]
+            if row[:-2] == (version, c, d, label, name):
+                yield a, b, row[-1], label, [identity, version, row[-2], c.isoformat(), d.isoformat()]
 
 
 def _compare(call, scope, config, working, span, token):

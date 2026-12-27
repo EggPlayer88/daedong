@@ -44,7 +44,7 @@ def _periods(config, items, start, end):
     return groups
 
 
-def _window_results(config, start, end, previous, days):
+def _window_results(config, start, end, previous, working, days):
     # 기존 수업이 통째로 사라지거나 일부 교시만 빠지면 단축수업으로 추정하지 않는다.
     results = dict.fromkeys(_days(start, end), "empty")
     for key, row in previous.items():
@@ -55,24 +55,47 @@ def _window_results(config, start, end, previous, days):
             results[d] = "kept"
     # 한 반에 휴업과 수업이 동시에 제공된 날짜는 학급표를 덮어쓰지 않는다.
     holidays = set(config["exclusions"]["휴업·방학"])
+    closed = {(d, group) for d, rows in days.items() for (_, group, _), raw in rows.items() if raw in holidays}
     for d, rows in days.items():
-        closed = {group for (_, group, _), raw in rows.items() if raw in holidays}
-        if any(group in closed and raw not in holidays for (_, group, _), raw in rows.items()):
+        if any((d, group) in closed and raw not in holidays for (_, group, _), raw in rows.items()):
+            results[d] = "kept"
+    # 엑셀·직접 편집에만 있는 수업도 누락 검사에 포함한다. 휴업 표시는 별도 검토하며
+    # 누락 교시를 삭제로 채택하거나 한 반에 수업·휴업을 섞는 일은 반영 단계에서도 막는다.
+    for row in working:
+        key = _key(row)
+        d, group, _ = key
+        if (d in results and key not in previous and key not in days.get(d, {})
+                and row[6] not in ("학기 경계", "휴업·방학") and (d, group) not in closed):
             results[d] = "kept"
     return results
+
+
+def failed_receipt(client, config, school_id, start, end, before_save):
+    # 통신·자료 오류 시 마지막 정상 자료는 두고 이전 창의 결정은 무효화한다.
+    school = school_key(school_id, config)
+    state = load(client, config, school)
+    candidate = next_revision(config, state, school, "나이스")
+    held = fields(candidate).setdefault("held", {})
+    for d in _days(start, end):
+        held[d] = ["failed", None]
+    if held != fields(state).get("held", {}):
+        before_save()
+        append(client, config, candidate)
+    return "kept"
+
+
+def _moment(value):
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    _check(result.tzinfo is not None)
+    return result
 
 
 def receive(client, config, base, school_id, start, end, items, fetched_at, before_save=None,
             *, report=None, cached=False):
     # 빈 응답이나 일부 반만 도착한 날로 기존 자료를 지우지 않는다.
-    if not items and report is None:
-        return "empty"
     _check(isinstance(items, list) and isinstance(fetched_at, str))
-    moment = datetime.fromisoformat(fetched_at.replace("Z", "+00:00"))
-    _check(moment.tzinfo is not None)
+    moment = _moment(fetched_at)
     days = _periods(config, items, start, end)
-    if not days and report is None:
-        return "empty"
     school = school_key(school_id, config)
     state = load(client, config, school)
     candidate = next_revision(config, state, school, "나이스")
@@ -82,18 +105,39 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
     previous = _index(latest)
     locked_dates = protected(state)
     # 기간 조회와 학년도 갱신 모두 기존 원본과 비교하여 누락된 날짜를 걸러낸다.
-    results = _window_results(config, start, end, previous, days)
+    results = _window_results(config, start, end, previous, working, days)
+    held = desk.setdefault("held", {})
     incomplete = False
     updated = False
-    for d, rows in days.items():
-        if {k[1] for k in rows} != set(config["classes"]) or results.get(d) == "kept":
-            incomplete = True
-            results[d] = "kept"
-            continue
+    for d in results:
+        rows = days.get(d, {})
         last = desk["received"].get(d)
-        if last and datetime.fromisoformat(last.replace("Z", "+00:00")) >= moment:
-            results[d] = "recent"
+        prior = held.get(d)
+        # 다른 기간에서 먼저 도착한 최신 자료와 보류 기록을 옛 응답으로 뒤집지 않는다.
+        if ((last and _moment(last) > moment) or
+                (prior and prior[1] and _moment(prior[1]) > moment)):
+            results[d] = prior[0] if prior else "kept"
             continue
+        if prior and cached and (not prior[1] or _moment(prior[1]) >= moment):
+            results[d] = prior[0]
+            incomplete |= bool(rows)
+            continue
+        if not rows or {k[1] for k in rows} != set(config["classes"]) or results[d] == "kept":
+            if rows:
+                incomplete = True
+                results[d] = "kept"
+            held[d] = [results[d], fetched_at]
+            continue
+        if last and _moment(last) == moment:
+            # 같은 시각의 서로 다른 응답은 어느 쪽도 새 수신으로 확정하지 않는다.
+            if prior or any(raw != _raw(previous.get(key)) for key, raw in rows.items()):
+                results[d] = "kept"
+                held[d] = ["kept", fetched_at]
+                incomplete = True
+            else:
+                results[d] = "recent"
+            continue
+        held.pop(d, None)
         results[d] = "recent" if cached else "updated"
         for group in config["classes"]:
             for period in range(1, config["periods"] + 1):
@@ -118,7 +162,9 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
                     desk["kept"].pop(slot, None)
         desk["received"][d] = fetched_at
         updated = True
-    if updated:
+    if not held:
+        desk.pop("held")
+    if updated or held != fields(state).get("held", {}):
         # 자료 분류나 학기 경계가 달라져도 조회만으로 시수·공개 대상이 바뀌면 저장하지 않는다.
         _check(views(config, base, candidate)[1] == working)
         if before_save:
@@ -156,7 +202,7 @@ def _apply(config, candidate, data, working, changes):
         _check(slot not in seen)
         seen.add(slot)
         if decisions:
-            _check(key in pending and value in ("keep", "api"))
+            _check(key in pending and key[0] not in desk.get("held", {}) and value in ("keep", "api"))
             _, api, _, allowed = pending[key]
             if value == "api":
                 _check(allowed)
@@ -210,14 +256,19 @@ def _apply_batch(config, candidate, working, steps):
     return count
 
 
-def _publish(config, candidate, data, working):
+def _publish(config, candidate, data, working, review):
     start, end = _span(config, data)
     selected = set(_days(start, end))
     desk = fields(candidate)
     # 개학일에 남은 전 학기 방학 표시는 시수 보관본에서만 유지하고 교사에게는 빈칸으로 공개한다.
     entries = {_slot(config, _key(r)): [r[4], r[6]] for r in working
                if r[0] in selected and r[6] != "학기 경계"}
-    _check(entries and any(v[1] in ("수업·활동", "고사") for v in entries.values()))
+    if not any(v[1] in ("수업·활동", "고사") for v in entries.values()):
+        # 이미 공개한 하루 전체를 명시적으로 휴업으로 정정할 때만 허용한다.
+        # 날짜 누락, 빈칸, 일부 반만 휴업인 경우에는 공개본을 지우지 않는다.
+        _check(start == end and start in desk["dates"] and not review["unmatched"] and
+               {r[2] for r in working if r[0] == start and r[6] == "휴업·방학"} == set(config["classes"]) and
+               all(v[1] == "휴업·방학" for v in entries.values()))
     # 한 번 승인한 기간은 새 기간과 겹치는 부분만 교체한다. 이후 입력·동기화는 사본을 건드리지 않는다.
     old = desk["released"]
     for d in selected & set(desk["dates"]):
@@ -267,6 +318,7 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
         verify()
         return {"data": {**scope, **receipt, "contract": "desk.v1", "from": a, "to": b, "token": token,
                 "version": state["version"], "fetchedAt": last_received(desk, a, b), "refreshStatus": status,
+                "heldDays": {d: entry[0] for d, entry in desk.get("held", {}).items()},
                 "publishedAt": desk["publishedAt"], "published": ranges(desk["dates"]),
                 "publicationChanges": publication_changes(config, state, working),
                 "sourceComparison": source_comparison(config, state, latest, working, changes),
@@ -298,7 +350,7 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
             closed = {(r[0], r[2]) for r in proposed if r[6] == "휴업·방학"} & touched
             _check(not any((r[0], r[2]) in closed and r[6] not in ("휴업·방학", "학기 경계") for r in proposed))
     else:
-        count = _publish(config, candidate, body, working)
+        count = _publish(config, candidate, body, working, review)
     verify()
     append(client, config, candidate)
     verify()
