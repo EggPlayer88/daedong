@@ -4,11 +4,22 @@
   border-radius: var(--dd-radius);
   overflow: hidden;
   margin-bottom: var(--dd-gap);
-  background: linear-gradient(106deg, #e6f1ff 8%, #e1f3ff 55%, #b9e2ff);
+  background: linear-gradient(109deg, #eaf2ff 7%, #e1f1ff 47%, #b0ddff);
 }
 .ws-shell[data-theme=warm] .home-welcome { background: linear-gradient(115deg, #ffe8d8, #fff3e1 55%, #d3eaff) }
-.ws-shell[data-theme=dark] .home-welcome { background: linear-gradient(95deg, #1a324f, #1e3a62 55%, #426391) }
-.ws-shell[data-theme=dark] .home-welcome .campus { filter: brightness(.82) }
+.ws-shell[data-theme=dark] .home-welcome {
+  --window-light: #ffdf96;
+  --school-wall: #b6cef3;
+  --school-wall-shade: #7994c4;
+  --school-sun: #fff5c9;
+  --cloud-light: .2;
+  --star-light: .8;
+  --trail: #bdd8ff;
+  --ridge: #567db7;
+  background: linear-gradient(106deg, #1b2c46 6%, #1c3868 65%, #395c92);
+}
+.ws-shell[data-theme=dark] .campus-land { filter: brightness(.64) hue-rotate(28deg) }
+.ws-shell[data-theme=warm] .campus-land { filter: hue-rotate(-76deg) saturate(.88) }
 .ws-shell .home-welcome-body {
   position: relative;
   isolation: isolate;
@@ -18,42 +29,49 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  width: min(52%, 516px);
+  width: min(53%, 604px);
   z-index: -1;
   pointer-events: none;
 }
-.ws-shell .home-welcome time {
-  display: block;
-  font: 620 var(--dd-small)/1.55 var(--dd-font);
-  color: #365da2;
+.ws-shell .home-welcome-date {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font: 640 var(--dd-small)/1.45 var(--dd-font);
+  color: #285ba8;
 }
+.ws-shell .home-welcome-date svg { width: 17px; height: 17px }
 .ws-shell .home-welcome h1 {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   max-width: 60%;
-  font: 760 clamp(25px, 2.1vw, var(--dd-title))/1.4 var(--dd-font);
+  font: 740 clamp(26px, 2.25vw, calc(var(--dd-title) + 2px))/1.32 var(--dd-font);
   letter-spacing: -.05em;
-  color: #162f56;
+  color: #142c51;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
 .ws-shell[data-theme=dark] .home-welcome h1 { color: var(--dd-ink) }
-.ws-shell[data-theme=dark] .home-welcome time { color: var(--dd-brand) }
+.ws-shell[data-theme=dark] .home-welcome-date { color: var(--dd-brand) }
 .ws-shell .home-welcome-ask {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-top: 18px;
-  width: max(49%, 370px);
-  padding: 5px 7px 5px 18px;
-  border: 1px solid #7ca4df30;
-  border-radius: 16px;
-  box-shadow: 0 4px 14px #25589e0c;
+  width: clamp(370px, 52%, 640px);
+  padding: 6px 7px 6px 19px;
+  border: 1px solid color-mix(in srgb,var(--dd-brand) 12%,var(--dd-paper));
+  border-radius: 18px;
+  box-shadow: 0 4px 12px #163f9010, 0 1px 2px #163f9009;
   background: var(--dd-paper);
   color: var(--dd-brand);
 }
-.ws-shell .home-welcome-ask:has(input:focus) { outline: 3px solid var(--dd-brand); outline-offset: 2px }
+.ws-shell .home-welcome-ask:has(input:focus,button:focus-visible) { outline: 3px solid var(--dd-brand); outline-offset: 2px }
 .ws-shell .home-welcome-ask > svg { width: 24px; height: 24px }
 .ws-shell .home-welcome-ask .dd-action[data-icon] { border-radius: 13px; flex: none }
+.ws-shell .home-welcome-ask [type=submit] svg { transition: transform var(--dd-motion) }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .ws-shell .home-welcome-ask [type=submit]:hover svg { transform: translateX(2px) }
+}
 .ws-shell .home-welcome-ask input[type=text] {
   min-width: 0;
   flex: 1;
@@ -79,19 +97,26 @@
 .ws-shell .home-welcome-ask:has(input:focus) ~ p { display: block }
 
 /* 홈의 두 조회는 별도 카드 없이 입력란 바로 아래 둔다. 작성할 때는 같은 위치에 주의 문구만 남긴다. */
-.ws-shell .home-welcome[data-daily-start] .home-welcome-body { padding-block: 18px 8px }
-.ws-shell .home-welcome[data-daily-start] .home-welcome-ask { margin-top: 12px }
+.ws-shell .home-welcome[data-daily-start] .home-welcome-body { padding-block: 21px 10px }
+.ws-shell .home-welcome[data-daily-start] .home-welcome-ask { margin-top: 15px }
 .ws-shell .home-welcome[data-daily-start] .home-welcome-ask + p {
   display: flex; align-items: center; min-height: var(--dd-hit); margin: 4px 0 0;
 }
 .ws-shell .home-daily-start {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px;
-  max-width: 55%; margin: 4px 0 0 -6px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px;
+  max-width: 55%; margin: 4px 0 0 -9px;
 }
 .ws-shell .home-daily-start .dd-action[data-kind=plain] {
-  color: var(--dd-brand-hover); min-height: var(--dd-hit); font-weight: 630; padding-inline: 6px;
+  color: #284e80; min-height: var(--dd-hit); font-size: var(--dd-small); font-weight: 620; padding-inline: 9px; gap: 6px;
 }
-.ws-shell .home-daily-start .dd-icon { width: 16px; height: 16px }
+.ws-shell[data-theme=dark] .home-daily-start .dd-action[data-kind=plain] { color: var(--dd-body) }
+.ws-shell .home-daily-start .dd-action[data-kind=plain]:hover { background: color-mix(in srgb,var(--dd-paper) 55%, transparent); color: var(--dd-brand-hover) }
+.ws-shell .home-daily-start .dd-icon { width: 17px; height: 17px }
+.ws-shell .home-daily-start .dd-icon:last-child { width: 14px; height: 14px; opacity: .74; margin-left: -4px }
+@media (max-height: 830px) {
+  .ws-shell .home-welcome[data-daily-start] .home-welcome-body { padding-block: 15px 4px }
+  .ws-shell .home-welcome[data-daily-start] .home-welcome-ask { margin-top: 10px }
+}
 @container home-welcome (max-width: 720px) {
   .ws-shell .home-welcome-body { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr) }
   .ws-shell .home-welcome h1 {
@@ -100,16 +125,22 @@
     max-width: 56%;
     text-wrap: balance;
   }
-  .ws-shell .home-welcome .campus { width: min(59%, 244px); grid-row: 1 / 3; bottom: -14px }
+  .ws-shell .home-welcome .campus { width: min(63%, 273px); grid-row: 1 / 3; bottom: -17px }
+  .ws-shell .home-welcome .campus-flight { display: none }
+  .ws-shell .home-welcome-date { font-size: var(--dd-label); gap: 4px }
+  .ws-shell .home-welcome-date svg { width: 15px; height: 15px }
   .ws-shell .home-welcome-ask { width: 100%; gap: 8px; padding: 3px 4px 3px 12px; margin-top: 14px; border-radius: 13px }
   .ws-shell .home-welcome-ask > svg { width: 20px }
   .ws-shell .home-welcome-ask input::placeholder { font-size: var(--dd-small) }
   .ws-shell .home-welcome-body p { max-width: none }
   .ws-shell .home-daily-start { max-width: none }
-  .ws-shell .home-welcome[data-daily-start] .home-welcome-body { padding-block: 14px 6px }
+  .ws-shell .home-welcome[data-daily-start] .home-welcome-body { padding-block: 16px 5px }
+  .ws-shell .home-welcome[data-daily-start] .home-welcome-ask { margin-top: 12px }
 }
 @container home-welcome (max-width: 330px) {
   .ws-shell .home-welcome-body { padding-inline: 12px }
   .ws-shell .home-welcome-ask > svg { display: none }
   .ws-shell .home-daily-start { column-gap: 2px }
+  .ws-shell .home-daily-start .dd-action[data-kind=plain] { padding-inline: 6px }
+  .ws-shell .home-daily-start .dd-icon:first-child { display: none }
 }

@@ -25,7 +25,7 @@ export function CollectionSubmissionHistory({ detail, unit, date, onDownload, di
   const [visibleCount, setVisibleCount] = useState(20)
   return <section className="cs-submission-history" aria-label={`${text(unit?.label, '제출 단위')} 제출 현황과 이력`}>
     <style>{styles}</style>
-    <dl className="csh-overview">
+    <dl className="csh-overview" data-review={summary.reviewState}>
       <div><dt>현재 제출</dt><dd>{summary.current ? `v${summary.current.revision} · ${stateLabels[summary.reviewState]}` : stateLabels[summary.reviewState]}</dd></div>
       <div><dt>완료본</dt><dd>{summary.effective ? `v${summary.effective.revision}` : '없음'}</dd></div>
     </dl>

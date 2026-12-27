@@ -34,6 +34,12 @@ try{
   const headings=cards.locator('.dd-head h2'),counts=cards.locator('.dd-head .dd-count')
   await counts.nth(3).waitFor()
   assert.deepEqual(await counts.allTextContents(),['3','4','3','1'])
+  const deadlines=await cards.locator('.task-due-tile').evaluateAll(tiles=>tiles.map(tile=>({
+   count:parseInt(tile.querySelector('strong').textContent,10),emphasized:tile.hasAttribute('data-has-work'),
+  })))
+  assert.equal(deadlines.length,4)
+  assert.equal(deadlines.filter(item=>item.emphasized).length,1)
+  assert.ok(deadlines.every(item=>item.emphasized===(item.count>0)))
   assert.match(await headings.nth(1).innerText(),/오늘 수업/)
   const lessons=await page.locator('.home-timetable-section .ttagenda').innerText()
   assert.match(lessons,/학년 [1-2]반/);assert.match(lessons,/교실/);assert.doesNotMatch(lessons,/\d{1,2}:\d{2}/)

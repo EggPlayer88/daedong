@@ -1,5 +1,7 @@
 import { revealHelp } from './focus-help'
 import { useEffect, useRef, useState } from 'react'
+import { Progress } from '../design/Primitives'
+import { Glyph } from '../design/Symbol'
 import { ASSISTANT_LIMITS, type AssistantServer, type AssistantInput } from '../assistant/contracts'
 import type { CollectionRequest } from '../workflows/types'
 import type { CollectionDetail, CollectionList, CollectionServer } from './contracts'
@@ -99,9 +101,9 @@ export function IntakeStart(props:StartProps) {
   return <section className="ci-start" aria-label="수합 도우미">
     <div className="ci-line">
       <button type="button" aria-expanded={section==='brief'} disabled={disabled}
-        onClick={()=>{setQuery('');setSection(section==='brief'?undefined:'brief')}}>한 문장으로 시작</button>
+        onClick={()=>{setQuery('');setSection(section==='brief'?undefined:'brief')}}><Glyph name="chat" />한 문장으로 시작</button>
       <button type="button" aria-expanded={section==='library'} disabled={disabled}
-        onClick={()=>{setQuery('');setSection(section==='library'?undefined:'library')}}>내 양식함</button>
+        onClick={()=>{setQuery('');setSection(section==='library'?undefined:'library')}}><Glyph name="file" />내 양식함</button>
       {!section && <small>{ai ? '한 문장으로 초안을 만들고 AI로 질문을 다듬으세요.' : '한 문장으로 초안을 만들거나 지난 수합을 다시 쓰세요.'}</small>}
     </div>
     {section==='brief' && <div className="ci-panel">
@@ -191,35 +193,42 @@ function Library({paged,list,member,server,disabled,query,onQuery,status,onReuse
 }
 
 // 미제출·검토 대기·보완은 서로 다른 작업이다. 학교 AI에는 이름과 답변을 제외한 건수만 전달한다.
-export function CollectionFollowup({detail,member,date,ai,disabled,closed}:{
-  detail: CollectionDetail; member:Membership; date:string; ai?:AssistantServer; disabled:boolean; closed:boolean
+export function CollectionFollowup({detail,member,date,ai,disabled,closed,showProgress}:{
+  detail: CollectionDetail; member:Membership; date:string; ai?:AssistantServer; disabled:boolean; closed:boolean; showProgress?:boolean
 }) {
   const groups: Record<string,string[]> = {'검토 대기':[], '보완 기한 지남':[], '보완 대기':[], '미제출':[]}
   const {request,units}=detail
   if (request.managerMemberId!==member.id || request.status!=='published' ||
-      !units.length || units.length!==request.units.length) return null
+      !Array.isArray(units) || !Array.isArray(request.units) || !units.length || units.length!==request.units.length) return null
+  // 현재 제출본이 있는 부수를 센다. 검토 대기와 보완 요청도 제출본은 남아 있다.
+  let received = 0
   for (const unit of units) {
     const s=summarizeCollectionSubmission(detail,unit,date)
     if (s.reviewState==='unavailable') return null
+    if (s.current) received++
     if (s.reviewState==='pending') groups['검토 대기'].push(unit.label)
     else if (s.pendingSupplements.length || s.reviewState==='changes_requested')
       groups[s.supplementOverdue?'보완 기한 지남':'보완 대기'].push(unit.label)
     else if (!s.current) groups['미제출'].push(unit.label)
   }
+  const progress = showProgress && <div className="cs-progress-overview">
+    <div>제출 <strong>{received.toLocaleString()}부</strong> / 전체 {units.length.toLocaleString()}부</div>
+    <Progress label="현재 제출본이 있는 제출 단위" value={received} total={units.length} />
+  </div>
   const work=Object.entries(groups).filter(([,labels])=>labels.length)
-  if(!work.length) return <p className="ci-progress">모두 제출했습니다. 남은 검토나 보완 요청이 없습니다.</p>
+  if(!work.length) return <>{progress}<p className="ci-progress">모두 제출했습니다. 남은 검토나 보완 요청이 없습니다.</p></>
   const counts=work.map(([task,labels])=>task+' '+labels.length+'부').join(' · ')
   const action=groups['검토 대기'].length?'제출물을 검토해 주세요. 최신판이 아직 검토 중입니다.'
     :groups['보완 기한 지남'].length?'보완 기한이 지난 제출 단위를 먼저 확인하세요.'
     :groups['미제출'].length?(closed?'접수가 마감됐습니다. 추가 접수가 필요하면 마감 관리를 확인하세요.':'아직 제출하지 않은 단위의 책임 교사를 확인하세요.')
     :'기존 보완 요청과 기한을 확인하세요.'
-  return <details className="ci-next">
+  return <>{progress}<details className="ci-next">
     <summary>다음 할 일 · {counts}</summary>
     <p>{action}</p>
     {work.map(([task,labels])=><p key={task}><strong>{task}</strong>　{labels.join(' · ')}</p>)}
     {ai && <Advice key={JSON.stringify([request.id,member.id,date,counts,closed,request.version])}
       server={ai} memberId={member.id} disabled={disabled} counts={counts} closed={closed}/>}
-  </details>
+  </details></>
 }
 
 function Advice({counts,closed,...props}: Pick<HelpProps,'memberId'|'server'|'disabled'> & {counts:string;closed:boolean}) {

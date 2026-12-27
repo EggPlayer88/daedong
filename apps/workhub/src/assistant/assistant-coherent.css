@@ -1,90 +1,180 @@
-/* 자료 범위와 비용은 남기고, 예시는 입력 영역 밖의 도움말에 둔다. */
-.assistant-workspace .assistant-scope-bar{padding:12px 0;margin-bottom:16px}
-.assistant-workspace .assistant-main{gap:18px}
-.assistant-workspace .assistant-compose{box-shadow:0 3px 16px #25375406}
-.assistant-workspace .assistant-tools{padding-top:12px;border-top:1px solid var(--ui-line,#e3e7ed);gap:4px 20px}
-.assistant-workspace .assistant-tools>.assistant-command-help{flex:1 1 190px;min-width:0}
-.assistant-workspace .assistant-tools>.assistant-command-help[open]{flex-basis:100%}
-.assistant-workspace .assistant-tools>.assistant-command-help>summary{min-height:44px;font-weight:500;color:var(--ui-text,#202832)}
-.assistant-workspace .assistant-tools .assistant-command-examples{grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0 16px}
-.assistant-workspace .assistant-tools .assistant-command-examples>button{text-align:left}
-.assistant-workspace .assistant-starters{gap:8px}
-.assistant-workspace .assistant-starters>button{padding:12px;border-radius:12px}
-.assistant-workspace .assistant-request-details{margin-top:12px;padding-top:8px;border-top:1px solid var(--ui-line,#e3e7ed);font-size:var(--ui-small-size,13px)}
-.assistant-workspace .assistant-request-details>summary{min-height:44px;display:list-item;padding:10px 0;cursor:pointer;color:var(--ui-muted,#626d7c)}
-.assistant-workspace .assistant-request-details p{max-width:65ch;line-height:1.6}
-.assistant-workspace .assistant-pending>p{max-width:54ch;line-height:1.6}
-.assistant-workspace .assistant-entry-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:10px}
-.assistant-workspace .assistant-entry-actions>button{display:flex;align-items:center;gap:10px;text-align:left;min-height:56px;padding:12px;border:1px solid var(--ui-line,#e3e7ed);border-radius:12px;background:var(--ui-surface,#fff);color:var(--ui-text,#172033);font:inherit;font-size:var(--ui-small-size,14px);overflow-wrap:anywhere}
-.assistant-workspace .assistant-entry-actions .ws-tossface{font-size:24px;flex-shrink:0}
-.assistant-workspace .assistant-entry-actions>button:not(:disabled):hover{background:var(--ui-accent-soft,#edf3ff);border-color:var(--ui-accent,#315ec3)}
-.assistant-workspace .assistant-entry-actions>button:focus-visible{outline:2px solid var(--ui-accent,#315ec3);outline-offset:3px}
-@media(max-width:360px){.assistant-workspace .assistant-entry-actions{grid-template-columns:minmax(0,1fr)}}
-@container assistant (max-width:540px){
- .assistant-workspace .assistant-tools .assistant-command-examples{grid-template-columns:minmax(0,1fr)}
- .assistant-workspace .assistant-tools{gap:2px 16px}
+/* 대화와 자료 범위 */
+.assistant-workspace .assistant-main { gap: 18px; grid-template-columns: minmax(0, 1fr) }
+.assistant-workspace .assistant-scope-bar { padding: 12px 0; margin-bottom: 16px }
+.ws-shell .ws-ai-body .assistant-workspace .assistant-scope-settings[open] {
+  border: 0; border-top: 1px solid var(--ui-line); border-radius: 0; padding: 0 0 10px; background: transparent;
+}
+.assistant-workspace .assistant-scope-current { word-break: keep-all }
+.assistant-workspace .assistant-scope-current strong { font-weight: 620 }
+.ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading {
+  margin: 0 0 16px; gap: 8px; align-items: center;
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading h3 {
+  flex: 1 1 0; min-width: 0; color: var(--ui-text); font-size: var(--dd-section, 20px); font-weight: 700;
+  letter-spacing: -.04em; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere;
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading .assistant-greeting {
+  font-size: clamp(var(--dd-section, 20px), 6cqi, var(--dd-title, 30px)); font-weight: 740;
+}
+.assistant-workspace .assistant-thread-heading > button {
+  display: inline-flex; align-items: center; gap: 4px; color: var(--ui-accent, #195ad6); font-weight: 620;
+}
+.assistant-workspace :is(.assistant-thread-heading, .assistant-compose, .assistant-tools, .assistant-scope-settings, .assistant-answer-heading) .dd-icon {
+  width: 1.2em; height: 1.2em; flex: none;
+}
+.assistant-workspace .assistant-question {
+  max-width: min(90%, 64ch); background: var(--ui-accent-soft, #ebf3ff); margin-bottom: 20px;
+}
+.assistant-workspace .assistant-answer-heading { margin-bottom: 10px }
+.assistant-workspace .assistant-answer-heading h4 { display: flex; align-items: center; gap: 6px }
+.assistant-workspace .assistant-answer-heading .dd-icon { color: var(--ui-accent, #195ad6) }
+.assistant-workspace .assistant-answer-segment > .assistant-text { max-width: 72ch }
+.assistant-workspace .assistant-exchange:last-child { margin: 0; padding-bottom: 0; border: 0 }
+.ws-shell .ws-ai-full .assistant-workspace .assistant-conversation {
+  padding: var(--dd-pad, 24px); background: var(--ui-surface); border-radius: var(--dd-radius, 20px);
+  border: 1px solid var(--ui-line); box-shadow: var(--ui-card-shadow);
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-exchange > .assistant-actions > .assistant-hint { flex: 1 1 auto }
+.ws-shell .ws-ai-body .assistant-workspace .assistant-exchange > .assistant-actions > button { flex: 0 1 auto }
+.assistant-workspace .assistant-exchange > .assistant-actions > button {
+  background: var(--ui-accent-soft, #ebf3ff); color: var(--ui-accent, #195ad6); font-weight: 620; border-color: transparent;
 }
 
-/* 질문부터 적고, 답변 방식은 같은 입력창 아래에서 조정한다. DOM과 키보드 순서도 같다. */
-.assistant-workspace .assistant-compose-options{display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px 18px;min-width:0;padding-top:8px}
-.assistant-workspace .assistant-compose-options>.assistant-compose-heading{flex:1 1 250px}
-.assistant-workspace .assistant-compose-options>.assistant-request-settings{flex:0 1 auto}
-.assistant-workspace .assistant-compose-options>.assistant-request-settings[open]{flex:1 1 100%;padding:12px 0 0;border-top:1px solid var(--ui-line,#e3e7ed);border-bottom:0}
-.assistant-workspace .assistant-focus-control{gap:8px}
-.assistant-workspace .assistant-compose-options .assistant-focus-control>select{max-width:220px;min-width:0}
-.assistant-workspace .assistant-compose-options .assistant-request-settings>summary>span:not(.assistant-compose-model){display:none}
-.assistant-workspace .assistant-compose-options .assistant-request-settings[open]>summary>span{display:inline}
-.assistant-workspace .assistant-compose-options .assistant-request-settings>summary{min-height:44px}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading .assistant-greeting{font-size:clamp(23px,2.2vw,30px);font-weight:700;line-height:1.4;letter-spacing:-.045em;color:var(--ui-text)}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading{margin:6px 0 20px;align-items:center}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-compose{padding:20px;gap:8px;border-radius:18px}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-compose>label{font-size:var(--ui-small-size);font-weight:600;color:var(--ui-muted)}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea{min-height:112px;font-size:var(--ui-body-size);padding:10px 2px}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-compose>.assistant-actions{padding-top:12px}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-scope-bar{padding-bottom:12px;margin-bottom:20px}
-.ws-shell .ws-ai-body .assistant-workspace .assistant-scope-settings[open]{border:0;border-top:1px solid var(--ui-line);border-radius:0;padding:0 0 10px;background:transparent}
-@container assistant (max-width:540px){
- .assistant-workspace .assistant-compose-options{gap:2px 12px}
- .assistant-workspace .assistant-compose-options>.assistant-compose-heading{flex-basis:100%}
- .assistant-workspace .assistant-compose-options .assistant-focus-control>select{max-width:none}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose{padding:16px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading{margin-bottom:14px}
- .assistant-workspace .assistant-entry-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* 질문을 먼저 쓰고, 분야·요청 설정·실행을 차례로 만난다. 바로가기는 입력창 밖에 둔다. */
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose {
+  padding: 20px; gap: 10px; border-radius: var(--dd-radius, 20px);
+  box-shadow: var(--ui-card-shadow); grid-template-columns: minmax(0, 1fr);
 }
-@media(max-width:720px){.ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea{font-size:max(16px,var(--ui-body-size))}}
-@media(max-width:360px){.assistant-workspace .assistant-entry-actions{grid-template-columns:minmax(0,1fr)}}
+.assistant-workspace .assistant-compose > * { min-width: 0 }
+.assistant-workspace .assistant-compose > label {
+  position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap;
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea {
+  margin: 0; min-height: 104px; padding: 4px 2px;
+  font-size: calc(var(--ui-body-size) + 1px); line-height: 1.6; caret-color: var(--ui-accent);
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea::placeholder { color: var(--ui-muted); opacity: 1 }
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose:has(> textarea:focus-visible) {
+  outline: 3px solid var(--ui-focus); outline-offset: -3px;
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose > textarea:focus-visible { outline: none }
+.assistant-workspace .assistant-prompt-hint {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px;
+  word-break: keep-all; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.assistant-workspace textarea[aria-invalid=true] + .assistant-prompt-hint > span:last-child { color: var(--ui-danger, #bd3446) }
+.assistant-workspace .assistant-compose-options {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding-top: 12px; border-top: 1px solid var(--ui-line, #e7ebf2);
+}
+.assistant-workspace .assistant-compose-options > .assistant-compose-heading { flex: 1 1 220px }
+.assistant-workspace .assistant-compose-options > .assistant-request-settings { flex: 0 1 auto; max-width: 100% }
+.assistant-workspace .assistant-compose-options > .assistant-request-settings[open] {
+  flex: 1 1 100%; padding: 4px 0; border: 0;
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-focus-control > select {
+  min-width: 0; max-width: 200px; min-height: 44px; padding: 8px 10px; margin: 0;
+  background: var(--ui-surface-muted); border: 0; border-radius: var(--ui-control-radius); font-weight: 590;
+}
+.assistant-workspace .assistant-request-settings > summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-height: 44px;
+  font-weight: 580; color: var(--ui-text, #172439); word-break: keep-all;
+}
+.assistant-workspace .assistant-request-settings > summary > .dd-icon { color: var(--ui-muted, #627087) }
+.assistant-workspace .assistant-request-settings > summary > span { margin: 0 }
+.assistant-workspace .assistant-request-settings:not([open]) > summary > span:not(.assistant-compose-model) { display: none }
+.assistant-workspace .assistant-request-settings > summary > .assistant-compose-model {
+  color: var(--ui-muted, #627087); white-space: normal; overflow-wrap: anywhere; font-weight: 500;
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose > .assistant-actions {
+  gap: 6px 8px; align-items: center; padding-top: 12px;
+}
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose > .assistant-actions > button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; order: 0;
+  min-height: 44px; padding-inline: 14px; word-break: keep-all; overflow-wrap: anywhere;
+}
+.assistant-workspace .assistant-compose > .assistant-actions button.assistant-primary:disabled {
+  opacity: 1; background: var(--ui-surface-muted, #f2f5f9); color: var(--ui-muted, #627087); border-color: transparent;
+}
+.assistant-workspace .assistant-compose > .assistant-actions .assistant-local-note {
+  flex-basis: 100%; text-align: end; word-break: keep-all; overflow-wrap: anywhere;
+}
+.assistant-workspace .assistant-local-note > span { display: inline-block }
+.assistant-workspace .assistant-local-note > span:first-child { font-weight: 650; color: var(--ui-text, #172439) }
+@container assistant (min-width: 760px) {
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-compose:has(.assistant-compose-options):not(:has(.assistant-local-note, .assistant-request-settings[open])) {
+    grid-template-columns: minmax(0, 1fr) auto; column-gap: 0;
+  }
+  .assistant-workspace .assistant-compose > :not(.assistant-compose-options, .assistant-actions) { grid-column: 1 / -1 }
+  .assistant-workspace .assistant-compose-options { justify-content: flex-start; padding-right: 16px }
+  .assistant-workspace .assistant-compose-options > .assistant-compose-heading { flex: 0 1 250px }
+}
 
-/* 좁은 옆자리에서도 입력과 실행을 한 화면에 둔다. 설정을 펼치면 전체 폭을 쓴다. */
-@container assistant (max-width:540px){
- .ws-shell .ws-ai-body .assistant-workspace .assistant-scope-bar{padding:0 0 4px;gap:0 8px;margin-bottom:10px}
- .assistant-workspace .assistant-scope-current{flex:1 1 136px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading{margin:0 0 8px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose{padding:14px;gap:5px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea{min-height:78px;padding:6px 0;line-height:1.55}
- .assistant-workspace .assistant-compose-options{padding:2px 0;gap:0 8px;align-items:center}
- .assistant-workspace .assistant-compose-options>.assistant-compose-heading{flex:1 1 148px}
- .assistant-workspace .assistant-compose-options .assistant-focus-control>select{min-width:0;max-width:100%;width:100%;padding-inline:8px}
- .assistant-workspace .assistant-focus-control>label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
- .assistant-workspace .assistant-compose-options .assistant-request-settings>summary{padding:10px 0}
- .assistant-workspace .assistant-compose-options .assistant-request-settings>summary>span{margin-left:0}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose>.assistant-actions{padding-top:8px}
- .assistant-workspace .assistant-entry-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- .assistant-workspace .assistant-entry-actions>button{gap:7px;padding:8px 10px;min-height:48px}
- .assistant-workspace .assistant-entry-actions .ws-tossface{font-size:21px}
+/* 현재 업무 바로가기와 문장 예시 */
+.assistant-workspace .assistant-page-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; min-width: 0;
 }
+.assistant-workspace .assistant-page-actions > button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  max-width: 100%; min-height: 44px; padding: 8px 14px; border: 0; border-radius: var(--dd-control, 12px);
+  background: var(--ui-accent-soft, #ebf3ff); color: var(--ui-accent, #195ad6);
+  font-size: var(--ui-small-size, 14px); word-break: keep-all; overflow-wrap: anywhere;
+}
+.assistant-workspace .assistant-page-actions > button:enabled:hover { box-shadow: inset 0 0 0 1px currentColor }
+.assistant-workspace .assistant-page-actions .dd-icon { width: 1.1em; height: 1.1em; flex: none }
+.assistant-workspace .assistant-welcome h3 {
+  margin: 4px 0 12px; font-size: var(--ui-body-size, 16px); font-weight: 670; letter-spacing: -.025em;
+}
+.assistant-workspace .assistant-starters { gap: 8px }
+.assistant-workspace .assistant-starters > button { padding: 12px; border-radius: 12px }
+.assistant-workspace .assistant-entry-actions {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr)); gap: 10px;
+}
+.assistant-workspace .assistant-entry-actions > button {
+  display: flex; align-items: center; gap: 10px; text-align: left; min-height: 62px; padding: 12px;
+  border: 1px solid var(--ui-line, #e7ebf2); border-radius: 14px; background: var(--ui-surface, #fff);
+  color: var(--ui-text, #172439); font: inherit; font-weight: 600; font-size: var(--ui-small-size, 14px);
+  overflow-wrap: anywhere; word-break: keep-all;
+}
+.assistant-workspace .assistant-entry-actions .ws-tossface { font-size: 24px; flex-shrink: 0 }
+.assistant-workspace .assistant-entry-actions > button:not(:disabled):hover {
+  background: var(--ui-accent-soft, #ebf3ff); border-color: var(--ui-accent, #195ad6);
+}
+
+/* 펼침 동작은 같은 기호를 사용하고, 펼친 도구는 한 줄의 전체 폭을 쓴다. */
+.assistant-workspace .assistant-tools {
+  padding-top: 12px; border-top: 1px solid var(--ui-line, #e7ebf2); gap: 4px 20px;
+}
+.assistant-workspace .assistant-tools > .assistant-command-help { flex: 1 1 190px; min-width: 0 }
+.assistant-workspace .assistant-tools > .assistant-command-help[open] { flex-basis: 100% }
+.assistant-workspace .assistant-tools > details > summary,
+.assistant-workspace .assistant-tools .assistant-memory-toggle,
+.assistant-workspace .assistant-scope-settings > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  min-height: 44px; font-weight: 540; color: var(--ui-text, #172439); cursor: pointer;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.assistant-workspace .assistant-scope-settings > summary { color: var(--ui-muted, #627087) }
+.assistant-workspace :is(.assistant-tools, .assistant-scope-settings) .dd-icon { color: var(--ui-muted, #627087) }
+.assistant-workspace :is(.assistant-tools, .assistant-scope-bar, .assistant-compose-options) details[open] > summary > .dd-icon,
+.assistant-workspace .assistant-memory-toggle[aria-expanded=true] .dd-icon { transform: rotate(180deg) }
+.assistant-workspace .assistant-tools .assistant-command-examples {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 8px 0 16px;
+}
+.assistant-workspace .assistant-tools .assistant-command-examples > button { text-align: left; min-height: 44px }
+.assistant-workspace .assistant-request-details {
+  margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--ui-line, #e7ebf2); font-size: var(--ui-small-size, 14px);
+}
+.assistant-workspace .assistant-request-details > summary {
+  min-height: 44px; display: list-item; padding: 10px 0; cursor: pointer; color: var(--ui-muted, #627087);
+}
+.assistant-workspace .assistant-request-details p { max-width: 65ch; line-height: 1.6 }
+.assistant-workspace .assistant-pending > p { max-width: 54ch; line-height: 1.6 }
+
 .assistant-workspace .assistant-time-choices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .assistant-workspace .assistant-time-choices button{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:44px;max-width:100%;padding:8px 12px;border-radius:12px;background:var(--ui-accent-soft,#ebf2ff);color:var(--ui-accent,#2855af);border:1px solid transparent;font-size:var(--ui-small-size,14px);font-weight:600}
 .assistant-workspace .assistant-time-choices button small{font-size:inherit;font-variant-numeric:tabular-nums;font-weight:400}
 .assistant-workspace .assistant-time-choices button:enabled:hover{border-color:currentColor}
-.assistant-workspace .assistant-page-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:4px 0}
-.assistant-workspace .assistant-page-actions>button{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%;min-height:44px;padding:8px 10px;background:var(--ui-accent-soft,#edf3ff);border-color:transparent;color:var(--ui-accent,#2855af);font-size:var(--ui-small-size,14px);word-break:keep-all;overflow-wrap:anywhere}
-.assistant-workspace .assistant-page-actions>button:enabled:hover{border-color:currentColor}
-.assistant-workspace .assistant-page-actions .dd-icon{width:1.1em;height:1.1em;flex:none}
-@container assistant (max-width:360px){
- .assistant-workspace .assistant-scope-prefix{display:none}
- .assistant-workspace .assistant-scope-current{word-break:keep-all}
- .assistant-workspace .assistant-entry-actions>button{word-break:keep-all}
-}
 
 /* 좁은 옆자리에서 첫 동작과 비용 구분이 떨어지지 않도록 한 행 단위로 묶는다. */
 .assistant-workspace .assistant-work-choices{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
@@ -92,18 +182,46 @@
 .assistant-workspace .assistant-work-choices>button{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:8px 12px;color:var(--ui-accent);background:var(--ui-accent-soft);font-size:var(--ui-small-size,14px);font-weight:600;border:1px solid transparent}
 .assistant-workspace .assistant-work-choices>button:enabled:hover{border-color:currentColor}
 .assistant-workspace .assistant-work-choices .dd-icon{width:1em;height:1em}
-.assistant-workspace .assistant-compose>.assistant-actions{gap:6px 8px;align-items:center}
-.assistant-workspace .assistant-compose>.assistant-actions .assistant-local-note{flex-basis:100%;order:2;word-break:keep-all;overflow-wrap:anywhere}
-@container assistant (max-width:540px){
- .ws-shell .ws-ai-body .assistant-workspace .assistant-main{gap:12px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose{padding:12px;gap:5px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea{min-height:74px;padding:6px 2px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose-options{padding-top:2px}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-compose>.assistant-actions>button{flex:1 1 auto;min-height:44px;padding-inline:10px;word-break:keep-all;overflow-wrap:anywhere}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading h3{flex:1 1 0;min-width:0;word-break:keep-all;overflow-wrap:anywhere;font-size:clamp(18px,6cqi,23px)}
- .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading>button{flex:none;padding-inline:4px;min-height:44px}
+
+/* 휴대폰과 넓은 화면의 옆자리 모두 실제 대화 폭을 기준으로 조정한다. */
+@container assistant (max-width: 540px) {
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-scope-bar { padding: 0 0 4px; gap: 0 8px; margin-bottom: 10px }
+  .assistant-workspace .assistant-scope-current { flex: 1 1 132px }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading { margin-bottom: 10px }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading > button { flex: none; padding-inline: 4px; min-height: 44px }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-main { gap: 12px }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-compose { padding: 14px; gap: 8px; border-radius: 16px }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-compose textarea {
+    min-height: 74px; padding: 2px 0; font-size: max(16px, var(--ui-body-size)); line-height: 1.55;
+  }
+  .assistant-workspace .assistant-compose-options { gap: 2px 12px; padding-top: 8px }
+  .assistant-workspace .assistant-compose-options > .assistant-compose-heading { flex: 1 1 8.75em }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-focus-control > select { max-width: 100%; width: 100%; padding-inline: 8px }
+  .assistant-workspace .assistant-focus-control > label {
+    position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap;
+  }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-compose > .assistant-actions { padding-top: 0; border: 0 }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-compose > .assistant-actions > button { flex: 1 1 auto; padding-inline: 8px }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-compose > .assistant-actions > button.assistant-primary:first-child:not(:only-of-type) {
+    flex-basis: 100%;
+  }
+  .assistant-workspace .assistant-compose > .assistant-actions .assistant-local-note { text-align: start }
+  .assistant-workspace .assistant-page-actions > button { flex: 1 1 auto; padding-inline: 10px; gap: 4px }
+  .assistant-workspace .assistant-page-actions + .assistant-page-actions { margin-top: -4px }
+  .assistant-workspace .assistant-entry-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+  .assistant-workspace .assistant-entry-actions > button:last-child:nth-child(odd) { grid-column: 1 / -1 }
+  .assistant-workspace .assistant-entry-actions > button { gap: 7px; padding: 8px 10px; min-height: 48px }
+  .assistant-workspace .assistant-entry-actions .ws-tossface { font-size: 21px }
+  .assistant-workspace .assistant-tools .assistant-command-examples { grid-template-columns: minmax(0, 1fr) }
+  .assistant-workspace .assistant-tools { gap: 2px 16px }
 }
-@container assistant (max-width:320px){
- .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading .assistant-greeting{font-size:var(--ui-body-size,16px)}
- .assistant-workspace .assistant-work-choices>button{flex:1 1 auto;justify-content:center}
+@container assistant (max-width: 360px) {
+  .assistant-workspace .assistant-scope-prefix { display: none }
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-compose { padding: 12px }
+}
+@container assistant (max-width: 320px) {
+  .ws-shell .ws-ai-body .assistant-workspace .assistant-thread-heading .assistant-greeting {
+    font-size: calc(var(--ui-body-size, 16px) + 2px);
+  }
+  .assistant-workspace .assistant-work-choices > button { flex: 1 1 auto; justify-content: center }
 }

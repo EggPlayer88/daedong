@@ -1,0 +1,264 @@
+/* 화면 단독으로 열 때도 공통 기호의 크기를 유지한다. */
+.messaging-workspace[data-presentation=page] .dd-icon { width: 1.2em; height: 1.2em; flex: none }
+.messaging-workspace[data-presentation=page] button:has(> .dd-icon) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.messaging-workspace[data-presentation=page] .messaging-header .dd-icon { order: -1 }
+.messaging-workspace[data-presentation=page] .messaging-list-search > label {
+  position: relative; display: flex; align-items: center;
+}
+.messaging-workspace[data-presentation=page] .messaging-list-search > label > svg {
+  position: absolute; left: 12px; color: var(--wh-muted); pointer-events: none;
+}
+.messaging-workspace[data-presentation=page] .messaging-list-search input[type=search] {
+  min-width: 0; padding-left: 40px; margin: 0; font-weight: 500;
+}
+.messaging-workspace[data-presentation=page] .messaging-avatar {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 15px;
+  color: var(--dd-success, var(--wh-accent)); background: var(--dd-mint, var(--wh-accent-soft));
+  font-weight: 690; font-size: 1.1em;
+}
+.messaging-workspace[data-presentation=page] .messaging-avatar[data-kind=group] {
+  color: var(--dd-violet, var(--wh-accent)); background: var(--dd-lilac, var(--wh-accent-soft));
+}
+
+/* 새 메시지는 넓은 창에서 제목 옆에, 휴대폰에서 분류 탭 옆에 둔다. */
+.dd-ui .main-content > .messaging-workspace { gap: var(--dd-gap) }
+.dd-ui .main-content > .messaging-workspace > .messaging-header { margin: 0 }
+.dd-ui .main-content:has(> .page-header) > .messaging-workspace > .messaging-header:not(:has(.wh-live-options)) + .messaging-tabs {
+  margin-top: calc(0px - var(--dd-gap));
+}
+@media (min-width: 540px) and (max-width: 720px) {
+  .dd-ui .main-content:has(> .messaging-workspace > .messaging-header > button) > .page-header { padding-right: 140px }
+  .dd-ui .main-content > .messaging-workspace > .messaging-header > button {
+    position: absolute; top: var(--frame-pad); right: var(--frame-pad);
+  }
+}
+@media (max-width: 539px) {
+  .dd-ui .main-content:has(> .page-header) > .messaging-workspace > .messaging-header:has(+ .messaging-tabs):not(:has(.wh-live-options)) {
+    position: relative;
+  }
+  .dd-ui .main-content > .messaging-workspace > .messaging-header:has(+ .messaging-tabs):not(:has(.wh-live-options)) > button {
+    position: absolute; right: 0; top: 0; font-size: var(--dd-small); padding: 8px 12px;
+  }
+  .dd-ui .main-content > .messaging-workspace > .messaging-header:has(> button):not(:has(.wh-live-options)) + .messaging-tabs {
+    padding-right: 110px;
+  }
+}
+
+.dd-ui .messaging-workspace[data-presentation=page] {
+  & .messaging-tabs button { min-width: var(--dd-hit); padding: 10px 5px 12px }
+  & .messaging-tabs button:hover:enabled { color: var(--dd-brand) }
+  & .messaging-primary:enabled:hover { background: var(--dd-brand-hover) }
+  & .messaging-panel { box-shadow: var(--dd-shadow) }
+
+  /* 대화 제목을 먼저 읽고 날짜와 미읽음 상태를 이어서 확인한다. */
+  & .messaging-list-tools { gap: 0; padding-bottom: 6px }
+  & .messaging-list-search { margin-bottom: 4px; align-items: stretch }
+  & .messaging-list-search > button, & .messaging-to .messaging-filters > button {
+    color: var(--dd-brand); background: var(--dd-sky); border-color: transparent; font-weight: 650;
+  }
+  & .messaging-list-controls { color: var(--dd-body) }
+  & .messaging-list-controls > button { font-size: var(--dd-small) }
+  & .messaging-list-controls input { width: 17px; height: 17px; cursor: pointer }
+  & .messaging-content-search > summary, & .messaging-thread-heading summary {
+    display: flex; align-items: center; gap: 10px; font-size: var(--dd-small); font-weight: 600;
+  }
+  & :is(.messaging-content-search,.messaging-thread-heading details) > summary::after {
+    content: ''; width: 8px; height: 8px; border: solid currentColor; border-width: 0 1.7px 1.7px 0;
+    transform: rotate(45deg); margin: 0 3px 4px auto;
+  }
+  & :is(.messaging-content-search,.messaging-thread-heading details)[open] > summary::after {
+    transform: rotate(225deg); margin-block: 4px 0;
+  }
+  & .messaging-grid > .messaging-panel:has(.messaging-list) {
+    gap: 0; padding: calc(var(--dd-pad) - 6px);
+  }
+  & .messaging-list { gap: 0; grid-template-columns: minmax(0, 1fr) }
+  & .messaging-list li > button {
+    display: flex; align-items: center; flex-wrap: wrap; position: relative;
+    gap: 3px 10px; margin: 3px 0; padding: calc(var(--dd-row) / 2 - 17px) 10px; padding-left: 62px;
+    word-break: keep-all; overflow-wrap: anywhere; border: none; transition: background-color var(--dd-motion);
+  }
+  & .messaging-list .messaging-avatar { position: absolute; top: calc(var(--dd-row) / 2 - 14px); left: 10px }
+  & .messaging-list strong { flex: 1 0 100%; min-width: 0; font-weight: 680; line-height: 1.45; letter-spacing: -.02em }
+  & .messaging-list small { font-size: var(--dd-label) }
+  & .messaging-list button[aria-current=true] { background: var(--dd-sky) }
+  & .messaging-list button[aria-current=true] small { color: var(--dd-body) }
+  & .messaging-list button[aria-current=true] .messaging-avatar { color: var(--dd-brand); background: var(--dd-paper) }
+  & .messaging-list button[aria-current=true]:hover:enabled { background: var(--dd-sky) }
+  & .messaging-list .messaging-badge {
+    background: transparent; color: var(--dd-brand); padding: 0;
+    font-size: var(--dd-label); font-weight: 660; line-height: 1.5; max-width: 100%;
+  }
+  & .messaging-list .messaging-badge::before {
+    content: ''; display: inline-block; width: 6px; height: 6px; vertical-align: .15em;
+    margin-right: 5px; border-radius: 50%; background: currentColor;
+  }
+  & .messaging-empty {
+    background: transparent; text-align: center; border: none; gap: 6px; justify-items: center;
+    padding: var(--dd-pad); line-height: 1.55;
+  }
+  & .messaging-empty strong { font-size: calc(var(--dd-size) + 2px) }
+  & .messaging-empty p { color: var(--dd-muted); text-wrap: balance }
+  & .messaging-empty .ws-tossface { font-size: 46px; margin-bottom: 12px }
+  & .messaging-empty .dd-icon { width: 36px; height: 36px; color: var(--dd-muted); margin-bottom: 8px }
+  & .messaging-grid[data-open=false] .messaging-thread-detail {
+    align-self: stretch; align-content: center; min-height: calc(5 * var(--dd-row)); max-height: 55vh;
+  }
+}
+@media (min-width: 801px) {
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-grid {
+    grid-template-columns: minmax(min(17.5em, 50%), 1fr) minmax(0, 1.65fr);
+  }
+}
+
+/* 발신자와 시각은 말풍선 밖에 남긴다. 본문만큼만 배경을 채워 짧은 답장도 방향이 드러난다. */
+.dd-ui .messaging-workspace[data-presentation=page] {
+  & .messaging-thread-detail {
+    container: message-thread / inline-size; grid-template-columns: minmax(0, 1fr);
+    gap: 12px; padding: calc(var(--dd-pad) - 4px); padding-top: 10px;
+  }
+  & .messaging-thread-nav { gap: 4px; margin-inline: -5px }
+  & .messaging-thread-nav > button {
+    flex: none; padding: 6px 5px; font-size: var(--dd-small); color: var(--dd-muted); font-weight: 560;
+    border: none; background: transparent; gap: 3px;
+  }
+  & .messaging-thread-nav > button:hover:enabled { background: var(--dd-quiet); color: var(--dd-ink) }
+  & .messaging-thread-heading {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px;
+    margin-top: -8px; padding-bottom: 8px;
+  }
+  & .messaging-thread-heading h3 { font-size: var(--dd-section); letter-spacing: -.03em }
+  & .messaging-thread-heading .messaging-record-details { margin-inline-start: auto }
+  & .messaging-thread-heading .messaging-record-details[open] { flex: 1 0 100%; gap: 2px }
+  & .messaging-thread-heading .messaging-record-details[open] summary { justify-self: end }
+  & .messaging-messages { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  & .messaging-messages > li[data-own] {
+    width: 100%; max-width: 100%; min-width: 0; margin: 0; padding: 0;
+    grid-template-columns: minmax(0, 1fr); gap: 4px; justify-items: start;
+    border: none; background: transparent; border-radius: var(--dd-control);
+  }
+  & .messaging-messages > li[data-own=true] { justify-items: end }
+  & .messaging-messages > li:focus-visible { outline-width: 3px }
+  & .messaging-messages > li[aria-current=true] { padding: 10px }
+  & .messaging-messages > li > :is(button,details) { min-width: 0; max-width: 100%; overflow-wrap: anywhere }
+  & .messaging-unread-start {
+    display: flex; align-items: center; gap: 12px; width: 100%; font-size: var(--dd-label);
+    font-weight: 620; margin-bottom: 4px;
+  }
+  & .messaging-unread-start::before, & .messaging-unread-start::after {
+    content: ''; flex: 1; border-top: 1px solid color-mix(in srgb, var(--dd-brand) 22%, var(--dd-paper));
+  }
+  & .messaging-message-meta[data-connect] {
+    flex-direction: row; align-items: center; justify-content: flex-start; gap: 0 9px;
+    font-size: var(--dd-small); color: var(--dd-muted); max-width: 100%;
+  }
+  & .messaging-message-meta strong { color: var(--dd-ink); font-weight: 670 }
+  & .messaging-message-meta time { font-size: var(--dd-label); white-space: nowrap }
+  & .messaging-message-meta .messaging-work-toggle[data-kind=plain] {
+    margin-inline: 0; padding-inline: 4px; font-size: var(--dd-small); color: var(--dd-muted); font-weight: 560;
+  }
+  & .messaging-messages [data-own=true] .messaging-message-meta { justify-content: flex-end }
+  & .messaging-messages > li > .messaging-body:not(:empty) {
+    max-width: min(90%, 38em); padding: 11px 16px; border-radius: 4px 18px 18px;
+    background: var(--dd-quiet); color: var(--dd-ink); line-height: 1.6;
+  }
+  & .messaging-messages > li[data-own=true] > .messaging-body:not(:empty) {
+    background: var(--dd-brand); color: var(--dd-on-brand); border-radius: 18px 4px 18px 18px;
+  }
+  & .messaging-reply-actions {
+    padding-top: 14px; margin-top: 6px; border-top: 1px solid var(--dd-line); gap: 8px;
+  }
+  & .messaging-reply-actions > button:not(.messaging-primary) {
+    padding: 9px 12px; font-size: var(--dd-small); font-weight: 570; color: var(--dd-body);
+  }
+  & .messaging-short-replies { gap: 6px }
+  & .messaging-short-replies > span { margin-right: 6px }
+  & .messaging-short-replies button {
+    border-radius: 22px; background: var(--dd-sky); font-weight: 560; border-color: transparent;
+    font-size: var(--dd-small); padding: 8px 12px;
+  }
+}
+@container message-thread (max-width: 420px) {
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-thread-nav { padding-block: 0 }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-thread-heading h3 { flex-basis: 100% }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-thread-nav > button { font-size: var(--dd-label) }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-reply-actions > button { padding-inline: 12px }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-short-replies button { padding-inline: 10px }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-messages > li > .messaging-body:not(:empty) {
+    max-width: 94%; padding: 10px 13px;
+  }
+}
+@container message-thread (max-width: 292px) {
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-message-meta[data-connect=true] {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; justify-items: start;
+  }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-work-toggle { grid-column: 2; grid-row: 1 / span 2 }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-work-choices { grid-column: 1 / -1; min-width: 0 }
+}
+
+/* 받는 사람, 본문, 마지막 확인을 차례로 읽을 수 있도록 선택한 수와 본문에 무게를 둔다. */
+.dd-ui .messaging-workspace[data-presentation=page] {
+  & .messaging-compose .wh-compose-label { justify-content: flex-start; gap: 4px 12px; margin-bottom: 9px }
+  & .messaging-compose .wh-compose-label span { margin-left: auto; font-size: var(--dd-label); font-weight: 520 }
+  & .messaging-compose .messaging-important-toggle { border-radius: 22px; font-weight: 600; padding-inline: 12px }
+  & .messaging-compose .messaging-important-toggle[aria-pressed=true], & .messaging-notice-tag {
+    color: var(--dd-warning); background: var(--dd-sand);
+  }
+  & .messaging-compose .messaging-body-fields textarea { font-weight: 480; line-height: 1.65; padding: 13px 15px }
+  & .messaging-compose .messaging-body-fields textarea:focus { outline-offset: 0; border-color: transparent }
+  & .messaging-recipient-summary > span:first-child > span { color: var(--dd-brand); font-weight: 670 }
+  & .messaging-recipient-summary .messaging-recipient-names { color: var(--dd-body); font-weight: 600 }
+  & .messaging-compose .messaging-recipient-options { margin-top: 10px }
+  & .messaging-recipient-list > li > label { font-weight: 590; line-height: 1.45 }
+  & .messaging-recipient-list > li:has(input:enabled):hover { background: var(--dd-quiet) }
+  & .messaging-recipient-list > li:has(input:checked) { background: var(--dd-sky) }
+  & .messaging-recipient-list summary { font-size: var(--dd-label) }
+  & .messaging-preview h3 { font-size: var(--dd-section) }
+  & .messaging-preview > dl { background: var(--dd-quiet); border: none }
+  & .messaging-preview > dl dt { font-weight: 600; color: var(--dd-body) }
+  & .messaging-preview > dl dd:not(.messaging-body) { font-weight: 670 }
+  & .messaging-preview > dl dd.messaging-body { padding-top: 4px }
+}
+@media (min-width: 901px) {
+  .dd-ui .messaging-workspace[data-presentation=page] > .messaging-compose .messaging-body-fields textarea {
+    min-height: 12rem;
+  }
+}
+@media (max-width: 450px) {
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-compose .wh-compose-label { gap: 4px 8px }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-compose .messaging-important-toggle { padding-inline: 9px }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-compose .wh-compose-footer button { padding-inline: 10px }
+}
+
+/* 알림은 읽음 여부와 출처를 먼저 표시하고 본문과 동작을 한 행에 묶는다. */
+.dd-ui .messaging-workspace[data-presentation=page] .messaging-inbox {
+  container: message-inbox / inline-size;
+  grid-template-columns: minmax(0, 1fr); padding: calc(var(--dd-pad) - 6px) var(--dd-pad); gap: 8px;
+  & .messaging-inbox-guidance { margin: 0 }
+  & .messaging-notice, & .messaging-notice-group {
+    border: 0; border-top: 1px solid var(--dd-line); border-radius: 0; padding: 16px 0 10px; gap: 6px;
+    background: transparent;
+  }
+  & .messaging-notice-group > .messaging-notice { border: 0; padding: 6px 0 }
+  & .messaging-notice-group > strong { font-size: var(--dd-small); color: var(--dd-body) }
+  & .messaging-notice-group > details { padding-inline-start: 12px; border-inline-start: 2px solid var(--dd-line) }
+  & .messaging-notice-meta { font-size: var(--dd-small) }
+  & .messaging-notice-meta time { margin-left: auto; width: auto; font-size: var(--dd-label) }
+  & .messaging-notice-state { font-size: var(--dd-label); font-weight: 650 }
+  & .messaging-notice .messaging-body { color: var(--dd-body); line-height: 1.55 }
+  & .messaging-notice .messaging-actions { display: flex; flex-wrap: wrap }
+  & .messaging-notice .messaging-actions:empty { display: none }
+  & .messaging-notice .messaging-actions button { width: auto; font-size: var(--dd-small); font-weight: 590; padding: 8px 12px }
+  & .messaging-notice .messaging-notice-open { border-color: transparent }
+}
+@container message-inbox (min-width: 680px) {
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice {
+    grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px;
+  }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice .messaging-notice-meta { grid-column: 1 / -1 }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice .messaging-actions {
+    grid-column: 2; grid-row: 2 / span 2; align-self: center;
+  }
+}

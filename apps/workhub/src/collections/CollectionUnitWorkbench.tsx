@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CollectionDetail } from './contracts'
 import type { CollectionUnit } from '../workflows/types'
 import { ListPagination } from '../app/ListPagination'
+import { Glyph } from '../design/Symbol'
 import { listWindow } from '../app/list-window'
 import { collectionUnitRows, filterCollectionUnits, UNIT_FILTERS, unitFilterLabels, type UnitFilter } from './unit-workbench'
 
@@ -20,8 +21,19 @@ function Workbench({ detail, memberId, date, locked, activeUnitId, compact = fal
   const counts = new Map(UNIT_FILTERS.map(value => [value, filterCollectionUnits(rows, value, '').length]))
   function changeFilter(value: UnitFilter) { setFilter(value); setPage(0) }
   const filters = <>
-    <div className="cs-workbench-filters" role="group" aria-label="제출 상태 선택">{UNIT_FILTERS.filter(value => value !== 'unavailable' || counts.get(value)).map(value => <button type="button" key={value} aria-pressed={filter === value} disabled={locked} onClick={() => changeFilter(value)}>{unitFilterLabels[value]} {counts.get(value)}</button>)}</div>
-    <label className="cs-workbench-search">제출 단위·교사 찾기<input type="search" maxLength={200} value={query} disabled={locked} placeholder="제출 단위 또는 교사 이름" onChange={event => { setQuery(event.target.value); setPage(0) }} /></label>
+    <div className="cs-workbench-controls">
+      <div className="cs-workbench-filters" role="group" aria-label="제출 상태 선택">
+        {UNIT_FILTERS.filter(value => value !== 'unavailable' || counts.get(value)).map(value =>
+          <button type="button" key={value} aria-pressed={filter === value} disabled={locked} onClick={() => changeFilter(value)}>
+            {unitFilterLabels[value]} {counts.get(value)}
+          </button>)}
+      </div>
+      <label className="cs-workbench-search">
+        <span>제출 단위·교사 찾기</span><Glyph name="search" />
+        <input type="search" maxLength={200} value={query} disabled={locked} placeholder="제출 단위 또는 교사 이름"
+          onChange={event => { setQuery(event.target.value); setPage(0) }} />
+      </label>
+    </div>
     <p className="cs-muted" role="status">현재 열람 가능한 단위 중 {matches.length.toLocaleString()}개 · {unitFilterLabels[filter]}{query.trim() ? ` · “${query.trim()}”` : ''}</p>
   </>
   return <section className="cs-workbench" aria-label="제출 현황 찾기">
