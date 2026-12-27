@@ -3,7 +3,7 @@ import { SEARCH_LIMITS } from '../search/limits'
 import { activeAt } from '../domain'
 
 export interface AssistantCalendarDraftRequest {
-  origin?: 'message'
+  origin?: 'message' | 'collection'
   needsDate?: boolean
   clipped?: boolean
   id: string

@@ -13,6 +13,8 @@ import { StatusTag, type Tone } from '../design/Primitives'
 import formStyles from './quick-form.css?inline'
 import { collectionStateLabel } from './presentation'
 import { CollectionOperations } from './CollectionOperations'
+import { FollowupActions } from '../app/FollowupActions'
+import { collectionOrigin } from '../app/followup-draft'
 import { CollectionReminder } from './CollectionReminder'
 import { type FilePolicy, type FileReference } from '../files/contracts'
 import { formatFileBytes } from '../files/FileControls'
@@ -1177,6 +1179,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 )}
               </div>
               <div className="cs-detail-tools">
+                {!assistant && !hasWork && !submissionClosed &&
+                  <FollowupActions disabled={locked || blocked} item={collectionOrigin(detail.request, operationState, member, date)} />}
                 {operations && detail.request.status === 'published' && (
                   <ConversationDetails enabled={assistant} summary="접수 상태·마감 관리">
                     <CollectionOperations
