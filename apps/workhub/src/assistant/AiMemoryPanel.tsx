@@ -7,6 +7,7 @@ import {activeAt} from '../domain'
 import { canonical, ServiceError } from '../services/service-values'
 import {MEMORY_LIMITS,memoryCommand,memoryUsable,type MemoryCommand,type MemoryEntry,type MemoryList,type MemoryResult,type MemoryService} from './memory-contracts'
 import {createAiMemoryService} from './memory-server'
+import { Glyph } from '../design/Symbol'
 
 export interface AiMemoryPanelProps {
  connection:SupabaseConnection;member:Membership;date:string;revision?:number;blocked?:boolean;canUse?:boolean
@@ -95,7 +96,9 @@ function MemoryScope(props:AiMemoryPanelProps){
   finally{if(epoch===life.current){flight.current=false;setBusy(false)}}
  }
  return <section className="assistant-memory" aria-label="나의 AI 기억">
-  <button type="button" className="assistant-memory-toggle" aria-expanded={open} aria-controls={uid+'-content'} disabled={unavailable||busy||Boolean(pending)||Boolean(editor)||Boolean(deleting)} onClick={()=>setOpen(value=>!value)}>나의 AI 기억{listing?' · '+listing.items.length+'개':''}</button>
+  <button type="button" className="assistant-memory-toggle" aria-expanded={open} aria-controls={uid+'-content'} disabled={unavailable||busy||Boolean(pending)||Boolean(editor)||Boolean(deleting)} onClick={()=>setOpen(value=>!value)}>
+    나의 AI 기억{listing?' · '+listing.items.length+'개':''}<Glyph name="down" />
+  </button>
   {open&&<div className="assistant-memory-content" id={uid+'-content'}>
    <p className="assistant-hint">현재 학교에서 나만 사용하는 선호·반복 업무 메모입니다. 직접 확인해 저장하며 대화에서 자동 수집하지 않습니다.</p>
    <p className="assistant-hint">선택한 기억은 이번 질문에 복사됩니다. 목록에서 삭제·중지해도 작성 중인 질문과 이미 보낸 대화는 지워지지 않습니다.</p>
