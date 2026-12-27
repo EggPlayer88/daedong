@@ -28,8 +28,8 @@ const env=(value,ok=true)=>({contractVersion:1,schoolId:school,memberId:member,u
 const connection={async getIdentity(){return structuredClone(identity)},async loadContext(){return structuredClone(ctx)},info(){return structuredClone(ctx)},subscribeIdentity(f){identityChanged=f;return()=>{}},subscribeInvalidation(f){invalidated=f;return()=>{}},async checkReadiness(){return{stage:'ready',code:'READY',checkedAt:now,readySchoolCount:1}},async rpcVerified(name,args){window.qa.calls.push({name,args:structuredClone(args)});
 if(name==='workhub_calendar_list')return calendar.list(args.p_member_id);
 if(name==='workhub_task_list')return tasks.listTasks(args.p_member_id);
-if(name==='workhub_messaging_readiness')return env({available:true,reason:'ready',limits:{bodyCharacters:5000,titleCharacters:100,recipients:100},attachments:'not_configured'});
-if(name==='workhub_message_threads')return env({items:[thread('other-thread')],nextCursor:null});
+if(name==='workhub_messaging_readiness')return env({available:true,reason:'ready',limits:{bodyCharacters:5000,titleCharacters:100,recipients:100},attachments:'not_configured',...(window.qa.extended?{search:'message_search_v1'}:{})});
+if(name==='workhub_message_threads')return env({items:window.qa.mixed?[thread('other-thread'),thread('notice-thread')]:[thread('other-thread')],nextCursor:null});
 if(name==='workhub_message_recipients')return env({items:[recipient],nextCursor:null});
 if(name==='workhub_inbox_list'){
   const items=structuredClone(notices)
@@ -47,7 +47,17 @@ if(name==='workhub_message_mutate'&&window.qa.extra){
   if(cmd.kind==='read_thread')return env({...cmd,requestKey:args.p_request_key,recordedAt:now,deliveries:[],noticeId:null,version:null})
   throw Error('예상하지 않은 발송')
 }
+if(window.qa.extended&&(name==='workhub_message_search'||name==='workhub_message_get')){
+  const query=name==='workhub_message_search', old=query?args.p_cursor==='second':args.p_before_cursor==='old-page'
+  const target={...thread('archive'),latestSequence:80}
+  const row={...message('archive'),id:old?'past':'recent',sequence:old?3:80,body:old?'이전 원문':'학급 활동 '.repeat(30)+'회의 결정 사항',createdAt:'2026-12-18T01:00:00Z',
+    attachments:[{id:old?'f1':'f2',name:old?'회의 안건.pdf':'회의 결과.pdf',bytes:55,sha256:'a'.repeat(64),profile:'pdf_structure_v1'}]}
+  if(query)return env({items:[{message:row,thread:target,before:old?'old-page':null}],nextCursor:old?null:'second'})
+  return env({thread:target,items:[row],nextCursor:'older'})
+}
 if(name==='workhub_message_get'&&window.qa.search){
+  if(window.qa.mixed&&args.p_thread_id==='notice-thread')return env({thread:thread('notice-thread'),
+    items:[{...message('notice-thread'),body:'회의록을 그대로 볼 수 있는 대화'}],nextCursor:null})
   if(args.p_thread_id!=='other-thread')throw Error('목록 밖 대화 조회')
   if(window.qa.fail)return env(window.qa.fail,false)
   const sequence=Number(args.p_before_cursor||7)
@@ -129,6 +139,66 @@ try{
     assert.equal(await page.getByText('다른 대화의 메시지입니다.',{exact:true}).count(),0);assert.deepEqual(await page.locator('.messaging-notice').evaluateAll(items=>items.map(item=>item.dataset.read)),['false','false'])
   })
  }
+ await test('participant','원문을 열 수 없는 대화의 발췌와 검색 대기만 지우고 다른 대화와 조건을 유지한다',async()=>{
+   await page.evaluate(()=>{window.qa.search=true;window.qa.mixed=true})
+   await button('대화').click()
+   await button('새로고침').click()
+   await page.getByRole('button',{name:/알림의 정확한 대화.*읽지/}).waitFor()
+   await page.getByText('본문·첨부 파일명·기간 검색',{exact:true}).click()
+   const search=page.locator('.messaging-content-search')
+   const field=search.getByLabel('본문 또는 첨부 파일명')
+   await field.fill('회의록')
+   await button('메시지 찾기').click()
+   await search.getByText(/6건 중 6건 일치.*일부만/).waitFor()
+   await page.evaluate(()=>window.qa.fail='NOT_FOUND')
+   await search.getByText('회의록 검색 대상 7',{exact:true}).click()
+   await button('요청한 대화 다시 확인').waitFor()
+   await search.getByText(/1건 중 1건 일치/).waitFor()
+   assert.equal(await search.locator('li').count(),1)
+   assert.equal(await search.getByText(/회의록 검색 대상/).count(),0)
+   assert.equal(await button('이어서 더 검색').count(),0)
+   assert.equal(await field.inputValue(),'회의록')
+   await search.getByText('회의록을 그대로 볼 수 있는 대화',{exact:true}).click()
+   await detail().getByText('회의록을 그대로 볼 수 있는 대화',{exact:true}).waitFor()
+   assert.deepEqual(await page.evaluate(()=>window.qa.writes),[])
+ })
+ await test('participant','전체 검색은 목록 밖의 과거 원문으로 바로 이동하고 보낸 사람·첨부 조건과 초점을 되돌린다',async()=>{
+   await page.setViewportSize({width:360,height:760})
+   await page.evaluate(()=>window.qa.extended=true)
+   await button('새로고침').click()
+   await button('대화').click()
+   await page.getByText('본문·첨부 파일명·기간 검색',{exact:true}).click()
+   const search=page.locator('.messaging-content-search')
+   await search.getByText(/참여한 모든 대화/).waitFor()
+   await search.getByLabel('본문 또는 첨부 파일명').fill('회의')
+   await search.getByLabel('보낸 사람').fill('민준')
+   await search.getByLabel('첨부 유형').selectOption('pdf')
+   await search.getByLabel('시작일').fill('2026-12-18')
+   const calls=()=>page.evaluate(()=>window.qa.calls.filter(c=>['workhub_message_search','workhub_message_get'].includes(c.name)).map(c=>c.args))
+   assert.deepEqual(await calls(),[])
+   await button('메시지 찾기').click()
+   await search.getByText(/검색 결과 1건.*다음 결과/).waitFor()
+   await search.getByText(/^….*회의 결정 사항$/).waitFor()
+   await button('이어서 더 검색').click()
+   await search.getByText(/검색 결과 2건.*끝까지/).waitFor()
+   const hit=search.getByRole('button',{name:/회의 안건/})
+   assert(await search.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+   await hit.click()
+   await detail().locator('li[aria-current=true]').getByText('이전 원문',{exact:true}).waitFor()
+   const requests=await calls()
+   assert.equal(requests.length,3)
+   assert.deepEqual(requests[0].p_filter,{sender:'민준',text:'회의',from:'2026-12-18',to:'',file:'pdf'})
+   assert.equal(requests[1].p_cursor,'second')
+   assert.equal(requests[2].p_thread_id,'archive')
+   assert.equal(requests[2].p_before_cursor,'old-page')
+   await button('검색 결과로 복귀').click()
+   await hit.and(page.locator(':focus')).waitFor()
+   assert.equal(await search.getByLabel('보낸 사람').inputValue(),'민준')
+   assert.equal(await search.getByLabel('첨부 유형').inputValue(),'pdf')
+   await button('조건 지우기').click()
+   assert.equal(await hit.count(),0)
+   assert.equal(await button('메시지 찾기').isDisabled(),true)
+ })
  await test('participant','좁은 화면에서 본문·첨부·한국 날짜 검색, 이전 쪽 원본과 위치 복귀, 실패 후 재검색',async()=>{
    await page.setViewportSize({width:360,height:760})
    await page.evaluate(()=>window.qa.search=true)
@@ -177,6 +247,12 @@ try{
    await button('이어서 더 검색').click()
    await search.getByText(/7건 중 1건 일치/).waitFor()
    await hit.waitFor()
+   await page.evaluate(()=>window.qa.fail='NOT_FOUND')
+   await hit.click()
+   await button('요청한 대화 다시 확인').waitFor()
+   await hit.waitFor({state:'detached'})
+   assert.equal(await search.locator('li').count(),0)
+   assert.equal(await field.inputValue(),'dec.hwpx')
    assert.equal(await page.evaluate(()=>window.qa.calls.some(c=>c.name.includes('search')||c.name.includes('download'))),false)
    await page.setViewportSize({width:1280,height:950})
  })

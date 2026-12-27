@@ -1,0 +1,51 @@
+{
+  "formats": {
+    "hwpx": "hwpx_basic_v1",
+    "xlsx": "xlsx_structure_v1",
+    "pdf": "pdf_structure_v1",
+    "png": "image_structure_v1",
+    "jpg": "image_structure_v1",
+    "jpeg": "image_structure_v1",
+    "hwp": "message_transfer_v1",
+    "docx": "message_transfer_v1",
+    "doc": "message_transfer_v1",
+    "pptx": "message_transfer_v1",
+    "ppt": "message_transfer_v1",
+    "xls": "message_transfer_v1",
+    "txt": "message_transfer_v1",
+    "csv": "message_transfer_v1",
+    "tsv": "message_transfer_v1",
+    "rtf": "message_transfer_v1",
+    "gif": "message_transfer_v1",
+    "webp": "message_transfer_v1",
+    "bmp": "message_transfer_v1",
+    "heic": "message_transfer_v1",
+    "mp3": "message_transfer_v1",
+    "wav": "message_transfer_v1",
+    "m4a": "message_transfer_v1",
+    "mp4": "message_transfer_v1",
+    "mov": "message_transfer_v1",
+    "avi": "message_transfer_v1",
+    "zip": "message_transfer_v1"
+  },
+  "imagePixels": 40000000,
+  "inspectionSeconds": 20,
+  "groups": {
+    "document": ["hwp", "docx", "doc", "pptx", "ppt", "xls", "txt", "csv", "tsv", "rtf"],
+    "image": ["gif", "webp", "bmp", "heic"],
+    "audio": ["mp3", "wav", "m4a"],
+    "video": ["mp4", "mov", "avi"],
+    "archive": ["zip"]
+  },
+  "forbiddenParts": ["exe", "com", "scr", "dll", "sys", "msi", "msp", "bat", "cmd", "ps1", "psd1", "psm1", "reg", "js", "jse", "vbs", "vbe", "wsf", "wsh", "wsc", "hta", "html", "htm", "xhtml", "svg", "svgz", "lnk", "url", "scf", "jar", "apk", "app", "dmg", "iso", "img", "inf", "cpl", "pif", "chm", "sct", "application", "gadget", "py", "pyw", "sh", "bas", "vba", "docm", "dotm", "xlsm", "xlsb", "xlam", "xltm", "pptm", "potm", "ppam", "ppsm", "sldm"],
+  "maxFiles": 10,
+  "maxTotalBytes": 209715200,
+  "archive": {
+    "extensions": ["hwpx", "hwp", "xlsx", "docx", "pptx", "txt", "csv", "tsv", "pdf", "png", "jpg", "jpeg"],
+    "maxCount": 40,
+    "maxExpandedBytes": 62914560,
+    "maxRatio": 100
+  },
+  "maxFrames": 150,
+  "mediaRecords": 20000
+}

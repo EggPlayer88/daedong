@@ -16,6 +16,11 @@ export async function checkMessagingStability({ page, test, compose }) {
     await click('답장')
     await body.fill('김교사에게 보낼 답장')
   }
+  async function switchThread() {
+    await click('대화 목록으로 돌아가기')
+    assert.equal(await reply.isVisible(), false)
+    await click(/이교사와의 대화/)
+  }
   async function conflict() {
     await beginReply()
     await review()
@@ -25,7 +30,8 @@ export async function checkMessagingStability({ page, test, compose }) {
   await test('다른 대화·알림·목록에서는 원래 답장을 접고 이어쓰기는 원래 대화로만 돌아간다', async () => {
     await beginReply()
     for (const target of [/이교사와의 대화/, '업무 알림', '대화 목록으로 돌아가기']) {
-      await click(target)
+      if (typeof target === 'string') await click(target)
+      else await switchThread()
       assert.equal(await reply.isVisible(), false)
       await click('작성 계속하기')
       await page.getByRole('heading', { name: '김교사와의 대화' }).waitFor()
@@ -37,10 +43,23 @@ export async function checkMessagingStability({ page, test, compose }) {
     await page.getByText(/메시지를 보냈습니다/).waitFor()
     assert.deepEqual((await sent()).map(row => row.command.recipientMemberIds), [['kim']])
   }, 'two')
+  await test('넓은 화면에서 목록을 바로 눌러 대화를 바꿔도 원래 대화에서만 이어 쓴다', async () => {
+    const phone = page.viewportSize()
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await beginReply()
+    await click(/이교사와의 대화/)
+    await page.getByText('이교사 세 번째 글').waitFor()
+    assert.equal(await reply.isVisible(), false)
+    await click('작성 계속하기')
+    await page.getByRole('heading', { name: '김교사와의 대화' }).waitFor()
+    assert.equal(await body.inputValue(), '김교사에게 보낼 답장')
+    assert.deepEqual(await sent(), [])
+    await page.setViewportSize(phone)
+  }, 'two')
   await test('늦게 도착한 다른 대화의 응답이 복원한 답장과 본문을 덮지 않는다', async () => {
     await beginReply()
     await page.evaluate(() => { window.delay = 'other' })
-    await click(/이교사와의 대화/)
+    await switchThread()
     await page.waitForFunction(() => Boolean(window.finishLate))
     await click('작성 계속하기')
     await page.getByText('회의자료를 확인해 주세요.').waitFor()
@@ -67,7 +86,7 @@ export async function checkMessagingStability({ page, test, compose }) {
   }, 'two')
   await test('참여자 충돌 뒤 다른 대화의 읽음은 해당 본문의 순번만 사용한다', async () => {
     await conflict()
-    await click(/이교사와의 대화/)
+    await switchThread()
     await page.getByText('이교사 세 번째 글').waitFor()
     assert.equal(await button('현재 참여자 다시 확인').isVisible(), false)
     await click('화면에 연 메시지까지 읽음 표시')
@@ -156,7 +175,11 @@ export async function checkMessagingStability({ page, test, compose }) {
   await test('대화 목록이 먼저 갱신되면 새 글을 알리고 답장 초안과 읽음 순번을 보존한다', async () => {
     await beginReply()
     await page.evaluate(() => window.newMessage())
+    // 양쪽 창이 함께 보이는 폭으로 넓혀 목록만 갱신하고 휴대폰으로 돌아간다.
+    const phone = page.viewportSize()
+    await page.setViewportSize({ width: 1366, height: 768 })
     await page.getByLabel('읽지 않은 항목만', { exact: true }).check()
+    await page.setViewportSize(phone)
     await click('새 메시지 보기')
     await page.getByText('메시지 61', { exact: true }).waitFor()
     assert.equal(await body.inputValue(), '김교사에게 보낼 답장')
@@ -168,8 +191,11 @@ export async function checkMessagingStability({ page, test, compose }) {
     await click('이전 메시지 보기')
     await page.getByText('메시지 31', { exact: true }).waitFor()
     await page.evaluate(() => window.newMessage())
+    const phone = page.viewportSize()
+    await page.setViewportSize({ width: 1366, height: 768 })
     await click(/김교사와의 대화/)
     await page.getByText('메시지 131', { exact: true }).waitFor()
+    await page.setViewportSize(phone)
     assert.equal(await page.locator('.messaging-messages li').count(), 101)
     await click('이전 메시지 보기')
     await page.getByText('메시지 1', { exact: true }).waitFor()
