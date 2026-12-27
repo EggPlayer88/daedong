@@ -169,6 +169,38 @@ await check('동의 후 주중 재확정으로 조건이 달라지면 승인을 
   }
 })
 
+await check('연쇄 신청 당시의 이동처는 남아도 다른 후보를 추가·삭제·재정렬하면 새 동의가 필요하다',async()=>{
+  for(const change of ['추가','삭제','정렬','동일 개수 교체']){
+    const {approvalView:view, request}=fixture(4)
+    const extra={startsAt:'2024-04-04T00:00:00.000Z',endsAt:'2024-04-04T00:45:00.000Z'}
+    if(change!=='추가'){
+      request.changes[2].before.allowedTargets.push(extra)
+      request.changes[2].after.allowedTargets=structuredClone(request.changes[2].before.allowedTargets)
+    }
+    view.lessons=structuredClone(view.lessons)
+    view.exchangeRules=Object.fromEntries(view.lessons.map(l=>[l.id,{scope:hash,locked:false}]))
+    assert.equal(m.exchangeRestriction(request,view),undefined)
+    const candidates=view.lessons[2].allowedTargets
+    if(change==='추가') candidates.push(extra)
+    if(change==='삭제') candidates.pop()
+    if(change==='정렬') candidates.reverse()
+    if(change==='동일 개수 교체') candidates[1]=view.lessons[0].time
+    const {server,calls}=service('manager',(name,args)=>name.endsWith('_get')?view:receipt(args,'rejected'))
+    const current=await server.get('manager',from,until)
+    assert.match(m.exchangeRestriction(current.requests[0],current),/선택하지 않은 교시/)
+    assert.equal(m.exchangeRestriction({...request,kind:'swap'},view),undefined)
+    await assert.rejects(server.execute('manager',m.actionCommand(request,'approve'),key),error('CONFLICT'))
+    assert.equal(calls.length,1)
+    assert.equal((await server.execute('manager',m.actionCommand(request,'rejectApproval'),key+'-reject')).status,'rejected')
+  }
+})
+await check('일부 연쇄 수업만 보이는 경우에는 재신청 전에 해당 주의 전체 수업을 확인한다',()=>{
+  const {approvalView:view,request}=fixture(3)
+  view.lessons.pop()
+  view.exchangeRules=Object.fromEntries(view.lessons.map(l=>[l.id,{scope:hash,locked:false}]))
+  assert.equal(m.exchangeRestriction(request,view),m.CHAIN_WEEK_REQUIRED)
+})
+
 await check('3~4개 밖의 수업 수, 중복 ID, 잘못된 판, 별도 시간이나 승인자 삽입은 거절한다', () => {
   const { input } = fixture()
   for (const others of [null, [], input.others.slice(1), [...fixture(4).input.others, { lessonId: 'extra', expectedVersion: 1 }],

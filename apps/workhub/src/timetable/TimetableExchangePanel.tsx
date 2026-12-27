@@ -6,7 +6,7 @@ import { recoveryScope } from '../app/pending-requests'
 import { canonical, ServiceError } from '../services/service-values'
 import type { ExchangeInput, ExchangePreview, ExchangeRequestView, OperationCommand, OperationLesson, OperationReceipt, OperationTime, OperationsView, RequestAction, RequestState, TimetableOperationsServer } from './operations-contracts'
 import { OperationChangeList, OperationLessonLabel, operationClock, operationDate } from './OperationChangeList'
-import { CHAIN_MIN, CHAIN_MAX, isChainSequence, exchangeRestriction } from './operations-chain'
+import { CHAIN_MIN, CHAIN_MAX, CHAIN_WEEK_REQUIRED, isChainSequence, exchangeRestriction } from './operations-chain'
 import { ExchangeChainFields } from './ExchangeChainFields'
 import styles from './timetable-exchanges.css?inline'
 import inboxStyles from './timetable-exchange-inbox.css?inline'
@@ -368,7 +368,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
           <ExchangeRoute timeZone={view.timeZone} rows={request.changes.flatMap(change => change.before ? [{ lesson: change.before, target: change.after.time }] : [])} />
           <p className="timetable-exchange-request-meta"><span>요청 {requestDate(request.createdAt)}</span><span>응답 기한 {requestDate(request.expiresAt)}</span>
             {activeExchange(request) && <strong className="tt-exchange-deadline" data-urgent={deadline.urgent}>{deadline.label}</strong>}</p>{restriction
-            ? <p role="status" className="timetable-error">{restriction} 동의와 승인을 보류했습니다. 기존 요청을 철회하거나 반려한 뒤 새로 요청해 주세요.</p>
+            ? <p role="status" className="timetable-error">{restriction}{restriction !== CHAIN_WEEK_REQUIRED && ' 동의와 승인을 보류했습니다. 기존 요청을 철회하거나 반려한 뒤 새로 요청해 주세요.'}</p>
             : <p className="timetable-exchange-next">{exchangeNextStep(request, clock)}</p>}
           <ol className="timetable-exchange-progress" aria-label="요청 처리 단계">{exchangeProgress(request, clock).map(step => <li key={step.label} data-state={step.state} aria-current={step.state === 'current' ? 'step' : undefined}><span>{step.label}</span><strong>{{ complete: '완료', current: '진행 중', waiting: '대기', stopped: '진행 안 함' }[step.state]}</strong></li>)}</ol>
           <p className="timetable-muted">동의 {summary.accepted}/{summary.total}명{summary.pending > 0 ? ` · 응답 대기 ${summary.pending}명` : ''}{summary.rejected > 0 ? ` · 동의하지 않음 ${summary.rejected}명` : ''}</p>

@@ -43,20 +43,34 @@ export function isChainSequence(lessons: readonly OperationLesson[], timeZone: s
   })
 }
 
-/** 동의 후 재편성된 수업을 구별한다. 현재 조회 범위 밖의 수업은 서버가 승인 직전에 다시 검사한다. */
+export const CHAIN_WEEK_REQUIRED = '연쇄 교환 수업이 모두 보이도록 해당 주 전체를 다시 조회해 주세요.'
+
+/** 연쇄 요청은 서버가 신청 당시의 허용 목록까지 다시 구성한다. 일반 이동·맞교환은 목적지만 대조한다. */
 export function exchangeRestriction(request: ExchangeRequestView, view: OperationsView) {
-  if (!view.exchangeRules) return
+  const chain = request.kind === 'chain'
+  if (!view.exchangeRules && !chain) return
   let scope: string | undefined
+  let incomplete = false
   for (const { before, after } of request.changes) {
     const lesson = view.lessons.find(row => row.id === after.id)
-    if (!lesson) continue
-    const rule = view.exchangeRules[lesson.id]
-    if (!rule || rule.locked) return '고정 수업이 있거나 편성 기준을 확인해야 합니다.'
-    if (lesson.version !== before?.version || lesson.state !== 'scheduled' ||
+    if (!lesson) {
+      if (chain && view.exchangeRules) incomplete = true
+      continue
+    }
+    const rule = view.exchangeRules?.[lesson.id]
+    if (view.exchangeRules && (!rule || rule.locked)) return '고정 수업이 있거나 편성 기준을 확인해야 합니다.'
+    if (!before || lesson.version !== before.version || lesson.state !== 'scheduled' ||
         !lesson.allowedTargets.some(t => t.startsAt === after.time.startsAt && t.endsAt === after.time.endsAt)) {
       return '수업 판이나 이동할 수 있는 교시가 달라졌습니다.'
     }
-    if (request.kind === 'chain' && scope && rule.scope !== scope) return '함께 확정한 같은 학급의 수업만 연쇄 교환할 수 있습니다.'
-    scope = rule.scope
+    if (!chain) continue
+    if (scope && rule?.scope !== scope) return '함께 확정한 같은 학급의 수업만 연쇄 교환할 수 있습니다.'
+    scope = rule?.scope
+    // TC1은 배열 순서까지 검증한다. 선택한 이동처가 남아 있어도 다른 후보가 달라지면 다시 동의를 받는다.
+    if (before.allowedTargets.length !== lesson.allowedTargets.length || before.allowedTargets.some((time, index) =>
+      time.startsAt !== lesson.allowedTargets[index].startsAt || time.endsAt !== lesson.allowedTargets[index].endsAt)) {
+      return '신청할 때와 연쇄 교환에 허용된 교시 목록이 달라졌습니다. 선택하지 않은 교시가 바뀌어도 다시 동의해야 합니다.'
+    }
   }
+  if (incomplete) return CHAIN_WEEK_REQUIRED
 }

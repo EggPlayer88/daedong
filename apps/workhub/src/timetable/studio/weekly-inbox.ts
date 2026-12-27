@@ -5,6 +5,7 @@ import { createTimetableInterventionsServer } from '../interventions-server'
 import { interventionLabels } from '../interventions-domain'
 import type { InterventionRequest, InterventionsView } from '../interventions-contracts'
 import { timetableDateOffset, timetableLocalDate, timetableWeekStart } from '../operations-calendar'
+import { CHAIN_WEEK_REQUIRED, exchangeRestriction } from '../operations-chain'
 import type { ExchangeRequestView, OperationsView } from '../operations-contracts'
 import { createTimetableOperationsServer } from '../operations-server'
 import { rawSubject } from './edit-impact'
@@ -88,8 +89,10 @@ export function inboxRows(memberId:string, date:string, t2:OperationsView, t3:In
       }
       if (!target) continue
       const action = classify(row,memberId,mode)
+      const restriction = row.kind==='chain' && exchangeRestriction(row,t2)
+      const note = restriction===CHAIN_WEEK_REQUIRED ? '전체 주 확인 필요' : restriction ? '조건 변경 · 재신청 필요' : ''
       result.push({requestId:row.id,date:target,expires,mode,action,
-        label:labels[row.kind],detail:detail(row,action)})
+        label:labels[row.kind],detail:[detail(row,action),note].filter(Boolean).join(' · ')})
     }
   }
   append(t2,'exchange')
