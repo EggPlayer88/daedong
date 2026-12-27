@@ -14,7 +14,7 @@ w.date = new Date().toISOString().slice(0, 10)
 w.future = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
 w.until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
 const span = (hour = '01') => ({ startsAt: w.future + `T${hour}:00:00.000Z`, endsAt: w.future + `T${hour}:45:00.000Z` })
-const person = (id = 'teacher-a') => ({ id, name: id === 'teacher-a' ? '원담당 교사' : id === 'teacher-b' ? '대강 교사' : '별도 승인자' })
+const person = (id = 'teacher-a') => ({ id, name: id === 'teacher-a' ? '원담당 교사' : id === 'teacher-b' ? '대강 교사' : id === 'teacher-c' ? '원어민 교사' : '별도 승인자' })
 const member = (id = 'teacher-a') => ({ ...person(id), schoolId: 'school', userId: 'user-' + id, role: id === 'manager' ? 'admin' : 'teacher', active: true, validFrom: '2020-01-01', validThrough: '2099-12-31', departmentIds: [], gradeIds: [], subjectIds: [] })
 w.member = member(); w.calls = []; w.aiCalls = []; w.writes = 0; w.receipts = {}; w.closes = {}; w.previews = {}; w.pending = createPendingRequests(); w.drafts = createEditDrafts()
 w.lesson = { id: 'lesson-one', version: 1, label: '국어 1회', time: span(), teachers: [person()], groupNames: ['1-1'], roomNames: ['1-1'], state: 'scheduled', canRequest: true, allowedTargets: [span('02')] }
@@ -27,20 +27,24 @@ const actions = (row: any) => {
   if (row.state === 'awaiting_approval' && row.requester.id !== w.member.id && w.member.id === 'manager') result.push('approve', 'rejectApproval')
   return result
 }
-const view = (from = w.date, until = w.until) => ({ asOf: stamp(), timeZone: 'Asia/Seoul', from, until, lessons: [copy(w.lesson)], teachers: [person(), person('teacher-b')], closures: copy(w.closures), requests: w.requests.map((row: any) => ({ ...copy(row), requesterIsViewer: row.requester.id === w.member.id, actions: actions(row) })) })
+const view = (from = w.date, until = w.until) => ({ asOf: stamp(), timeZone: 'Asia/Seoul', from, until, lessons: [copy(w.lesson)], teachers: [person(), person('teacher-b'), ...(w.joint ? [person('teacher-c')] : [])], closures: copy(w.closures), requests: w.requests.map((row: any) => ({ ...copy(row), requesterIsViewer: row.requester.id === w.member.id, actions: actions(row) })) })
 w.exchangeView = () => ({ ...view(), canPublish: false, canRequest: true, drafts: [], publications: [], requests: [] })
 const envelope = (data: any) => ({ contract: 'timetable-interventions.v1', schoolId: w.member.schoolId, memberId: w.member.id, data })
 const error = (code: string) => ({ contract: 'timetable-interventions.v1', schoolId: w.member.schoolId, memberId: w.member.id, error: { code } })
 function makePreview(input: any) {
   const before = { ...copy(w.lesson), canRequest: false, allowedTargets: [] }
   const after = { ...copy(before), version: before.version + 1 }
-  if (input.kind === 'substitute') after.teachers = [person(input.substituteTeacherId)]
+  if (input.kind === 'substitute') {
+    after.teachers = input.replacedTeacherId && !w.dropJointTeacher
+      ? before.teachers.map((t: any) => t.id === input.replacedTeacherId ? person(input.substituteTeacherId) : t)
+      : [person(input.substituteTeacherId)]
+  }
   if (input.kind === 'cancel') after.state = 'cancelled'
   if (input.kind === 'makeup') { after.id = 't3-makeup'; after.version = 1; after.state = 'scheduled'; after.time = copy(input.target) }
   if (input.kind === 'reopen') after.state = 'scheduled'
   const changed = { before: input.kind === 'makeup' ? null : before, after }, people = [...new Map([...before.teachers, ...after.teachers].map((t: any) => [t.id, t])).values()]
   return { previewId: 'preview-' + w.calls.length, previewHash: 'a'.repeat(64), createdAt: stamp(), expiresAt: new Date(Date.now() + 600000).toISOString(), input: copy(input), complete: true, changes: [changed], participants: people,
-    blockers: w.blocked ? [{ code: 'RESOURCE_BUSY', message: '대강 교사의 다른 수업과 겹칩니다.', lessonIds: [before.id] }] : [], hours: { removedSeconds: input.kind === 'cancel' ? 2700 : 0, addedSeconds: ['makeup', 'reopen'].includes(input.kind) ? 2700 : 0 } }
+    blockers: w.roleUnknown ? [{ code: 'ROLE_UNKNOWN', message: '대강 교사와 기존 담당의 역할·기간을 확인할 수 없습니다. 수업 담당 자료를 확인해 주세요.', lessonIds: [before.id] }] : w.blocked ? [{ code: 'RESOURCE_BUSY', message: '대강 교사의 다른 수업과 겹칩니다.', lessonIds: [before.id] }] : [], hours: { removedSeconds: input.kind === 'cancel' ? 2700 : 0, addedSeconds: ['makeup', 'reopen'].includes(input.kind) ? 2700 : 0 } }
 }
 const connection: any = {
   info: () => ({ memberships: [w.member], schools: [{ id: w.member.schoolId }], basisDate: w.date }),

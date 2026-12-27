@@ -10,7 +10,7 @@ from _hwpx_basic import SupabaseClient, CheckError, parse_json, _token, SHA256
 from _provider import Provider, NeisError, query
 from _class_hours import profile as hours_profile, read_curriculum, read_hours
 from _internal_timetable import import_profile, preview, read_files, school_key, take_assignments
-from _desk_state import views, published_week, after_excel, stamp, fields, differences, last_received
+from _desk_state import views, published_week, after_excel, fields, differences, last_received
 import _desk as desk
 import _shared_desk as shared
 import _lesson_sheet as lesson_sheet
@@ -34,25 +34,17 @@ class Client(SupabaseClient):
         return parse_json(self._request("POST","/rest/v1/rpc/"+name,args,maximum=4000000))
 
 
-def refresh(client,provider,school_id,kind,year,start,end, *, automatic=False):
+def refresh(client,provider,school_id,kind,year,start,end):
     args={"p_school_id":school_id,"p_kind":kind,"p_year":year,"p_from":start,"p_to":end}
     claim=client.server_rpc("workhub_neis_claim",args)
     if not claim.get("leaseId"):
         return {"status":claim.get("reason","recent")}
-    started_at = stamp()
     try:
         items=provider.read(kind,claim["source"],start,end,year)
     except NeisError as error:
         client.server_rpc("workhub_neis_finish",{**args,"p_lease_id":claim["leaseId"],"p_items":None,"p_error":error.code})
         return {"status":"kept","errorCode":error.code}
-    result = client.server_rpc("workhub_neis_finish",{**args,"p_lease_id":claim["leaseId"],"p_items":items,"p_error":None})
-    if automatic and kind == "timetable" and result.get("status") == "updated" and items:
-        config = hours_profile()
-        if year == config["year"] and all(claim["source"].get(k) == config[k] for k in ("officeCode", "schoolCode")):
-            synced = desk.receive(client, import_profile(config), read_hours(config), school_id, start, end, items, started_at)
-            if synced == "kept":
-                return {**result, "status": "kept"}
-    return result
+    return client.server_rpc("workhub_neis_finish",{**args,"p_lease_id":claim["leaseId"],"p_items":items,"p_error":None})
 
 
 def _admin(client, member, school_id, authorization):
@@ -129,12 +121,28 @@ def class_hours(payload, authorization, client, provider=None, env=None):
 
         def sync(start, end, report=None):
             query("timetable", config, start, end, year)
-            result = refresh(client, provider or Provider(env.get("NEIS_API_KEY")), school_id,
-                             "timetable", year, start, end)
+
+            def failed():
+                return desk.failed_receipt(client, internal_config, school_id, start, end, guarded)
+
+            try:
+                result = refresh(client, provider or Provider(env.get("NEIS_API_KEY")), school_id,
+                                 "timetable", year, start, end)
+            except NeisError:
+                return failed()
+            except CheckError as error:
+                if error.code in ("QUERY_FAILED", "RESULT_UNKNOWN"):
+                    failed()
+                raise
             if result.get("status") not in ("updated", "recent"):
-                return "kept"
+                return failed()
             exact = {**args, "p_from": start, "p_to": end}
-            source = client.public_rpc("workhub_neis_status", exact, authorization)
+            try:
+                source = client.public_rpc("workhub_neis_status", exact, authorization)
+            except CheckError as error:
+                if error.code == "QUERY_FAILED":
+                    failed()
+                raise
             if (not isinstance(source, dict) or source.get("contract") != "neis.v1"
                     or source.get("configured") is not True or source.get("canManage") is not True
                     or source.get("schoolId") != school_id or not isinstance(source.get("source"), dict)
@@ -142,13 +150,13 @@ def class_hours(payload, authorization, client, provider=None, env=None):
                     or any(source.get(k) != v for k, v in {"memberId": member, **scope, "from": start, "to": end}.items())):
                 raise CheckError("FORBIDDEN", 403)
             if source.get("errorCode") or not source.get("fetchedAt"):
-                return "kept"
+                return failed()
             try:
                 status = desk.receive(client, internal_config, base, school_id, start, end,
                                       source["rows"], source["fetchedAt"], guarded,
                                       report=report, cached=result["status"] == "recent")
             except (NeisError, KeyError, TypeError, ValueError):
-                return "kept"
+                return failed()
             return "recent" if result["status"] == "recent" and status == "updated" else status
 
         check_manager()
@@ -258,6 +266,9 @@ def execute(payload,authorization,client=None,provider=None,environ=None):
         raise NeisError("NOT_READY")
     if payload["kind"]!="meals" and before.get("canManage") is not True:
         raise CheckError("FORBIDDEN",403)
+    # 별도 원본 비교도 관리실과 같은 시간표 담당자가 요청할 때만 외부에서 받는다.
+    if payload["kind"] == "timetable" and not _manager(client, payload["memberId"], before["schoolId"], authorization):
+        raise CheckError("FORBIDDEN",403)
     query(payload["kind"],before["source"],payload["from"],payload["to"],payload["year"])
     provider=provider or Provider(env.get("NEIS_API_KEY"))
     refreshed=refresh(client,provider,before["schoolId"],payload["kind"],payload["year"],payload["from"],payload["to"])
@@ -281,17 +292,15 @@ def cron(authorization,client=None,provider=None,environ=None,today=None):
     month_start=today.replace(day=1)
     next_month=(month_start+timedelta(days=32)).replace(day=1)
     end_month=(next_month+timedelta(days=32)).replace(day=1)-timedelta(days=1)
-    week=today-timedelta(days=today.weekday())
     targets=client.server_rpc("workhub_neis_refresh_targets",{})
     if not isinstance(targets,list) or len(targets)>1:
         raise NeisError("INVALID_RESPONSE")
     results=[]
     for school in targets:
-        for kind,a,b in (("meals",month_start,end_month),("schedule",year_start,year_end),("classes",year_start,year_end),("timetable",week,week+timedelta(days=13))):
+        # 시간표는 담당자가 직접 조회한다. 급식·학사일정·학급 자료의 예약 갱신은 유지한다.
+        for kind,a,b in (("meals",month_start,end_month),("schedule",year_start,year_end),("classes",year_start,year_end)):
             try:
-                if kind == "timetable":
-                    a, b = max(a, year_start), min(b, year_end)
-                result=refresh(client,provider,school["schoolId"],kind,year,a.isoformat(),b.isoformat(),automatic=True)
+                result=refresh(client,provider,school["schoolId"],kind,year,a.isoformat(),b.isoformat())
                 results.append({"kind":kind,**result})
             except (CheckError,NeisError):
                 results.append({"kind":kind,"status":"failed"})

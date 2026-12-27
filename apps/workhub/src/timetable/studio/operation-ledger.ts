@@ -9,16 +9,18 @@ import { keyOf, type Register } from './register'
 
 export type Span = { from: string; to: string }
 type RecordKey = { id: string; version: number; startsAt: string; endsAt: string; zone: string }
-type State = '일치' | '교과 차이' | '학급표 없음' | '운영 미확인' | '교과 미확인' | '중복 배치' | '취소' | '고사 인정' | '고사 과목 미확인' | '집계 제외'
+type State = '일치' | '교과 차이' | '학급표 없음' | '운영 미확인' | '교과 미확인' | '중복 배치' | '취소' | '고사 인정' | '고사 과목 미확인' | '고사 운영 충돌' | '집계 제외'
 type Result = '예정' | '미조회' | '미기록' | '실시' | '미실시' | '재확인'
 const exchangeNames = { move:'이동', swap:'교환', chain:'연쇄 교환' } as const
 export type RecordCheck = { outcome: ExecutionOutcome; corrected: boolean }
 export type LedgerSlot = {
   date: string; group: string; period: number; original: string; planned: string; actual: string
+  examReason?: '운영 취소' | '중복 배치' | '교과 미확인' | '교과 차이' | '미실시' | '재확인'
   state: State; result?: Result; corrected?: boolean; exchange?: typeof exchangeNames[keyof typeof exchangeNames]; record?: RecordKey
 }
 type Gap = { date: string; reason: string; count: number }
-export type Ledger = { slots: LedgerSlot[]; gaps: Gap[] }
+export type Ledger = { slots: LedgerSlot[]; gaps: Gap[]
+  exclusions?: ReadonlyMap<string, string>; coverageEnd?: string }
 type CourseSlot = { subject: string; cancelled: boolean; record?: RecordKey; exchange?: LedgerSlot['exchange'] }
 type Group = { plan: Plan; row: ClassRow; name: string }
 const active = (span: { from: string; until: string }, date: string) => span.from <= date && date < span.until
@@ -64,9 +66,25 @@ export function schoolClock(zone: string) {
   }
 }
 
-function matchSlot(planned: string, kind: string, candidates: CourseSlot[]) {
+type Match = Pick<LedgerSlot,'state'|'actual'|'examReason'|'record'|'exchange'|'result'>
+function matchSlot(planned: string, kind: string, candidates: CourseSlot[]): Match {
   const live = candidates.filter(c => !c.cancelled)
-  if (kind === '고사') return { state: planned ? '고사 인정' as const : '고사 과목 미확인' as const, actual: '' }
+  if (kind === '고사') {
+    if (!planned) return { state: '고사 과목 미확인', actual: '' }
+    // 고사는 운영 수업 없이도 인정한다. 취소 이력은 같은 칸에 유효 수업이 없을 때만 본다.
+    if (!live.length) return candidates.length
+      ? { state: '고사 운영 충돌', examReason: '운영 취소', actual: '' }
+      : { state: '고사 인정', actual: '' }
+    if (live.length > 1) return { state: '고사 운영 충돌', examReason: '중복 배치', actual: '' }
+    const { subject, record, exchange } = live[0]
+    if (!subject) return { state: '고사 운영 충돌', examReason: '교과 미확인', actual: '', exchange }
+    const check = record ? { record, result: '미조회' as const } : {}
+    if (subjectKey(planned) !== subject) return {
+      state: '고사 운영 충돌', examReason: '교과 차이', actual: subject, exchange, result: '예정', ...check,
+    }
+    // 동일 교과의 실시 기록은 고사 인정분과 중복 가산하지 않는다.
+    return { state: '고사 인정', actual: '', exchange, ...check }
+  }
   if (live.length > 1) return { state: '중복 배치' as const, actual: '' }
   if (!live.length) return { actual: '', state: !planned ? '집계 제외' as const
     : candidates.length ? '취소' as const : '운영 미확인' as const }
@@ -80,12 +98,17 @@ export function createLedger(register: Register, original: Register, roster: Sna
   const before = new Map(original.rows.map(r => [slotKey(r[0],r[2],r[3]), r[5]]))
   const rows = new Map<string, Pick<LedgerSlot, 'date'|'group'|'period'|'planned'> & { kind: string; entries: CourseSlot[] }>()
   const labels = new Map<string, string | null>()
-  for (const [date,, group, period,, planned, kind] of register.rows) {
+  const exclusions = new Map<string,string>()
+  for (const [date,, group, period, raw, planned, kind] of register.rows) {
     if (planned) {
       const key = keyOf(group, subjectKey(planned))
       labels.set(key, labels.has(key) && labels.get(key) !== planned ? null : planned)
     }
-    if (date >= span.from && date <= span.to) rows.set(slotKey(date, group, period), { date, group, period, planned, kind, entries: [] })
+    if (date < span.from || date > span.to) continue
+    const key = slotKey(date, group, period)
+    rows.set(key, { date, group, period, planned, kind, entries: [] })
+    // 집계에서 뺀 행사라도 나이스 원문과 비교할 때는 학급표의 근거가 필요하다.
+    if (!planned && kind !== '고사') exclusions.set(key,raw)
   }
   const gaps = new Map<string, Gap>()
   const seen = new Set<string>()
@@ -103,7 +126,8 @@ export function createLedger(register: Register, original: Register, roster: Sna
       const ref = mapping.get(lesson.id)
       if (!ref || ref.version !== lesson.version || seen.has(lesson.id)) throw new ServiceError('CONFLICT')
       seen.add(lesson.id)
-      const applied = exchanges.get(lesson.id + '/' + lesson.version)
+      // 조건만 갱신한 판은 서버가 이력으로 확인한 마지막 교환 판과 실제 시각을 모두 대조한다.
+      const applied = exchanges.get(lesson.id + '/' + (view.exchangeRules?.[lesson.id]?.exchangeVersion ?? lesson.version))
       const exchange = applied && applied.time.startsAt === lesson.time.startsAt && applied.time.endsAt === lesson.time.endsAt
         ? exchangeNames[applied.kind] : undefined
       if (!groups.has(date)) groups.set(date, groupsByDate(roster, date))
@@ -137,7 +161,7 @@ export function createLedger(register: Register, original: Register, roster: Sna
       slots.push({ ...item, ...matched, original: register.beforeApproval?.get(key)?.[5] ?? before.get(key) ?? '', actual })
     }
     slots.sort((a,b) => a.date.localeCompare(b.date) || order.compare(a.group,b.group) || a.period - b.period)
-    return { slots, gaps: [...gaps.values()] }
+    return { slots, gaps: [...gaps.values()], exclusions, coverageEnd: register.coverageEnd }
   }
   return { include, finish }
 }
@@ -149,15 +173,20 @@ function recordKey(lesson: OperationLesson, view: OperationsView): RecordKey | u
 }
 
 export const changed = (s: LedgerSlot) => s.original !== s.planned || s.result === '미실시' ||
-  s.state === '교과 차이' || s.state === '취소' || s.state === '학급표 없음'
-export const uncertain = (s: LedgerSlot) => ['운영 미확인','중복 배치','교과 미확인','고사 과목 미확인'].includes(s.state) || s.result === '재확인'
+  s.state === '고사 운영 충돌' || s.state === '교과 차이' || s.state === '취소' || s.state === '학급표 없음'
+export const uncertain = (s: LedgerSlot) => ['운영 미확인','중복 배치','교과 미확인','고사 과목 미확인','고사 운영 충돌'].includes(s.state) || s.result === '재확인'
 export const includesSubject = (s: LedgerSlot, subject: string) => !subject || [s.original, s.planned, s.actual].includes(subject)
 export function withOutcomes(ledger: Ledger, outcomes: ReadonlyMap<string, RecordCheck | null>): Ledger {
   const labels = { completed: '실시', needs_review: '재확인', not_performed: '미실시' } as const
   return { ...ledger, slots: ledger.slots.map(s => {
     if (!s.record || !outcomes.has(s.record.id)) return s
-    const result = outcomes.get(s.record.id)
-    return { ...s, result: result ? labels[result.outcome] : '미기록', corrected: !!result?.corrected }
+    const entry = outcomes.get(s.record.id)
+    const result = entry ? labels[entry.outcome] : '미기록'
+    if (s.state === '고사 인정' || s.examReason === '미실시' || s.examReason === '재확인') {
+      const examReason = result === '미실시' || result === '재확인' ? result : undefined
+      return { ...s, state: examReason ? '고사 운영 충돌' : '고사 인정', examReason, result, corrected: !!entry?.corrected }
+    }
+    return { ...s, result, corrected: !!entry?.corrected }
   }) }
 }
 
@@ -176,7 +205,7 @@ export function summarizeLedger(slots: LedgerSlot[]) {
       const count = item(s.group, s.planned)
       count.planned++
       if (s.state === '고사 인정') count.exams++
-      else if (!s.actual && s.state !== '취소') count.unknown++
+      else if (s.state === '고사 운영 충돌' || (!s.actual && s.state !== '취소')) count.unknown++
     }
     if (!s.actual) continue
     const count = item(s.group, s.actual)

@@ -22,6 +22,7 @@ import { YearSchedule } from './YearSchedule'
 import { syncThrough } from './annual-refresh'
 import { currentRegister, fillSchoolGoals, schoolRow } from './curriculum'
 import { OperationLedger } from './OperationLedger'
+import { OperationStatus } from './OperationStatus'
 import { WeeklyInbox } from './WeeklyInbox'
 import { HoursPriorities } from './HoursPriorities'
 import { effectiveRegister } from './replacements'
@@ -177,6 +178,7 @@ function HoursBoard(props:Loaded) {
   const [inboxDate,setInboxDate]=useState(prev?.inboxDate)
   const [toolsOpen,toggleTools]=useState(false)
   const [ledgerRequest,openLedger]=useState(0)
+  const [ledgerDay,selectLedgerDay]=useState<string>()
   const inboxToggle=useRef<HTMLButtonElement>(null)
   const inboxPanel=useRef<HTMLDivElement>(null)
   const [page,open]=useState<Page>(prev?.page??'summary'), [editing,edit]=useState(false)
@@ -438,11 +440,17 @@ function HoursBoard(props:Loaded) {
         {canEdit&&shared&&<button type="button" disabled={!props.current||locked} onClick={()=>openPanel('targets')}>공동 자료</button>}
         {register.desk&&<details>
           <summary>갱신·공개 기록</summary>
-          <small>자동 조회 매일 06:00{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
+          <small>시간표 담당자가 요청할 때만 조회{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
             {register.desk.publishedAt?' · 최근 공개 '+localTime(register.desk.publishedAt):' · 학급표 미공개'}</small>
         </details>}
       </div>
     </section>
+    {canEdit&&!covered&&!inboxVisible&&<OperationStatus connection={props.connection} member={member} date={date}
+      register={register} effective={effective} server={props.server} revision={props.revision} items={report.items}
+      current={props.current&&!locked} ready={allowPlan} onAccessLost={props.onAccessLost} refresh={props.onRefresh}
+      inbox={props.onOpenInboxItem?setInboxDate:undefined} review={review}
+      operations={props.onAdminTool?when=>go('operations',when):undefined}
+      ledger={when=>{selectLedgerDay(when);show('summary');openLedger(n=>n+1)}} subject={item=>inspect(item.className,item.subject)}/>}
     {inboxVisible&&inboxDate&&<div ref={inboxPanel} tabIndex={-1} className="hr-inbox-panel"
       onKeyDown={e=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();closeInbox()}}}>
       <WeeklyInbox onClose={closeInbox} connection={props.connection} member={member} date={inboxDate} today={date} revision={props.revision}
@@ -493,7 +501,7 @@ function HoursBoard(props:Loaded) {
       basis={allowPlan?'school':approvals.busy?'loading':'original'}
       onInspect={inspect}
       onShort={()=>{setFilter({...defaults,status:'short'});show('summary')}}
-      onCloseout={canEdit?()=>{show('summary');openLedger(n=>n+1)}:undefined}/>
+      onCloseout={canEdit?()=>{selectLedgerDay(undefined);show('summary');openLedger(n=>n+1)}:undefined}/>
     </div>
     <div className="hr-basis">
       <details><summary>집계 기준</summary>
@@ -530,7 +538,7 @@ function HoursBoard(props:Loaded) {
     </div>
     <nav ref={tabs} className="hr-controls hr-nav" aria-label="시수 보기">{pages.filter(([id])=>id!=='year'||canEdit).map(([id,label])=>
       <button type="button" key={id} aria-pressed={page===id} onClick={()=>show(id)}>{label}{id==='makeup'&&plan.length>0?' ('+plan.length+')':''}</button>)}</nav>
-    {canEdit&&<div hidden={page!=='summary'}><OperationLedger openRequest={ledgerRequest} connection={props.connection} member={member} date={date}
+    {canEdit&&<div hidden={page!=='summary'}><OperationLedger key={ledgerDay??date} openRequest={ledgerRequest} connection={props.connection} member={member} date={ledgerDay??date}
       register={effective} original={register} current={allowPlan} onCompare={compare}
       onOpenExchange={onOpenExchange} onAccessLost={props.onAccessLost}/></div>}
     {page==='summary'&&<HourGrid onAskAI={openAI} curriculum={curriculum} report={report} classes={groups} filters={filter} onFilter={setFilter} onGroup={pickGroup}

@@ -1,0 +1,13 @@
+.tt-status {display:grid;gap:.6rem;min-width:0}
+.tt-status :is(h3,p) {margin:0}
+.tt-status .tt-status-actions {display:flex;flex-wrap:wrap;gap:.45rem}
+.tt-status .tt-status-list {display:grid;gap:.3rem;max-height:17rem;overflow:auto}
+.tt-status .tt-status-list:empty {display:none}
+.tt-status .tt-status-review {display:grid;gap:.5rem;border-top:1px solid var(--line, currentColor);padding-top:.7rem}
+.tt-status :is(button,input,label,summary) {max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;height:auto}
+.tt-status summary {cursor:pointer}
+.tt-status .tt-status-list button {text-align:left;justify-content:flex-start}
+@media (max-width:560px) {
+  .tt-status .tt-status-actions {display:grid;grid-template-columns:minmax(0,1fr)}
+  .tt-status .hr-controls {flex-wrap:wrap}
+}

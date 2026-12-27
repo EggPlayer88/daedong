@@ -12,6 +12,26 @@ let count = 0
 async function boot() { await page.goto('http://127.0.0.1:5187/interventions'); await page.clock.setFixedTime(new Date()); await page.addScriptTag({ content: bundle }); await label('대강 교사').locator('option[value="teacher-b"]').waitFor({ state: 'attached' }) }
 // 응답 시각만 바꾸면 실제 현재 시각과 어긋나 미래 응답 검증에 걸린다. 합성 서버·앱 시계를 함께 옮긴다.
 async function setSchoolClock(time) { await page.clock.setFixedTime(new Date(await page.evaluate(() => window.date) + `T${time}.000Z`)) }
+async function chooseJoint() {
+  await page.evaluate(() => {
+    window.joint = true
+    window.lesson.label = '영어(원어민)'
+    window.lesson.teachers.push({ id: 'teacher-c', name: '원어민 교사' })
+    window.originalLesson = structuredClone(window.lesson)
+    window.refresh()
+  })
+  const absent = page.getByRole('combobox', { name: '공동수업에서 교체할 교사', exact: true })
+  await absent.waitFor()
+  assert.deepEqual(await absent.locator('option').evaluateAll(opts => opts.map(o => o.value)), ['', 'teacher-a', 'teacher-c'])
+  assert.deepEqual(await label('대강 교사').locator('option').evaluateAll(opts => opts.map(o => o.value)), ['', 'teacher-b'])
+  await label('대강 교사').selectOption('teacher-b')
+  await label('변경 사유').fill('공동수업 담당 한 명 출장')
+  assert(await button('변경 영향 확인').isDisabled())
+  assert.equal(await page.evaluate(() => window.calls.filter(c => c.name.endsWith('_preview')).length), 0)
+  await absent.selectOption('teacher-a')
+  await page.getByText(/함께 남는 교사 원어민 교사/).waitFor()
+  return absent
+}
 async function compose() { await label('대강 교사').selectOption('teacher-b'); await label('변경 사유').fill('교내 연수로 대강 요청'); await button('변경 영향 확인').click(); await page.getByRole('region', { name: '수업 변경 확인' }).waitFor() }
 async function submit() { await label('대상 수업과 영향받는 교사를 확인했습니다.').check(); await button('동의 요청 보내기').click() }
 async function act(name) { await button(name).click(); await label('이 요청의 처리 내용을 확인했습니다.').check(); await button('확인한 처리 반영').click(); await page.waitForFunction(() => window.pending.count() === 0) }
@@ -25,6 +45,60 @@ try {
     assert.equal(await button('최종 승인').count(), 0); assert.deepEqual(await page.evaluate(() => window.lesson), await page.evaluate(() => window.originalLesson))
     await page.evaluate(() => window.switchMember('manager')); await button('최종 승인').waitFor(); await act('최종 승인')
     await page.getByText('대강 · 반영 완료', { exact: true }).waitFor(); assert.equal(await page.evaluate(() => window.lesson.version), 2); assert.deepEqual(await page.evaluate(() => window.lesson.teachers.map(t => t.id)), ['teacher-b'])
+  })
+  await test('공동수업은 선택한 교사만 교체하고 나머지 담당을 유지하며 미리보기에서 변경 대상을 다시 확인', async () => {
+    const absent = await chooseJoint()
+    const region = page.getByRole('region', { name: '수업 변경 확인' })
+    await button('변경 영향 확인').click()
+    await region.waitFor()
+    const input = await page.evaluate(() => window.calls.find(c => c.name.endsWith('_preview')).args.p_input)
+    assert.equal(input.replacedTeacherId, 'teacher-a')
+    assert.equal(input.substituteTeacherId, 'teacher-b')
+    assert.match(await region.innerText(), /원담당 교사, 원어민 교사 → .*대강 교사, 원어민 교사/)
+    await label('대상 수업과 영향받는 교사를 확인했습니다.').check()
+    await absent.selectOption('teacher-c')
+    await page.getByText(/함께 남는 교사 원담당 교사/).waitFor()
+    assert.equal(await region.count(), 0)
+    assert.equal(await page.evaluate(() => window.writes), 0)
+    assert.deepEqual(await page.evaluate(() => window.lesson), await page.evaluate(() => window.originalLesson))
+  })
+  await test('미리보기 응답에서 공동 담당이 사라지면 신청을 차단하고 정상 응답으로 복구', async () => {
+    await chooseJoint()
+    await page.evaluate(() => window.dropJointTeacher = true)
+    await button('변경 영향 확인').click()
+    await page.getByRole('alert').waitFor()
+    assert.equal(await button('동의 요청 보내기').count(), 0)
+    await page.evaluate(() => window.dropJointTeacher = false)
+    await button('변경 영향 확인').click()
+    await page.getByRole('region', { name: '수업 변경 확인' }).waitFor()
+    assert.equal(await page.getByRole('alert').count(), 0)
+    assert.equal(await page.evaluate(() => window.writes), 0)
+  })
+  await test('390px 공동수업에서 역할·기간 미확인 시 제출을 차단하고 재조회 후 다시 검토', async () => {
+    const viewport = page.viewportSize()
+    try {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.evaluate(() => window.roleUnknown = true)
+      const absent = await chooseJoint()
+      await button('변경 영향 확인').click()
+      const region = page.getByRole('region', { name: '수업 변경 확인' })
+      const error = region.getByRole('alert').filter({ hasText: '역할·기간을 확인할 수 없습니다' })
+      await error.waitFor()
+      assert(await error.evaluate(e => e.scrollWidth <= e.clientWidth + 1))
+      await label('대상 수업과 영향받는 교사를 확인했습니다.').check()
+      assert(await button('동의 요청 보내기').isDisabled())
+      await page.evaluate(() => { window.roleUnknown = false; window.refresh() })
+      await region.waitFor({ state: 'detached' })
+      assert.equal(await absent.inputValue(), 'teacher-a')
+      assert.equal(await label('대강 교사').inputValue(), 'teacher-b')
+      await button('변경 영향 확인').click()
+      await region.waitFor()
+      assert.equal(await error.count(), 0)
+      assert(await button('동의 요청 보내기').isDisabled())
+      await label('대상 수업과 영향받는 교사를 확인했습니다.').check()
+      assert(await button('동의 요청 보내기').isEnabled())
+      assert.equal(await page.evaluate(() => window.writes), 0)
+    } finally { await page.setViewportSize(viewport) }
   })
   await test('충돌 안내와 변경 사유 수정은 승인 확인을 폐기하고 자동 제출하지 않음', async () => {
     await page.evaluate(() => window.blocked = true); await compose(); await page.getByText('대강 교사의 다른 수업과 겹칩니다.', { exact: true }).waitFor()

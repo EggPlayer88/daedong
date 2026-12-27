@@ -47,6 +47,9 @@ import type { AssistantHttpPort } from '../assistant/http'
 import nextLimits from './operations-next-limits.json'
 import styles from './operations.css?inline'
 import themeStyles from './timetable-theme.css?inline'
+import { draftSemester } from './semester-review'
+import { createTimetableServer } from './server'
+import { createTimetableTargetServer } from './target-server'
 
 type Tab = 'shared' | 'publish' | 'exchange'
 interface Props { initialExchangeDraft?: ExchangeInput; coreOnly?: boolean; canManageRoster?: boolean; presentation?: 'page' | 'assistant'; initialOperationTab?: 'shared' | 'publish' | 'exchange'; initialOperationMode?: 'exchange' | 'interventions'; embeddedHeader?: boolean; connection: SupabaseConnection; member: Membership; date: string; revision?: number; onNavigationLockChange?: (locked: boolean) => void; onWorkflowResult?: WorkflowResultListener; initialLessonId?: string; initialDate?: string; initialRequestId?: string; initialNotificationId?: string; initialIntent?: { kind: 'makeup'; lessonId: string; token: string }; onInitialIntentConsumed?: (token: string) => void; initialDraftId?: string; initialDraftVersion?: number; onInitialDraftConsumed?: () => void; onOpenLesson?: (lessonId: string, date: string) => void }
@@ -63,7 +66,16 @@ export function TimetableOperationsWorkspace(props: Props & { aiEnabled?: boolea
   const neisServer = useNeisServer(props.connection)
   const rosterOperatingServer = useMemo(() => protectSavedDays(createRosterOperatingServer(props.connection), props.member, neisServer), [props.connection, props.member, neisServer])
   const annualServer=useMemo(()=>createAnnualOperations(props.connection),[props.connection])
-  const server = useMemo(() => createTimetableOperationsServer(props.connection), [props.connection])
+  const server = useMemo<TimetableOperationsServer>(() => ({
+    ...createTimetableOperationsServer(props.connection),
+    async semester(id, choice) {
+      const [snapshot, target] = await Promise.all([
+        createTimetableServer(props.connection).get(id, timetableWeekStart(props.date)),
+        createTimetableTargetServer(props.connection).get(id),
+      ])
+      return draftSemester(snapshot, target, choice)
+    },
+  }), [props.connection, props.date])
   const extensions = useMemo(() => createTimetableOperationsExtensions(props.connection), [props.connection])
   const publicationExecution = useMemo(() => createPublicationExecutionServer(props.connection), [props.connection])
   const executionRecords = useMemo(() => createTimetableExecutionRecordsServer(props.connection), [props.connection])

@@ -54,7 +54,7 @@ export function TimetableAdjustmentPanel({ basis, placements, lockedLessonIds, s
       <ul className="timetable-list">{missing.slice(0, shown).map(lesson => <li className="timetable-list-row" key={lesson.id}><div>{lesson.label}<small>{lesson.periods}차시 · {lesson.resourceIds.map(id => indexes.resources.get(id)?.label).filter(Boolean).join(' · ')}</small></div><button type="button" className="secondary" disabled={disabled} onClick={() => onSelect(lesson.id)} aria-label={`${lesson.label} 미배정 수업 배치`}>배치하기</button></li>)}</ul>
       {!missing.length && <p>검색어에 맞는 미배정 수업이 없습니다.</p>}{missing.length > shown && <button type="button" className="secondary" disabled={disabled} onClick={() => setShown(value => value + limits.unassignedPage)}>미배정 수업 더 보기</button>}
     </section>}
-    {selected && <section className="timetable-notice tte-review" aria-label="선택한 수업 이동"><h3>{selected.label} {original ? '이동' : '배치'}</h3>
+    {selected && <section className="timetable-notice tte-review" aria-label="선택한 수업 이동"><h3 className="timetable-editor-heading" tabIndex={-1}>{selected.label} {original ? '이동' : '배치'}</h3>
       <div className="timetable-actions">{original && <button type="button" className="secondary" aria-pressed={workingLock} disabled={disabled || (required && !workingLock)} onClick={() => onToggleLock(selected.id)}>{workingLock ? '작업 고정 해제' : required ? '필수 조건으로 고정됨' : '이 배치 유지'}</button>}
         <button type="button" className="secondary" aria-pressed={mode === 'move'} disabled={disabled} onClick={() => changeMode('move')}>{original ? '다른 시간으로 이동' : '미배정 수업 배치'}</button>
         {original && <button type="button" className="secondary" aria-pressed={mode === 'swap'} disabled={disabled} onClick={() => changeMode('swap')}>두 수업 맞교환</button>}

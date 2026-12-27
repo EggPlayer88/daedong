@@ -27,6 +27,19 @@ const server={
  apply:async(m,command,key)=>{window.calls.push({op:'apply',command,key});if(window.scenario==='unknown'&&!saved){saved=true;throw new NeisError('RESULT_UNKNOWN')}if(window.scenario==='conflict')throw new NeisError('CONFLICT');row.eventId='e';row.current={...old,...incoming(data),version:3};row.baseline=incoming(data);row.version++;return{items:command.map(s=>({sourceId:s.id,decision:s.decision==='ignore'?'ignored':'applied',event:row.current}))}},
  close:async(m,command,key)=>{window.calls.push({op:'close',command,key});return{outcome:saved?'applied':'closed'}}
 };
+if(window.scenario==='manual-timetable'){
+ const read=server.read, refresh=server.refresh
+ window.external=[]
+ server.read=async(m,r)=>{
+  const saved=await read(m,r)
+  if(r.kind==='timetable'&&!window.external.includes(r.from))return {...saved,rows:[],fetchedAt:null}
+  return saved
+ }
+ server.refresh=async(m,r)=>{
+  if(r.kind==='timetable')window.external.push(r.from)
+  return refresh(m,r)
+ }
+}
 function App(){const[current,setCurrent]=useState(member);window.reconnect=()=>setCurrent({...member});const[tab,setTab]=useState('calendar'),[show,setShow]=useState(true);window.show=setShow;return<EditDraftsProvider store={memory}><PendingRequestsProvider store={window.pending}><header><h1>나이스 학교 자료</h1><button onClick={()=>setTab('calendar')}>학사일정</button><button onClick={()=>setTab('timetable')}>시간표</button></header>{show&&(tab==='calendar'?<NeisCalendar server={server} member={current} date="2026-11-08" onLock={v=>window.locked=v}/>:<NeisTimetable server={server} member={member} date="2026-11-08"/>)}</PendingRequestsProvider></EditDraftsProvider>}
 createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
 `},bundle:true,write:false,format:'iife',jsx:'automatic',loader:{'.css':'empty'},define:{'import.meta.env':'{}'},logLevel:'silent'})
@@ -136,6 +149,24 @@ try{
  await page.setViewportSize({width:1280,height:900})
  const output=process.env.WORKHUB_QA_OUTPUT;if(output){mkdirSync(output,{recursive:true});await page.screenshot({path:join(output,'neis-calendar.png'),fullPage:true})}
  })
+ await test('저장본이 없어도 시간표 열기·기간 변경·오류 복구는 외부 갱신 없이 처리한다',async()=>{
+ const button=name=>page.getByRole('button',{name,exact:true})
+ await button('시간표').click()
+ const empty=page.getByText('아직 가져온 자료가 없습니다.',{exact:true})
+ await empty.waitFor()
+ assert.deepEqual(await page.evaluate(()=>window.external),[])
+ await button('최신 시간표 확인').click()
+ await page.getByText('국어',{exact:true}).waitFor()
+ await page.getByLabel('시간표 조회 날짜').fill('2026-11-16')
+ await empty.waitFor()
+ assert.deepEqual(await page.evaluate(()=>window.external),['2026-11-02'])
+ await page.evaluate(()=>window.refreshFailure='QUERY_FAILED')
+ await button('최신 시간표 확인').click()
+ await page.getByRole('alert').waitFor()
+ await button('저장본 다시 읽기').click()
+ await page.getByText(/담당 교사·수업 시각이 없어/).waitFor()
+ assert.deepEqual(await page.evaluate(()=>window.external),['2026-11-02','2026-11-16'])
+ },'manual-timetable')
  await test('공개 학급 시간표를 운영 확정본과 구분하고 CSV를 내려받는다',async()=>{
  await page.getByRole('button',{name:'시간표',exact:true}).click();await page.getByText('국어',{exact:true}).waitFor()
  await page.getByText(/담당 교사·수업 시각이 없어/).waitFor()

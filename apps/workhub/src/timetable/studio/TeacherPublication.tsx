@@ -4,6 +4,7 @@ import { addDays, NeisError, range } from '../../neis/contracts'
 import { useServer } from '../../neis/shared'
 import { recoveryScope } from '../../services/recovery-scope'
 import { publicationWindow, teacherWeek, type PublishedWeek, type PublishedLesson } from './teacher-publication'
+import { localTime } from './internal'
 import styles from './teacher-publication.css?inline'
 
 type Props=Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'>
@@ -77,12 +78,12 @@ function Schedule({connection,member,date,revision}:Props) {
     {state?.error?<div className="tp-notice" role="alert">{state.error}
       <button type="button" onClick={()=>retry(n=>n+1)}>다시 확인</button></div>
       :!data?<p className="tp-notice" role="status">시간표를 불러오는 중…</p>
-      :<Board data={data} group={currentGroup} today={date} selected={selected} daily={daily}
+      :<PublishedBoard data={data} group={currentGroup} today={date} selected={selected} daily={daily}
         open={d=>{move(d);mode(true)}}/>}
   </>
 }
 
-function Board({data,group,today,selected,daily,open}:{
+export function PublishedBoard({data,group,today,selected,daily,open}:{
   data:PublishedWeek; group:string|undefined; today:string; selected:string; daily:boolean; open:(d:string)=>void
 }) {
   const {from,to}=publicationWindow(selected)
@@ -92,10 +93,15 @@ function Board({data,group,today,selected,daily,open}:{
   if(!dates.some(d=>data.published.includes(d))){
     return <p className="tp-notice" role="status">{daily?'이 날짜에':'이 주에'} 공개된 시간표가 없습니다.</p>
   }
-  if(!group||!rows.length)return <p className="tp-notice" role="status">공개한 기간에 편성된 수업이 없습니다.</p>
+  const notice=<small style={{wordBreak:'keep-all',overflowWrap:'anywhere',lineHeight:1.5,color:'var(--tp-sub)'}}>
+    {data.publishedAt && <>학교 전체 학급표 최종 공개 <time dateTime={data.publishedAt} style={{display:'inline-block',maxWidth:'100%'}}>{localTime(data.publishedAt)}</time>
+      {' · '}날짜별 반영 시점은 다를 수 있습니다. </>}
+    교환 승인 후에는 이 공개본과 수업이 다를 수 있습니다. ‘시간표 보기’에서 내 수업을 확인하세요.
+  </small>
+  if(!group||!rows.length)return <>{notice}<p className="tp-notice" role="status">공개한 기간에 편성된 수업이 없습니다.</p></>
   const map=new Map(rows.map(row=>[slot(row[0],row[2]),row]))
   const periods=Array.from({length:Math.max(...rows.map(row=>row[2]))},(_,i)=>i+1)
-  return <div className="tp-grid" data-daily={daily} role="region" aria-label="교시별 시간표" tabIndex={0}>
+  return <>{notice}<div className="tp-grid" data-daily={daily} role="region" aria-label="교시별 시간표" tabIndex={0}>
     <table aria-label={className(group)+(daily?' 일간':' 주간')+' 시간표'} style={{minWidth:(4+dates.length*5.75)+'rem'}}>
       <thead><tr><th scope="col">교시</th>
         {dates.map(d=><th scope="col" key={d} aria-current={d===today?'date':undefined}>
@@ -111,7 +117,7 @@ function Board({data,group,today,selected,daily,open}:{
         return <td key={d} data-today={d===today}>{row?<Lesson row={row}/>:<span className="tp-muted">—</span>}</td>
       })}</tr>)}</tbody>
     </table>
-  </div>
+  </div></>
 }
 
 function Lesson({row}:{row:PublishedLesson}) {

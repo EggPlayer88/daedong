@@ -36,6 +36,10 @@ export function LedgerCloseout({ summary, busy, onInspect, onFilter }: Props) {
       {!!gaps && <span className="hr-attention">학급·교시 미연결 {gaps}건 · 전체 차이 보류</span>}
       {!!unclear && <span className="hr-attention">교과 불명확 {unclear}개 반 · 해당 반 차이 보류</span>}
     </div>
+    {summary.examConflicts > 0 && <p className="hr-attention" role="status">
+      고사 운영 충돌 {summary.examConflicts}교시 · 고사 인정과 관련 교과의 마감 차이를 보류했습니다.
+      미확인 목록에서 해당 교시를 열어 시험 연기·휴업 여부와 운영 수업을 확인하세요.
+    </p>}
     {!rows.length ? <small>선택한 범위에 대조할 교과가 없습니다.</small> : <>
     <div className="hr-controls hr-ledger-filter" role="group" aria-label="마감 교과 필터">
       {filterNames.map(name => <button key={name} type="button" disabled={busy}

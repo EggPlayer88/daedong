@@ -3,8 +3,10 @@ import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
 const m=await loadBrowserModule(`
   import { renderToStaticMarkup } from 'react-dom/server'
-  import { TeacherPublication } from '../apps/workhub/src/timetable/studio/TeacherPublication'
+  import { TeacherPublication, PublishedBoard } from '../apps/workhub/src/timetable/studio/TeacherPublication'
   export * from '../apps/workhub/src/timetable/studio/teacher-publication'
+  export const board=(data,selected,daily=true)=>
+    renderToStaticMarkup(<PublishedBoard data={data} selected={selected} today={selected} daily={daily} group="3-1" open={()=>{}}/>)
   export const render=(member)=>
     renderToStaticMarkup(<TeacherPublication member={member} date="2026-12-17" connection={{}}/>)
 `)
@@ -28,6 +30,25 @@ for(const invalid of [
 ])assert.throws(()=>read({...data,...invalid}))
 assert.throws(()=>read(null))
 console.log('  ✓ 학교·소속·기간이 다르거나 미공개·초안·중복·비정상 행이면 표시하지 않는다')
+
+const publishedAt='2026-12-15T23:30:00.000000+00:00'
+const stamped=read({...data,publishedAt})
+assert.deepEqual(stamped,{published:[day],rows:[row],publishedAt})
+for(const change of [{publishedAt:null},{publishedAt:[]},{publishedAt:'2026-12-16T08:30:00'},
+  {publishedAt:'2026-02-30T08:30:00Z'},{publishedAt,internal:{}},{publishedAt,published:[],rows:[]}])
+  assert.throws(()=>read({...data,...change}))
+const old=m.board(read(data),day)
+assert.doesNotMatch(old,/최종 공개|<time /)
+assert.match(old,/교환 승인 후/)
+const copy=m.board(stamped,day)
+assert.match(copy,/학교 전체 학급표 최종 공개/)
+assert.match(copy,/날짜별 반영 시점은 다를 수 있습니다/)
+assert.match(copy,/12\.\s*16\.\s*08:30/)
+assert.match(copy,/시간표 보기/)
+assert.match(m.board(stamped,'2026-12-18',false),/최종 공개/)
+assert.match(m.board({...stamped,rows:[]},day),/최종 공개/)
+assert.doesNotMatch(m.board(stamped,'2026-12-18'),/최종 공개|<time |교환 승인 후/)
+console.log('  ✓ 공개된 날에만 학교 전체 공개 시각과 교환 안내, 이전 응답 지원 및 추가 필드 제한')
 
 const html=m.render(member)
 assert.match(html,/시간표를 불러오는 중/)

@@ -14,11 +14,11 @@ const slotNames = ['둘째 수업', '셋째 수업', '넷째 수업']
 
 // 앞 수업이 뒤 수업 자리로 이동한다. 마지막 수업만 첫 자리로 돌아올 수 있어야 한다.
 function chainOptions({ view, source, memberId, ids }: Pick<Props, 'view' | 'source' | 'memberId' | 'ids'>, now: number) {
-  const order = source && source.teachers[0]?.id === memberId && isChainSequence([source], view.timeZone, false) ? [source] : []
+  const order = source && source.teachers[0]?.id === memberId && isChainSequence([source], view.timeZone, false, view.exchangeRules) ? [source] : []
   const pool = view.lessons.filter(lesson => lesson.groupNames[0] === source?.groupNames[0] && Date.parse(lesson.time.startsAt) > now)
   const slots = ids.map((id, index) => {
     const ready = order.length === index + 1
-    const options = ready ? pool.filter(lesson => isChainSequence([...order, lesson], view.timeZone, index === ids.length - 1)) : []
+    const options = ready ? pool.filter(lesson => isChainSequence([...order, lesson], view.timeZone, index === ids.length - 1, view.exchangeRules)) : []
     const selected = options.find(lesson => lesson.id === id)
     if (selected) order.push(selected)
     return { id, ready, options, selected }
@@ -34,6 +34,7 @@ export function ExchangeChainFields({ view, source, memberId, ids, onChange, les
   return <div className="timetable-exchange-chain">
     <p>선택 순서대로 다음 자리로 옮기고, 마지막 수업은 내 자리로 옮깁니다.</p>
     <p className="timetable-muted">같은 주·학급에서 길이가 같고 담당 교사가 다른 수업을 고르세요.</p>
+    {view.exchangeRules && <p className="timetable-muted">연쇄 교환에는 같은 시간표로 함께 확정한 수업만 표시합니다. 고정 수업과 다른 판의 수업은 제외합니다.</p>}
     <div className="timetable-grid">
       <label>연쇄 교환 수업 수<select aria-label="연쇄 교환 수업 수" value={ids.length + 1} onChange={event => onChange(Array.from({ length: Number(event.target.value) - 1 }, (_, i) => ids[i] ?? ''))}>
         {[CHAIN_MIN, CHAIN_MAX].map(count => <option key={count} value={count}>{count}개 수업</option>)}

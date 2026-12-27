@@ -20,6 +20,7 @@ type Props = Pick<WorkspaceProps, 'connection' | 'member' | 'date'> & {
 }
 const pageSize = 50
 const fmt = (n: number) => n.toLocaleString('ko-KR')
+const comparison = (s: LedgerSlot) => s.examReason ? s.state + ' · ' + s.examReason : s.state
 const outcome = (s: LedgerSlot) => (s.corrected ? '정정 · ' : '') + (s.result ?? '')
 function reveal(node?: HTMLElement | null) {
   node?.focus({ preventScroll: true })
@@ -78,6 +79,7 @@ function LedgerPanel({ member, connection, register, original, date, onAccessLos
   const counts = useMemo(() => summarizeLedger(scoped).filter(row => !subject || row.subject === subject), [scoped, subject])
   const filters = useMemo<Record<string, (slot: LedgerSlot) => boolean>>(() => ({
     '마감 확인': s => needsReview(s, cutoff), '나이스 확인': changed, '연결 확인': uncertain,
+    '고사 운영 충돌': s => s.state === '고사 운영 충돌',
     '정정 기록': s => !!s.corrected, '실시 내역': s => !!s.record, '전체 교시': () => true,
   }), [cutoff])
   const summary = useMemo(() => ledger && closeout(ledger, span, cutoff, group, subject), [ledger, span, cutoff, group, subject])
@@ -199,7 +201,7 @@ function LedgerPanel({ member, connection, register, original, date, onAccessLos
             onClick={() => { selectMode(name); selectPage(0) }}>{name} {fmt(scoped.filter(test).length)}</button>)}</div>}
         <button type="button" disabled={busy || !filtered.length} onClick={() => download(span.from+'_'+span.to+'_운영대조', [
           ['날짜','학급','교시','학급표 원본','승인 반영','운영 교과','교환·이동','대조','실시 기록'],
-          ...filtered.map(s => [s.date,s.group,s.period,s.original,s.planned,s.actual,s.exchange ?? '',s.state,outcome(s)]),
+          ...filtered.map(s => [s.date,s.group,s.period,s.original,s.planned,s.actual,s.exchange ?? '',comparison(s),outcome(s)]),
         ])}>대조 CSV</button>
       </div>
       {review && error && <p role="alert">{error}</p>}
@@ -210,7 +212,7 @@ function LedgerPanel({ member, connection, register, original, date, onAccessLos
               <th scope="row">{s.group} · {s.period}교시</th><td>{s.date}</td>
               <td data-label="학급표">{s.original !== s.planned && (s.original || '—')+' → '}{s.planned || '—'}</td>
               <td data-label="운영표">{s.exchange && <small>{s.exchange} · </small>}{s.actual || '—'}</td>
-              <td data-label="대조" className={changed(s) || uncertain(s) ? 'hr-attention' : ''}>{s.original !== s.planned && '승인 반영 · '}{s.state}</td>
+              <td data-label="대조" className={changed(s) || uncertain(s) ? 'hr-attention' : ''}>{s.original !== s.planned && '승인 반영 · '}{comparison(s)}</td>
               <td data-label="실시 기록">{outcome(s) || '—'}</td>
               <td><button type="button" disabled={busy} onClick={() => onCompare(s.date,s.group,s.period)}>나이스</button>
                 <button type="button" disabled={busy} onClick={() => onOpenExchange(s.date)}>운영</button></td>

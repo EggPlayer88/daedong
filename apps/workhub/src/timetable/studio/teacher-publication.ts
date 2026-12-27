@@ -1,9 +1,10 @@
 import type { Membership } from '../../contracts'
 import { addDays, fail, iso, range, record } from '../../neis/contracts'
 import { timetableWeekStart } from '../operations-calendar'
+import { timestamp } from './internal'
 
 export type PublishedLesson = [date:string, group:string, period:number, label:string, kind:string]
-export type PublishedWeek = { published:string[]; rows:PublishedLesson[] }
+export type PublishedWeek = { published:string[]; rows:PublishedLesson[]; publishedAt?:string }
 export type PublicationWindow = { year:number; from:string; to:string }
 
 // 월요일을 기준으로 하되 2월 말과 3월 초가 같은 주여도 두 학년도를 섞어 요청하지 않는다.
@@ -17,7 +18,8 @@ const kinds=new Set(['수업·활동','고사','휴업·방학','행사','자기
 
 export function teacherWeek(input:unknown,member:Pick<Membership,'id'|'schoolId'>,span:PublicationWindow):PublishedWeek {
   const r=record(input)
-  if(Object.keys(r).length!==8 || r.contract!=='teacher-publication.v1' ||
+  const stamped=Object.hasOwn(r,'publishedAt')
+  if(Object.keys(r).length!==(stamped?9:8) || r.contract!=='teacher-publication.v1' ||
     r.memberId!==member.id || r.schoolId!==member.schoolId || r.year!==span.year ||
     r.from!==span.from || r.to!==span.to || !Array.isArray(r.published) || r.published.length>7 ||
     !Array.isArray(r.rows) || r.rows.length>10000)return fail()
@@ -35,5 +37,7 @@ export function teacherWeek(input:unknown,member:Pick<Membership,'id'|'schoolId'
     seen.add(key)
     return [date,group,period,label,kind]
   })
-  return {published,rows}
+  if(!stamped)return {published,rows}
+  if(!published.length)return fail()
+  return {published,rows,publishedAt:timestamp(r.publishedAt)}
 }

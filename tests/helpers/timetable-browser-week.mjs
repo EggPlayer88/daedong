@@ -29,3 +29,26 @@ export function syntheticBrowserWeek() {
     resources, slots, lessons, courseLoads, fixed, preferences,
     unavailable: [{ resourceId: 't21', day: 1, startMinute: 540, endMinute: 585 }] }
 }
+
+// 국어·영어는 4회로 두고 다른 여섯 강좌에 2~5회를 돌아가며 배분한다.
+// 9학급 모두 32차시를 유지하며, 과학 실험과 원어민 협력 수업은 각각 한 번만 남긴다.
+export function mixedBrowserWeek(rotation) {
+  const weekly = [5, 3, 5, 5, 2, 4]
+  if (!Number.isInteger(rotation) || rotation < 0 || rotation >= weekly.length) throw new Error('주간 시수 순서를 확인해 주세요.')
+  const b = syntheticBrowserWeek(), lessons = [], preferences = []
+  for (const course of b.courseLoads) {
+    const subject = Number(course.courseId.split('k')[1])
+    if (subject > 0 && subject < 7) course.periods = weekly[(subject - 1 + rotation) % weekly.length]
+    const entries = b.lessons.filter(l => l.courseId === course.courseId)
+    const lab = Math.min(entries.findIndex(l => l.resourceIds.includes('lab')), course.periods - 1)
+    for (let n = 0; n < course.periods; n++) {
+      const lesson = structuredClone(entries[n] ?? entries[0])
+      lesson.id = course.courseId + 'n' + n
+      lesson.resourceIds = lesson.resourceIds.filter(id => id !== 'lab')
+      if (n === lab) lesson.resourceIds.push('lab')
+      lessons.push(lesson)
+      if (subject === 1) preferences.push({ lessonId: lesson.id, slotId: 's31', weight: 3 })
+    }
+  }
+  return { ...b, id: 'synthetic-mixed-' + rotation, lessons, preferences }
+}

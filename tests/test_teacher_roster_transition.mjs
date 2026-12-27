@@ -18,6 +18,32 @@ await test('배치와 교시 시각 변경은 기존 배정과 별개', () => {
   const p = next(); p.title = '새 기본표'; p.lessons.reverse(); p.slots[0].start++
   assert.deepEqual(m.transitionProblems(previous, p, today), [])
 })
+function swapped(from, until = original.until) {
+  const base = { ...previous, plan: { ...original, until } }
+  const p = m.prepareTransition(base, 'successor', from, today)
+  const one = p.lessons.find(l => l.id === 'lesson_6'), two = p.lessons.find(l => l.id === 'lesson_20')
+  ;[one.slotId, two.slotId] = [two.slotId, one.slotId]
+  assert.equal(p.lessons.length, 288)
+  assert.equal(p.classes.length, 9)
+  assert.equal(p.teachers.length, 22)
+  assert.deepEqual(m.findings(p), [])
+  return m.transitionProblems(base, p, today)
+}
+await test('전체 288교시가 맞아도 수요일부터 적용하면 수업별 중복·누락을 함께 표시', () => {
+  const issues = swapped('2026-12-16')
+  assert.equal(issues.length, 1)
+  for (const label of ['전환 주', '2026-12-16~2026-12-20', '교과 14', '교과 24', '(+1)', '(-1)']) assert(issues[0].includes(label), issues[0])
+})
+await test('같은 배치도 월요일 시작과 주말 시작은 허용', () => {
+  assert.deepEqual(swapped('2026-12-14'), [])
+  assert.deepEqual(swapped('2026-12-19'), [])
+})
+await test('마지막 주의 누락을 첫 주의 증가로 상쇄하지 않음', () => {
+  const issues = swapped('2026-12-16', '2026-12-23')
+  assert.equal(issues.length, 2)
+  assert.match(issues[1], /마지막 주 2026-12-21~2026-12-22/)
+  assert.deepEqual(swapped('2026-12-16', '2026-12-17'), [])
+})
 await test('배정 목록 순서만 다른 경우 동일 자료', () => {
   const p = next(); for (const key of ['teachers','classes','courses','homerooms']) p[key].reverse()
   assert.deepEqual(m.transitionProblems(previous, p, today), [])
