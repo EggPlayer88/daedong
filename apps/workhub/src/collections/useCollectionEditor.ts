@@ -1,4 +1,5 @@
-import { planError, answerError, readPlan, isQuick, remapUnits } from './quick-form'
+import type { IntakeDraft } from './intake'
+import { withPlan, planError, answerError, readPlan, isQuick, remapUnits } from './quick-form'
 import { inspectForm } from './form-package'
 import { inputOf } from './collection-editor-model'
 import { type CollectionStatuses } from './presentation'
@@ -212,10 +213,10 @@ export function useCollectionEditor({
 
   const canStartEditor = Boolean(enabled && newCollectionPolicy && list && !blocked &&
     !locked && !hasWork && !parked && !savingRequest)
-  function startEditor(fromCompose = false) {
+  function startEditor(fromCompose = false, seed?: IntakeDraft) {
     if (!canStartEditor || !newCollectionPolicy || operation.current || sessionRef.current !== session) return
     if (fromCompose && (!offeredCompose || handledComposeIds.current.has(offeredCompose.id))) return
-    const input = blank()
+    let input = blank()
     let targetsChanged = false
     if (fromCompose && offeredCompose) {
       input.title = offeredCompose.title
@@ -226,6 +227,15 @@ export function useCollectionEditor({
       input.units = units ?? []
     }
     input.fileCollection = { policy: newCollectionPolicy, required: true, templates: [] }
+    if (seed && !fromCompose) {
+      input.title = seed.title
+      input.dueDate = seed.dueDate
+      input.instructions = seed.instructions
+      const units = personalUnitsForDraft(seed.targets, collectionDraftTargetOptions(members, member, date))
+      targetsChanged = !units
+      input.units = units ?? []
+      if (seed.fields.length) input = withPlan(input, { format:'form', hash:'', rows:[], fields:seed.fields })
+    }
     focusNext('editor')
     setSession({ editor: { input, staged: [], ...(fromCompose && offeredCompose ? { composeId: offeredCompose.id } : {}) } })
     setError('')
@@ -601,7 +611,7 @@ export function useCollectionEditor({
                       ? '제출 철회를 처리했습니다.'
                       : '정정 기간을 저장했습니다.'
       setNotice(
-        `${message} 접수 시각 ${formatCollectionRecordedTime(receipt.recordedAt)} (한국 표준시)`,
+        `${message} ${request.command.kind === 'save_draft' ? '저장 시각' : '접수 시각'} ${formatCollectionRecordedTime(receipt.recordedAt)} (한국 표준시)`,
       )
       setReload((value) => value + 1)
       if (!intermediateCreation) {
@@ -664,10 +674,9 @@ export function useCollectionEditor({
     setReload((value) => value + 1)
   }
   // 과거 요청과 응답을 수정하지 않고, 현재 권한으로 다시 받은 원본만 새 예약에 사용한다.
-  async function reuseCollection() {
-    if (!detail || locked || operation.current || !newCollectionPolicy ||
-        detail.request.managerMemberId !== member.id || detail.request.status !== 'published') return
-    const source = detail.request
+  async function reuseCollection(source = detail?.request) {
+    if (!source || locked || operation.current || !newCollectionPolicy || source.schoolId !== member.schoolId ||
+        source.managerMemberId !== member.id || source.status !== 'published') return
     const epoch = life.current
     operation.current = true
     setBusy('기존 양식과 제출 대상을 확인하고 있습니다…')
