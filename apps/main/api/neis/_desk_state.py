@@ -20,7 +20,7 @@ def fields(state):
 
 
 def last_received(desk, start=None, end=None):
-    # 예약 수신과 수동 수신의 표준시 표기가 달라도 같은 시계로 비교한다.
+    # 이전 수신과 이번 수신의 표준시 표기가 달라도 같은 시계로 비교한다.
     times = (t for d, t in desk["received"].items()
              if (start is None or start <= d) and (end is None or d <= end))
     return max(times, key=lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")), default=None)
@@ -78,11 +78,20 @@ def unpack(config, value, school, version):
                   {"school": school, "year": config["year"], "version": version,
                    "confirmedAt": None, "ranges": [], "rows": []})
         desk = body["desk"]
-        _check(isinstance(desk, dict) and set(desk) == set(fields({})))
+        # 보류 사유와 확인 시각은 정상 수신 시각과 별도로 보관한다. 이전 확정판은 그대로 검산한다.
+        _check(isinstance(desk, dict) and set(desk) - {"held"} == set(fields({})))
+        held = desk.get("held", {})
+        _check(isinstance(held, dict))
+        for d, entry in held.items():
+            _check(isinstance(entry, list) and len(entry) == 2 and entry[0] in ("failed", "kept", "empty"))
+            if entry[0] == "failed":
+                _check(entry[1] is None)
+            else:
+                _timestamp(entry[1])
         _check(isinstance(desk["dates"], list) and sorted(set(desk["dates"])) == desk["dates"])
         dates = set(desk["dates"])
         _check(isinstance(desk["received"], dict))
-        for d in dates | set(desk["received"]):
+        for d in dates | set(desk["received"]) | set(held):
             _check(day(d).isoformat() == d and config["from"] <= d <= config["to"])
         for t in desk["received"].values():
             _timestamp(t)
@@ -137,6 +146,13 @@ def views(config, base, state):
         exams = {_key(r): r for r in base if r[6] == "고사"}
         original = sorted({**_index(latest), **exams}.values(), key=_key)
     editable = _overlay(config, effective(original, state), desk["manual"])
+    # 개학일의 이전 학기 방학 표시는 수업으로 교체하기 전까지 보관용 분류를 유지한다.
+    # 원문만 다시 분류하면 개학일이 일반 휴업일로 바뀌어 편집과 교사 공개에 영향을 준다.
+    if desk["manual"] and config["termChange"] not in protected(state):
+        boundary = {_key(r): r for r in base if r[6] == "학기 경계"
+                    and desk["manual"].get(_slot(config, _key(r))) == r[4]}
+        if boundary:
+            editable = [boundary.get(_key(r), r) for r in editable]
     return latest, editable
 
 
@@ -208,7 +224,9 @@ def differences(config, state, latest, working):
         exam = any(row and row[6] == "고사" for row in (api, here))
         _check(manual or exam or key[0] in dates)
         source = "exam" if exam else "manual" if manual else "excel"
-        changes.append([*key, a, b, source, not exam])
+        # 공개 원본의 부재만으로 관리실에서 추가한 수업을 삭제하지 않는다.
+        selectable = bool(b) and not exam and key[0] not in desk.get("held", {})
+        changes.append([*key, a, b, source, selectable])
     return changes
 
 

@@ -13,13 +13,47 @@ await context.route('**/*',route=>route.fulfill({contentType:'text/html',body:ht
 async function start(){await page.goto('http://127.0.0.1:5179/flow');await page.addScriptTag({content:bundle.outputFiles[0].text});await page.getByRole('button',{name:'편성 관리',exact:true}).click();await page.getByRole('heading',{name:'1. 기초 자료 확인',exact:true}).waitFor();await page.evaluate(()=>document.fonts.ready)}
 async function check(name,run){await start();await run();passed.push(name);console.log('  ✓ '+name)}
 async function design(){await page.getByRole('heading',{name:'1. 기초 자료 확인',exact:true}).waitFor()}
-async function generate(){await design();await page.getByRole('button',{name:'배치·비교',exact:true}).click();await page.getByRole('button',{name:'배치 만들기',exact:true}).click();await page.getByText('전체 필수 조건 검사 통과 · 교사·학생 집단·공간·시수 확인',{exact:true}).waitFor()}
+async function generate(){await design();await page.getByRole('button',{name:'배치·비교',exact:true}).click();await page.getByRole('button',{name:'배치 만들기',exact:true}).click();await page.getByRole('button',{name:'1안을 작업 초안에 반영',exact:true}).click();await page.getByText('전체 필수 조건 검사 통과 · 교사·학생 집단·공간·시수 확인',{exact:true}).waitFor()}
 async function save(){await page.getByRole('button',{name:'초안 저장·공개 검토',exact:true}).click();await page.getByLabel('초안 이름',{exact:true}).fill('확정 검토할 합성 초안');await page.getByRole('button',{name:'새 초안으로 서버에 저장',exact:true}).click()}
 const handoff=()=>page.getByRole('button',{name:'저장한 초안으로 확정 검토 열기',exact:true})
 const writes=()=>page.evaluate(()=>window.calls.filter(r=>r.name.includes('_execute')||r.name.includes('_preview')).length)
 try{
  await check('조건→실제 계산→초안 저장→정확한 초안 확정 검토가 자동 공개 없이 이어진다',async()=>{
-  await design();await page.getByRole('button',{name:'조건 입력 시작하기',exact:true}).click();await page.getByLabel('조건 종류',{exact:true}).selectOption('preferences');await page.getByLabel('조건 수업',{exact:true}).selectOption('practice-lesson-a1');await page.getByLabel('조건 시간',{exact:true}).selectOption('practice-1-1');await page.getByRole('button',{name:'조건 추가',exact:true}).click();await page.getByRole('button',{name:'생성 화면으로 이동',exact:true}).click();await page.getByRole('button',{name:'배치 만들기',exact:true}).click();await page.getByText('전체 필수 조건 검사 통과 · 교사·학생 집단·공간·시수 확인',{exact:true}).waitFor();await save();await handoff().waitFor();await handoff().click();await page.getByLabel('확정할 저장 초안',{exact:true}).waitFor();await page.waitForFunction(()=>document.querySelector('[aria-label="확정할 저장 초안"]')?.value==='saved-1@1');assert.equal(await page.evaluate(()=>window.saved),1);assert.equal(await writes(),0);assert.match(await page.getByRole('region',{name:'초안 확정',exact:true}).innerText().catch(()=>page.locator('body').innerText()),/확정/)
+  await design();await page.getByRole('button',{name:'조건 입력 시작하기',exact:true}).click();await page.getByLabel('조건 종류',{exact:true}).selectOption('preferences');await page.getByLabel('조건 수업',{exact:true}).selectOption('practice-lesson-a1');await page.getByLabel('조건 시간',{exact:true}).selectOption('practice-1-1');await page.getByRole('button',{name:'조건 추가',exact:true}).click();await page.getByRole('button',{name:'생성 화면으로 이동',exact:true}).click();await page.getByRole('button',{name:'배치 만들기',exact:true}).click();await page.getByRole('button',{name:'1안을 작업 초안에 반영',exact:true}).click();await page.getByText('전체 필수 조건 검사 통과 · 교사·학생 집단·공간·시수 확인',{exact:true}).waitFor();await save();await handoff().waitFor();await handoff().click();await page.getByLabel('확정할 저장 초안',{exact:true}).waitFor();await page.waitForFunction(()=>document.querySelector('[aria-label="확정할 저장 초안"]')?.value==='saved-1@1');assert.equal(await page.evaluate(()=>window.saved),1);assert.equal(await writes(),0);assert.match(await page.getByRole('region',{name:'초안 확정',exact:true}).innerText().catch(()=>page.locator('body').innerText()),/확정/)
+ })
+ await check('형평성 검토 후 저장한 초안에서 학기 전체·중간 변경을 선택해도 확정은 별도다',async()=>{
+  await generate()
+  const fairness=page.getByRole('region',{name:'교사별·학급별 형평성'})
+  await fairness.waitFor()
+  await page.locator('.timetable-lesson:enabled').first().click()
+  const picker=page.getByRole('group',{name:'교시별 이동 가능 여부'})
+  await picker.getByRole('button',{name:'이동·맞교환 추천 찾기'}).click()
+  await picker.getByText(/검사한 이동·맞교환/).waitFor()
+  assert.equal(await page.evaluate(()=>window.saved),0)
+  assert.equal(await writes(),0)
+  for(const label of ['교사별 수업 부담과 요일 분포','학급별 과목 분산']){
+    await fairness.locator('summary').filter({hasText:label}).click()
+    assert.ok(await fairness.getByRole('region',{name:label}).locator('tbody tr').count()>0)
+  }
+  await save()
+  await handoff().waitFor()
+  await page.evaluate(()=>window.term=true)
+  await handoff().click()
+  const all=page.getByRole('button',{name:'학기 전체 선택',exact:true})
+  await all.waitFor()
+  const from=page.getByLabel('적용 시작일',{exact:true}), to=page.getByLabel('적용 마지막 날',{exact:true})
+  assert.equal(await from.inputValue(),'2026-10-20')
+  assert.equal(await to.inputValue(),'2027-01-05')
+  await all.click()
+  assert.equal(await from.inputValue(),'2026-08-24')
+  await from.fill('2026-11-02')
+  await to.fill('2026-11-04')
+  await page.getByRole('button',{name:'적용일부터 학기 말까지',exact:true}).click()
+  assert.equal(await from.inputValue(),'2026-11-02')
+  assert.equal(await to.inputValue(),'2027-01-05')
+  await to.fill('2027-01-06')
+  assert.ok(await page.getByRole('button',{name:'적용 전 변경 영향 확인',exact:true}).isDisabled())
+  assert.equal(await writes(),0)
  })
  await check('결과 미상은 새 저장과 확정 연결을 막고 원래 번호를 복구한 뒤 이동한다',async()=>{
   await generate();await page.evaluate(()=>window.drop=true);await save();await page.getByRole('button',{name:'같은 요청으로 저장 결과 확인',exact:true}).waitFor();assert.equal(await handoff().count(),0);await page.getByRole('button',{name:'같은 요청으로 저장 결과 확인',exact:true}).click();await handoff().waitFor();const calls=await page.evaluate(()=>window.calls.filter(r=>r.name==='workhub_timetable_save_draft'));assert.equal(calls.length,2);assert.deepEqual(calls[0].args.p_input,calls[1].args.p_input);assert.equal(calls[0].args.p_request_key,calls[1].args.p_request_key);assert.equal(calls[1].args.p_recover_only,true);await handoff().click();await page.getByLabel('확정할 저장 초안',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.saved),1);assert.equal(await writes(),0)

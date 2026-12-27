@@ -144,6 +144,8 @@ export function parseOperationsAiAnswer(result: AskResult, request: OperationsAi
           proposal = move
         }
       } else {
+        // 공동수업의 교체 대상은 교사가 지정해야 한다. 추천으로 담당을 추정하지 않는다.
+        if (p.kind === 'substitute' && source.teachers.length !== 1) return { text: answer, summary: '공동수업은 대강 화면에서 교체할 교사 한 명을 직접 선택해 주세요.', questions: [], proposal: null }
         proposal = interventionInput({ ...base, ...(p.kind === 'substitute' ? { substituteTeacherId: decode(p.teacher, 't', request.teachers) } : p.kind === 'makeup' ? { target: p.target } : {}) })
         if (proposal.kind === 'makeup' ? source.state !== 'cancelled' : source.state !== 'scheduled') throw new Error()
       }

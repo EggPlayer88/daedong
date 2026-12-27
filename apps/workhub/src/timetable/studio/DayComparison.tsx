@@ -53,7 +53,7 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
   },[request])
 
   async function refresh() {
-    if(busy || !data?.plans) return
+    if(!current || busy || !data?.plans) return
     const id=generation.current
     setResult({...data,busy:true,issue:''})
     try {
@@ -108,7 +108,7 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
             onChange={e=>{const v=e.target.value;if(v>=term.from&&v<=term.to){select('');if(reason==='원문 변동')filter('특이사항');onDate(v)}}}/>
           <button type="button" aria-label={weekly?'다음 비교 주':'다음 비교일'} disabled={to>=term.to} onClick={()=>shift(1)}>›</button>
         </div>
-        <button className="hr-primary" type="button" disabled={busy||!plans} onClick={refresh}>최신 나이스 비교</button>
+        <button className="hr-primary" type="button" disabled={!current||busy||!plans} onClick={refresh}>최신 나이스 비교</button>
       </div>
     </header>
     {data?.issue&&<p role="alert">{data.issue} {!plans&&data.issue!==denied&&<button type="button" onClick={()=>retry(n=>n+1)}>다시 확인</button>}</p>}

@@ -54,6 +54,9 @@ export function createSwapChecker(days: AvailabilitySource, report: HoursReport,
     if (review.status === 'conflict') return {...result,status:'blocked',reason:review.reason}
     if ('item' in original && item.plan.id !== original.item.plan.id) return {...result,reason:'기본표 적용 기간이 다릅니다.'}
     if (weeklyFull) return {...result,status:'blocked',reason:'기본표에서 교실 사용이 겹칩니다.'}
+    if (source && days.get(from[0])?.exchangeRules?.[source.lesson.id]?.locked) {
+      return {...result,status:'blocked',reason:'고정 수업이거나 편성 기준을 확인해야 하는 수업입니다.'}
+    }
     if (source && item.source && !permits(source.lesson, item.source.lesson)) {
       return {...result,status:'blocked',reason:'운영표에서 허용되지 않은 교시입니다.'}
     }

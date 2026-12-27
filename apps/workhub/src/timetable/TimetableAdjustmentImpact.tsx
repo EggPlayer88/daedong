@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { DraftBurdenChanges } from './TimetableDraftFairness'
 import { adjustmentImpact } from './adjustment-impact'
 import type { AdjustmentReview } from './adjustments'
 import type { Placement, TimetableBasis } from './contracts'
@@ -42,5 +43,6 @@ export function TimetableAdjustmentImpact({ basis, placements, review, locks, sl
         <span>{row.days.map(day => days[day.day - 1] + ' ' + hours(day)).join(' · ')}</span>
       </div>)}
     </div>
+    {review.valid && review.complete && <DraftBurdenChanges basis={basis} before={placements} after={review.placements} />}
   </>
 }

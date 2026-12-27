@@ -46,6 +46,7 @@ class TeacherPublication(unittest.TestCase):
             "contract": "teacher-publication.v1", "schoolId": "school", "memberId": "member",
             "year": 2026, "from": "2026-12-14", "to": "2026-12-20",
             "published": ["2026-12-14", "2026-12-15", "2026-12-17", "2026-12-18"],
+            "publishedAt": self.release["publishedAt"],
             "rows": [["2026-12-14", "1-1", 1, "수학", "고사"],
                      ["2026-12-14", "1-1", 2, "자율활동", "수업·활동"],
                      ["2026-12-17", "3-1", 3, "캠프", "행사"]]})
@@ -59,6 +60,17 @@ class TeacherPublication(unittest.TestCase):
         result = self.read()
         self.assertEqual(result["rows"], [])
         self.assertEqual(result["published"], [])
+        self.assertNotIn("publishedAt", result)
+
+    def test_stamp_only_for_visible_public_days_including_blank_days(self):
+        empty = self.read({**REQUEST, "from": "2026-12-16", "to": "2026-12-16"})
+        self.assertEqual((len(empty), empty["rows"], empty["published"]), (8, [], []))
+        self.assertNotIn("publishedAt", empty)
+        self.release["publishedAt"] = "2026-12-15T23:30:00Z"
+        blank = self.read({**REQUEST, "from": "2026-12-15", "to": "2026-12-15"})
+        self.assertEqual(blank["published"], ["2026-12-15"])
+        self.assertEqual(blank["rows"], [])
+        self.assertEqual(blank["publishedAt"], "2026-12-15T23:30:00+00:00")
 
     def test_service_loads_only_current_school_release(self):
         config = service.import_profile(service.hours_profile())
@@ -70,6 +82,7 @@ class TeacherPublication(unittest.TestCase):
             result = service.execute(REQUEST, AUTH, client=self.client)["data"]
             load.assert_called_once_with(self.client, config, service.school_key("school", config))
         self.assertEqual(result["rows"], [["2026-12-17", "1-1", 1, "수학", "고사"]])
+        self.assertEqual(result["publishedAt"], self.release["publishedAt"])
         self.assertEqual(self.client.public_rpc.call_count, 2)
 
     def test_cross_year_wrong_member_and_request_injection(self):
@@ -98,7 +111,8 @@ class TeacherPublication(unittest.TestCase):
                 self.read()
 
     def test_invalid_publication_not_rendered(self):
-        for extra in ({"publishedAt": None}, {"published": [["2026-03-01", "2027-03-01"]]},
+        for extra in ({"publishedAt": None}, {"publishedAt": "2026-12-16T08:30:00"},
+                      {"publishedAt": "2026-02-30T08:30:00Z"}, {"publishedAt": {}}, {"published": [["2026-03-01", "2027-03-01"]]},
                       {"rows": [self.release["rows"][1]] * 2},
                       {"rows": [["2026-12-14", 2, "1-1", 1, "교사갑", "교사갑", "수업·활동"]]},
                       {"rows": [["2026-12-14", 2, "1-1", 1, "교사갑", "", "행사"]]}):

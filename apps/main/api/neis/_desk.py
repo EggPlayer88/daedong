@@ -5,8 +5,8 @@ from datetime import datetime
 
 from _provider import day, hash_value, NeisError
 from _hwpx_basic import CheckError
-from _internal_timetable import _check, _key, _index, _days, _term, _category, school_key
-from _desk_state import (fields, views, stamp, next_revision, _slot, _overlay, ranges, differences,
+from _internal_timetable import _check, _key, _index, _days, _term, _category, school_key, protected
+from _desk_state import (fields, views, stamp, next_revision, _slot, _position, _overlay, ranges, differences,
                          publication_changes, source_comparison, last_received)
 from _internal_store import load, append
 
@@ -44,7 +44,7 @@ def _periods(config, items, start, end):
     return groups
 
 
-def _window_results(config, start, end, previous, days):
+def _window_results(config, start, end, previous, working, days):
     # 기존 수업이 통째로 사라지거나 일부 교시만 빠지면 단축수업으로 추정하지 않는다.
     results = dict.fromkeys(_days(start, end), "empty")
     for key, row in previous.items():
@@ -55,43 +55,89 @@ def _window_results(config, start, end, previous, days):
             results[d] = "kept"
     # 한 반에 휴업과 수업이 동시에 제공된 날짜는 학급표를 덮어쓰지 않는다.
     holidays = set(config["exclusions"]["휴업·방학"])
+    closed = {(d, group) for d, rows in days.items() for (_, group, _), raw in rows.items() if raw in holidays}
     for d, rows in days.items():
-        closed = {group for (_, group, _), raw in rows.items() if raw in holidays}
-        if any(group in closed and raw not in holidays for (_, group, _), raw in rows.items()):
+        if any((d, group) in closed and raw not in holidays for (_, group, _), raw in rows.items()):
+            results[d] = "kept"
+    # 엑셀·직접 편집에만 있는 수업도 누락 검사에 포함한다. 휴업 표시는 별도 검토하며
+    # 누락 교시를 삭제로 채택하거나 한 반에 수업·휴업을 섞는 일은 반영 단계에서도 막는다.
+    for row in working:
+        key = _key(row)
+        d, group, _ = key
+        if (d in results and key not in previous and key not in days.get(d, {})
+                and row[6] not in ("학기 경계", "휴업·방학") and (d, group) not in closed):
             results[d] = "kept"
     return results
+
+
+def failed_receipt(client, config, school_id, start, end, before_save):
+    # 통신·자료 오류 시 마지막 정상 자료는 두고 이전 창의 결정은 무효화한다.
+    school = school_key(school_id, config)
+    state = load(client, config, school)
+    candidate = next_revision(config, state, school, "나이스")
+    held = fields(candidate).setdefault("held", {})
+    for d in _days(start, end):
+        held[d] = ["failed", None]
+    if held != fields(state).get("held", {}):
+        before_save()
+        append(client, config, candidate)
+    return "kept"
+
+
+def _moment(value):
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    _check(result.tzinfo is not None)
+    return result
 
 
 def receive(client, config, base, school_id, start, end, items, fetched_at, before_save=None,
             *, report=None, cached=False):
     # 빈 응답이나 일부 반만 도착한 날로 기존 자료를 지우지 않는다.
-    if not items and report is None:
-        return "empty"
     _check(isinstance(items, list) and isinstance(fetched_at, str))
-    moment = datetime.fromisoformat(fetched_at.replace("Z", "+00:00"))
-    _check(moment.tzinfo is not None)
+    moment = _moment(fetched_at)
     days = _periods(config, items, start, end)
-    if not days and report is None:
-        return "empty"
     school = school_key(school_id, config)
     state = load(client, config, school)
     candidate = next_revision(config, state, school, "나이스")
     desk = fields(candidate)
     source = _index(base)
-    previous = _index(views(config, base, state)[0])
-    # 일자별 보고서 출력 여부와 무관하게 자동·수동·학년도 갱신 모두 같은 원본을 보호한다.
-    results = _window_results(config, start, end, previous, days)
+    latest, working = views(config, base, state)
+    previous = _index(latest)
+    locked_dates = protected(state)
+    # 기간 조회와 학년도 갱신 모두 기존 원본과 비교하여 누락된 날짜를 걸러낸다.
+    results = _window_results(config, start, end, previous, working, days)
+    held = desk.setdefault("held", {})
     incomplete = False
     updated = False
-    for d, rows in days.items():
-        if {k[1] for k in rows} != set(config["classes"]) or results.get(d) == "kept":
-            incomplete = True
-            results[d] = "kept"
-            continue
+    for d in results:
+        rows = days.get(d, {})
         last = desk["received"].get(d)
-        if last and datetime.fromisoformat(last.replace("Z", "+00:00")) >= moment:
-            results[d] = "recent"
+        prior = held.get(d)
+        # 다른 기간에서 먼저 도착한 최신 자료와 보류 기록을 옛 응답으로 뒤집지 않는다.
+        if ((last and _moment(last) > moment) or
+                (prior and prior[1] and _moment(prior[1]) > moment)):
+            results[d] = prior[0] if prior else "kept"
             continue
+        if prior and cached and (not prior[1] or _moment(prior[1]) >= moment):
+            results[d] = prior[0]
+            incomplete |= bool(rows)
+            continue
+        if not rows or {k[1] for k in rows} != set(config["classes"]) or results[d] == "kept":
+            if rows:
+                incomplete = True
+                results[d] = "kept"
+            held[d] = [results[d], fetched_at]
+            continue
+        if last and _moment(last) == moment:
+            # 같은 시각의 서로 다른 응답은 어느 쪽도 새 수신으로 확정하지 않는다.
+            if prior or any(raw != _raw(previous.get(key)) for key, raw in rows.items()):
+                results[d] = "kept"
+                held[d] = ["kept", fetched_at]
+                incomplete = True
+            else:
+                results[d] = "recent"
+            continue
+        held.pop(d, None)
         results[d] = "recent" if cached else "updated"
         for group in config["classes"]:
             for period in range(1, config["periods"] + 1):
@@ -109,16 +155,24 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
                 else:
                     desk["api"][slot] = raw
                 if raw != _raw(previous.get(key)):
+                    # 엑셀·고사·직접 편집은 이미 고정돼 있다. 이전 API를 그대로 쓰던 칸도
+                    # 기존 관리실 값(빈칸 포함)을 보존하여 확인하지 않은 수업 변경을 막는다.
+                    if d not in locked_dates and not (row and row[6] == "고사"):
+                        desk["manual"].setdefault(slot, _raw(previous.get(key)))
                     desk["kept"].pop(slot, None)
         desk["received"][d] = fetched_at
         updated = True
-    if updated:
+    if not held:
+        desk.pop("held")
+    if updated or held != fields(state).get("held", {}):
+        # 자료 분류나 학기 경계가 달라져도 조회만으로 시수·공개 대상이 바뀌면 저장하지 않는다.
+        _check(views(config, base, candidate)[1] == working)
         if before_save:
             before_save()
         append(client, config, candidate)
     if report is not None:
         report.update(results)
-    return "kept" if incomplete else "updated" if updated else "recent"
+    return "empty" if not days else "kept" if incomplete else "updated" if updated else "recent"
 
 
 def _token(state, member, school, base):
@@ -148,7 +202,7 @@ def _apply(config, candidate, data, working, changes):
         _check(slot not in seen)
         seen.add(slot)
         if decisions:
-            _check(key in pending and value in ("keep", "api"))
+            _check(key in pending and key[0] not in desk.get("held", {}) and value in ("keep", "api"))
             _, api, _, allowed = pending[key]
             if value == "api":
                 _check(allowed)
@@ -202,14 +256,59 @@ def _apply_batch(config, candidate, working, steps):
     return count
 
 
-def _publish(config, candidate, data, working):
+def _release_days(config, desk, working, span, unmatched_dates):
+    # 주간·학기 공개도 날짜와 반마다 검사한다. 행사 한 칸이나 다른 날의 정상 수업으로
+    # 기존 수업·고사를 통째로 지울 수 없다. 학년 휴업은 해당 반들에 휴업만 있어야 한다.
+    start, end = span
+    active = {"수업·활동", "고사"}
+    before, teaching_before, kinds = {}, set(), {}
+    for slot, (_, kind) in desk["released"].items():
+        date, group, _ = _position(config, slot)
+        if start <= date <= end:
+            before[date, group] = before.get((date, group), 0) + 1
+            if kind in active:
+                teaching_before.add((date, group))
+    for date, _, group, _, _, _, kind in working:
+        if start <= date <= end and kind != "학기 경계":
+            kinds.setdefault((date, group), set()).add(kind)
+    teaching = {date for (date, _), values in kinds.items() if active & values}
+    holiday = {"휴업·방학"}
+    corrections = []
+    for date, group in sorted(before.keys() | kinds.keys()):
+        values = kinds.get((date, group), set())
+        count = before.get((date, group), 0)
+        if holiday & values and values != holiday:
+            reason = "휴업 혼재"
+        elif count and not values:
+            # 이미 교사가 본 휴업·행사도 다음 파일의 빈 날짜로 지우지 않는다.
+            reason = "하루 누락"
+        elif (date, group) not in teaching_before or active & values:
+            continue
+        elif values != holiday:
+            reason = "하루 누락"
+        elif date in unmatched_dates:
+            reason = "운영 미확인"
+        elif date not in teaching and not all(kinds.get((date, c)) == holiday for c in config["classes"]):
+            reason = "전교 휴업 미확인"
+        else:
+            reason = "휴업 정정"
+        corrections.append([date, group, count, reason])
+    return corrections
+
+
+def _publish(config, candidate, data, working, review):
     start, end = _span(config, data)
     selected = set(_days(start, end))
     desk = fields(candidate)
     # 개학일에 남은 전 학기 방학 표시는 시수 보관본에서만 유지하고 교사에게는 빈칸으로 공개한다.
     entries = {_slot(config, _key(r)): [r[4], r[6]] for r in working
                if r[0] in selected and r[6] != "학기 경계"}
-    _check(entries and any(v[1] in ("수업·활동", "고사") for v in entries.values()))
+    if not any(v[1] in ("수업·활동", "고사") for v in entries.values()):
+        # 이미 공개한 하루 전체를 명시적으로 휴업으로 정정할 때만 허용한다.
+        # 날짜 누락, 빈칸, 일부 반만 휴업인 경우에는 공개본을 지우지 않는다.
+        _check(start == end and start in desk["dates"] and not review["unmatched"] and
+               {r[2] for r in working if r[0] == start and r[6] == "휴업·방학"} == set(config["classes"]) and
+               all(v[1] == "휴업·방학" for v in entries.values()))
     # 한 번 승인한 기간은 새 기간과 겹치는 부분만 교체한다. 이후 입력·동기화는 사본을 건드리지 않는다.
     old = desk["released"]
     for d in selected & set(desk["dates"]):
@@ -227,6 +326,8 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
              "apply": {"token","decisions","edits"}, "apply_batch": {"token","steps"},
              "publication_check": {"token","from","to"},
              "publish": {"token","from","to","reviewToken","acceptGaps"}}
+    if action == "publish":
+        shape[action].update(body.keys() & {"acceptExams", "acceptClosures"})
     _check(action in shape and set(body) == shape[action])
     scope = {"schoolId": school_id, "memberId": member, "year": config["year"]}
     # 전체 갱신도 매번 기존 N1 범위·권한·최근 조회 검사를 통과한다.
@@ -239,19 +340,27 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
         return {"data": {**scope, "contract": "desk.window.v1", "from": a, "to": b, "days": report}}
     school = school_key(school_id, config)
     status = "none"
+    receipt = {}
     if action in ("refresh", "inspect"):
         a, b = _span(config, body)
         if action == "refresh":
-            status = sync(a, b)
+            report = dict.fromkeys(_days(a, b), "failed")
+            status = sync(a, b, report)
+            receipt["receiptDays"] = report
     state = load(client, config, school)
     latest, working = views(config, base, state)
     changes = differences(config, state, latest, working)
     token = _token(state, member, school, base)
     desk = fields(state)
     if action in ("refresh", "inspect"):
+        if action == "refresh":
+            # 직전 정상 수신본과 이번 대조 대상을 섞지 않는다. 미수신일은 휴업으로 추정하지 않는다.
+            received = {d for d, result in report.items() if result in ("updated", "recent", "exam")}
+            receipt["apiSlots"] = [[*_key(r), r[4]] for r in latest if r[0] in received and r[6] != "학기 경계"]
         verify()
-        return {"data": {**scope, "contract": "desk.v1", "from": a, "to": b, "token": token,
+        return {"data": {**scope, **receipt, "contract": "desk.v1", "from": a, "to": b, "token": token,
                 "version": state["version"], "fetchedAt": last_received(desk, a, b), "refreshStatus": status,
+                "heldDays": {d: entry[0] for d, entry in desk.get("held", {}).items()},
                 "publishedAt": desk["publishedAt"], "published": ranges(desk["dates"]),
                 "publicationChanges": publication_changes(config, state, working),
                 "sourceComparison": source_comparison(config, state, latest, working, changes),
@@ -259,27 +368,41 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
     _check(isinstance(body["token"], str) and re.fullmatch("[0-9a-f]{64}", body["token"]))
     if not hmac.compare_digest(token, body["token"]):
         raise CheckError("CONFLICT", 409)
+    final_checks = [] if action == "publish" else None
     if action in ("publication_check", "publish"):
         from _publication_review import review_publication
         # 검토 때와 실제 공개 직전에 같은 소속으로 다시 조회한다. 화면이 넘긴 과목은 쓰지 않는다.
-        review = review_publication(read_schedule, scope, config, working, _span(config, body), token)
+        span = _span(config, body)
+        review = review_publication(read_schedule, scope, config, working, span, token, final_checks=final_checks)
+        changes_by_day = _release_days(config, desk, working, span, set(review.pop("unmatchedDates")))
+        review["releaseDays"] = changes_by_day
+        if any(reason != "휴업 정정" for *_, reason in changes_by_day):
+            review["reviewToken"] = None
         if action == "publication_check":
             verify()
             return {"data": {**scope, **review, "version": state["version"]}}
         if (not review["reviewToken"] or not isinstance(body["reviewToken"], str)
                 or not re.fullmatch("[0-9a-f]{64}", body["reviewToken"])
                 or not hmac.compare_digest(body["reviewToken"], review["reviewToken"])
+                or body.get("acceptExams", False) is not bool(review["exams"])
+                or body.get("acceptClosures", False) is not bool(changes_by_day)
                 or body["acceptGaps"] is not bool(review["unlinked"] or review["unmatched"] or review["superseded"])):
             raise CheckError("CONFLICT", 409)
     candidate = next_revision(config, state, school, member)
     if action in ("apply", "apply_batch"):
         count = (_apply_batch(config, candidate, working, body["steps"]) if action == "apply_batch"
                  else _apply(config, candidate, body, working, changes))
-        _check(any(r[5] for r in views(config, base, candidate)[1]))
+        proposed = views(config, base, candidate)[1]
+        _check(any(r[5] for r in proposed))
+        if action == "apply" and body["decisions"]:
+            # 휴업을 일부 교시만 채택하여 한 학급에 휴업과 수업이 함께 생기는 것을 막는다.
+            touched = {(d, c) for d, c, _, choice in body["decisions"] if choice == "api"}
+            closed = {(r[0], r[2]) for r in proposed if r[6] == "휴업·방학"} & touched
+            _check(not any((r[0], r[2]) in closed and r[6] not in ("휴업·방학", "학기 경계") for r in proposed))
     else:
-        count = _publish(config, candidate, body, working)
+        count = _publish(config, candidate, body, working, review)
     verify()
-    append(client, config, candidate)
+    append(client, config, candidate, before_write=final_checks[0] if final_checks is not None else None)
     verify()
     return {"data": {**scope, "contract": "desk.receipt.v1", "version": candidate["version"],
                      "action": action, "count": count}}

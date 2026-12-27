@@ -44,7 +44,7 @@ def load(client, config, scope):
     return decode(config, parse_json(contents), scope, version)
 
 
-def append(client, config, state):
+def append(client, config, state, *, before_write=None):
     # 같은 판에는 같은 경로만 부여한다. 기본 POST(no upsert)는 이미 있으면 교체하지 않는다.
     # 두 학기·빈칸까지 한 객체에 담아 동시 확정이나 중간 실패로 반쪽만 반영되지 않게 한다.
     version = state["version"]
@@ -54,6 +54,8 @@ def append(client, config, state):
     import json
     if len(json.dumps(packed, ensure_ascii=False).encode()) > LIMIT or decode(config, packed, state["school"], version) != state:
         raise CheckError("INVALID_RESPONSE", 502)
+    if before_write is not None:
+        before_write()
     append_checked(client, state["school"], version, packed)
 
 

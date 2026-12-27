@@ -54,6 +54,23 @@ function sample(dates=[date,date,date], provided){
   return {rows,register,desk,report,pair,check,rank,data,day:data.get(date),basis,lessons,slots,plan,times,people,rooms}
 }
 
+test('기초판이 같더라도 서로 다른 공개판이나 고정 수업을 섞어 연쇄 교환을 추천하지 않는다',()=>{
+  const f=sample()
+  const rules=Object.fromEntries(f.lessons.map(l=>[l.id,{scope:'a'.repeat(64),locked:false}]))
+  for(const d of f.data.values())d.exchangeRules=rules
+  const [before]=f.rank()
+  assert.ok(before)
+  assert.doesNotMatch(JSON.stringify(before),/aaaaaaaaaaaa/)
+  rules[f.lessons[1].id].scope='b'.repeat(64)
+  const split=searchChains(f.pair(),f.data,f.check())
+  assert.equal(split.found,0)
+  assert.match(split.conflict,/다른 판/)
+  rules[f.lessons[1].id]={scope:'a'.repeat(64),locked:true}
+  assert.equal(f.rank().length,0)
+  for(const r of Object.values(rules)){ r.scope='c'.repeat(64); r.locked=false }
+  assert.equal(sameChain(before,f.rank()[0]),false)
+})
+
 test('모든 맞교환이 막혀도 세 방향 모두 가능한 순환만 찾고 교과·담당·교실을 함께 보존한다',()=>{
   const f=sample()
   const before=structuredClone([f.register,f.data])

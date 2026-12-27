@@ -58,19 +58,31 @@ const bundle=buildSync({
       </div>
     }
     window.compare=()=>{window.events=[];root.render(<Compare/>)}
-    window.ledger=()=>{
+    window.ledger=(examConflict=false)=>{
       window.events=[]
       const member={id:'viewer',userId:'local',schoolId:'school',active:true,role:'teacher',validFrom:'2026-03-01',validThrough:'2027-02-28'}
       const date='2026-12-16'
+      const term={id:'t',name:'2학기',from:'2026-08-01',until:'2027-03-01'}
+      const plan={id:'plan',title:'합성 기본표',termId:term.id,from:term.from,until:term.until,
+        teachers:[{id:'t',name:'합성 교사',kind:'person'}],classes:[{id:'c',officialId:'official',name:'1-1',grade:1,number:1}],
+        courses:[{id:'a',name:'1-1 과학',subject:'과학',classId:'c',teacherId:'t',weeklyHours:1}],
+        slots:[{id:'2',day:3,period:2,start:570,end:615}],lessons:[{id:'s',courseId:'a',slotId:'2'}],homerooms:[]}
+      const lesson={id:'l',version:1,label:'1-1 과학',time:{startsAt:'2026-12-16T00:30:00.000Z',endsAt:'2026-12-16T01:15:00.000Z'},
+        teachers:[{id:'m',name:'합성 교사'}],groupNames:['1-1'],roomNames:[],canRequest:false,allowedTargets:[],state:'scheduled'}
       const connection={
         info:()=>({basisDate:date,memberships:[member],schools:[{id:member.schoolId}]}),
         getIdentity:async()=>({userId:member.userId,approved:true}),
         async rpcVerified(name,{p_from:from,p_until:until}){
           window.events.push(name)
           const roster=name==='workhub_teacher_roster_get'
-          const data=roster?{revision:1,terms:[],teachers:[],classes:[],members:[],plans:[],links:[]}:
+          if(name==='workhub_timetable_operations_references')return {contract:'timetable-operations.next.v1',
+            schoolId:member.schoolId,memberId:member.id,data:{from,until,asOf:'2026-12-16T07:00:00.000Z',
+              lessons:[{lessonId:'l',version:1,groups:[{id:'official',name:'1-1'}],rooms:[]}]}}
+          const data=roster?{revision:1,terms:examConflict?[term]:[],teachers:[],classes:[],members:[],
+            plans:examConflict?[{plan,state:'published',version:1}]:[],links:[]}:
             {from,until,asOf:'2026-12-16T07:00:00.000Z',timeZone:'Asia/Seoul',canPublish:true,canRequest:true,
-              drafts:[],requests:[],publications:[],lessons:[]}
+              drafts:[],requests:[],publications:examConflict?[{id:'p',title:'운영표',version:1,from:term.from,until:term.until,
+                publishedAt:'2026-12-01T07:00:00.000Z'}]:[],lessons:examConflict?[lesson]:[]}
           return {contract:roster?'teacher-roster.v1':'timetable-operations.v1',schoolId:member.schoolId,memberId:member.id,data}
         },
       }
@@ -78,7 +90,7 @@ const bundle=buildSync({
         row(date,1,'과학'),row(date,2,'수학').with(6,'고사'),row('2026-12-17',1,'과학'),
       ]}
       root.render(<div className="hr-studio"><style>{base}</style>
-        <OperationLedger openRequest={1} current connection={connection} member={member} date={date} register={register}
+        <OperationLedger key={String(examConflict)} openRequest={1} current connection={connection} member={member} date={date} register={register}
           onCompare={(...args)=>window.events.push(args)} onOpenExchange={day=>window.events.push(day)}
           onAccessLost={()=>window.events.push('권한 없음')}/></div>)
     }
@@ -206,6 +218,22 @@ try {
   await capture('closeout-mobile')
   assert.deepEqual(await page.evaluate(()=>window.events),['workhub_teacher_roster_get','workhub_timetable_operations_get',
     'workhub_teacher_roster_get',['2026-12-16','1-1',1],'2026-12-16'])
+  await page.evaluate(()=>window.ledger(true))
+  await slots.waitFor({state:'hidden'})
+  await button('운영표 대조').click()
+  await page.getByText(/고사 운영 충돌 1교시/).waitFor()
+  await button(/^고사 운영 충돌 1$/).click()
+  assert.equal(await slots.locator('tbody tr').count(),1)
+  assert.match(await slots.innerText(),/고사 운영 충돌 · 교과 차이/)
+  await closeout.getByRole('button',{name:'미확인'}).click()
+  const rows=page.getByLabel('학급별 마감 차이')
+  assert.equal(await rows.locator('tbody tr').count(),2)
+  assert.equal(await rows.getByText('보류',{exact:true}).count(),2)
+  await button('1-1 수학 마감 교시 보기').click()
+  assert.match(await slots.innerText(),/과학/)
+  await capture('exam-conflict-mobile')
+  assert.equal(await page.evaluate(()=>window.events.includes('workhub_timetable_execution_get')),false)
+  console.log('  ✓ 320px 고사 운영 충돌 · 과학과 수학 마감 보류 및 실시 원장 자동 조회 방지')
   assert.deepEqual(errors,[])
   assert.deepEqual(external,[])
   console.log('  ✓ 마감 수동 조회 · 교과별 미확인·고사 교시와 나이스·운영 이동, 목록 복귀, 전체 CSV, 320px')

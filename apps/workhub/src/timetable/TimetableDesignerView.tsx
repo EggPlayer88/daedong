@@ -470,6 +470,7 @@ export function TimetableDesignerView({
               <TimetableFlowGuide
                 state={{
                   step,
+                    previewCount: model.browserCandidates?.length,
                   pending: Boolean(pending),
                   busy: busy || solving || aiLocked || preparationLocked,
                   stale,

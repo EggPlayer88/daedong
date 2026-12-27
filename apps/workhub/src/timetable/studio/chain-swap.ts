@@ -70,7 +70,7 @@ type Edge = {from:Position; to:Position; side:SwapSide; id:string}
 function requestDraft(path:Edge[]):RequestDraft|undefined {
   const lessons=path.map(({from,side})=>from.day.lessons.find(l=>l.id===side.lessonId&&l.version===side.version)!)
   const own=lessons.findIndex(l=>l.canRequest)
-  if(own<0||lessons.some((l,i)=>i!==own&&l.canRequest)||!isChainSequence(lessons,path[0].from.day.roster.timeZone))return
+  if(own<0||lessons.some((l,i)=>i!==own&&l.canRequest)||!isChainSequence(lessons,path[0].from.day.roster.timeZone,true,path[0].from.day.exchangeRules))return
   const [first,...others]=[...lessons.slice(own),...lessons.slice(0,own)]
     .map(l=>({lessonId:l.id,expectedVersion:l.version}))
   const [date,,group]=path[own].from.row
@@ -159,17 +159,25 @@ export function searchChains(pair:Pair,source:AvailabilitySource,swap:(a:HoursRo
     // 같은 주 전체의 일별 수업 수 제곱합 변화부터 비교한다. 미참여 교사의 변화는 0이다.
     const compare=(a:Rank,b:Rank)=>a.spread-b.spread||a.worsened-b.worsened||a.after-b.after||a.path.length-b.path.length
     // 편성 교시 길이와 별도로 단축 일과 등이 적용된 실제 수업의 길이·중복도 대조한다.
-    const times=new Map<Position,{id:string;start:number;end:number}>()
+    const times=new Map<Position,{id:string;start:number;end:number;scope?:string}>()
     function compatibleTimes(path:Edge[]){
       if(reference)return true
-      const checked:{id:string;start:number;end:number}[]=[]
+      const checked:{id:string;start:number;end:number;scope?:string}[]=[]
       for(const {from,side} of path){
         let t=times.get(from)
         if(!t){
           const lesson=from.day.lessons.find(l=>l.id===side.lessonId&&l.version===side.version)
           if(!lesson){result.missing ||= incomplete;return false}
-          t={id:lesson.id,start:Date.parse(lesson.time.startsAt),end:Date.parse(lesson.time.endsAt)}
+          const rule=from.day.exchangeRules?.[lesson.id]
+          if(from.day.exchangeRules&&!rule){result.missing ||= incomplete;return false}
+          if(rule?.locked){result.conflict ||= '고정 수업이나 편성 기준 확인이 필요한 수업입니다.';return false}
+          t={id:lesson.id,start:Date.parse(lesson.time.startsAt),end:Date.parse(lesson.time.endsAt),scope:rule?.scope}
           times.set(from,t)
+        }
+        if(checked.length&&checked[0].scope!==t.scope){
+          if(!checked[0].scope||!t.scope)result.missing ||= incomplete
+          else result.conflict ||= '다른 판에서 확정한 수업이나 다른 학급을 함께 연쇄 교환할 수 없습니다.'
+          return false
         }
         const {start,end,id}=t
         if(!(end>start)){result.missing ||= incomplete;return false}

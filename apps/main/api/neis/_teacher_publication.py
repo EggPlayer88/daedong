@@ -29,9 +29,12 @@ def _view(config, source, start, end):
     # 승인 범위는 행의 유무와 별개다. 빈 교시를 기본표나 공개 API로 채우지 않는다.
     _require(isinstance(source, dict) and isinstance(source.get("published"), list)
              and isinstance(source.get("rows"), list))
+    stamp = None
     if source["published"]:
-        stamp = source.get("publishedAt")
-        _require(isinstance(stamp, str) and datetime.fromisoformat(stamp.replace("Z", "+00:00")).tzinfo is not None)
+        raw_stamp = source.get("publishedAt")
+        _require(isinstance(raw_stamp, str))
+        stamp = datetime.fromisoformat(raw_stamp.replace("Z", "+00:00"))
+        _require(stamp.tzinfo is not None)
     days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
     visible = set()
     for interval in source["published"]:
@@ -57,7 +60,8 @@ def _view(config, source, start, end):
             _require(subject == "" and kind in config["exclusions"] and raw in config["exclusions"][kind])
             label = raw
         slots[key] = [d, group, period, label, kind]
-    return sorted(visible), [slots[key] for key in sorted(slots)]
+    # 학교 전체의 마지막 공개 시각이다. 공개일이 없는 조회에 다른 기간의 공개 정보를 싣지 않는다.
+    return sorted(visible), [slots[key] for key in sorted(slots)], stamp.isoformat() if visible else None
 
 
 def read_publication(client, authorization, payload, loader):
@@ -75,11 +79,12 @@ def read_publication(client, authorization, payload, loader):
     school = _school(client, authorization, member)
     source = loader(school, payload["year"])
     try:
-        published, rows = _view(config, source, start, end)
+        published, rows, published_at = _view(config, source, start, end)
     except (TypeError, ValueError, NeisError, OverflowError):
         raise CheckError("INVALID_RESPONSE", 502) from None
     if _school(client, authorization, member) != school:
         raise CheckError("FORBIDDEN", 403)
     return {"data": {"contract": "teacher-publication.v1", "memberId": member, "schoolId": school,
                      "year": payload["year"], "from": payload["from"], "to": payload["to"],
-                     "published": published, "rows": rows}}
+                     "published": published, "rows": rows,
+                     **({"publishedAt": published_at} if published_at else {})}}

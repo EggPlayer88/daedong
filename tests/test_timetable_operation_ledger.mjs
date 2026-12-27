@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords, summarizeLedger, changed, render,
+const { reviewPublished, checkOverlap, compareOperatingSlots, loadComparisonLedger, loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords, summarizeLedger, changed, render,
   closeout, needsReview, renderCloseout, filterNames, reviewFilters, reviewSlots } =
   await loadBrowserModule(`
     import { renderToStaticMarkup } from 'react-dom/server'
@@ -10,11 +10,29 @@ const { loadLedger, loadOutcomes, recordBatchSize, withOutcomes, pendingRecords,
     export const render = props => renderToStaticMarkup(<OperationLedger {...props}/>)
     export const renderCloseout = (summary, busy=false) => renderToStaticMarkup(
       <LedgerCloseout summary={summary} busy={busy} onInspect={()=>{}} onFilter={()=>{}}/>)
+    export * from '../apps/workhub/src/timetable/studio/operation-status'
     export * from '../apps/workhub/src/timetable/studio/operation-ledger'
+    export * from '../apps/workhub/src/timetable/studio/sync-operations'
     export * from '../apps/workhub/src/timetable/studio/operation-ledger-source'
     export * from '../apps/workhub/src/timetable/studio/ledger-closeout'
     export * from '../apps/workhub/src/timetable/studio/ledger-review'
   `)
+
+{
+  const date='2026-11-11', group='1-2'
+  const common={date,group,planned:'수학',actual:'수학',state:'일치'}
+  const slots=[{...common,period:1},{...common,period:2,exchange:'교환'},{...common,period:3},
+    {...common,period:4,actual:'역사',state:'교과 차이'}, {...common,period:5,actual:'',state:'고사 인정'}]
+  const result=compareOperatingSlots({slots,gaps:[]},{receiptDays:{[date]:'updated','2026-11-12':'kept'},
+    apiSlots:[[date,group,1,'수학'],[date,group,2,'국어'],[date,group,4,'역사'],[date,group,6,'역사']]})
+  assert.equal(result.matched,1)
+  assert.equal(result.incomplete,1)
+  assert.deepEqual(result.rows.map(r=>r.period),[2,3,4,5,6])
+  for(const [index,hint] of ['교환 보존','미수신','시수표 검토','고사 인정','운영 수업 미확인'].entries()) {
+    assert.ok(result.rows[index].advice.includes(hint))
+  }
+  assert.equal(slots[1].actual,'수학')
+}
 const check = async (name, fn) => { await fn(); console.log('  ✓ ' + name) }
 const date = '2026-09-10', period = {from:date,to:date}
 const term = { id:'term', name:'2학기', from:'2026-08-01', until:'2027-03-01' }
@@ -88,6 +106,71 @@ await check('운영판·학급·교시·교과 약칭으로만 연결하고 고�
   assert.equal(totals.reduce((n,c)=>n+c.completed,0),0)
 })
 
+await check('고사일의 취소·타교과·중복·미식별은 고사 인정과 해당 마감 차이를 보류한다',async()=>{
+  const exams={...register,rows:[[date,2,'1-1',1,'수학','수학','고사']]}
+  for(const [kind,reason] of [['cancelled','운영 취소'],['different','교과 차이'],['duplicate','중복 배치'],['unknown','교과 미확인']]){
+    const source=fixture((key,{data})=>{
+      if(key==='timetable_operations_get'){
+        if(kind==='cancelled')data.lessons[0].state='cancelled'
+        if(kind==='duplicate')data.lessons.push({...lesson,id:'other'})
+        if(kind==='unknown')data.lessons[0].label='다른 수업'
+      }
+      if(key==='timetable_operations_references'&&kind==='duplicate')data.lessons.push({...ref,lessonId:'other'})
+      if(key==='timetable_execution_get'){
+        data.current=current
+        data.history=[current]
+      }
+    })
+    const ledger=await source.load(period,exams)
+    const [slot]=ledger.slots
+    assert.equal(slot.state,'고사 운영 충돌')
+    assert.equal(slot.examReason,reason)
+    assert.ok(needsReview(slot,date)&&changed(slot))
+    assert.equal(pendingRecords(ledger.slots).length,Number(kind==='different'))
+    const checked=withOutcomes(ledger,await loadOutcomes(source.ctx,ledger.slots))
+    const report=closeout(checked,period,date,'','')
+    assert.deepEqual([report.examConflicts,report.exams,report.unknown],[1,0,1])
+    assert.equal(report.unclear,Number(['duplicate','unknown'].includes(kind)))
+    assert.match(renderCloseout(report),/고사 운영 충돌 1교시/)
+    assert.ok(report.rows.every(r=>r.difference===null&&r.waiting===1))
+    assert.equal(report.rows.length,kind==='different'?2:1)
+    for(const {subject} of report.rows){
+      const filter={group:'1-1',subject}
+      assert.equal(reviewSlots(checked.slots,period,{...filter,filter:'미확인'}).length,1)
+      assert.equal(reviewSlots(checked.slots,period,{...filter,filter:'차이 있음'}).length,0)
+      assert.equal(closeout(checked,period,date,'1-1',subject).rows[0].difference,null)
+    }
+    const result=compareOperatingSlots(ledger,{apiSlots:[[date,'1-1',1,'수학']],receiptDays:{[date]:'updated'}})
+    assert.equal(result.matched,0)
+    assert.ok(result.rows[0].advice.includes(reason))
+  }
+})
+
+await check('고사와 동일 교과의 정상 수업·취소 이력은 중복 가산하지 않고 실제 미실시나 재확인 기록은 보류한다',async()=>{
+  const exams={...register,rows:[[date,2,'1-1',1,'기술가정','기술·가정','고사']]}
+  const source=fixture((key,{data})=>{
+    if(key==='timetable_operations_get')data.lessons.push({...lesson,id:'old',state:'cancelled'})
+    if(key==='timetable_operations_references')data.lessons.push({...ref,lessonId:'old'})
+  })
+  const ledger=await source.load(period,exams)
+  assert.equal(ledger.slots[0].state,'고사 인정')
+  assert.equal(ledger.slots[0].record.id,lesson.id)
+  for(const outcome of [null,'completed','not_performed','needs_review']){
+    const checked=withOutcomes(ledger,new Map([[lesson.id,outcome&&{outcome,corrected:false}]]))
+    const report=closeout(checked,period,date,'','')
+    const conflict=outcome==='not_performed'||outcome==='needs_review'
+    assert.equal(report.rows.length,1)
+    assert.equal(report.completed,0)
+    assert.equal(report.exams,Number(!conflict))
+    assert.equal(report.rows[0].difference,conflict?null:0)
+    assert.equal(needsReview(checked.slots[0],date),conflict)
+    if(conflict){
+      const fixed=withOutcomes(checked,new Map([[lesson.id,{outcome:'completed',corrected:true}]]))
+      assert.equal(closeout(fixed,period,date,'','').rows[0].difference,0)
+    }
+  }
+})
+
 await check('이전 학급표와 승인 반영분이 다르면 운영표와 일치해도 나이스 확인 대상으로 표시한다',async()=>{
   const original=structuredClone(register)
   original.rows[0][5]='수학'
@@ -98,12 +181,13 @@ await check('이전 학급표와 승인 반영분이 다르면 운영표와 일�
 })
 
 await check('실제 운영 수업의 판·교시와 일치하는 승인만 이동으로 표시하고 요청 사유는 남기지 않는다',async()=>{
-  for (const version of [2,3]) {
+  for (const [version,connected] of [[2,false],[3,false],[3,true]]) {
     const source=fixture((key,{data})=>{
       if(key==='timetable_operations_get'){
         const before={...lesson,time:{startsAt:'2026-09-09T22:35:00.000Z',endsAt:'2026-09-09T23:20:00.000Z'},allowedTargets:[lesson.time]}
         const after={...lesson,version:2,allowedTargets:[lesson.time]}
         data.lessons[0].version=version
+        if(connected)data.exchangeRules={lesson:{scope:'a'.repeat(64),locked:false,exchangeVersion:2}}
         data.requests=[{
           id:'request',version:3,proposalHash:'a'.repeat(64),kind:'move',state:'applied',reason:'개인 사유',
           requester:lesson.teachers[0],requesterIsViewer:false,createdAt:'2026-09-01T00:00:00.000Z',
@@ -114,7 +198,7 @@ await check('실제 운영 수업의 판·교시와 일치하는 승인만 이�
       if(key==='timetable_operations_references')data.lessons[0].version=version
     })
     const ledger=await source.load()
-    assert.equal(ledger.slots[0].exchange,version===2?'이동':undefined)
+    assert.equal(ledger.slots[0].exchange,version===2||connected?'이동':undefined)
     assert.doesNotMatch(JSON.stringify(ledger),/개인 사유/)
   }
 })
@@ -233,6 +317,56 @@ await check('권한 회수, 소속 변경, 학급 판·실시 원장 판 불일�
   const stale=fixture((key,{data})=>{if(key==='timetable_execution_get')data.lesson.version++})
   const ledger=await stale.load()
   await assert.rejects(loadOutcomes(stale.ctx,ledger.slots),{code:'CONFLICT'})
+})
+
+await check('9학급 캠프 54칸은 일치한 행사만 제외하고 한 칸의 교과 변경이나 실제 운영 수업은 숨기지 않는다',async()=>{
+  const events=Array.from({length:54},(_,i)=>[date,2,(1+Math.floor(i/18))+'-'+(1+Math.floor(i/6)%3),1+i%6,'캠프','','행사'])
+  const camp={...register,rows:events}
+  const apiSlots=events.map(([day,,group,p,raw])=>[day,group,p,raw])
+  const desk={apiSlots,receiptDays:{[date]:'updated'}}
+  const source=fixture((key,{data})=>{if(key==='timetable_operations_get')data.lessons=[]})
+  const ledger=await loadComparisonLedger(source.ctx,period,camp)
+  assert.equal(ledger.slots.length,0)
+  const matched=compareOperatingSlots(ledger,desk)
+  assert.deepEqual([matched.matched,matched.excluded,matched.rows.length],[0,54,0])
+  const changed=structuredClone(desk)
+  changed.apiSlots[33][3]='수학'
+  const diff=compareOperatingSlots(ledger,changed)
+  assert.equal(diff.excluded,53)
+  assert.equal(diff.rows.length,1)
+  assert.deepEqual([diff.rows[0].group,diff.rows[0].period,diff.rows[0].planned,diff.rows[0].api],['2-3',4,'캠프','수학'])
+  const live=await loadComparisonLedger(fixture().ctx,period,camp)
+  const conflict=compareOperatingSlots(live,desk)
+  assert.deepEqual([conflict.excluded,conflict.rows.length],[53,1])
+  assert.equal(conflict.rows[0].planned,'캠프')
+  assert.match(conflict.rows[0].advice,/운영 수업 있음/)
+  const gaps=compareOperatingSlots({...ledger,gaps:[{date,count:1,reason:'교시 미확인'}]},desk)
+  assert.deepEqual([gaps.excluded,gaps.rows.length],[0,54])
+  assert.ok(gaps.rows.every(r=>r.advice.includes('미연결')))
+  assert.equal(compareOperatingSlots(ledger,desk).excluded,54)
+})
+
+await check('마지막 시수표 행 이후의 9학급 나이스 수업 18칸은 대조 전용으로 열고 학년·수신 기간·권한을 지킨다',async()=>{
+  const end='2026-09-09'
+  const earlier={...register,coverageEnd:end,cutoff:end,rows:[[end,2,'1-1',1,'기술가정','기술·가정','수업·활동']]}
+  const pristine=structuredClone(earlier)
+  const input={apiSlots:Array.from({length:18},(_,i)=>[date,(1+Math.floor(i/6))+'-'+(1+Math.floor(i/2)%3),1+i%2,'기술가정']),
+    receiptDays:{[date]:'updated'}}
+  const source=fixture()
+  await assert.rejects(source.load(period,earlier),{code:'INVALID_INPUT'})
+  for(const invalid of [{from:date,to:'2026-09-24'},{from:'2027-02-28',to:'2027-03-01'}])
+    await assert.rejects(loadComparisonLedger(source.ctx,invalid,earlier),{code:'INVALID_INPUT'})
+  assert.equal(source.calls.length,0)
+  const ledger=await loadComparisonLedger(source.ctx,period,earlier)
+  assert.equal(ledger.coverageEnd,end)
+  const result=compareOperatingSlots(ledger,input)
+  assert.equal(result.matched,0)
+  assert.equal(result.rows.length,18)
+  assert.equal(result.rows.filter(r=>r.actual).length,1)
+  assert.ok(result.rows.every(r=>r.advice.includes('시수표 범위 밖')))
+  assert.deepEqual(earlier,pristine)
+  const denied=fixture((key,{data})=>{if(key==='timetable_operations_get')data.canPublish=false})
+  await assert.rejects(loadComparisonLedger(denied.ctx,period,earlier),{code:'FORBIDDEN'})
 })
 
 await check('화면 진입만으로 조회하거나 명부 식별자를 표시하지 않는다',async()=>{
@@ -373,4 +507,28 @@ await check('교과가 바뀐 미확인은 양쪽 교과에서 찾고 선택한 
   assert.equal(shown[0].result,'실시')
   assert.equal(pendingRecords(shown).length,0)
   assert.equal(pendingRecords(after).length,1)
+})
+
+await check('운영 현황은 공개된 교시만 비교하고 미공개·고사·미연결과 교환을 구분한다',async()=>{
+  const date='2026-12-17', group='1-1'
+  const base={date,group,planned:'수학',actual:'수학',state:'일치'}
+  const slots=[{...base,period:1,exchange:'교환'},{...base,period:2,state:'고사 운영 충돌'},
+    {...base,period:3,state:'운영 미확인'},{...base,period:4,state:'취소',actual:''},
+    {...base,period:5,date:'2026-12-18'},{...base,period:6,actual:'기술·가정'}]
+  const pub={published:[date],rows:[[date,group,1,'역사','수업·활동'],[date,group,4,'수학','수업·활동'],
+    [date,group,6,'기술·가정','수업·활동'],[date,group,7,'국어','수업·활동']]}
+  const board=reviewPublished({slots,gaps:[{count:2}]},pub)
+  assert.equal(board.unknown,4)
+  assert.deepEqual(board.differences.map(r=>[r.period,r.next,r.origin]),[[1,'수학','교환'],[4,'취소',undefined]])
+  assert.deepEqual(board.unpublished,[slots[4]])
+  assert.deepEqual(board.exams,[slots[1]])
+})
+await check('운영 현황에서 교사 동명이인·취소·연속 시각은 겹침이 아니며 공동 사용 이름은 별도로 확인한다',async()=>{
+  const span={from:'2026-12-17',to:'2026-12-17'}
+  const time=h=>'2026-12-17T0'+h+':00:00.000Z'
+  const make=(id,from,to,rooms=[],state='scheduled')=>({time:{startsAt:time(from),endsAt:time(to)},teachers:[{id,name:'동명'}],
+    label:'국어',groupNames:[],roomNames:rooms,state})
+  const lessons=[make('a',1,2,['실습실']),make('a',2,3),make('a',1,3,[],'cancelled'),make('b',1,2,['실습실']),make('b',1,2)]
+  const overlaps=checkOverlap({lessons,timeZone:'Asia/Seoul'},span)
+  assert.deepEqual(overlaps.map(v=>v.teacher),[false,true])
 })

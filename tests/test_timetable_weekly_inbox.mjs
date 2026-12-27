@@ -66,6 +66,10 @@ for(const size of [3,4]){
     return {before:entry,after:{...entry,version:2,time:lesson('2026-12-'+(21+(i+2)%size)).time}}
   })
   const chain={...move,id:'internal-chain',kind:'chain',changes,participants}
+  const live=changes.map(c=>({...c.before,allowedTargets:[c.after.time]}))
+  const stale=inboxRows(member.id,date,{...t2,lessons:live,requests:[chain]},undefined,now)
+  assert.match(stale[0].detail,/조건 변경 · 재신청 필요/)
+  assert.doesNotMatch(stale[0].detail,/비공개 과목명|시험 참여자/)
   const approval=rows([chain])
   assert.deepEqual(approval.map(r=>[r.label,r.action,r.detail,r.date,r.mode]),[
     ['연쇄 교환','approval','1-1 · 수업 '+size+'개 · 동의 '+size+'/'+size+'명',week.from,'exchange'],

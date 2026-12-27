@@ -1,11 +1,9 @@
 import type { Membership } from '../../contracts'
 import { addDays, fail, record } from '../../neis/contracts'
-import { termFor, validSpan, type Span } from './desk'
+import { readReceiptDays, refreshDays, termFor, validSpan, type AnnualReport, type Span } from './desk'
 import { year as schoolYear, coverageEnd } from '../../../../main/api/neis/_assets/class-hours-profile.json'
 
-export const refreshDays = 14
-type DayStatus = 'updated'|'recent'|'empty'|'kept'|'exam'|'failed'
-export type AnnualReport = Record<string,DayStatus>
+export { refreshDays, type AnnualReport }
 export type AnnualProgress = {step:number; total:number; window:Span; stopping:boolean}
 
 export function syncThrough(year:number){
@@ -38,14 +36,7 @@ export function readWindow(raw:unknown,member:Pick<Membership,'schoolId'|'id'>,y
   const r=record(raw)
   if(r.contract!=='desk.window.v1'||r.memberId!==member.id||r.schoolId!==member.schoolId||
     r.year!==year||r.from!==span.from||r.to!==span.to||!validSpan(span,termFor(year),refreshDays))return fail()
-  const input=record(r.days), expected=dates(span), result:AnnualReport={}
-  if(Object.keys(input).length!==expected.length)return fail()
-  for(const day of expected){
-    const status=input[day]
-    if(status!=='updated'&&status!=='recent'&&status!=='empty'&&status!=='kept'&&status!=='exam'&&status!=='failed')return fail()
-    result[day]=status
-  }
-  return result
+  return readReceiptDays(r.days,span)
 }
 
 export function failedWindow(span:Span):AnnualReport {

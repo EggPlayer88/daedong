@@ -63,6 +63,7 @@ try {
   })
   await check('실제 계산 후 품질 요약·상세 분석을 구분하고 공개 없이 초안 저장까지 연결한다', 'design', async () => {
     await button('배치·비교').click(); await button('배치 만들기').click()
+    await button('1안을 작업 초안에 반영').click()
     await page.getByText('전체 필수 조건 검사 통과 · 교사·학생 집단·공간·시수 확인', { exact: true }).waitFor()
     await page.getByRole('heading', { name: '배치 검토 요약', exact: true }).waitFor()
     const notes = page.getByText('점수와 비교 기준 읽는 법', { exact: true })

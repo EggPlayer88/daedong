@@ -21,6 +21,12 @@ const connection:any={info:()=>({memberships:[member],schools:[{id:'s'}],basisDa
  const operation=name.startsWith('workhub_timetable_operations_'),contract=operation?'timetable-operations.v1':'timetable.v1'
  const env=(data:any)=>({contract,schoolId:'s',memberId:'m',data}),fail=(code:string)=>({contract,schoolId:'s',memberId:'m',error:{code}})
  if(name==='workhub_timetable_readiness')return env({available:true})
+ if(name==='workhub_timetable_target_get'&&w.term){
+   const id=w.snapshot.basis.termId
+   return {...env({termId:id,automaticTermId:id,selectedTermId:null,version:0,terms:[{
+     id,schoolYear:2026,label:'2학기',firstDay:'2026-08-24',lastDay:'2027-01-05',
+     hasBasis:true,hasPreparationDraft:false,state:'current'}]}),contract:'timetable.target.v1'}
+ }
  if(name==='workhub_timetable_get'){if(w.failRead)throw Error('synthetic unavailable');return env(copy(w.snapshot))}
  if(name==='workhub_timetable_save_draft'){
   if(args.p_recover_only)return w.receipts[args.p_request_key]?env(w.receipts[args.p_request_key]):fail('NOT_FOUND')

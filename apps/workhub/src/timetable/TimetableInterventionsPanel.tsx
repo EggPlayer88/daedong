@@ -27,7 +27,7 @@ interface Props {
   onApplied?: (lessonId: string, date: string) => void
   onWorkflowResult?: WorkflowResultListener
 }
-interface Form { kind: InterventionKind; lessonId: string; teacherId: string; closureId: string; targetStart: string; targetEnd: string; reason: string }
+interface Form { kind: InterventionKind; lessonId: string; teacherId: string; replacedTeacherId?: string; closureId: string; targetStart: string; targetEnd: string; reason: string }
 const empty = (): Form => ({ kind: 'substitute', lessonId: '', teacherId: '', closureId: '', targetStart: '', targetEnd: '', reason: '' })
 const message = (e: unknown) => e instanceof Error ? e.message : '결과를 확인하지 못했습니다. 원래 요청과 입력은 유지합니다.'
 const definite = (error: unknown) => error instanceof ServiceError && ['INVALID_INPUT', 'NOT_READY', 'NOT_FOUND', 'FORBIDDEN', 'CONFLICT', 'IDEMPOTENCY_CONFLICT', 'INACTIVE_MEMBERSHIP'].includes(error.code)
@@ -68,7 +68,7 @@ function InterventionsPanel(props: Props) {
   const focusedRequest = useRef<HTMLLIElement|null>(null)
   const life = useRef(0), running = useRef(false), current = useRef(props), latestSource = useRef(source)
   current.current = props; latestSource.current = source
-  const pending = recovery.request, locked = busy || !!pending, dirty = Boolean(form.reason || form.teacherId || form.targetStart || form.targetEnd || preview || selectedAction)
+  const pending = recovery.request, locked = busy || !!pending, dirty = Boolean(form.reason || form.teacherId || form.replacedTeacherId || form.targetStart || form.targetEnd || preview || selectedAction)
   const from = props.view?.from ?? props.date, until = props.view?.until ?? timetableDateOffset(props.date, 7)
   const sourceKey = canonical([props.member, from, until, props.revision, reload]), validUntil = preview ? Date.parse(preview.expiresAt) : 0
   const latestQuery = useRef(sourceKey); latestQuery.current = sourceKey
@@ -130,14 +130,16 @@ function InterventionsPanel(props: Props) {
     element.focus({preventScroll:true})
     element.scrollIntoView({block:'center'})
   }, [props.initialRequestId, source, ready, loading, locked, dirty, props.disabled, aiLocked])
-  function change(patch: Partial<Form>) { setForm(value => ({ ...value, ...patch })); setPreview(undefined); setConfirmed(false); setError('') }
+  function change(patch: Partial<Form>) { setForm(value => ({ ...value,
+    ...(patch.lessonId !== undefined || patch.kind !== undefined ? { teacherId: '', replacedTeacherId: '' } : {}), ...patch })); setPreview(undefined); setConfirmed(false); setError('') }
   function buildInput(): InterventionInput {
     if (!source) throw new ServiceError('NOT_READY')
     if (form.kind === 'reopen') return interventionInput({ kind: 'reopen', schoolDayChangeId: form.closureId, reason: form.reason })
     const lesson = source.lessons.find(row => row.id === form.lessonId)
     if (!lesson) throw new ServiceError('INVALID_INPUT')
     const base = { kind: form.kind, lessonId: lesson.id, expectedVersion: lesson.version, reason: form.reason }
-    return interventionInput({ ...base, ...(form.kind === 'substitute' ? { substituteTeacherId: form.teacherId } : form.kind === 'makeup' ? { target: { startsAt: timestampInput(form.targetStart, source.timeZone), endsAt: timestampInput(form.targetEnd, source.timeZone) } } : {}) })
+    return interventionInput({ ...base, ...(form.kind === 'substitute' ? { substituteTeacherId: form.teacherId,
+      ...(lesson.teachers.length > 1 && form.replacedTeacherId ? { replacedTeacherId: form.replacedTeacherId } : {}) } : form.kind === 'makeup' ? { target: { startsAt: timestampInput(form.targetStart, source.timeZone), endsAt: timestampInput(form.targetEnd, source.timeZone) } } : {}) })
   }
   async function review(input?: InterventionInput) {
     if (running.current || locked || props.disabled || !ready || !source) return
@@ -231,7 +233,7 @@ function InterventionsPanel(props: Props) {
     if (input.kind === 'reopen') next.closureId = input.schoolDayChangeId
     else {
       next.lessonId = input.lessonId
-      if (input.kind === 'substitute') next.teacherId = input.substituteTeacherId
+      if (input.kind === 'substitute') { next.teacherId = input.substituteTeacherId; next.replacedTeacherId = input.replacedTeacherId }
       if (input.kind === 'makeup') { next.targetStart = localInput(input.target.startsAt, source!.timeZone); next.targetEnd = localInput(input.target.endsAt, source!.timeZone) }
     }
     setForm(next); setPreview(undefined); setConfirmed(false); setNotice('제안을 입력란에 채웠습니다. 변경 확인과 교사 동의·담당자 승인 전에는 수업이 바뀌지 않습니다.')
@@ -287,7 +289,15 @@ function InterventionsPanel(props: Props) {
     </fieldset>}
     <InterventionAssistantPanel member={props.member} server={props.assistantServer} source={ready ? source : undefined} exchanges={props.view ?? null} selectedLessonId={form.lessonId} disabled={locked || !!props.disabled || !ready} draftFingerprint={dirty ? canonical(form) : undefined} openToken={props.assistantOpenToken} onProposal={adoptAi} onLockChange={setAiLocked} />
     {ready && source && <><fieldset className="tt-intervention-form" disabled={locked || props.disabled || aiLocked}><legend>변경 내용</legend>
-      {form.kind === 'substitute' && <label>대강 교사<select aria-label="대강 교사" value={form.teacherId} onChange={e => change({ teacherId: e.target.value })}><option value="">교사 선택</option>{source.teachers.map(row => <option key={row.id} value={row.id}>{teacherNames.get(row.id)}</option>)}</select></label>}
+      {form.kind === 'substitute' && selected && selected.teachers.length > 1 && <>
+        <label>공동수업에서 교체할 교사<select value={form.replacedTeacherId ?? ''} onChange={e => change({ replacedTeacherId: e.target.value })}>
+          <option value="">교사 한 명 선택</option>
+          {selected.teachers.map(t => <option key={t.id} value={t.id}>{teacherNames.get(t.id) ?? t.name}</option>)}
+        </select></label>
+        <p role="status">{form.replacedTeacherId && <>함께 남는 교사 {selected.teachers.filter(t => t.id !== form.replacedTeacherId).map(t => teacherNames.get(t.id) ?? t.name).join(', ')}. </>}
+          학교에 등록된 같은 역할을 확인할 수 있어야 대강을 요청할 수 있습니다.</p>
+      </>}
+      {form.kind === 'substitute' && <label>대강 교사<select aria-label="대강 교사" value={form.teacherId} onChange={e => change({ teacherId: e.target.value })}><option value="">교사 선택</option>{source.teachers.filter(row => !selected?.teachers.some(t => t.id === row.id)).map(row => <option key={row.id} value={row.id}>{teacherNames.get(row.id)}</option>)}</select></label>}
       {form.kind === 'makeup' && <><p>원수업은 취소 상태로 유지하고 보강 시간·학생·교실을 확인합니다.</p><label>보강 시작 시각<input type="datetime-local" step="1" value={form.targetStart} onChange={e => change({ targetStart: e.target.value })} /></label><label>보강 종료 시각<input type="datetime-local" step="1" value={form.targetEnd} onChange={e => change({ targetEnd: e.target.value })} /></label><button type="button" className="secondary" disabled={!selected || !form.targetStart} onClick={matchMakeupEnd}>원수업 길이로 종료 시각 맞추기</button><p className="timetable-muted">학교 시간대: {source.timeZone}. 선택한 원수업: {selected ? `${displayDate(selected.time.startsAt)} · ${(Date.parse(selected.time.endsAt) - Date.parse(selected.time.startsAt)) / 60000}분` : '선택 필요'}</p></>}
       <label>변경 사유<textarea aria-label="변경 사유" maxLength={500} rows={2} value={form.reason} onChange={e => change({ reason: e.target.value })} placeholder="공유에 필요한 사유만 적어 주세요." /></label>
       {inputProblem && <p role="status" className="timetable-error">{inputProblem}</p>}

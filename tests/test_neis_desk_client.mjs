@@ -28,7 +28,7 @@ console.log('  ✓ 나이스 기간은 학년도 내 14일, 지난 수업·오�
 
 const scope={memberId:member.id,schoolId,year:2026}
 const preflight={...scope,contract:'desk.publication-check.v1',from,to,version:2,reviewToken:'a'.repeat(64),
-  conflicts:[],matched:42,unlinked:1,unmatched:0,superseded:0}
+  conflicts:[],exams:[],releaseDays:[],matched:42,unlinked:1,unmatched:0,superseded:0}
 const readCheck=patch=>m.readPublicationCheck({...preflight,...patch},member,2026,2,{from,to})
 assert.equal(readCheck({}).gaps,true)
 assert.equal(readCheck({unlinked:0}).gaps,false)
@@ -42,6 +42,18 @@ for(const patch of [{schoolId:'x'},{memberId:'x'},{version:3},{year:2027},{from:
   ...[{},[mismatch,mismatch],[[term.from,...mismatch.slice(1)]],[[...mismatch.slice(0,5),'무시']]].map(conflicts=>({reviewToken:null,conflicts}))])
   assert.throws(()=>readCheck(patch))
 console.log('  ✓ 공개 검토의 소속·판·기간·교시·미연결과 충돌 상태를 확인한다')
+{
+const lost=[from,'2-3',6,'하루 누락'],closure=[from,'2-3',6,'휴업 정정'],exam=[from,'2-3',3,'수학','영어','교과 차이']
+assert.equal(readCheck({releaseDays:[lost],reviewToken:null}).blockedDays,1)
+assert.equal(readCheck({releaseDays:[closure]}).blockedDays,0)
+assert.deepEqual(readCheck({exams:[exam]}).exams,[exam])
+for(const patch of [{releaseDays:[lost]}, {releaseDays:[closure],reviewToken:null},
+  {releaseDays:[[from,'2-3',0,'하루 누락']],reviewToken:null},{releaseDays:[closure,closure]},
+  {exams:undefined},{exams:null},{exams:[exam,exam]},{exams:[[...exam.slice(0,4),'','교과 차이']]},
+  {exams:[['2026-03-01',...exam.slice(1)]]},{exams:[mismatch]},{releaseDays:null}])
+  assert.throws(()=>readCheck(patch))
+console.log('  ✓ 고사 운영 차이·휴업 정정·하루 누락별 날짜, 중복, 차단 토큰 검증')
+}
 const windows=m.yearWindows(2026)
 for(const [year,days,final] of [[2026,365,'2027-02-28'],[2027,366,'2028-02-29']]){
   const spans=m.yearWindows(year)
@@ -92,10 +104,49 @@ const original={received:{[from]:'2026-12-19T03:00:00Z'},ranges:[{from:'2026-03-
   confirmedAt:'2026-12-17T10:05:00Z',rows:[['2026-03-12','3-1',7,'수학','역사','수학','pending'],
     [from,'1-2',1,'국어','수학','수학','adopted'],[from,'2-1',1,'','여름방학','','kept']]}
 assert.deepEqual(read({sourceComparison:original}).sourceComparison.rows,original.rows)
+const receiptDays={[from]:'recent',[to]:'kept'}, apiSlots=[[from,'1-2',1,'수학']]
+const received={sourceComparison:original,receiptDays,apiSlots}
+assert.deepEqual(read(received).apiSlots,apiSlots)
+assert.deepEqual(read(received).receiptDays,receiptDays)
+const later=[to,'1-2',2,'국어','수학','manual',true]
+const partialDesk=read({...received,changes:[...changes.slice(0,1),later]})
+const checked=m.reviewableDesk(partialDesk)
+assert.deepEqual(checked.changes.map(r=>r[6]),[true,false])
+assert.equal(partialDesk.changes[1][6],true)
+assert.throws(()=>m.selectedChanges(checked.changes,new Map([[to+'/1-2/2','api']])))
+assert.equal(m.selectedChanges(checked.changes,new Map([[to+'/1-2/2','keep']])).rows[0][4],'국어')
+assert.equal(m.reviewableDesk(read({changes:[later]}),{[to]:'failed'}).changes[0][6],false)
+for(const bad of [{apiSlots:null},{apiSlots:[]},{apiSlots:[...apiSlots,...apiSlots]},
+  {apiSlots:[[to,'1-2',1,'수학']]},{apiSlots:[[from,'1-2',1,'']]},{apiSlots:[[from,'1-2',0,'국어']]},
+  {receiptDays:{}},{receiptDays:{...receiptDays,[to]:'오류'}},{receiptDays:{...receiptDays,[to]:'exam'}},
+  {sourceComparison:{...original,received:{}}},{refreshStatus:'none'}])
+  assert.throws(()=>read({...received,...bad}))
+assert.deepEqual(read({receiptDays:{[from]:'failed',[to]:'empty'},apiSlots:[],refreshStatus:'kept'}).apiSlots,[])
+console.log('  ✓ 조회한 날짜별 수신 상태·원본 교시를 검산하고 누락·중복·범위 밖 자료를 거부한다')
 for(const patch of [{received:{'2025-11-20':original.confirmedAt}},{rows:[...original.rows,original.rows[0]]},
   {rows:[[from,'1-2',1,'국어','수학','영어','adopted']]},{rows:[[from,'1-2',1,'','수학','','pending']]}])
   assert.throws(()=>read({sourceComparison:{...original,...patch}}))
 assert.deepEqual(read().changes,changes)
+// 재접속 시 최신 조회 응답은 없어도 이전 보류가 남아야 한다.
+const savedHold=read({refreshStatus:'none',heldDays:{[to]:'failed',[from]:'empty'},changes:[later]})
+assert.deepEqual(savedHold.heldDays,{[to]:'failed',[from]:'empty'})
+assert.equal(m.reviewableDesk(savedHold).changes[0][6],false)
+assert.equal(m.reviewableDesk(savedHold,{[from]:'updated'}).changes[0][6],false)
+assert.equal(m.reviewableDesk(read({changes:[[to,'1-2',2,'국어','','manual',true]]})).changes[0][6],false)
+for (const heldDays of [null,[],{[from]:'updated'},{[to]:'unknown'},{'2027-03-01':'failed'}]){
+  assert.throws(()=>read({heldDays}))
+}
+assert.throws(()=>read({...received,heldDays:{[from]:'kept'}}))
+const closed=Array.from({length:9},(_,i)=>[from,2,(1+Math.floor(i/3))+'-'+(1+i%3),1,'토요휴업일','','휴업·방학'])
+const dayOnly={from,to:from}
+assert.equal(m.holidayCorrection(closed,[{from,to}],dayOnly),true)
+for (const rows of [[],closed.slice(1),[...closed.slice(1),closed[2]],
+  [...closed,[from,2,'1-1',2,'수학','수학','수업·활동']],closed.map(row=>[...row.slice(0,4),'','','휴업·방학'])]){
+  assert.equal(m.holidayCorrection(rows,[{from,to}],dayOnly),false)
+}
+assert.equal(m.holidayCorrection(closed,[],dayOnly),false)
+assert.equal(m.holidayCorrection(closed,[{from,to}],{from,to}),false)
+console.log('  ✓ 재진입 시 보류 복원, 날짜·사유 검산, 공란 삭제 차단과 9학급 전교 휴업 단독 정정')
 const exam=[to,'1-2',2,'영어','사회','exam',false]
 assert.deepEqual(read({changes:[exam]}).changes,[exam])
 assert.throws(()=>read({changes:[[...exam.slice(0,6),true]]}))

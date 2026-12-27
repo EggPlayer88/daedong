@@ -117,7 +117,8 @@ class ServerTests(unittest.TestCase):
             with self.assertRaises(CheckError):cron(authorization,c,p,env)
         self.assertEqual(c.calls,[])
         result=cron("Bearer "+"s"*32,c,p,env,date(2026,11,8))
-        self.assertEqual(result["status"],"completed");self.assertEqual(len(p.calls),4)
+        self.assertEqual(result["status"],"completed")
+        self.assertEqual([call[0] for call in p.calls],["meals","schedule","classes"])
         self.assertEqual(p.calls[0][2:4],("2026-11-01","2026-12-31"))
     def test_extra_parameters_rejected(self):
         with self.assertRaises(NeisError):execute({**self.payload,"schoolId":"other"},self.token,Client(),Fixed())
