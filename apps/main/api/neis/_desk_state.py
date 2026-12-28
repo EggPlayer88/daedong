@@ -79,7 +79,7 @@ def unpack(config, value, school, version):
                    "confirmedAt": None, "ranges": [], "rows": []})
         desk = body["desk"]
         # 보류 사유와 확인 시각은 정상 수신 시각과 별도로 보관한다. 이전 확정판은 그대로 검산한다.
-        _check(isinstance(desk, dict) and set(desk) - {"held"} == set(fields({})))
+        _check(isinstance(desk, dict) and set(desk) - {"held", "sourceDays", "olderSource"} == set(fields({})))
         held = desk.get("held", {})
         _check(isinstance(held, dict))
         for d, entry in held.items():
@@ -94,6 +94,17 @@ def unpack(config, value, school, version):
             _check(day(d).isoformat() == d and config["from"] <= d <= config["to"])
         for t in desk["received"].values():
             _timestamp(t)
+        origins, older = desk.get("sourceDays", {}), desk.get("olderSource", {})
+        _check(isinstance(origins, dict) and isinstance(older, dict))
+        for slot, loaded in origins.items():
+            _check(_position(config, slot)[0] in desk["received"] and day(loaded).isoformat() == loaded)
+        for d, issues in older.items():
+            _check(d in held and isinstance(issues, list) and issues)
+            seen = set()
+            for slot, incoming in issues:
+                _check(slot in origins and slot not in seen and _position(config, slot)[0] == d)
+                _check(incoming is None or day(incoming).isoformat() == incoming < origins[slot])
+                seen.add(slot)
         for name in ("api", "manual", "kept", "released"):
             _check(isinstance(desk[name], dict))
             for slot, raw in desk[name].items():
