@@ -379,12 +379,18 @@ test('기존 처리 내역 화면은 마지막 상태·앞선 이력·재선택 
 
 test('HWPX 결과 화면은 생성과 파일 확인 필요를 표시하며 기존 메시지·수합 표시는 보존한다', () => {
   for (const result of [guided, message, collection]) {
-    const value = saved(), current = { ...value, outcomes: { 'step-1': { kind: 'recorded', results: [result] } } }
+    const page = result === message ? 'messages' : result === collection ? 'collections' : 'documents'
+    const value = saved({ kind: 'navigate', page }), current = record(value, origin(value), result, scope, date)
     const html = renderPlan(current)
     assert(html.includes(label(result)))
     assert.match(html, /처리 내역 확인/)
     assert.doesNotMatch(html, /서버 처리 확인/)
     assert.doesNotMatch(html, /이전 처리 0건/)
+    if (page !== 'documents') {
+      const mismatch = renderPlan({ ...saved(), outcomes: current.outcomes })
+      assert(!mismatch.includes(label(result)))
+      assert.match(mismatch, /처리 결과 재확인 필요/)
+    }
   }
 })
 

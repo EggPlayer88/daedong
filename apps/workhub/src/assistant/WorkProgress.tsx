@@ -55,6 +55,7 @@ export function WorkProgress({ model, drafts, reveal = 0 }: {
   const visible = rows.filter(row => view === 'all' || (row.state === 'done') === (view === 'done'))
   const canMove = model.workspaceEditable && !model.session.prompt.trim() && !model.calendarFollowup &&
     !model.draftFollowup && !model.workspaceSearching && !ongoing
+  const review = model.sequence?.review
   function disabled(row: ProgressItem) {
     if (row.open) return !canMove || !model.workspacePlan.manageable
     if (row.resume) return !canMove
@@ -75,6 +76,8 @@ export function WorkProgress({ model, drafts, reveal = 0 }: {
     } else if (row.prepare) {
       if (!model.sequence.canStartGoal(row.prepare)) return
       model.sequence.startGoal(row.prepare)
+    } else if (review && row.choose === review.id) {
+      review.start()
     } else if (row.choose) {
       model.workspacePlan.choose(row.choose)
       focusItem(root, 'input')
@@ -103,7 +106,8 @@ export function WorkProgress({ model, drafts, reveal = 0 }: {
       {expanded && rows.length > 0 && !visible.length &&
         <p role="status">{view === 'done' ? '아직 처리가 완료된 업무가 없습니다.' : '남은 업무가 없습니다.'}</p>}
       {expanded && visible.length > 0 && <ol>{visible.map(row => {
-        const action = row.resume ? '작성 화면' : row.open ? '원본 보기' : row.choose ? '요청 선택' :
+        const action = row.resume ? '작성 화면' : row.open ? '원본 보기' :
+          row.choose ? review?.id === row.choose ? '바로 검토' : '요청 선택' :
           row.prepare ? '준비하기' : row.jump === 'results' || row.jump === 'evidence' ? '결과 보기' :
             row.jump === 'plan' ? '단계 보기' : row.jump ? '이동' : ''
         return <li key={rows.indexOf(row) + '-' + row.title} data-state={row.state}>

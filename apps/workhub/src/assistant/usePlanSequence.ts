@@ -3,7 +3,7 @@ import type { TaskInput } from '../tasks/contracts'
 import type { AssistantWorkspaceActions, Session } from './workspace-model'
 import type { WorkspaceCommand } from './workspace-commands'
 import type { useWorkspacePlan } from './useWorkspacePlan'
-import { prepareSequenceStep, sequenceState, type SequenceCursor } from './plan-sequence'
+import { prepareSequenceStep, sequenceState, singleReviewLabel, type SequenceCursor } from './plan-sequence'
 
 interface Options {
   session: Session
@@ -39,16 +39,16 @@ export function usePlanSequence({ session, latest, workspacePlan, scope, date, a
     token.current = undefined
     setCursor(undefined)
   }
-  // 행사 준비 카드에서 직접 누른 항목은 그 한 단계만 무료로 연다.
+  // 행사 준비의 개별 선택과 일반 업무의 다음 한 단계 검토에는 자동 진행 동의를 남기지 않는다.
   function goalStep(id: string) {
     return saved?.plan.goal ? prepareSequenceStep(saved, scope, date, actions, id) : undefined
   }
-  function start(automatic: boolean, goalId?: string) {
+  function start(mode: 'sequence' | 'automatic' | 'single', goalId?: string) {
     if (!manageable || blocked || latest.current !== session ||
-        (!selectable && (!runRequested || automatic))) return
+        (!selectable && (!runRequested || mode !== 'sequence'))) return
     const target = goalId ? goalStep(goalId) : next
-    if (!saved?.instanceId || !target || (automatic && !target.automatic)) {
-      if (!automatic) feedback('준비할 수 있는 다음 초안이 없습니다. 목록에서 개별 단계를 확인해 주세요.')
+    if (!saved?.instanceId || !target || (mode === 'automatic' && !target.automatic)) {
+      if (mode !== 'automatic') feedback('준비할 수 있는 다음 초안이 없습니다. 목록에서 개별 단계를 확인해 주세요.')
       return
     }
     const { step, task } = target
@@ -56,9 +56,9 @@ export function usePlanSequence({ session, latest, workspacePlan, scope, date, a
         fromEvidence?.(step.command.kind)) { stop(); return }
     if (!chooseSequenceStep(step.id) || latest.current.prompt !== step.prompt) return
     feedback('')
-    const follow = { instanceId: saved.instanceId, stepId: step.id, scope, date }
-    if (goalId) stop()
+    if (mode === 'single') stop()
     else {
+      const follow = { instanceId: saved.instanceId, stepId: step.id, scope, date }
       token.current = follow
       setCursor(follow)
     }
@@ -79,12 +79,18 @@ export function usePlanSequence({ session, latest, workspacePlan, scope, date, a
       return
     }
     stop()
-    if (selectable && !session.calendarReviewDialogue) start(true)
+    if (selectable && !session.calendarReviewDialogue) start('automatic')
   })
+  const label = !cursor && saved && !saved.plan.goal && selectable && !blocked &&
+    Array.isArray(actions?.availablePages) && actions.availablePages.includes('assistant') && singleReviewLabel(next)
+  const review = label && next && saved ? {
+    id: next.step.id, label, number: saved.plan.steps.findIndex(step => step.id === next.step.id) + 1,
+    start: () => start('single'),
+  } : undefined
   return {
-    prepare: () => start(false), stop,
+    prepare: () => start('sequence'), stop, review,
     canStartGoal: (id: string) => Boolean(goalStep(id)),
-    startGoal: (id: string) => { if (id && selectable) start(false, id) },
+    startGoal: (id: string) => { if (id && selectable) start('single', id) },
     active: Boolean(cursor && sequenceState(cursor, saved, scope, date) !== 'stop'),
     available: Boolean(next && selectable && !blocked),
     verifyLink: Boolean(!next && selectable && !blocked && saved?.plan.steps.find(step => !saved.outcomes?.[step.id])?.fromPrevious),
