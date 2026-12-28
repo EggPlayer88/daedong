@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
-const { searchAssistantWorkspace, searchCommand, parseWorkspaceCommand } = await loadBrowserModule(`
+const { searchAssistantWorkspace, searchCommand, parseWorkspaceCommand, continueSearch, renderResults } = await loadBrowserModule(`
+  import { renderToStaticMarkup } from 'react-dom/server'
+  import { WorkspaceCommandResult } from '../apps/workhub/src/assistant/WorkspaceCommandResult'
+  export { continueSearch } from '../apps/workhub/src/assistant/search-continuation'
+  export const renderResults = props => renderToStaticMarkup(<WorkspaceCommandResult {...props} />)
   export { searchAssistantWorkspace, searchCommand } from '../apps/workhub/src/assistant/workspace-search.ts'
   export { parseWorkspaceCommand } from '../apps/workhub/src/assistant/workspace-commands.ts'
 `)
@@ -11,6 +15,53 @@ const source = (load, kind = 'knowledge') => ({kind, label: kind === 'knowledge'
 const search = (sources, query = '출장', kinds = ['knowledge'], controller = new AbortController()) => searchAssistantWorkspace(sources,query,kinds,controller.signal)
 const tick = () => new Promise(resolve => setTimeout(resolve,0))
 const parse = text => parseWorkspaceCommand(text,'2026-12-14')
+const result = { items: [item(), item({id:'source-two', version:1, locator:'6쪽'})], hasMore:false, coverage:[] }
+const follow = (prompt, prior = result) => continueSearch(prompt, prior, 'knowledge')
+await test('표시 순서의 번호로만 열고 같은 제목의 다른 원문·판·위치를 섞지 않는다', () => {
+  for (const prompt of ['2번 열어줘','그중 두 번째 보여 줄래요?', '검색 결과 중 2번째 자료를 열어 주세요.']) {
+    const selection = follow(prompt)
+    assert.equal(selection.kind, 'openResult', prompt)
+    assert.equal(selection.number, 2)
+    assert.equal(selection.item, result.items[1])
+  }
+  for (const prompt of ['0번 열어줘','3번 보여줘','그거 열어줘','9999999999999999999번 보여줘'])
+    assert.equal(follow(prompt).kind, 'clarify', prompt)
+  const one = { ...result, items: [result.items[0]] }
+  assert.equal(follow('그거 열어줘', one).item, one.items[0])
+  assert.equal(follow('그거 열어줘', { ...one, hasMore:true }).kind, 'clarify')
+  assert.equal(follow('1번 열어줘', { ...one, hasMore:true }).item, one.items[0])
+  assert.equal(continueSearch('1번 열어줘', result, 'document').kind, 'clarify')
+  for (const prior of [undefined, null, {}, {items:null}, {items:'가'}, {items:[]}, {items:[null]}])
+    assert.equal(continueSearch('1번 열어줘', prior, 'knowledge').kind, 'clarify')
+})
+await test('새 검색어는 본문을 가져오지 않고 직전 범위에서만 찾는다', () => {
+  for (const prompt of ['검색어를 연수로 바꿔줘', '그럼 “연수”로 다시 찾아 주세요', '연수로 다시 검색해 줄래요?', '검색어만 연수로 변경해줘'])
+    assert.deepEqual(follow(prompt), { kind:'search', query:'연수', kinds:['knowledge'] }, prompt)
+  assert.deepEqual(follow('검색어를 “출장 규정을”로 바꿔줘'), {kind:'search',query:'출장 규정을',kinds:['knowledge']})
+  assert.deepEqual(continueSearch('검색어를 교직원 연수로 바꿔줘', {...result,items:[]}, 'document'),
+    {kind:'search',query:'교직원 연수',kinds:['document']})
+  for (const prompt of ['1번 열어줘','검색어를 연수로 바꿔줘']) {
+    for (const source of [undefined, null, [], 'menu', 'fake'])
+      assert.equal(continueSearch(prompt, result, source).kind,'clarify')
+  }
+  for (const prompt of ['검색어를 학생명으로 바꿔줘','검색어를 ' + '가'.repeat(201) + '로 바꿔줘',
+      '문서함으로 다시 찾아줘','검색어를 문서함에서 회의로 바꿔줘','검색어를 행사 말고 연수로 바꿔줘','검색어를 “연수로 바꿔줘'])
+    assert.equal(follow(prompt).kind,'clarify',prompt)
+  for (const prompt of ['“1번 열어줘”', '1번 열지 마', '첫 번째 업무 준비해줘', '2번', '첫 번째 제목 요약해 줘',
+      '문서함에서 연수로 다시 찾아줘','학교 자료 검색: 연수로 다시 찾아줘', '메시지 초안: 연수로 다시 찾아줘'])
+    assert.equal(follow(prompt),undefined,prompt)
+})
+await test('일반 검색 결과에만 번호와 이어서 요청하는 방법을 표시한다', () => {
+  const props = { prompt:'학교 자료에서 출장 찾아줘', query:'출장', result, canContinue:true }
+  const html = renderResults(props)
+  assert.match(html,/1번 · 학교 자료/)
+  assert.match(html,/2번 · 학교 자료/)
+  assert.match(html,/검색어를 연수로 바꿔줘/)
+  for (const patch of [{canContinue:false}, {taskChange:{}}])
+    assert.doesNotMatch(renderResults({...props,...patch}),/번 · 학교 자료|검색어를 연수로 바꿔줘/)
+  for (const invalid of [null, {items:'오류'}, {...result, items:[null, item()]}, {...result, coverage:null}])
+    assert.match(renderResults({...props,result:invalid}), /검색 결과를 확인하지 못했습니다/)
+})
 await test('학교 자료는 문장의 원문을 먼저 검색하고 없을 때만 같은 범위에서 조사를 뺀다',async()=>{
   const command=parse('학교 자료에서 출장 규정을 찾아줘')
   for(const [title,expected] of [['출장 규정을 찾는 법',['출장 규정을']],['출장 규정',['출장 규정을','출장 규정']]]) {
