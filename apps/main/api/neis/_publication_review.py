@@ -73,11 +73,18 @@ def _times(lesson, zone):
 
 
 def _moves(view, zone, first, until):
-    # T2는 이동 전·후 날짜를 걸치는 요청을 모두 준다. 출발일을 맡은 구간에서만 한 번 읽는다.
+    # 맞교환과 연쇄 교환도 각 수업의 출발·도착 이력이다. 앞뒤 구간에 걸쳐 보이는
+    # 요청은 수업별로 출발일을 맡은 구간에서만 읽어 중복을 피한다.
     for request in view["requests"]:
-        if request["kind"] != "move" or request["state"] != "applied":
+        if request["state"] != "applied" or request["kind"] not in ("move", "swap", "chain"):
             continue
-        change, = request["changes"]
+        changes = request["changes"]
+        _require(isinstance(changes, list) and len(changes) in {"move": (1,), "swap": (2,), "chain": (3, 4)}[request["kind"]])
+        yield from _legs(changes, view, zone, first, until)
+
+
+def _legs(changes, view, zone, first, until):
+    for change in changes:
         before, after = change["before"], change["after"]
         a, b = _times(before, zone)
         date = a.date().isoformat()
@@ -113,8 +120,9 @@ def _window(call, part):
     by_id = {r["lessonId"]: r for r in refs["lessons"]}
     _require(len(by_id) == len(refs["lessons"]) == len(view["lessons"]))
     # 도착일을 포함한 조회에는 그 이동 요청도 들어 있다. 일반 수업까지 두 번 보관하지 않는다.
-    moved = {r["changes"][0]["after"]["id"] for r in view["requests"]
-             if r["kind"] == "move" and r["state"] == "applied"}
+    moved = {change["after"]["id"] for r in view["requests"]
+             if r["kind"] in ("move", "swap", "chain") and r["state"] == "applied"
+             for change in r["changes"]}
     entries, positions = [], {}
     for lesson in view["lessons"]:
         ref = by_id.pop(lesson["id"])
@@ -453,31 +461,77 @@ def _recheck_publication(call, snapshots, roster):
         raise CheckError("INVALID_RESPONSE", 502) from None
 
 
+def _schedule_data(read, scope, name, contract, params):
+    value = read(name, params)
+    _require(isinstance(value, dict) and value.get("contract") == contract
+             and value.get("memberId") == scope["memberId"] and value.get("schoolId") == scope["schoolId"])
+    if "error" in value:
+        _require(isinstance(value["error"], dict))
+        code = value["error"].get("code")
+        if code in ("CONFLICT", "FORBIDDEN", "NOT_READY"):
+            raise CheckError(code, 403 if code == "FORBIDDEN" else 409)
+        raise CheckError("QUERY_FAILED", 502)
+    _require(isinstance(value.get("data"), dict))
+    return value["data"]
+
+
+def _approvals(read, scope):
+    result = _schedule_data(read, scope, "workhub_timetable_course_hours", "timetable-interventions.v1",
+                            {"p_year": scope["year"]})
+    _require(result.get("year") == scope["year"] and isinstance(result.get("rows"), list)
+             and type(result.get("conflicts")) is int and result["conflicts"] >= 0)
+    return result
+
+
+def check_approved_edits(read, scope, before, after):
+    # 바뀌지 않은 칸의 충돌 때문에 다른 반의 정정을 막지 않는다. 이미 승인과 일치하던
+    # 교시도 포함해 실제로 바뀐 칸을 저장 직전 서버 원장과 직접 대조한다.
+    old = {_key(r): r for r in before}
+    new = {_key(r): r for r in after}
+    touched = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+    if not touched:
+        return
+    seen, kinds = set(), defaultdict(set)
+    for row in after:
+        if row[5]:
+            kinds[row[2], _subject(row[5])].add(row[5])
+    for item in _approvals(read, scope)["rows"]:
+        _require(isinstance(item, dict) and isinstance(item.get("date"), str) and day(item["date"])
+                 and isinstance(item.get("className"), str) and type(item.get("period")) is int
+                 and 1 <= item["period"] <= 20 and isinstance(item.get("to"), str) and item["to"].strip())
+        key = item["date"], item["className"], item["period"]
+        if key not in touched:
+            continue
+        row, target = new.get(key), item["to"]
+        if (key in seen or not row or row[6] != "수업·활동" or _subject(row[5]) != _subject(target)
+                or (row[5] != target and len(kinds[key[1], _subject(target)]) > 1)):
+            raise CheckError("CONFLICT", 409)
+        seen.add(key)
+
+
 def review_publication(read, scope, config, working, span, token, *, previous=None, final_checks=None):
-    snapshots, roster = [], []
+    snapshots, roster, approvals = [], [], []
     def call(name, contract, params):
-        value = read(name, params)
-        _require(isinstance(value, dict) and value.get("contract") == contract
-                 and value.get("memberId") == scope["memberId"] and value.get("schoolId") == scope["schoolId"])
-        if "error" in value:
-            code = value["error"]["code"]
-            if code in ("CONFLICT", "FORBIDDEN", "NOT_READY"):
-                raise CheckError(code, 403 if code == "FORBIDDEN" else 409)
-            raise CheckError("QUERY_FAILED", 502)
-        _require(isinstance(value.get("data"), dict))
-        data = value["data"]
+        data = _schedule_data(read, scope, name, contract, params)
         if final_checks is not None:
             if name == "workhub_timetable_operations_get":
                 snapshots.append((data["from"], data["until"], data["asOf"],
                                   sorted((x["id"], x["version"]) for x in data["lessons"])))
             elif name == "workhub_teacher_roster_get":
                 roster.append(data["revision"])
+            elif name == "workhub_timetable_course_hours":
+                approvals.append(hash_value(data))
         return data
+
+    def recheck():
+        if approvals != [hash_value(_approvals(read, scope))]:
+            raise CheckError("CONFLICT", 409)
+        _recheck_publication(call, snapshots, roster)
 
     try:
         result = _compare(call, scope, config, working, span, token, previous or {})
         if final_checks is not None:
-            final_checks.append(lambda: _recheck_publication(call, snapshots, roster))
+            final_checks.append(recheck)
         return result
     except (KeyError, IndexError, TypeError, AttributeError, ValueError, OverflowError):
         raise CheckError("INVALID_RESPONSE", 502) from None

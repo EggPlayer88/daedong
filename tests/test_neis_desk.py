@@ -510,6 +510,108 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(self.desk()["restorable"], [])
         self.assertEqual(self.teacher(), public)
 
+    def test_api_only_last_period_can_be_restored_after_keep_but_not_while_held(self):
+        d = "2026-12-17"
+        self.base.extend(r for r in rows(d, "역사", None) if r[2] != GROUP)
+        self.api = items(d, "역사", None)
+        span = {"from": d, "to": d}
+        self.assertFalse(self.desk("refresh", span)["restorable"])
+        self.apply(decisions=[[d, GROUP, 1, "api"]])
+        self.publish(d, d)
+        before = self.teacher()
+        self.apply(edits=[[d, GROUP, 1, ""]])
+        self.apply(decisions=[[d, GROUP, 1, "keep"]])
+        restore = [d, GROUP, 1, "역사"]
+        self.assertEqual(self.desk()["restorable"], [restore])
+        self.client.clock = "2026-12-17T05:00:00Z"
+        self.api = self.api[1:]
+        self.assertFalse(self.desk("refresh", span)["restorable"])
+        with self.assertRaises(service.NeisError):
+            self.apply(edits=[restore])
+        self.client.clock = "2026-12-17T06:00:00Z"
+        self.api = items(d, "역사", None)
+        self.assertEqual(self.desk("refresh", span)["restorable"], [restore])
+        with self.assertRaises(service.NeisError):
+            self.apply(edits=[[d, GROUP, 1, "수학"]])
+        self.apply(edits=[restore])
+        self.assertEqual(subject(self.send(READ)["rows"], d), "역사")
+        self.assertEqual(self.teacher(), before)
+
+    def test_older_loaded_subject_quarantines_only_one_day_across_queries(self):
+        def refresh(hour, loaded, first):
+            self.client.clock = f"2026-12-17T{hour:02}:00:00Z"
+            self.api = [dict(row, loadedOn="2026-12-17") for row in items(first="수학") + items(TUE, "영어")]
+            self.api[0].update(subject=first, loadedOn=loaded)
+            return self.desk("refresh", {"from": MON, "to": TUE})
+
+        refresh(4, "2026-12-17", "역사")
+        self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        earlier = self.desk()["token"]
+        result = refresh(5, "2026-12-16", "수학")
+        self.assertEqual(result["receiptDays"], {MON: "kept", TUE: "updated"})
+        self.assertEqual(result["olderSources"], [[MON, GROUP, 1, "2026-12-17", "2026-12-16"]])
+        self.assertEqual(self.desk()["olderSources"], result["olderSources"])
+        self.assertNotEqual(result["token"], earlier)
+        self.assertNotIn(MON, {r[0] for r in result["apiSlots"]})
+        with self.assertRaises(service.NeisError):
+            self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        self.apply(decisions=[[TUE, GROUP, 1, "api"]])
+        self.assertEqual(subject(self.send(READ)["rows"], TUE), "영어")
+        self.assertEqual(subject(self.send(READ)["rows"]), "역사")
+        recovered = refresh(6, "2026-12-18", "수학")
+        self.assertNotIn("olderSources", recovered)
+        self.assertEqual(subject(self.send(READ)["rows"]), "역사")
+        self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "수학")
+
+    def test_approved_match_must_not_revert_in_manual_batch_or_api_changes(self):
+        self.api = items(first="수학")
+        self.api[0]["subject"] = "역사"
+        span = {"from": MON, "to": MON}
+        self.desk("refresh", span)
+        self.client.courses["rows"] = [replacement()]
+        self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        self.publish(MON, MON)
+        self.api[0]["subject"] = "수학"
+        self.api[1]["subject"] = "국어"
+        self.client.clock = "2026-12-17T05:00:00Z"
+        result = self.desk("refresh", span)
+        saved, visible = dict(self.client.objects), self.teacher()
+        for attempt in (lambda: self.apply(decisions=[[MON, GROUP, 1, "api"], [MON, GROUP, 2, "keep"]]),
+                        lambda: self.apply(decisions=[[MON, GROUP, 1, "api"]]),
+                        lambda: self.apply(edits=[[MON, GROUP, 1, ""]]),
+                        lambda: self.apply(edits=[[MON, GROUP, 1, "영어"]]),
+                        lambda: self.desk("apply_batch", {"token": result["token"],
+                                                        "steps": [[[MON, GROUP, 1, "수학"]]]})):
+            with self.assertRaises(service.CheckError) as error:
+                attempt()
+            self.assertEqual(error.exception.code, "CONFLICT")
+            self.assertEqual(saved, self.client.objects)
+        self.apply(decisions=[[MON, GROUP, 1, "keep"]])
+        self.apply(edits=[[MON, OTHER, 1, "영어"]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "역사")
+        self.assertEqual(self.teacher(), visible)
+
+    def test_missing_approvals_blocks_writes_but_allows_review_and_keep(self):
+        original = self.client.public_rpc
+        def not_ready(name, args, authorization):
+            if name == "workhub_timetable_course_hours":
+                return {"contract": "timetable-interventions.v1", "schoolId": "s",
+                        "memberId": args["p_member_id"], "error": {"code": "NOT_READY"}}
+            return original(name, args, authorization)
+
+        self.desk("refresh", {"from": MON, "to": MON})
+        saved = dict(self.client.objects)
+        with patch.object(self.client, "public_rpc", side_effect=not_ready):
+            with self.assertRaises(service.CheckError) as error:
+                self.apply(decisions=[[MON, GROUP, 1, "api"]])
+            self.assertEqual(error.exception.code, "NOT_READY")
+            self.assertEqual(self.client.objects, saved)
+            self.apply(decisions=[[MON, GROUP, 1, "keep"]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "수학")
+        self.apply(edits=[[MON, GROUP, 1, "역사"]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "역사")
+
     def test_unknown_or_corrupt_held_dates_cannot_reenable_prior_changes(self):
         self.desk("refresh")
         key = max(self.client.objects)
@@ -1376,6 +1478,45 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, "CONFLICT")
         self.assertEqual(subject(self.send(READ)["rows"]), "국어")
         self.assertEqual(self.teacher()["rows"], [])
+
+    def test_release_rechecks_exchange_between_final_read_and_storage(self):
+        self.base[:] = rows(MON)
+        for group in CONFIG["classes"]:
+            self.client.lesson(group=group)
+            self.client.lesson("과학", group=group, period=2)
+        original = self.client._request
+        committed = []
+
+        def save(method, path, body=None):
+            if method == "POST" and "/neis-internal-v1/" in path:
+                a, b = self.client.operations[:2]
+                a[1]["time"], b[1]["time"] = b[1]["time"], a[1]["time"]
+                for row in (a, b):
+                    row[1]["version"] += 1
+                    row[2]["version"] += 1
+                committed.append(path)
+            return original(method, path, body)
+
+        with patch.object(self.client, "_request", side_effect=save):
+            receipt = self.publish(MON, MON)
+        self.assertEqual(receipt["releaseCheck"], "changed")
+        self.assertEqual(len(committed), 1)
+        self.assertEqual(len(self.review()["conflicts"]), 2)
+        self.apply(edits=[[MON, GROUP, 1, "과학"], [MON, GROUP, 2, "수학"]])
+        self.assertNotIn("releaseCheck", self.publish(MON, MON))
+        self.assertEqual(self.review()["conflicts"], [])
+
+    def test_post_write_failure_reports_saved_release_without_resubmission(self):
+        rpc = self.client.public_rpc
+        def fail_after_append(name, args, auth):
+            if self.client.objects and name == "workhub_timetable_operations_references":
+                raise service.CheckError("QUERY_FAILED", 502)
+            return rpc(name, args, auth)
+        with patch.object(self.client, "public_rpc", side_effect=fail_after_append):
+            receipt = self.publish(MON, MON)
+        self.assertEqual(receipt["releaseCheck"], "unchecked")
+        self.assertEqual(len(self.client.objects), 1)
+        self.assertEqual(self.teacher()["published"], [MON])
 
     def test_release_rechecks_all_windows_after_last_operations_read(self):
         # 미리보기와 최종 대조가 일치했어도 대조 중 교환·신규 배정이 일어나면 저장하지 않는다.

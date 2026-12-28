@@ -13,7 +13,7 @@ import {
 } from './annual-refresh'
 import {
   completeReceipt, contains, editPlan, holidayCorrection, keyAt, maxChoices, publicationDelta, publishSpans, readDesk, selectedChanges, syncSpan, termFor,
-  readPublicationCheck, reviewableDesk, type PublicationCheck, type PublicationConflict,
+  readPublicationCheck, releaseWarning, reviewableDesk, type PublicationCheck, type PublicationConflict,
   validDate, validSpan, verifyDeskReceipt, type Choice, type Correction, type Desk, type DeskIntent, type Span,
 } from './desk'
 import { editImpact } from './edit-impact'
@@ -134,9 +134,11 @@ export function ControlDesk(props:Props) {
       reset();load(undefined);onAccessLost();return
     }
     if(code==='CONFLICT'||code==='IDEMPOTENCY_CONFLICT'){
-      reset();stop('검토 중 시간표가 바뀌었습니다. 최신 시간표에서 다시 확인해 주세요.')
+      reset();stop('검토 중 시간표가 바뀌었습니다. 최신 시간표와 승인 보강 내역을 다시 확인해 주세요.')
     }else if(code==='INVALID_INPUT')warn('기간과 교시를 확인해 주세요. 고사는 보호되며 같은 반에 휴업과 수업이 섞이면 확정할 수 없습니다.')
-    else if(code==='NOT_READY'||code==='KEY_MISSING')warn('나이스 연동 설정을 확인해 주세요.')
+    else if(code==='NOT_READY'&&writing){
+      reset();stop('승인 내역을 확인할 수 없어 변경을 보류했습니다. 보강 승인 담당자와 운영 설정을 확인해 주세요.')
+    }else if(code==='NOT_READY'||code==='KEY_MISSING')warn('나이스 연동 설정을 확인해 주세요.')
     else if(writing){
       reset();stop('처리 결과가 확인되지 않았습니다. 다시 보내지 말고 새 시간표와 공개 기간을 확인해 주세요.')
     }else warn('나이스 자료를 불러오지 못했습니다. 다시 확인해 주세요.')
@@ -227,10 +229,8 @@ export function ControlDesk(props:Props) {
     if(!next.plan.rows.length)return
     check(false);warn('');show(next)
   }
-  const invalidBatch=review?.action==='apply_batch'&&(props.hoursStatus==='pending'||
-    !!(props.report&&editImpact(props.report,rows,review.plan).error))
   async function approve(exams:boolean,closures:boolean,shortened:boolean){
-    if(!allowed||loading.current||!desk||!review||!checked||done||halt||obsolete||invalidBatch)return
+    if(!allowed||loading.current||!desk||!review||!checked||done||halt||obsolete||invalidReview)return
     const action=review.action
     if(review.action==='publish'&&(!review.result.token||
       (review.result.unmatched&&holidayCorrection(rows,desk.published,review.span))))return
@@ -248,7 +248,10 @@ export function ControlDesk(props:Props) {
       const count=verifyDeskReceipt(raw,member,year,desk.version,action)
       if(count!==(review.action!=='publish'?review.plan.rows.length:rows.filter(r=>publishable(r,review.span)).length))
         throw new NeisError('RESULT_UNKNOWN')
-      if (review.action!=='publish') setReviewDates([...new Set(review.plan.edits.map(r=>r[0]).filter(d=>d>=date))])
+      if(review.action==='publish'){
+        const warning=releaseWarning(raw)
+        if(warning){reset();stop(dateLabel(review.span)+' · '+warning);return}
+      }else setReviewDates([...new Set(review.plan.edits.map(r=>r[0]).filter(d=>d>=date))])
       finish(review.action==='publish'?dateLabel(review.span)+' 학급표를 교사에게 공개했습니다.':
         num(review.plan.rows.length)+'칸을 확정했습니다. 교사 공개 시간표는 그대로입니다.')
       reset()
@@ -266,6 +269,15 @@ export function ControlDesk(props:Props) {
   const plan=useMemo(()=>tab==='edit'&&desk ? editPlan(rows,desk.subjects,edit,termFor(year),periods,desk.restorable) : '',
     [tab,desk,rows,edit,year,periods])
   const syncImpact=useSyncImpact(props,tab==='sync'&&allowed&&!busy&&!obsolete&&!halt&&!done?desk:undefined,choices,!!review)
+  // 나이스 조회 직후에는 새 판의 승인값과 대조한다. 현재 유지 선택은 수업을 바꾸지 않는다.
+  const invalidReview=useMemo(()=>{
+    if(!review||review.action==='publish'||!review.plan.rows.some(r=>r[3]!==r[4]))return false
+    if(review.action==='apply_batch'&&props.hoursStatus==='pending')return true
+    const basis=tab==='sync'&&stale?syncImpact.basis:props.report?{report:props.report,rows}:undefined
+    if(!basis)return !!props.report
+    if(props.hoursStatus==='pending'&&!basis.report.approvedCourses)return true
+    return !!editImpact(basis.report,basis.rows,review.plan).error
+  },[review,tab,stale,syncImpact.basis,props.report,props.hoursStatus,rows])
   const impact=useEditImpact(rows, tab==='sync'||!allowed||stale||done||halt ? undefined :
     review&&review.action!=='publish'?review.plan:typeof plan==='string'?undefined:plan, props,review?.action==='apply_batch')
   const reload=<div className="hr-line"><p>시간표가 갱신되었습니다. 새 시간표에서 다시 확인해 주세요.</p>
@@ -298,7 +310,7 @@ export function ControlDesk(props:Props) {
     :!internal?.canConfirm?<p role="alert">학급표 관리 권한이 없습니다.</p>
     :!desk?(!busy&&<button type="button" onClick={()=>void inspect(false)} disabled={!allowed}>다시 확인</button>)
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
-      {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked&&!invalidBatch}
+      {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked} blocked={invalidReview&&!busy}
         context={props} impact={tab==='sync'?syncImpact.summary:impact}
         check={check} correct={correct} onBack={()=>{check(false);show(undefined);warn('')}} approve={approve}/>
       :<>
@@ -401,6 +413,12 @@ function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setS
             {!!dayEntries.length&&' · 대조 가능 '+dayEntries.filter(([,state])=>completeReceipt(state)).length+'일'}
           </p>}
         {dayEntries.some(([,state])=>state==='recent')&&<p className="hr-attention">기존 수신본을 사용한 날짜가 있습니다. 나이스 수정 시각과 사이트 수신 시각은 다릅니다.</p>}
+        {!!desk.olderSources?.length&&<div role="alert" className="hr-attention">
+          <p>나이스 원본 적재일이 이전보다 이르거나 확인되지 않아 해당 날짜의 반영을 보류했습니다. 나이스 갱신 후 다시 조회하세요.</p>
+          <details><summary>적재일 확인이 필요한 교시 {num(desk.olderSources.length)}칸</summary>
+            <ul>{desk.olderSources.map(([d,c,p,old,next])=><li key={keyAt([d,c,p])}>{when(d)} · {c}반 {p}교시 · 기존 {old} → 수신 {next??'미확인'}</li>)}</ul>
+          </details>
+        </div>}
         {!!dayEntries.length&&<details>
           <summary>날짜별 수신 시각 확인</summary>
           <ul>{dayEntries.map(([day,state])=><li key={day}>{when(day)} · {state==='recent'?'기존 수신본':state==='exam'?'고사 보호':state==='updated'?'새 수신':'이번 자료 보류'}
@@ -757,7 +775,7 @@ function ScheduleCheck({result,correct}:{result:PublicationCheck;correct:(row:Pu
             <th scope="row">{when(day)} · {group}반 {period}교시</th>
             <td data-caption="학급표">{before||'빈칸'}</td>
             <td data-caption="승인·운영"><strong>{reason==='이동 전'?'빈칸 · 이동 전 자리':after||reason}</strong>{after&&<small> · {reason}</small>}</td>
-            <td>{reason==='이동 범위'?after+' 이전 자리까지 공개 기간을 넓혀 다시 검토하세요.':after||vacated(reason)?<button type="button" onClick={()=>correct(row)}
+            <td>{reason==='이동 범위'?after+'에 교환·이동 전 수업이 남아 있습니다. 이전 자리까지 공개 기간을 넓혀 다시 검토하세요.':after||vacated(reason)?<button type="button" onClick={()=>correct(row)}
               aria-label={when(day)+' '+group+'반 '+period+'교시 학급표 수정'}>학급표 수정</button>:'운영표 확인 필요'}</td>
           </tr>
         })}</tbody>
@@ -767,7 +785,8 @@ function ScheduleCheck({result,correct}:{result:PublicationCheck;correct:(row:Pu
   </div>
 }
 
-function FinalReview({review,register,desk,school,checked,check,onBack,approve,impact,context,correct}:{
+function FinalReview({review,register,desk,school,checked,blocked,check,onBack,approve,impact,context,correct}:{
+  blocked:boolean
   correct:(row:PublicationConflict)=>void
   impact:ReactNode;context:EditContext
   review:Review;register:Register;desk:Desk;school:string;checked:boolean;check:(v:boolean)=>void;onBack:()=>void;approve:(exams:boolean,closures:boolean,shortened:boolean)=>void
@@ -807,13 +826,14 @@ function FinalReview({review,register,desk,school,checked,check,onBack,approve,i
         빠진 교시가 자료 누락이 아닌 실제 단축수업임을 확인했습니다.</label>}
       {closures&&!closed&&<label><input type="checkbox" checked={closureChecked} onChange={e=>checkClosure(e.target.checked)}/>
         휴업으로 바뀌는 날짜와 학급을 확인했습니다.</label>}
-      <label><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>
+      {blocked&&<p role="alert">시수와 승인 내역을 확인한 뒤 변경안을 다시 검토해 주세요. 승인 내역이 열리지 않으면 보강 승인 담당자와 운영 설정을 확인하세요.</p>}
+      <label><input type="checkbox" disabled={blocked} checked={checked&&!blocked} onChange={e=>check(e.target.checked)}/>
         {school} {closed?'이 날짜의 기존 수업과 전교 휴업을 확인했고 모든 학급에 휴업으로 정정 공개합니다.':
           publish?review.result.gaps?'기간과 빈칸을 확인했고 대조되지 않은 교시는 학급표대로 공개합니다.':
           '전체 학급표의 공개 기간과 빈칸을 확인했습니다.':'학급표에만 반영하고 교사 공개본은 유지합니다.'}</label>
       <div className="hr-controls">
         <button type="button" onClick={onBack}>다시 편집</button>
-        <button type="button" disabled={!checked||(shortened&&!shortChecked)||(exams&&!examChecked)||(closures&&!closed&&!closureChecked)}
+        <button type="button" disabled={blocked||!checked||(shortened&&!shortChecked)||(exams&&!examChecked)||(closures&&!closed&&!closureChecked)}
           className="hr-primary" onClick={()=>approve(exams&&examChecked,closures&&(closed||closureChecked),shortened&&shortChecked)}>{publish?'교사에게 공개':'학급표 확정'}</button>
       </div>
     </div>}

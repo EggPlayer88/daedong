@@ -15,6 +15,8 @@ export type HoursItem = {
 }
 export type HoursReport = {
   year: number
+  // 현재 과목과 같아도 승인 효력은 남는다. 중복 승인은 임의로 하나를 고르지 않는다.
+  approvedCourses?: ReadonlyMap<string, string | null>
   cutoff: string
   today: string
   yearEnd: string

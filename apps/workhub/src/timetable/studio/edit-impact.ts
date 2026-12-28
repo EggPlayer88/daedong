@@ -5,6 +5,7 @@ import { slotKey } from './comparison'
 import { contains, keyAt, type Correction, type Span } from './desk'
 import type { MakeupPick } from './makeup-plan'
 import { keyOf } from './register'
+import { subjectKey } from './subject-aliases'
 
 export const rawSubject = new Map([
   ...subjects.map(s => [s, s] as const), ...Object.entries(aliases),
@@ -58,9 +59,17 @@ export function editImpact(report:HoursReport, rows:HoursRow[], plan:Correction)
     if (year !== report.year || to === undefined || touched.has(key) || (before?.[4] ?? '') !== old ||
         before?.[6] === '고사') return {error:'학급표와 집계 교과를 다시 확인해 주세요.'} as const
     touched.add(key)
+    // 원문과 승인 교과가 이미 같은 칸도 다시 동기화하면 승인값이 적용된다.
+    // 원복이나 제3과목 채택을 시수 개선으로 표시하지 않는다.
+    const approved = report.approvedCourses?.get(key)
+    const position = date+' '+className+'반 '+period+'교시'
+    if (approved === null) return {error:position+'에 승인이 중복됩니다. 승인 내역을 확인해 주세요.'} as const
+    if (approved !== undefined && (!to || subjectKey(to) !== subjectKey(approved)))
+      return {error:position+'는 승인한 교과와 다릅니다. 승인된 '+approved+' 수업을 확인해 주세요.'} as const
     const from = actual.get(key) ?? ''
     if (from !== (before?.[5] ?? '')) {
-      if (to !== from) return {error:'승인한 교과와 다릅니다. 교환·변경 내역을 확인해 주세요.'} as const
+      if (to !== from && !(approved && subjectKey(to) === subjectKey(from)))
+        return {error:'승인한 교과와 다릅니다. 교환·변경 내역을 확인해 주세요.'} as const
       matched++
       continue
     }

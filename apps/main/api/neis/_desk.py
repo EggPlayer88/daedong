@@ -22,7 +22,7 @@ def _raw(row):
 
 
 def _periods(config, items, start, end):
-    groups, invalid = {}, set()
+    groups, invalid, loaded = {}, set(), {}
     for row in items:
         _check(isinstance(row, dict) and type(row.get("grade")) is int
                and isinstance(row.get("className"), str) and re.fullmatch(r"0*[1-9]\d?", row["className"])
@@ -45,8 +45,12 @@ def _periods(config, items, start, end):
         _check(row["semester"] == _term(config, key[0]))
         date_rows = groups.setdefault(key[0], {})
         _check(key not in date_rows or date_rows[key] == raw)
+        if "loadedOn" in row:
+            origin = row["loadedOn"]
+            _check(day(origin).isoformat() == origin)
+            _check(loaded.setdefault(key, origin) == origin)
         date_rows[key] = raw
-    return groups, invalid
+    return groups, invalid, loaded
 
 
 def _window_results(config, start, end, previous, working, days):
@@ -102,7 +106,7 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
     # 빈 응답이나 일부 반만 도착한 날로 기존 자료를 지우지 않는다.
     _check(isinstance(items, list) and isinstance(fetched_at, str))
     moment = _moment(fetched_at)
-    days, invalid = _periods(config, items, start, end)
+    days, invalid, loaded = _periods(config, items, start, end)
     bad_dates = {key[0] for key in invalid}
     diagnosed = set()
     school = school_key(school_id, config)
@@ -116,6 +120,10 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
     # 기간 조회와 학년도 갱신 모두 기존 원본과 비교하여 누락된 날짜를 걸러낸다.
     results = _window_results(config, start, end, previous, working, days)
     held = desk.setdefault("held", {})
+    # 공개 자료의 교시별 적재일과 사이트가 내려받은 시각은 서로 다른 기준이다.
+    # 적재일을 저장하지 않던 학교는 새 수신부터 기준을 만들고 과거 값을 추정하지 않는다.
+    origins = desk.setdefault("sourceDays", {})
+    older = desk.setdefault("olderSource", {})
     incomplete = False
     updated = False
     for d in results:
@@ -139,6 +147,18 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
             results[d] = prior[0]
             incomplete |= bool(rows)
             continue
+        outdated = []
+        for key, raw in rows.items():
+            slot = _slot(config, key)
+            if (slot in origins and loaded.get(key, "") < origins[slot]
+                    and (raw != _raw(previous.get(key)) or d in older)):
+                outdated.append([slot, loaded.get(key)])
+        if outdated:
+            older[d] = sorted(outdated)
+            results[d] = "kept"
+            held[d] = ["kept", fetched_at]
+            incomplete = True
+            continue
         if not rows or {k[1] for k in rows} != set(config["classes"]) or results[d] == "kept":
             if rows:
                 incomplete = True
@@ -155,12 +175,15 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
                 results[d] = "recent"
             continue
         held.pop(d, None)
+        older.pop(d, None)
         results[d] = "recent" if cached else "updated"
         for group in config["classes"]:
             for period in range(1, config["periods"] + 1):
                 key = (d, group, period)
                 slot = _slot(config, key)
                 raw = rows.get(key, "")
+                if key in loaded:
+                    origins[slot] = max(loaded[key], origins.get(slot, ""))
                 row = source.get(key)
                 if not raw and row and row[6] == "학기 경계":
                     continue
@@ -181,6 +204,10 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
         updated = True
     if not held:
         desk.pop("held")
+    if not older:
+        desk.pop("olderSource")
+    if not origins:
+        desk.pop("sourceDays")
     if updated or held != fields(state).get("held", {}):
         # 자료 분류나 학기 경계가 달라져도 조회만으로 시수·공개 대상이 바뀌면 저장하지 않는다.
         _check(views(config, base, candidate)[1] == working)
@@ -219,13 +246,27 @@ def _restorable(config, state, base, working):
         return {}
     occupied = {(r[0], r[2]) for r in working if r[6] in ("수업·활동", "휴업·방학", "학기 경계")}
     result = {}
-    for row in effective(base, state):
+    original = _index(effective(base, state))
+    for row in original.values():
         key = _key(row)
         if (key[0], key[1]) in occupied or row[6] != "수업·활동":
             continue
         if _slot(config, key) in blanks:
             result[key] = row[4]
-    return result
+    # 원본에 없는 빈칸은 ‘현재 유지’로 직접 확인한 수신값만 복원 후보로 보인다.
+    # 기공개 수업이 있다면 그 과목과도 일치해야 한다. 미결·보류일과 보호 칸은 열지 않는다.
+    locked = protected(state)
+    for slot in blanks & desk["kept"].keys():
+        key = _position(config, slot)
+        d = key[0]
+        if (key in original or key[:2] in occupied or d in locked or d not in desk["received"]
+                or d in desk.get("held", {})):
+            continue
+        raw = desk["api"].get(slot)
+        if (raw and desk["kept"][slot] == raw and desk["released"].get(slot) in (None, [raw, "수업·활동"])
+                and _category(config, raw, False)[1] == "수업·활동"):
+            result[key] = raw
+    return dict(sorted(result.items()))
 
 
 def _apply(config, candidate, data, working, changes, restores=None):
@@ -401,6 +442,10 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
     token = _token(state, member, school, base)
     desk = fields(state)
     if action in ("refresh", "inspect"):
+        if desk.get("olderSource"):
+            receipt["olderSources"] = [[*_position(config, slot), desk["sourceDays"][slot], incoming]
+                                       for d in sorted(desk["olderSource"])
+                                       for slot, incoming in desk["olderSource"][d]]
         if action == "refresh":
             # 직전 정상 수신본과 이번 대조 대상을 섞지 않는다. 미수신일은 휴업으로 추정하지 않는다.
             received = {d for d, result in report.items() if result in ("updated", "recent", "exam")}
@@ -443,6 +488,7 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
             raise CheckError("CONFLICT", 409)
     candidate = next_revision(config, state, school, member)
     if action in ("apply", "apply_batch"):
+        from _publication_review import check_approved_edits
         count = (_apply_batch(config, candidate, working, body["steps"]) if action == "apply_batch"
                  else _apply(config, candidate, body, working, changes, _restorable(config, state, base, working)))
         proposed = views(config, base, candidate)[1]
@@ -455,7 +501,23 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
     else:
         count = _publish(config, candidate, body, working, review)
     verify()
-    append(client, config, candidate, before_write=final_checks[0] if final_checks is not None else None)
+    if final_checks is not None:
+        before_write = final_checks[0]
+    else:
+        def before_write():
+            check_approved_edits(read_schedule, scope, working, proposed)
+    append(client, config, candidate, before_write=before_write)
+    # 운영표와 공개 파일은 별도 저장소다. 최종 대조 직후 승인된 교환도 다시 검사한다.
+    # 저장 완료를 취소로 표시하거나 다른 관리자의 변경을 덮어쓰지 않는다.
+    if final_checks is not None:
+        try:
+            before_write()
+        except CheckError as error:
+            if error.code == "FORBIDDEN":
+                raise
+            receipt["releaseCheck"] = "changed" if error.code == "CONFLICT" else "unchecked"
+        except (NeisError, OSError, ValueError, TypeError, KeyError):
+            receipt["releaseCheck"] = "unchecked"
     verify()
-    return {"data": {**scope, "contract": "desk.receipt.v1", "version": candidate["version"],
+    return {"data": {**scope, **receipt, "contract": "desk.receipt.v1", "version": candidate["version"],
                      "action": action, "count": count}}

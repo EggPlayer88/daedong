@@ -153,6 +153,82 @@ class ReleaseSafety(unittest.TestCase):
         d.apply(edits=[[WED, GROUP, 3, "수학"]])
         return d.requests_for(second, first)
 
+    def test_weekly_release_requires_both_sides_of_swap_and_chain(self):
+        # 주 288교시. 공개 구간 19가지 중 교환 일부만 포함하는 16가지는 재검토해야 한다.
+        days = [MON, TUE, WED, "2026-12-17", "2026-12-18"]
+        sizes = [6, 7, 6, 7, 6]
+        names = ["수학", "사회", "국어", "영어", "역사", "과학"]
+        for n in (2, 3, 4):
+            d = fixtures.DeskTest()
+            d.setUp()
+            self.addCleanup(d.doCleanups)
+            d.base.clear()
+            plan = d.client.roster["plans"][0]["plan"]
+            plan["slots"] = [{"day": i+1, "period": p, "start": 525+(p-1)*55, "end": 570+(p-1)*55}
+                             for i, size in enumerate(sizes) for p in range(1, size+1)]
+            indices = []
+            for i, date in enumerate(days):
+                for j, group in enumerate(CONFIG["classes"]):
+                    for p in range(1, sizes[i]+1):
+                        subject = names[(i+j+p-1) % len(names)]
+                        if group == GROUP and p == 1 and i < n:
+                            indices.append(len(d.client.operations))
+                        d.base.append([date, 2, group, p, subject, subject, "수업·활동"])
+                        lesson, _ = d.client.lesson(subject, date, p, group)
+                        lesson["teachers"][0]["id"] = group + subject
+            self.assertEqual(d.review(MON, days[-1])["matched"], 288)
+            d.publish(MON, days[-1])
+            previous = d.teacher()
+            initial = [d.client.operations[i] for i in indices]
+            changes = []
+            for k, index in enumerate(indices):
+                _, old, ref = initial[k]
+                date, target, _ = initial[(k+1) % n]
+                new = dict(old, time=target["time"], version=2)
+                d.client.operations[index] = date, new, dict(ref, version=2)
+                changes.append({"before": old, "after": new})
+                d.apply(edits=[[date, GROUP, 1, old["label"]]])
+            with d.requests_for({"kind": "swap" if n == 2 else "chain", "state": "applied", "changes": changes}):
+                for left in range(n):
+                    for right in range(left, n):
+                        if right-left+1 == n:
+                            continue
+                        with self.subTest(size=n, first=left, last=right):
+                            review = d.review(days[left], days[right])
+                            self.assertIsNone(review["reviewToken"])
+                            self.assertEqual({r[-1] for r in review["conflicts"]}, {"이동 범위"})
+                            self.assertTrue(all(r[1] == GROUP and not days[left] <= r[4] <= days[right]
+                                                for r in review["conflicts"]))
+                self.assertEqual(d.teacher(), previous)
+                d.publish(MON, days[n-1])
+                expected = {(date, group, p): raw for date, _, group, p, raw, *_ in d.base}
+                for i in range(n):
+                    expected[days[(i+1) % n], GROUP, 1] = names[i]
+                self.assertEqual({(dt, c, p): s for dt, c, p, s, _ in d.teacher()["rows"]}, expected)
+                # 모두 바르게 공개된 뒤의 부분 재공개는 계속 허용한다.
+                self.assertTrue(d.review()["reviewToken"])
+            d.doCleanups()
+
+    def test_move_then_swap_tracks_first_position_and_preserves_replacement(self):
+        d = self.d
+        d.publish(MON, WED)
+        first = d.moved(end=TUE)
+        _, math, ref = d.client.operations[0]
+        korean, other = d.client.lesson("국어", WED)
+        final = dict(math, version=3, time=korean["time"])
+        substitute = dict(korean, version=2, time=math["time"])
+        d.client.operations[:] = [(WED, final, dict(ref, version=3)), (TUE, substitute, dict(other, version=2))]
+        second = {"kind": "swap", "state": "applied", "changes": [
+            {"before": math, "after": final}, {"before": korean, "after": substitute}]}
+        d.apply(edits=[[TUE, GROUP, 3, "국어"]])
+        d.apply(edits=[[WED, GROUP, 1, "수학"]])
+        with d.requests_for(first, second):
+            self.assertIn([WED, GROUP, 1, "수학", MON, "이동 범위"], d.review(TUE, WED)["conflicts"])
+            self.assertIn([MON, GROUP, 1, "수학", "", "이동 전"], d.review(MON, WED)["conflicts"])
+            d.apply(edits=[[MON, GROUP, 1, ""]])
+            d.publish(MON, WED)
+            self.assertIn([TUE, GROUP, 3, "국어", "수업·활동"], d.teacher()["rows"])
+
     def test_twice_moved_without_intermediate_entry_cannot_be_waived_as_unlinked(self):
         d = self.d
         previous = d.ready(MON, WED)

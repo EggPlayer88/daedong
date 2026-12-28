@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { editImpact, computeHours, preview, warning } = await loadBrowserModule(`
+const { editImpact, computeHours, preview, warning, withApprovedCourses } = await loadBrowserModule(`
   import { renderToStaticMarkup } from 'react-dom/server'
   import { useEditImpact, PublicationWarning } from '../apps/workhub/src/timetable/studio/EditImpact'
   export { editImpact } from '../apps/workhub/src/timetable/studio/edit-impact'
   export { computeHours } from '../apps/workhub/src/timetable/studio/analysis'
+  export { withApprovedCourses } from '../apps/workhub/src/timetable/studio/replacements'
   function Preview({rows, plan, context}) { return useEditImpact(rows, plan, context) }
   export const preview = props => renderToStaticMarkup(<Preview {...props}/>)
   export const warning = props => renderToStaticMarkup(<PublicationWarning {...props}/>)
@@ -60,3 +61,14 @@ assert.match(notice(next),/공개 과학 \/ 승인 수학/)
 assert.match(notice(next,{hoursStatus:'pending'}),/미확인/)
 assert.equal(notice(next,{report}),'')
 console.log('  ✓ 승인 일치 교시 중복 산정 방지, 승인과 다른 변경 경고, 선택 기간의 공개본과 승인 교과 차이 표시')
+
+const existing={date:next,className:group,period:1,from:'수학',to:'과학'}
+const same=withApprovedCourses(report,[existing])
+for(const change of [patch(second),clear,swap]){
+  assert.match(render(change,{report:same}),/1-1반 1교시.*승인.*과학/)
+  assert.equal(editImpact(same,rows,change).changes,undefined)
+}
+assert.deepEqual(editImpact(same,rows,patch([next,group,1,'[보강]과학','과학','표기 정정'])).changes,[])
+assert.match(editImpact(withApprovedCourses(report,[existing,existing]),rows,clear).error,/중복/)
+assert.deepEqual(editImpact(same,rows,patch(first)),once)
+console.log('  ✓ 일치한 승인 원장도 교환·직접 편집·삭제에서 확인하고 동일 교과 별칭과 다른 교시 편집은 허용')
