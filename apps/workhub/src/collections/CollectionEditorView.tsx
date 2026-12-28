@@ -32,6 +32,7 @@ import composerStyles from '../app/composer-layout.css?inline'
 import coherentStyles from './collection-coherent.css?inline'
 import pageStyles from './collection-page.css?inline'
 import { ComposerOptions } from '../app/ComposerOptions'
+import { useComposerViewport } from '../app/useComposerViewport'
 import { inputOf, same } from './collection-editor-model'
 import type { useCollectionEditor } from './useCollectionEditor'
 
@@ -147,6 +148,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
     unitValidation,
     uploadFile,
   } = model
+  useComposerViewport(panelRef)
   useEffect(() => {
     // 대화에서 명시적으로 이어 온 초안만 연다. 저장·공개는 하지 않으며 작성 중 입력은 덮지 않는다.
     if (!offeredCompose || (!assistant && offeredCompose.origin !== 'message') || !canStartEditor || openedCompose.current === offeredCompose.id) return
@@ -722,9 +724,6 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               </div>
               <fieldset disabled={inputBlocked}>
                 <legend className="cs-sr-only">수합 내용</legend>
-                <IntakeChecks title={session.editor!.input.title} dueDate={session.editor!.input.dueDate}
-                  date={date} targetsValid={Boolean(unitValidation?.valid)} pendingFile={Boolean(pendingFile)}
-                  issue={issue} missingRows={editingPlan?.format==='xlsx' ? editingPlan.rows.filter(id=>!id).length : 0} />
                 <div className="qf-start">
                   <section className="cs-compose-section">
                     <h4>
@@ -732,7 +731,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     </h4>
                     <p className="cs-muted cs-template-note">
                       {quickEdit ? '파일 없이 화면에서 답변합니다.' : session.editor!.staged !== undefined
-                        ? '파일 한 개를 올리면 입력 항목을 찾습니다. 저장할 때 파일을 검사합니다.'
+                        ? '파일 한 개에서 입력 항목을 찾습니다. 저장할 때 파일을 검사합니다.'
                         : '양식 검사 후 변경 내용을 저장하세요.'}
                     </p>
                     {quickEdit ? <p>{session.editor!.staged?.map(item=>item.file.name).join(', ')}</p> : session.editor!.staged !== undefined ? (
@@ -831,9 +830,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       session.editor!.original?.fileCollection?.templates.map((file) => file.id) ??
                         [],
                     )}
-                    {!quickEdit && (session.editor!.input.title || session.editor!.staged?.length
+                    {!quickEdit && (session.editor!.input.title || session.editor!.staged?.length || session.editor!.original
                       ? <FileHelp />
-                      : <small className="ci-format">PDF·사진은 직접 첨부할 수 없습니다. HWP·XLS는 지원 형식으로 다시 저장하세요.</small>)}
+                      : <small className="ci-format">PDF·사진 불가 · HWP·XLS 변환 필요</small>)}
                   </section>
                   <FormSetup members={allowedMembers} onSource={setRowSource} onFileCheck={setFileCheck}
                   onQuestions={input=>setSession({...session,editor:{...session.editor!,input,staged:[]}})} editor={session.editor!} disabled={blocked} server={server} memberId={member.id} ai={model.ai}
@@ -1060,6 +1059,10 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     숫자 응답 필수 · 0도 유효한 응답
                   </label>
                 </ComposerOptions>}
+                {/* 첫 글자를 쓰거나 기한을 고를 때 입력란이 밀리지 않도록 저장 동작 옆에 둔다. */}
+                <IntakeChecks title={session.editor!.input.title} dueDate={session.editor!.input.dueDate}
+                  date={date} targetsValid={Boolean(unitValidation?.valid)} pendingFile={Boolean(pendingFile)}
+                  issue={issue} missingRows={editingPlan?.format==='xlsx' ? editingPlan.rows.filter(id=>!id).length : 0} />
               </fieldset>
               <footer className="cs-compose-footer wh-compose-footer">
                 <p role="status">

@@ -5,6 +5,7 @@ import { SEARCH_LIMITS } from './limits'
 import { filterSearchItems } from './presentation'
 import searchStyles from './search.css?inline'
 import { WorkspaceIcon } from '../app/WorkspaceIcon'
+import { PanelHeading } from '../design/PanelHeading'
 
 export interface WorkspaceSearchProps {
   sources: readonly SearchSource[]
@@ -108,14 +109,28 @@ export function createWorkspaceSearchLoader(publish: (states: SearchSourceState[
 }
 
 const excerpt = (value: string, limit: number) => { const chars = Array.from(value.replace(/\s+/gu, ' ').trim()); return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : chars.join('') }
-export function SearchResultsView({ states, query, kind, locked = false, moreDisabled = false, onRetry, onMore, onOpen }: {
+type OpenIssue = { item: SearchItem; text: string }
+export function SearchResultsView({ states, query, kind, locked = false, moreDisabled = false, onRetry, onMore, onOpen, issue }: {
   states: readonly SearchSourceState[]; query: string; kind?: SearchKind; locked?: boolean
   onRetry: (kind: SearchKind) => void; onOpen: (item: SearchItem) => void
   onMore?: (kind: SearchKind) => void
   moreDisabled?: boolean
+  issue?: OpenIssue
 }) {
   const [visible,setVisible] = useState(50)
   const sourceHeading=useRef<HTMLHeadingElement>(null)
+  const failure = useRef<HTMLParagraphElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const nextIndex = useRef<number | null>(null)
+  useBrowserLayoutEffect(() => {
+    if (nextIndex.current === null) return
+    const row = list.current?.children[nextIndex.current]?.querySelector('button')
+    nextIndex.current = null
+    row?.focus()
+  }, [visible])
+  useBrowserLayoutEffect(() => {
+    if (issue) failure.current?.scrollIntoView({block:'nearest'})
+  }, [issue])
   useEffect(()=>setVisible(50),[query,kind])
   const relevant = states.filter(source => !kind || source.kind === kind)
   const loading = relevant.some(source => source.status === 'loading')
@@ -125,13 +140,38 @@ export function SearchResultsView({ states, query, kind, locked = false, moreDis
   const matches = filterSearchItems(relevant.flatMap(source => source.status === 'ready' ? source.items : []), query, kind)
   const partial = loading || failed || unavailable || limited
   return <div className="ws-search-results">
-    <div className="ws-search-results-heading"><p className="ws-search-count" role="status" aria-live="polite">{partial ? `현재 확인한 결과 ${matches.length}건` : `검색 결과 ${matches.length}건`}{matches.length > visible ? ` · 앞의 ${visible}건 표시` : ''}{partial ? ' · 아래 조회 범위 안의 결과이며 전체 보관 자료 수가 아닙니다.' : ''}</p>
-    <button className="ws-search-scope-link" type="button" onClick={()=>{sourceHeading.current?.scrollIntoView({block:'nearest'});sourceHeading.current?.focus()}}>조회 범위와 추가 자료 확인</button></div>
-    {!matches.length && <p className="ws-search-empty" data-state={loading ? 'loading' : failed || unavailable ? 'attention' : 'empty'}><strong>{loading ? '자료 확인 중' : failed || unavailable ? '조회 상태를 확인해 주세요' : '찾은 항목이 없습니다'}</strong>{loading ? '자료를 불러오고 있습니다. 잠시만 기다려 주세요.' : failed ? '확인한 자료에서는 일치하는 항목이 없습니다. 실패한 범위를 다시 불러와 주세요.' : unavailable || limited ? '현재 조회한 범위에서는 일치하는 항목이 없습니다. 연결 상태나 추가 조회를 확인해 주세요.' : states.length ? '일치하는 업무가 없습니다. 검색어나 범위를 바꿔 보세요.' : '현재 찾을 수 있는 업무 범위가 없습니다.'}</p>}
-    {matches.length > 0 && <ul className="ws-search-list" aria-label="업무 검색 결과">{matches.slice(0, visible).map(item => <li data-kind={item.kind} key={`${item.kind}:${item.id}:${item.unitId ?? ''}`}><button className="ws-search-result" type="button" disabled={locked} onClick={() => onOpen(item)}>
-      <span className="ws-search-result-heading"><span className="ws-search-kind">{kindLabels[item.kind]}</span><strong>{item.title}</strong></span><span className="ws-search-meta">{excerpt(item.meta, 150)}</span>{item.description && <span className="ws-search-excerpt">{excerpt(item.description, 150)}</span>}<span className="ws-search-open">{item.kind==='menu'?'메뉴 열기':'원본 열기'} <span aria-hidden="true">→</span></span>
-    </button></li>)}</ul>}
-    {matches.length > visible && <button type="button" className="ws-search-more" onClick={()=>setVisible(value=>value+50)}>조회한 결과 더 보기</button>}
+    <div className="ws-search-results-heading">
+      <p className="ws-search-count" role="status" aria-live="polite" tabIndex={-1}>
+        {partial ? `현재 확인한 결과 ${matches.length}건` : `검색 결과 ${matches.length}건`}
+        {matches.length > visible ? ` · 앞의 ${visible}건 표시` : ''}
+        {partial && <span className="ws-search-caption"> · 전체 보관 자료 수가 아닙니다.</span>}
+      </p>
+      <button className="ws-search-scope-link" type="button" onClick={() => {
+        sourceHeading.current?.focus({preventScroll:true})
+        sourceHeading.current?.scrollIntoView({block:'start'})
+      }}>{failed || unavailable ? '조회 상태 확인' : '조회 범위'} <span aria-hidden="true">↓</span></button>
+    </div>
+    {!matches.length && <p className="ws-search-empty" data-state={loading ? 'loading' : failed || unavailable ? 'attention' : 'empty'}>
+      <strong>{loading ? '자료 확인 중' : failed || unavailable || !relevant.length ? '조회 상태를 확인해 주세요' :
+        query.trim() || limited ? '찾은 항목이 없습니다' : '일치하는 업무가 없습니다'}</strong>
+      {!loading && (failed ? '실패한 범위를 다시 불러와 주세요.' : unavailable ? '연결 상태와 이용 권한을 확인해 주세요.' :
+        limited ? '검색어나 아래 조회 범위를 확인해 주세요.' : relevant.length ? '검색어나 범위를 바꿔 보세요.' : '현재 찾을 수 있는 업무 범위가 없습니다.')}
+    </p>}
+    {matches.length > 0 && <ul ref={list} className="ws-search-list" aria-label="업무 검색 결과">
+      {matches.slice(0, visible).map(item => <li data-kind={item.kind} key={`${item.kind}:${item.id}:${item.unitId ?? ''}`}>
+        <button className="ws-search-result" type="button" disabled={locked} onClick={() => onOpen(item)}>
+          <span className="ws-search-result-heading"><span className="ws-search-kind">{kindLabels[item.kind]}</span><strong>{item.title}</strong></span>
+          {item.meta && <span className="ws-search-meta">{excerpt(item.meta, 150)}</span>}
+          {item.description && <span className="ws-search-excerpt">{excerpt(item.description, 150)}</span>}
+          <span className="ws-search-open">{item.kind === 'menu' ? '메뉴 열기' : '원본 열기'} <span aria-hidden="true">→</span></span>
+        </button>
+        {issue?.item === item && <p ref={failure} className="ws-search-notice" role="alert">{issue.text}</p>}
+      </li>)}
+    </ul>}
+    {matches.length > visible && <button type="button" className="ws-search-more" onClick={() => {
+      nextIndex.current = visible
+      setVisible(value => value + 50)
+    }}>조회한 결과 더 보기</button>}
     <h3 className="ws-search-scope-heading" tabIndex={-1} ref={sourceHeading}>조회 범위와 추가 자료</h3>
     <div className="ws-search-source-states" aria-label="검색 범위별 조회 상태">{relevant.map(source => <div key={source.kind} className={`ws-search-source ws-search-source-${source.status}`}>
       <span>{source.label}</span>{source.status === 'loading' ? <span role="status">불러오는 중…</span> : source.status === 'failed' || source.status === 'unavailable' ? <><span>{source.status==='unavailable'?'연결 또는 이용 권한 확인 필요':'불러오지 못했습니다'}</span><button type="button" onClick={() => onRetry(source.kind)} aria-label={`${source.label} 다시 불러오기`}>다시 불러오기</button></> : <><span>{source.nextCursor?'일부 조회':'조회 완료'}</span>{source.coverage&&<span>{source.coverage}</span>}{source.nextCursor&&onMore&&<button type="button" disabled={source.moreLoading||moreDisabled} onClick={()=>onMore(source.kind)} aria-label={`${source.label} 자료 더 조회`}>{source.moreLoading?'불러오는 중…':source.moreFailed?'다음 자료 다시 조회':'자료 더 조회'}</button>}{source.moreFailed&&<span role="alert">추가 조회 실패 · 확인한 결과는 유지했습니다.</span>}</>}
@@ -153,7 +193,8 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
   const [query, setQuery] = useState('')
   const [submitted,setSubmitted]=useState({query:'',version:0})
   const [kind, setKind] = useState<SearchKind | undefined>()
-  const [notice, setNotice] = useState('')
+  const [issue, setIssue] = useState<OpenIssue>()
+  const [scrolled, setScrolled] = useState(false)
   const [states, setStates] = useState<SearchSourceState[]>([])
   const [loader] = useState(() => createWorkspaceSearchLoader(setStates))
   useEffect(() => {
@@ -173,11 +214,24 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
   }, [open, locked])
   useBrowserLayoutEffect(() => {
     if (!open) return
-    dialog.current?.showModal()
-    input.current?.focus()
+    if (!dialog.current?.open) {
+      dialog.current?.showModal()
+      input.current?.focus()
+    }
     loader.start(sources,submitted.query)
     return () => loader.stop()
   }, [open, sources, loader, submitted])
+  // 키보드를 열어둔 채 결과가 화면 밖으로 밀리지 않게 한다. 목록 갱신 때는 초점을 옮기지 않는다.
+  useBrowserLayoutEffect(() => {
+    if (!submitted.version || !window.matchMedia('(max-width: 720px), (max-height: 540px)').matches) return
+    const status = dialog.current?.querySelector<HTMLElement>('.ws-search-count')
+    status?.focus({preventScroll:true})
+    status?.scrollIntoView({block:'start'})
+  }, [submitted.version])
+  function editQuery() {
+    dialog.current?.scrollTo({top:0})
+    input.current?.focus()
+  }
   useEffect(() => () => { loader.stop(); dialog.current?.close() }, [loader])
   function close(restoreFocus = true) {
     loader.stop()
@@ -186,7 +240,7 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
       managedCloseEvents.current += 1
       dialog.current.close()
     }
-    setOpen(false); setStates([]); setQuery(''); setSubmitted({query:'',version:0}); setKind(undefined); setNotice('')
+    setOpen(false); setStates([]); setQuery(''); setSubmitted({query:'',version:0}); setKind(undefined); setIssue(undefined); setScrolled(false)
     if (restoreFocus && trigger.current?.isConnected && !trigger.current.disabled) trigger.current.focus()
   }
   function handleNativeClose() {
@@ -196,20 +250,55 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
   }
   function choose(item: SearchItem) {
     if (locked) return
-    try { if (onOpen(item)) close(false); else setNotice('지금은 이 항목을 열 수 없습니다. 작성 중인 내용이나 현재 이용 범위를 확인해 주세요.') }
-    catch { setNotice('항목을 열지 못했습니다. 잠시 뒤 다시 시도해 주세요.') }
+    try {
+      if (onOpen(item)) close(false)
+      else setIssue({item, text:'지금은 열 수 없어요. 작성 중인 내용과 이용 권한을 확인해 주세요.'})
+    } catch {
+      setIssue({item, text:'열지 못했어요. 같은 항목을 다시 눌러 주세요.'})
+    }
   }
   return <div className="ws-search">
     <style>{searchStyles}</style>
     <button ref={trigger} type="button" className="ws-search-trigger" aria-label="업무 찾기" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" disabled={locked} onClick={() => { if (!locked) setOpen(true) }}><WorkspaceIcon name="search" /><kbd aria-hidden="true">Ctrl K</kbd>업무 찾기</button>
-    <dialog ref={dialog} className="ws-search-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`} onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close() } }} onCancel={event => { event.preventDefault(); close() }} onClose={handleNativeClose}>
-      {open && <><header className="ws-search-header"><h2 id={`${id}-title`}>업무 찾기</h2><button className="ws-search-close" type="button" onClick={() => close()} aria-label="업무 찾기 닫기">닫기</button></header>
-      <div className="ws-search-body"><p className="ws-search-hint" id={`${id}-help`}>열람 가능한 자료만 검색합니다. 창을 닫으면 검색어와 결과가 지워집니다.</p>
-        <form onSubmit={event=>{event.preventDefault();setSubmitted(value=>({query:query.trim(),version:value.version+1}))}}><div className="ws-search-fields"><div className="ws-search-field"><label htmlFor={`${id}-query`}>검색어</label><input ref={input} id={`${id}-query`} type="search" autoComplete="off" value={query} maxLength={200} onChange={event => setQuery(event.target.value)} placeholder="메뉴·문서·업무 이름을 입력하세요" /></div><div className="ws-search-field"><label htmlFor={`${id}-kind`}>검색 범위</label><select id={`${id}-kind`} value={kind ?? ''} onChange={event => setKind((event.target.value || undefined) as SearchKind | undefined)}><option value="">전체</option>{sources.map(source => <option key={source.kind} value={source.kind}>{source.label}</option>)}</select></div></div><button className="ws-search-submit" type="submit">자료 검색</button></form>
-        {query.trim()!==submitted.query&&<p className="ws-search-hint" role="status">불러온 자료에서 먼저 찾습니다. 제목·본문까지 찾으려면 Enter 또는 ‘자료 검색’을 누르세요.</p>}
+    <dialog ref={dialog} className="ws-search-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
+      onScroll={event => {
+        const box = event.currentTarget
+        const top = box.querySelector('.ws-panel-bar')?.getBoundingClientRect().bottom ?? 0
+        setScrolled((input.current?.getBoundingClientRect().bottom ?? top) < top)
+      }}
+      onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close() } }} onCancel={event => { event.preventDefault(); close() }} onClose={handleNativeClose}>
+      {open && <><PanelHeading className="ws-search-header" id={`${id}-title`} title="업무 찾기" onClose={() => close()}
+        action={scrolled && <button className="ws-search-edit" type="button" onClick={editQuery}>검색어 수정</button>} />
+      <div className="ws-search-body">
+        <p id={`${id}-help`} className="ws-search-caption">열람 가능한 자료만 검색합니다. 닫으면 검색 내용이 지워집니다.</p>
+        <form onSubmit={event => {
+          event.preventDefault()
+          setIssue(undefined)
+          setSubmitted(value => ({query:query.trim(), version:value.version+1}))
+        }}>
+          <div className="ws-search-fields">
+            <div className="ws-search-field">
+              <label className="ws-search-caption" htmlFor={`${id}-query`}>검색어</label>
+              <input ref={input} id={`${id}-query`} type="search" enterKeyHint="search" autoComplete="off" value={query}
+                maxLength={200} onChange={event => { setQuery(event.target.value); setIssue(undefined) }} placeholder="메뉴·문서·업무 검색" />
+            </div>
+            <div className="ws-search-field">
+              <label className="ws-search-caption" htmlFor={`${id}-kind`}>검색 범위</label>
+              <select id={`${id}-kind`} value={kind ?? ''} onChange={event => {
+                setKind((event.target.value || undefined) as SearchKind | undefined)
+                setIssue(undefined)
+              }}>
+                <option value="">전체</option>
+                {sources.map(source => <option key={source.kind} value={source.kind}>{source.label}</option>)}
+              </select>
+            </div>
+          </div>
+          <button className="ws-search-submit" type="submit">자료 검색</button>
+        </form>
+        {query.trim()!==submitted.query && <p className="ws-search-hint" role="status">본문까지 찾으려면 ‘자료 검색’을 누르세요.</p>}
         {locked && <p className="ws-search-notice" role="status">작성한 내용을 저장하거나 편집을 마친 뒤 항목을 열어 주세요.</p>}
-        {notice && <p className="ws-search-notice" role="status">{notice}</p>}
-        <SearchResultsView states={states} query={query} kind={kind} locked={locked} onRetry={sourceKind => loader.retry(sourceKind)} moreDisabled={query.trim()!==submitted.query} onMore={sourceKind=>loader.more(sourceKind)} onOpen={choose} />
+        <SearchResultsView states={states} query={query} kind={kind} locked={locked} issue={issue} onRetry={sourceKind => loader.retry(sourceKind)}
+          moreDisabled={query.trim() !== submitted.query} onMore={sourceKind => loader.more(sourceKind)} onOpen={choose} />
       </div></>}
     </dialog>
   </div>

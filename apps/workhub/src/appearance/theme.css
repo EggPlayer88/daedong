@@ -15,15 +15,14 @@
 
 /* 조작 요소는 색상보다 위치와 이름으로 구분하며, 터치 영역은 줄이지 않는다. */
 .ws-shell button:not(.cv-month-day){min-height:44px}
-.ws-shell :is(.primary,.secondary,.text-button,.icon-button,.task-primary,.task-secondary,.task-text-button,.list-pagination-actions button,.ws-search-close,.wf-tabs button,.wf-state-filters button,.students-tabs button,.cv-switch button){font-size:var(--ui-body-size);border-radius:var(--ui-control-radius,10px);font-weight:600;box-shadow:none}
+.ws-shell :is(.primary,.secondary,.text-button,.icon-button,.task-primary,.task-secondary,.task-text-button,.list-pagination-actions button,.wf-tabs button,.wf-state-filters button,.students-tabs button,.cv-switch button){font-size:var(--ui-body-size);border-radius:var(--ui-control-radius,10px);font-weight:600;box-shadow:none}
 .ws-shell :is(.primary,.task-primary,.connection-readiness .readiness-button){color:var(--ui-on-accent);background:var(--ui-accent);border-color:var(--ui-accent);box-shadow:none}
 .ws-shell :is(.primary,.task-primary,.connection-readiness .readiness-button):hover:not(:disabled){color:var(--ui-on-accent);background:var(--ui-accent);filter:brightness(.94)}
-.ws-shell :is(.secondary,.task-secondary,.list-pagination-actions button,.ws-search-close,.students-tabs button,.wf-state-filters button,.connection-readiness .readiness-button.readiness-secondary){background:var(--ui-surface);color:var(--ui-text);border-color:var(--ui-line)}
-.ws-shell :is(.secondary,.task-secondary,.list-pagination-actions button,.ws-search-close):hover:not(:disabled){background:var(--ui-surface-muted);border-color:var(--ui-accent)}
+.ws-shell :is(.secondary,.task-secondary,.list-pagination-actions button,.students-tabs button,.wf-state-filters button,.connection-readiness .readiness-button.readiness-secondary){background:var(--ui-surface);color:var(--ui-text);border-color:var(--ui-line)}
+.ws-shell :is(.secondary,.task-secondary,.list-pagination-actions button):hover:not(:disabled){background:var(--ui-surface-muted);border-color:var(--ui-accent)}
 .ws-shell :is(.text-button,.task-text-button,.ws-search-open){color:var(--ui-accent);background:transparent}
 .ws-shell .icon-button{background:var(--ui-surface-muted);color:var(--ui-muted);width:44px;height:44px}
 .ws-shell .ws-search-trigger{background:var(--ui-surface);border-color:var(--ui-line);color:var(--ui-muted);font-size:var(--ui-body-size)!important}
-.ws-shell .ws-search-close{font-size:var(--ui-body-size)!important}
 .ws-shell :is(button,a,input,select,textarea,summary,[tabindex="-1"]):focus-visible{outline:3px solid var(--ui-focus);outline-offset:3px}
 .ws-shell :is(.task-panel,.wf-panel,.students-panel,.ws-search,.connection-readiness,.cv-month,.cv-switch) :is(button,input,select,textarea,summary):focus-visible{outline:3px solid var(--ui-focus);outline-offset:3px}
 .ws-shell :is(.task-card,.task-error,.task-notice,.students-record,.students-source,.students-entry-target,.students-saved,.students-error,.wf-unit,.wf-unit-unavailable,.wf-request-list,.wf-unit-list,.wf-workbench-scroll,.wf-version-comparison>h4,.ci-summary-title,.ci-row):focus{outline-color:var(--ui-focus)}
@@ -102,9 +101,9 @@
 /* 모달 역시 현재 선택한 스킨 안에서 읽히도록 한다. */
 .ws-shell :is(.editor-dialog,.detail-dialog,.calendar-import-dialog,.ws-search-dialog,.appearance-dialog){background:var(--ui-surface);color:var(--ui-text);border:1px solid var(--ui-line);border-radius:var(--ui-dialog-radius,20px);box-shadow:0 20px 60px #10182824}
 .ws-shell dialog::backdrop{background:#11182770;backdrop-filter:none}
-.ws-shell :is(.dialog-header,.dialog-footer,.ws-search-header){border-color:var(--ui-line)}
+.ws-shell :is(.dialog-header,.dialog-footer){border-color:var(--ui-line)}
 .ws-shell .dialog-footer{background:var(--ui-surface-muted)}
-.ws-shell :is(.dialog-header h2,.ws-search-header h2){font-size:calc(var(--ui-body-size) + 6px)}
+.ws-shell .dialog-header h2{font-size:calc(var(--ui-body-size) + 6px)}
 .ws-shell .dialog-header .eyebrow{font-size:var(--ui-small-size)}
 .ws-shell .skeleton{background:linear-gradient(90deg,var(--ui-surface-muted),var(--ui-surface),var(--ui-surface-muted));background-size:200% 100%;border-radius:var(--ui-radius)}
 .ws-shell .appearance-dialog{font-size:var(--ui-body-size)}

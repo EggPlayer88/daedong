@@ -22,7 +22,7 @@ const bundle = buildSync({ stdin: { contents: `
   const adapter=createMemoryAdapter(data,15),member=data.memberships[0];
   const scenario={adapter,locked:false,revision:0,page:'home',refresh(){this.revision++;render()},unmount(){root.unmount()}};window.scenario=scenario;
   const root=createRoot(document.getElementById('root'));const lock=value=>{scenario.locked=value};
-  function App(){const [page,setPage]=useState('home');return <><style>{theme}</style><nav><button onClick={()=>setPage('home')}>시험 홈</button><button onClick={()=>setPage('calendar')}>시험 일정</button></nav><CalendarPanel member={member} members={data.memberships} schoolName="가상 검증 학교" date={data.basisDate} adapter={adapter} revision={scenario.revision} page={page} onPageChange={setPage} relationOptions={relationLabels} demo onNavigationLockChange={lock} homeExtras={<p>독립 업무 카드</p>}/></>}
+  function App(){const [page,setPage]=useState('home');return <><style>{theme}</style><nav><button onClick={()=>setPage('home')}>시험 홈</button><button onClick={()=>setPage('calendar')}>시험 일정</button></nav><CalendarPanel member={member} members={data.memberships} schoolName="가상 검증 학교" date={data.basisDate} adapter={adapter} revision={scenario.revision} page={page} onPageChange={setPage} relationOptions={relationLabels} demo onNavigationLockChange={lock} renderLessonAgenda={()=> <section aria-label="합성 수업">수업</section>} homeExtras={<p>독립 업무 카드</p>}/></>}
   function render(){root.render(<App/>)}render();
 `, resolveDir: fileURLToPath(new URL('../../', import.meta.url)), loader: 'tsx' }, bundle: true, write: false, format: 'iife', jsx: 'automatic', loader: { '.css': 'text' }, define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' })
 const browser = await launchBrowser()
@@ -88,6 +88,11 @@ try {
   const initialDay = page.locator('[data-calendar-day="2026-10-19"]')
   await initialDay.focus(); await page.keyboard.press('ArrowRight'); await settled()
   assert.equal(await page.locator('[data-calendar-day="2026-10-20"]').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.calendarDay), '2026-10-20')
+  assert.equal(await initialDay.getAttribute('aria-current'), 'date')
+  await page.keyboard.press('Enter'); await settled()
+  assert.equal(await page.locator('.cv-day-heading h3').evaluate(node => node === document.activeElement), true)
+  await page.getByRole('button', { name: '날짜 선택', exact: true }).click()
   assert.equal(await page.evaluate(() => document.activeElement.dataset.calendarDay), '2026-10-20')
   await page.keyboard.press('PageDown'); await settled()
   assert.equal(await page.evaluate(() => document.activeElement.dataset.calendarDay), '2026-11-20')
@@ -156,6 +161,27 @@ try {
     }
   }
   await screenshot('calendar-mobile-month')
+  await page.setViewportSize({ width: 320, height: 710 })
+  // 실제 업무실의 작은 창 여백과 큰 글자 크기를 사용한다.
+  await page.locator('#root').evaluate(node => {
+    node.classList.add('ws-shell')
+    node.style.setProperty('--ui-body-size','17px')
+    node.style.setProperty('--ui-small-size','15px')
+  })
+  await page.locator('.main-content').evaluate(node => { node.style.paddingInline = '16px' })
+  await page.getByRole('button',{ name: '달력으로', exact: true }).click()
+  assert.equal(await initialDay.evaluate(node => node === document.activeElement),true)
+  assert(await page.locator('.cv-month-day').evaluateAll(days => days.every(node => {
+    const {left, right, width, height} = node.getBoundingClientRect()
+    return left >= 0 && right <= innerWidth && width >= 44 && height >= 44 && node.scrollWidth <= node.clientWidth + 1
+  })), '320px에서 날짜 누름 영역과 건수를 보존')
+  assert.equal(await initialDay.locator('.cv-today-label').evaluate(node => getComputedStyle(node).whiteSpace),'nowrap')
+  await initialDay.click(); await settled()
+  assert.equal(await page.locator('.cv-day-heading h3').evaluate(node => node === document.activeElement),true)
+  assert.equal(await page.locator('.cv-selected-day .event-card').first().isVisible(),true)
+  await page.getByRole('button',{ name: '날짜 선택', exact: true }).click()
+  assert.equal(await initialDay.evaluate(node => node === document.activeElement),true)
+  await screenshot('calendar-mobile-day-return')
   await page.evaluate(() => window.scenario.unmount()); await settled()
   assert.equal(await page.evaluate(() => window.scenario.locked), false)
   assert.deepEqual(errors, [])

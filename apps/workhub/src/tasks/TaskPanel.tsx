@@ -110,6 +110,7 @@ function TaskPanelScope({
   const errorMessage = useRef<HTMLParagraphElement>(null)
   const noticeMessage = useRef<HTMLDivElement>(null)
   const registrationButton = useRef<HTMLButtonElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
   const nextFocus = useRef<'title' | 'return' | 'error' | 'notice' | 'denied' | 'recovery'>()
   const deniedMessage = useRef<HTMLDivElement>(null)
   const recoveryMessage = useRef<HTMLElement>(null)
@@ -452,6 +453,14 @@ function TaskPanelScope({
     if (navigationLocked) return
     focusList.current = true; setListPage(page)
   }
+  const hasFilters = search !== '' || filter !== 'open' || dueFilter !== 'all'
+  function clearTaskFilters() {
+    setSearch(''); setFilter('open'); setDueFilter('all'); setListPage(0)
+    searchInput.current?.focus()
+  }
+  const register = <button ref={registrationButton} type="button" className="task-primary" disabled={locked || !!editor || loading || !!loadError} onClick={() => beginCreate(blank())}>
+    <Glyph name="add" />할 일 등록
+  </button>
   const emptyMessage = !tasks.length ? '아직 등록한 개인 업무가 없습니다.' : compact ? '지금 진행할 개인 업무가 없습니다.' : '현재 검색·분류에 맞는 업무가 없습니다.'
   // 확인된 빈 목록만 작게 표시한다. 입력·오류·결과 미상 안내는 기존 공간을 유지한다.
   const compactEmpty = compact && !initialLoading && !loadError && !denied && enabled && !pending && !editor && !conflict && !error && !openError && !notice && restoreState === 'ready' && summary.total === 0
@@ -461,7 +470,11 @@ function TaskPanelScope({
   const listActions = <div ref={listHeading} className={compactEmpty ? 'task-empty-actions' : 'task-list-heading'} tabIndex={-1} aria-label="내 업무 목록">
     {listStatus && <span>{listStatus}</span>}
     {compact && onOpenTasks && <button type="button" className="task-text-button task-more" disabled={navigationLocked} onClick={() => onOpenTasks()}>모든 내 업무 보기</button>}
-    <button type="button" className="task-text-button" disabled={!!busy || loading} onClick={() => { if (compactEmpty) panel.current?.querySelector<HTMLElement>('h2')?.focus(); setReload(value => value + 1) }}>목록 새로고침</button>
+    {!compact && hasFilters && <button type="button" className="task-text-button task-reset" onClick={clearTaskFilters}>검색·필터 지우기</button>}
+    <button type="button" className="task-text-button task-reload" aria-label="목록 새로고침" title="목록 새로고침" disabled={!!busy || loading} onClick={() => {
+      if (compactEmpty) panel.current?.querySelector<HTMLElement>('h2')?.focus()
+      setReload(value => value + 1)
+    }}>{compact ? '목록 새로고침' : <Glyph name="refresh" />}</button>
   </div>
   return <section ref={panel} className={`task-panel${compact ? ' task-compact' : ''}${compactEmpty ? ' task-state-empty' : ''}`} aria-labelledby={`${id}-heading`}>
     <style>{taskStyles}</style>
@@ -469,7 +482,7 @@ function TaskPanelScope({
       <div><p className="task-eyebrow">나만 보기</p><h2 id={`${id}-heading`} tabIndex={-1}>{compact ? '내 할 일' : '내 업무'}</h2>
         {compact && !loading && !loadError && !denied && enabled && <span className="dd-count" aria-label={`진행할 업무 ${summary.total}개`}>{summary.total}</span>}
       </div>
-      <button ref={registrationButton} type="button" className="task-primary" disabled={locked || !!editor || loading || !!loadError} onClick={() => beginCreate(blank())}>{compact && <Glyph name="add" />}할 일 등록</button>
+      {compact && register}
     </header>
     {denied || !enabled ? <div ref={deniedMessage} tabIndex={-1} className="task-error" role="alert"><p>{denied || failureText.INACTIVE_MEMBERSHIP}</p>{enabled && <button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>연결 다시 확인</button>}</div> : <>
       {notice && <div ref={noticeMessage} className="task-notice" role="status" tabIndex={-1}>
@@ -493,7 +506,22 @@ function TaskPanelScope({
         onNotesChange={value => { setInput({ ...input, notes: value }); setError('') }}
         onSubmit={submit}
         onCancel={cancelEdit} />}
-      {!compact && <div className="task-filters"><label htmlFor={`${id}-search`}>업무 검색<input id={`${id}-search`} aria-label="업무 검색" type="search" value={search} onChange={event => { setSearch(event.target.value); setListPage(0) }} placeholder="제목·나의 메모 검색" /></label><label htmlFor={`${id}-status`}>상태<select id={`${id}-status`} aria-label="상태" value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setListPage(0) }}><option value="open">진행할 업무</option><option value="all">모든 상태</option>{TASK_STATUSES.map(status => <option key={status} value={status}>{labels[status]}</option>)}</select></label><label htmlFor={`${id}-filter-due`}>기한 분류<select id={`${id}-filter-due`} aria-label="기한 분류" value={dueFilter} onChange={event => { setDueFilter(event.target.value); setListPage(0) }}><option value="all">모든 기한</option><option value="overdue">기한 지남</option><option value="today">오늘까지</option><option value="upcoming">앞으로</option><option value="none">기한 없음</option></select></label></div>}
+      {!compact && <div className="task-filters">
+        <label htmlFor={`${id}-search`}>업무 검색
+          <input ref={searchInput} id={`${id}-search`} aria-label="업무 검색" type="search" value={search} onChange={event => { setSearch(event.target.value); setListPage(0) }} placeholder="제목·메모" />
+        </label>
+        <label htmlFor={`${id}-status`}>상태
+          <select id={`${id}-status`} aria-label="상태" value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setListPage(0) }}>
+            <option value="open">진행할 업무</option><option value="all">모든 상태</option>{TASK_STATUSES.map(status => <option key={status} value={status}>{labels[status]}</option>)}
+          </select>
+        </label>
+        <label htmlFor={`${id}-filter-due`}>기한 분류
+          <select id={`${id}-filter-due`} aria-label="기한 분류" value={dueFilter} onChange={event => { setDueFilter(event.target.value); setListPage(0) }}>
+            <option value="all">모든 기한</option><option value="overdue">기한 지남</option><option value="today">오늘까지</option><option value="upcoming">앞으로</option><option value="none">기한 없음</option>
+          </select>
+        </label>
+        {register}
+      </div>}
       {!compact && <><style>{followupStyles}</style>{listActions}</>}
       {initialLoading ? <p className="task-loading" role="status">내 업무를 불러오는 중…</p> : loadError ? <div className="task-error" role="alert"><p>{loadError}</p><button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>다시 불러오기</button></div> : <div className="task-list">{shown.length ? shown.map(task => <TaskCard key={task.id} id={id} task={task} date={date} compact={compact}
         highlighted={selectedTask?.id === task.id} locked={locked || loading} editing={!!editor}

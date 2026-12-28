@@ -1,6 +1,20 @@
 /* 일반 화면과 AI 안에서 같은 수합 내용·대상·결과를 읽는 간격을 맞춘다. */
 .collection-coherent{gap:12px;color:var(--ui-text,var(--ink,#253044));font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif}
 .collection-coherent button,.collection-coherent summary{min-height:44px;align-content:center}
+.collection-coherent.collection-server .cs-confirmation {
+  min-height: var(--dd-hit,44px); align-items: center; cursor: pointer;
+}
+.collection-coherent.collection-server .cs-confirmation input { margin-block: 0 }
+.collection-coherent.collection-server .cs-confirmation:has(input:disabled) { cursor: default }
+.collection-coherent .cs-template-note, .collection-coherent .ci-format {
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.collection-coherent small.ci-format {
+  display: block; min-height: var(--dd-hit,44px); align-content: center;
+}
+@media (max-width: 540px), (pointer: coarse) {
+  .collection-coherent .cs-template-prompt > small { display: none }
+}
 .collection-coherent>.cs-heading{align-items:center;flex-direction:row;flex-wrap:wrap;gap:8px}
 .collection-coherent>.cs-heading h2,.collection-coherent>.cs-heading .cs-actions{margin:0}
 .collection-coherent .wh-composer .cs-active-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:12px 24px}

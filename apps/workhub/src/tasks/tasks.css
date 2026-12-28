@@ -17,7 +17,7 @@
 
 /* 제목·기한·메모는 한 화면에서 작성하고 저장 행동을 분리한다. */
 .ws-shell .main-content:has(>.page-header)>.task-panel>.task-heading :is(h2,.task-eyebrow){position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.ws-shell .main-content:has(>.page-header)>.task-panel>.task-heading{align-items:center;margin-bottom:16px}
+.ws-shell .main-content:has(>.page-header)>.task-panel>.task-heading{margin:0;padding:0}
 .task-editor.wh-composer fieldset.wh-compose-body{margin:0;border:0}
 .task-editor.wh-composer .task-form-row{grid-template-columns:minmax(0,1fr) 190px;gap:20px;margin-bottom:18px}
 .task-editor.wh-composer .task-title-field input{font-weight:550}
@@ -39,11 +39,42 @@
 .task-panel:not(.task-compact) .task-due-now { color: var(--ui-accent,#147c72); font-weight: 650 }
 @container task-list (max-width: 38rem) {
   .task-panel:not(.task-compact) .task-card { padding: 14px; flex-direction: column }
-  .task-panel:not(.task-compact) .task-filters { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .task-panel:not(.task-compact) .task-filters label:first-child { grid-column: 1/-1 }
   .task-panel:not(.task-compact) .task-card-actions { align-self: stretch; justify-content: flex-start }
   .task-panel:not(.task-compact) .task-card-actions .task-text-button { margin-inline-start: auto }
 }
-@container task-list (max-width: 20rem) {
+
+/* 일정과 같은 높이의 검색·선택 상자를 쓰고, 새 업무를 시작할 때 빈 줄을 건너뛰지 않게 한다. */
+.task-panel:not(.task-compact) .task-filters {
+  grid-template-columns: minmax(0,2fr) repeat(2,minmax(8.5rem,1fr)) auto;
+  align-items: end; gap: 10px 12px; margin-bottom: 4px;
+  padding: 14px; background: var(--ui-surface,#fff); border: 1px solid var(--ui-line,#dbe4de);
+  border-radius: var(--ui-radius,12px);
+}
+.task-panel:not(.task-compact) .task-filters label {
+  min-width: 0; color: var(--ui-muted,#50665d); line-height: 1.5;
+  font-size: var(--ui-small-size,.86rem); font-weight: 600;
+}
+.task-filters :is(input,select), .task-filters .task-primary {
+  height: max(46px,2.85em); padding-block: 6px;
+}
+.task-filters select { white-space: nowrap }
+.task-filters .task-primary, .task-list-heading .task-reload {
+  display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+}
+.task-panel:not(.task-compact) .task-list-heading { justify-content: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 4px }
+.task-panel:not(.task-compact) .task-list-heading > span { margin-right: auto }
+.task-panel:not(.task-compact) .task-list-heading .task-reload { min-width: 44px }
+.task-panel:not(.task-compact) .task-list-heading .task-reset { font-size: var(--ui-small-size,.86rem) }
+.task-panel:not(.task-compact) .dd-icon { width: 18px; height: 18px; flex: 0 0 auto }
+@container task-list (max-width: 43rem) {
+  .task-panel:not(.task-compact) .task-filters {
+    grid-template-columns: repeat(2,minmax(0,1fr)); padding: 10px; gap: 8px;
+  }
+  .task-filters .task-primary { grid-column: 2; grid-row: 1; padding-inline: 8px }
+  .task-filters > label:first-child { grid-column: auto }
+  .task-panel:not(.task-compact) .task-filters :is(input,select) { padding-inline: 8px }
+}
+@container task-list (max-width: 17rem) {
   .task-panel:not(.task-compact) .task-filters { grid-template-columns: minmax(0,1fr) }
+  .task-filters .task-primary { grid-column: auto; grid-row: auto }
 }

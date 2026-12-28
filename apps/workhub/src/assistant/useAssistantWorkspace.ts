@@ -123,7 +123,7 @@ export function useAssistantWorkspace({
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [readError, setReadError] = useState('')
-  const [searchResult, setWorkspaceResult] = useState<{
+  const [searchResult, setWorkspaceResult] = useState<{ scope: object; source: SearchKind } | {
     prompt: string
     query: string
     result: AssistantWorkspaceSearchResult
@@ -202,7 +202,8 @@ export function useAssistantWorkspace({
     !session.references.length && !session.studentContext
   const dialogueScope = recoveryScope(member)
   const scope = useMemo(() => ({}), [dialogueScope, date, enabled, revision, server])
-  const workspaceResult = commandContext && enabled && searchResult?.scope === scope ? searchResult : undefined
+  const currentSearch = commandContext && enabled && searchResult?.scope === scope ? searchResult : undefined
+  const workspaceResult = currentSearch && 'result' in currentSearch ? currentSearch : undefined
   const calendarFollowup = commandContext && enabled && session.calendarDialogue?.basisDate === date &&
     session.calendarDialogue.scope === dialogueScope ? session.calendarDialogue.command : undefined
   const calendarReview = session.calendarReviewDialogue
@@ -245,11 +246,19 @@ export function useAssistantWorkspace({
       : '바꿀 항목만 알려 주세요. 예: 날짜만 내일로 · 제목은 학년 회의로 바꿔줘')
   }
   function resumeCalendarAudience() { resumeCalendarDraft(true) }
+  // 실패한 변경은 과거 후보의 판을 재사용하지 않는다. 원래 요청을 새로 조회한 뒤 사용자가 다시 고른다.
+  function restoreTaskSearch(prompt: string) {
+    if (latest.current !== session || latest.current.prompt.trim() || !workspaceResult?.taskChange ||
+        workspaceResult.prompt !== prompt || (session.workspacePlan && workspacePlan.stale)) return
+    setWorkspaceResult(undefined)
+    update({ ...latest.current, prompt })
+  }
   function cancelWorkspaceOperation() {
     const original = latest.current.calendarReviewDialogue
     if (!workspaceOperation.cancel()) return
     if (original) update({ ...latest.current, prompt: original.command.prompt, calendarReviewDialogue: undefined })
     const state = workspaceOperation.state
+    if (state?.status === 'error' && state.review.kind === 'taskChange') restoreTaskSearch(state.prompt)
     if (!original && state?.review.kind === 'taskCreate' && !latest.current.workspacePlan &&
         !latest.current.prompt && (state.status === 'review' || state.status === 'error') &&
         state.review.request.memberId === member.id && state.review.request.userId === member.userId &&
@@ -290,8 +299,8 @@ export function useAssistantWorkspace({
   const reply = contextAllowed ? continueDaily(session.prompt, dailyContext, date) : undefined
   const hereSearch = !reply && currentPageAllowed ? pageSearchCommand(session.prompt, pageSearch, date) : undefined
   // 사용자가 지정한 단일 검색 범위만 잠시 이어 쓴다. 업무 목록의 단계 번호와 변경할 할 일은 대상에서 뺀다.
-  const searchSource = currentPageAllowed && workspaceResult?.source && Array.isArray(workspaceActions?.availableSearchKinds) &&
-    workspaceActions.availableSearchKinds.includes(workspaceResult.source) ? workspaceResult.source : undefined
+  const searchSource = currentPageAllowed && currentSearch?.source && Array.isArray(workspaceActions?.availableSearchKinds) &&
+    workspaceActions.availableSearchKinds.includes(currentSearch.source) ? currentSearch.source : undefined
   const searchTurn = !reply && !hereSearch && canFollowSearch
     ? continueSearch(session.prompt, workspaceResult?.result, searchSource, Boolean(workspaceResult?.taskChange)) : undefined
   const selection = searchTurn?.kind === 'openResult' ? searchTurn : undefined
@@ -765,11 +774,11 @@ export function useAssistantWorkspace({
       controller = new AbortController(), prompt = latest.current.prompt
     searchFlight.current?.abort()
     searchFlight.current = controller
+    const source = command.kind === 'search' && command.kinds.length === 1 && currentPageAllowed ? command.kinds[0] : undefined
     try {
       const { query, result } = await searchCommand(workspaceActions, command, controller.signal)
       if (controller.signal.aborted || searchEpoch.current !== epoch || life.current !== lifecycle) return
-      setWorkspaceResult({ prompt, query, scope, result,
-        source: command.kind === 'search' && command.kinds.length === 1 && currentPageAllowed ? command.kinds[0] : undefined,
+      setWorkspaceResult({ prompt, query, scope, result, source,
         ...(command.kind === 'taskChange' ? { taskChange: command } : { retry: editPageSearch(command, pageSearch, date) }) })
       const plan = latest.current.workspacePlan
       const generated = plan?.plan.goal && plan.scope === dialogueScope && plan.plan.basisDate === date &&
@@ -780,8 +789,11 @@ export function useAssistantWorkspace({
       if (result.items.length || generated) update({ ...latest.current, prompt: '' })
       else setNotice('일치하는 항목이 없습니다. 입력을 유지했으니 제목을 조금 바꾸어 다시 찾아보세요.')
     } catch (failure) {
-      if (!controller.signal.aborted && searchEpoch.current === epoch && life.current === lifecycle)
+      if (!controller.signal.aborted && searchEpoch.current === epoch && life.current === lifecycle) {
+        // 재검색은 같은 자료원에서만 허용하고 이전 결과·원문·번호는 보관하지 않는다.
+        if (source && source === searchSource) setWorkspaceResult({ scope, source })
         setError(failure instanceof Error ? failure.message + ' 입력은 유지했습니다.' : '자료를 찾지 못했습니다. 입력은 유지했습니다. 잠시 뒤 다시 확인해 주세요.')
+      }
     } finally {
       if (life.current === lifecycle && searchFlight.current === controller) {
         searchFlight.current = undefined
@@ -799,9 +811,14 @@ export function useAssistantWorkspace({
     try {
       if (workspaceResult?.taskChange) {
         if (workspaceActions.operations && found.kind === 'task' && Number.isSafeInteger(found.version)) {
-          const selected = workspaceResult
-          void workspaceOperation.prepare(selected.prompt, () => workspaceActions.operations!.prepareTask(selected.taskChange!, found))
+          const selected = workspaceResult, epoch = searchEpoch.current
           setError('')
+          void workspaceOperation.prepare(selected.prompt, () => workspaceActions.operations!.prepareTask(selected.taskChange!, found),
+            message => {
+              if (epoch !== searchEpoch.current || latest.current !== session) return
+              restoreTaskSearch(selected.prompt)
+              setError(message)
+            })
           return
         }
         if (found.kind !== 'task' || !Number.isSafeInteger(found.version) || !workspaceActions.changeTask?.(workspaceResult.taskChange, found))

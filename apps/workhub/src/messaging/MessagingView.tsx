@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { useComposerViewport } from '../app/useComposerViewport'
 import { Glyph } from '../design/Symbol'
 import type { ThreadSummary } from './contracts'
 import { type MessageDraft } from './composer'
@@ -132,6 +133,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     waitingOpen,
   } = model
   const assistant = model.presentation === 'assistant'
+  const workspace = useRef<HTMLElement>(null)
+  useComposerViewport(workspace)
   const groupTitle = useRef<HTMLInputElement>(null)
   const writing = usable && composing && !folded && !draft.thread && !pending
   const findTeachers = () => {
@@ -143,7 +146,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     const next = draft.mode === 'group' && !draft.title.trim() ? groupTitle.current : composerInput.current
     next?.focus({ preventScroll: true })
     requestAnimationFrame(() => {
-      if (next?.matches(':focus')) next.scrollIntoView({ block: 'nearest' })
+      if (next?.matches(':focus')) next.scrollIntoView({ block: window.innerWidth <= 720 ? 'center' : 'nearest', inline: 'nearest' })
     })
   }
   const important = draft.body.startsWith(noticePrefix)
@@ -410,7 +413,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
             </form>
   ) : null
   return (
-    <section className="messaging-workspace" data-presentation={model.presentation} data-writing={writing} aria-labelledby={`${id}-heading`}>
+    <section ref={workspace} className="messaging-workspace" data-presentation={model.presentation} data-writing={writing} aria-labelledby={`${id}-heading`}>
       <style>{messagingStyles + composerStyles + inboxStyles + assistantStyles + coherentStyles + (assistant ? '' : pageStyles)}</style>
       <header className="messaging-header ws-page-intro">
         <div>

@@ -65,6 +65,24 @@ try {
    await page.keyboard.press('Shift+Tab');assert(await sheet().evaluate(node=>node.contains(node.getRootNode().activeElement)))
    await page.keyboard.press('Escape');assert.equal(await sheet().count(),0);await focusIs(more())
   })
+  await scoped('가로로 좁고 낮은 화면에서 더보기·화면 설정을 끝까지 내려도 닫기와 원래 초점을 유지한다', async () => {
+   await page.setViewportSize({width:320,height:350})
+   async function bottom(panel,buttonName) {
+    await panel.evaluate(el=>{el.scrollTop=el.scrollHeight})
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(done)))
+    const rect=await panel.getByRole('button',{name:buttonName,exact:true}).boundingBox()
+    assert(rect && rect.y>=0 && rect.y+rect.height<=350 && rect.height>=44 && rect.width>=44)
+    assert(await panel.evaluate(el=>el.scrollTop>0 && el.scrollWidth<=el.clientWidth+1))
+   }
+   await more().click()
+   await bottom(sheet(),'더보기 닫기')
+   await sheet().getByRole('button',{name:/화면 설정/}).click()
+   const settings=page.getByRole('dialog',{name:'화면 설정',exact:true})
+   await bottom(settings,'화면 설정 닫기')
+   await settings.getByRole('button',{name:'화면 설정 닫기'}).click()
+   await focusIs(more());await fits()
+   await page.setViewportSize({width:390,height:844})
+  })
   await scoped('설정·AI 비서 전환 때 대화상자는 하나이고 닫으면 하단 메뉴로 돌아온다', async () => {
    await more().click();await sheet().getByRole('button',{name:'화면 설정',exact:true}).click()
    const settings=page.getByRole('dialog',{name:'화면 설정',exact:true});await settings.waitFor();assert.equal(await page.locator('dialog[open]').count(),1)

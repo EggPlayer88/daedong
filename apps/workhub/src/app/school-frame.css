@@ -98,6 +98,39 @@
   border: none; border-radius: var(--dd-control);
 }
 .ws-shell.dd-ui .ws-sheet-location strong { color: var(--dd-ink); font-weight: 680 }
+.ws-shell.dd-ui :is(.ws-search-dialog,.ws-mobile-sheet,.ws-service-dialog,.appearance-dialog) {
+  --panel-inset: clamp(16px, 4vw, 24px);
+  --bar-height: calc(var(--dd-hit) + 21px);
+  scroll-padding-block: calc(var(--bar-height) + 8px) 12px;
+  overscroll-behavior: contain;
+}
+/* 긴 학교명이나 도움말은 스크롤되고 제목과 닫기만 남는다. */
+.ws-shell.dd-ui dialog > header:has(> .ws-panel-bar) { display: contents }
+.ws-shell.dd-ui dialog > header > .ws-panel-bar {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--dd-paper); color: var(--dd-ink); border-bottom: 1px solid var(--dd-line);
+  position: sticky; top: 0; z-index: 4; padding: 10px var(--panel-inset);
+}
+.ws-shell.dd-ui .ws-panel-bar h2 {
+  min-width: 0; margin: 0 auto 0 0; font-size: var(--dd-section);
+  font-weight: 720; line-height: 1.35; letter-spacing: -.035em;
+}
+.ws-shell.dd-ui dialog > header > .ws-panel-bar + p {
+  margin: 12px var(--panel-inset) 0; color: var(--dd-muted); font-size: var(--dd-small);
+  line-height: 1.5; overflow-wrap: anywhere;
+}
+.ws-shell.dd-ui dialog .ws-panel-close {
+  display: grid; place-items: center; flex: none;
+  width: var(--dd-hit); height: var(--dd-hit); margin: 0; padding: 0;
+  border: none; border-radius: 50%; color: var(--dd-body); background: var(--dd-quiet);
+}
+.ws-shell.dd-ui dialog .ws-panel-close:hover { color: var(--dd-brand); background: var(--dd-sky) }
+.ws-shell.dd-ui dialog .ws-panel-close:focus-visible { outline: 3px solid var(--ui-focus); outline-offset: 2px }
+.ws-shell.dd-ui .ws-service-body { padding-inline: var(--panel-inset) }
+.ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-body { padding-block-start: 12px }
+@media(max-height:440px) {
+  .ws-shell.dd-ui dialog > header > .ws-panel-bar { padding-block: 4px }
+}
 .ws-shell.dd-ui .ws-mobile-sheet .ws-menu-button { border-radius: var(--dd-control) }
 .ws-shell.dd-ui .ws-ai-dock .ws-ai-context {
   align-items: baseline; padding-block: 8px; gap: 4px 10px; font-size: var(--dd-small);
@@ -106,7 +139,7 @@
 .ws-shell.dd-ui .ws-ai-dock .ws-ai-context > small {
   flex: 0 1 auto; width: auto; font-size: var(--dd-small); color: var(--dd-muted);
 }
-.ws-shell.dd-ui :is(.ws-sheet-close,.ws-ai-heading > button,.ws-utilities > button):enabled:hover {
+.ws-shell.dd-ui :is(.ws-ai-heading > button,.ws-utilities > button):enabled:hover {
   color: var(--dd-brand); background: var(--dd-sky);
 }
 
@@ -184,10 +217,10 @@
   .ws-shell.dd-ui .ws-header-actions > .ws-search { margin-right: 0 }
   .ws-shell.dd-ui .ws-header-actions .ws-header-messages .wh-live-count { position: absolute; inset: 0 -1px auto auto }
   .ws-shell.dd-ui .ws-content > .main-content { padding: 16px 16px 32px }
-  .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent)) > .page-header {
+  .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent,.task-panel,.cv-controls)) > .page-header {
     align-items: flex-start; margin-bottom: 14px;
   }
-  .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent)) > .page-header .eyebrow {
+  .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent,.task-panel,.cv-controls)) > .page-header .eyebrow {
     font-size: var(--dd-small); line-height: 1.45;
   }
   .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-menu-button {
@@ -222,7 +255,6 @@
 .ws-shell.dd-ui .ws-header-actions .ws-search-trigger { text-wrap: nowrap }
 @media(max-width:720px) {
   .ws-shell.dd-ui .ws-related { gap: 4px 16px }
-  .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-header { padding: 16px 18px }
   .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-body { padding-inline: 18px }
   .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-menus { gap: var(--dd-gap) }
   /* 글자를 키우면 자연스럽게 한 열로 복귀한다. 메뉴 순서와 키보드 순서는 같다. */

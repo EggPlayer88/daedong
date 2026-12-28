@@ -55,14 +55,59 @@
   .cv-controls .cv-period-buttons { gap: 4px }
   .cv-controls .cv-period-buttons button { padding-inline: 9px }
   .cv-controls .cv-filters { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); padding: 10px }
-  .cv-controls .cv-filters label.search-field { grid-column: auto }
-  .cv-controls .cv-filters label.search-field:nth-last-child(3) { grid-column: 1 / -1 }
+  .cv-controls .cv-filters label.search-field:nth-last-child(odd) { grid-column: 1 / -1 }
+  .main-content .cv-controls .cv-filters :is(input,select) { padding-inline: 8px }
+  .cv-controls .cv-switch { width: 100% }
+  .cv-controls .cv-switch button { flex: 1; padding-inline: 6px }
 }
-@container calendar-controls (max-width: 23rem) {
+@container calendar-controls (max-width: 17rem) {
   .cv-controls .cv-filters { display: flex }
   .cv-controls .cv-filters label { flex-basis: 100% }
 }
-@media(max-width: 540px) {
-  .cv-results .cv-day-count { font-size: .75rem; line-height: 1.25 }
-  .cv-results .cv-day-top strong { font-size: .86rem }
+
+.cv-controls .cv-filters :is(input,select) { height: max(46px,2.85em); padding-block: 6px }
+.cv-controls .cv-filters label { line-height: 1.5 }
+.cv-controls .cv-filters select { white-space: nowrap }
+.cv-controls .cv-filter-summary { margin: 0 0 4px; min-height: 44px }
+.cv-controls .cv-period-buttons .dd-icon, .cv-controls .cv-jump .dd-icon, .cv-day-heading .dd-icon { width: 18px; height: 18px }
+.cv-controls .cv-jump, .cv-day-heading button { display: inline-flex; align-items: center; min-height: 44px; gap: 6px }
+.cv-day-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px }
+.cv-day-heading h3 { margin: 0 }
+.cv-day-heading h3:focus-visible { outline: 3px solid var(--ui-focus,#147c72); outline-offset: 3px }
+
+/* 비서 옆자리와 모바일에서도 날짜·오늘·건수를 한 글자씩 끊지 않는다. */
+.cv-results { container: calendar-results / inline-size }
+.cv-results .cv-month-day { font-variant-numeric: tabular-nums }
+.cv-results :is(.cv-today-label,.cv-day-count) { white-space: nowrap }
+@container calendar-results (max-width: 40rem) {
+  .cv-results .cv-month { padding: 4px }
+  .cv-results :is(.cv-month-grid,.cv-weekdays) { gap: 2px }
+  .cv-results .cv-month-day {
+    min-height: 70px; padding: 4px 0; gap: 3px; align-items: center;
+    font-size: var(--ui-body-size,1rem); line-height: 1.2;
+  }
+  .cv-results .cv-month-day[aria-pressed=true] { padding: 3px 0 }
+  .cv-results .cv-day-top { flex-direction: column; gap: 2px }
+  .cv-results .cv-day-top strong { font-size: 1em }
+  .cv-results .cv-day-sample { display: none }
+  .cv-results .cv-today-label { padding: 1px 3px }
+  .cv-results .cv-day-count { line-height: 1.15; font-size: var(--ui-small-size,.82rem) }
+  .cv-results .cv-day-count[data-many=true] { font-size: 13px }
+  .cv-results .cv-day-count[data-many=true] span { display: none }
+  .ws-shell .cv-results .cv-month button:focus-visible { outline-offset: -3px }
+}
+@container calendar-results (max-width: 330px) {
+  /* 본문 너비가 308px보다 작을 때는 좌우 여백 일부를 써서 일곱 칸을 확보한다. */
+  .cv-results .cv-month { padding: 0; border: 0; background: transparent }
+  .ws-shell .main-content > .cv-results .cv-month { margin-inline: clamp(-10px, 50cqi - 154px, 0px) }
+  .cv-results :is(.cv-month-grid,.cv-weekdays) { gap: 0 }
+}
+@media(max-width: 420px) {
+  .cv-controls .cv-filter-summary { align-items: center }
+  .main-content:has(> .cv-controls) > .page-header .button-row {
+    width: 100%; flex-direction: row; flex-wrap: wrap; gap: 8px;
+  }
+  .main-content:has(> .cv-controls) > .page-header .button-row button {
+    flex: 1 1 auto; width: auto; padding-inline: 6px;
+  }
 }

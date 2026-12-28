@@ -573,7 +573,8 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             onReviseCalendar={model.canResumeCalendar ? model.resumeCalendarDraft : undefined}
             onOpenResult={model.workspaceOperation.state.receipt ? () => {
               const receipt = model.workspaceOperation.state?.receipt
-              if (receipt) workspaceActions?.open({ kind: receipt.kind === 'calendarCreate' ? 'calendar' : 'task', id: receipt.id,
+              if (!receipt || !workspaceActions || !workspaceEditable || latest.current !== session || operation.current) return false
+              return workspaceActions.open({ kind: receipt.kind === 'calendarCreate' ? 'calendar' : 'task', id: receipt.id,
                 title: receipt.title, description: '', meta: '', version: receipt.version })
             } : undefined} />}
           {!continuing && planCard}

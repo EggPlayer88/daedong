@@ -51,6 +51,24 @@ await test('새 검색어는 본문을 가져오지 않고 직전 범위에서�
       '문서함에서 연수로 다시 찾아줘','학교 자료 검색: 연수로 다시 찾아줘', '메시지 초안: 연수로 다시 찾아줘'])
     assert.equal(follow(prompt),undefined,prompt)
 })
+await test('재검색 실패 뒤 범위만 남았으면 검색어 교체만 가능하며 이전 번호는 열지 않는다', () => {
+  assert.deepEqual(continueSearch('검색어를 연수로 바꿔줘', undefined, 'knowledge'),
+    {kind:'search',query:'연수',kinds:['knowledge']})
+  for (const request of ['1번 열어줘', '그거 보여줘']) {
+    assert.equal(continueSearch(request, undefined, 'knowledge').kind, 'clarify')
+  }
+  for (const source of [undefined, 'menu', 'fake'])
+    assert.equal(continueSearch('검색어를 연수로 바꿔줘', undefined, source).kind, 'clarify')
+})
+await test('응답이 손상되거나 다른 범위의 자료가 섞이면 원문과 대체 검색을 모두 차단한다', async () => {
+  for (const broken of [null, {...result,items:[null]}, {...result,items:[item({kind:'document'})]},
+    {...result,items:[],hasMore:undefined}, {...result,items:[],coverage:'잘못된 범위'}]) {
+    let calls = 0
+    await assert.rejects(searchCommand({search:async () => {calls++;return broken}},
+      parse('학교 자료에서 출장 규정을 찾아줘'), new AbortController().signal), /검색 결과를 확인하지 못했습니다/)
+    assert.equal(calls, 1)
+  }
+})
 await test('일반 검색 결과에만 번호와 이어서 요청하는 방법을 표시한다', () => {
   const props = { prompt:'학교 자료에서 출장 찾아줘', query:'출장', result, canContinue:true }
   const html = renderResults(props)
