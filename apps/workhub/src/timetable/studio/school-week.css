@@ -1,0 +1,186 @@
+.hr-studio .hr-school-week {
+  container: school-week / inline-size;
+  color: var(--dd-ink);
+  --sw-rule: color-mix(in srgb, var(--dd-field) 42%, var(--dd-paper));
+  --sw-head: 2.6em;
+}
+.hr-school-week .sw-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  background: var(--dd-paper);
+}
+.hr-studio .hr-school-week :is(.sw-toolbar, .sw-date, .sw-tools, .sw-foot),
+.hr-studio .hr-school-week .sw-details>:is(div,header) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hr-school-week :is(.sw-toolbar, .sw-foot, .sw-details>header) {justify-content: space-between}
+.hr-studio .hr-school-week :is(select,input) {
+  min-height: var(--dd-hit);
+  font-size: var(--dd-small);
+  font-weight: 600;
+  padding: 6px 10px;
+  background: var(--dd-paper);
+  color: var(--dd-ink);
+  border-color: var(--sw-rule);
+}
+.hr-school-week .sw-tools select {max-width: 13em}
+.hr-studio .hr-school-week .sw-date input {width: 10.4em}
+.hr-school-week .sw-scroll {
+  max-height: min(70vh, 48em);
+  position: relative;
+  isolation: isolate;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-control);
+  scrollbar-width: thin;
+}
+.hr-studio .hr-school-week table {
+  min-width: calc(4.6em + var(--sw-cols) * var(--sw-cell-width, 2.16em));
+  table-layout: fixed;
+  text-align: center;
+  width: 100%;
+  font-size: var(--dd-label);
+  line-height: 1.15;
+}
+.hr-studio .hr-school-week table :is(th, td) {
+  text-align: center;
+  padding: 0;
+  background: var(--dd-paper);
+  color: var(--dd-muted);
+  border-inline-start: 1px solid var(--dd-line);
+  border-bottom: 1px solid var(--dd-line);
+}
+.hr-studio .hr-school-week table [data-start=true],
+.hr-studio .hr-school-week table [scope=colgroup] {border-inline-start-color: var(--sw-rule)}
+.hr-studio .hr-school-week table tr[data-grade=true]>* {border-top: 1px solid var(--sw-rule)}
+.hr-studio .hr-school-week table tbody tr:last-child>* {border-bottom: none}
+.hr-studio .hr-school-week table th {
+  color: var(--dd-body);
+  background: var(--dd-quiet);
+  font-size: inherit;
+  font-weight: 650;
+}
+.hr-studio .hr-school-week table thead th {height: var(--sw-head); z-index: 3}
+.hr-studio .hr-school-week table :is(thead tr:first-child, tbody tr) th:first-child {border-inline-start: none}
+.hr-studio .hr-school-week table thead tr:first-child th:first-child {z-index: 4}
+.hr-studio .hr-school-week table thead tr+tr th {top: var(--sw-head); left: auto; height: 2em}
+.hr-studio .hr-school-week table thead th[data-selected=true] {background: var(--dd-sky); color: var(--dd-brand)}
+.hr-studio .hr-school-week table thead th[aria-current=date] {background: var(--dd-brand); color: var(--dd-on-brand)}
+.hr-school-week [scope=colgroup] span {
+  display: inline-block;
+  position: sticky;
+  left: 5.5em;
+  right: .5em;
+  font-size: var(--dd-small);
+}
+.hr-studio .hr-school-week table button {
+  display: flex;
+  width: 100%;
+  min-height: var(--dd-hit);
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: var(--sw-cell, var(--dd-paper));
+  color: var(--dd-ink);
+  border: none;
+  border-radius: 0;
+  font: inherit;
+  font-weight: 565;
+  padding: 1px 0;
+  scroll-margin-inline-start: 5.5em;
+  scroll-margin-block-start: 6.5em;
+  scroll-margin-block-end: 8px;
+}
+.hr-studio .hr-school-week th button {
+  flex-direction: row;
+  color: var(--dd-brand);
+  font-weight: 730;
+  background: var(--dd-quiet);
+  gap: 1px;
+}
+.hr-school-week th .dd-icon {width: 1em; height: 1em}
+.hr-school-week td button span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  white-space: normal;
+}
+.hr-studio .hr-school-week td button small {
+  color: var(--dd-brand);
+  font-size: .92em;
+  font-weight: 700;
+}
+.hr-school-week [data-tone="0"] {--sw-cell: var(--dd-sky)}
+.hr-school-week [data-tone="1"] {--sw-cell: color-mix(in srgb, var(--dd-mint) 70%, var(--dd-paper))}
+.hr-school-week [data-tone="2"] {--sw-cell: color-mix(in srgb, var(--dd-sand) 64%, var(--dd-paper))}
+.hr-school-week [data-tone="3"] {--sw-cell: color-mix(in srgb, var(--dd-lilac) 82%, var(--dd-paper))}
+.hr-school-week [data-tone="4"] {--sw-cell: color-mix(in srgb, var(--dd-rose) 71%, var(--dd-paper))}
+.hr-school-week [data-tone="5"] {--sw-cell: color-mix(in srgb, var(--dd-sky), var(--dd-mint))}
+.hr-studio .hr-school-week table button:is([data-tone=excluded], [data-match=false]) {
+  background: var(--dd-paper);
+  color: var(--dd-muted);
+}
+.hr-studio .hr-school-week table button[data-match=true] {color: var(--dd-on-brand); background: var(--dd-brand); font-weight: 740}
+.hr-studio .hr-school-week table button[data-match=true] small {color: inherit}
+.hr-studio .hr-school-week table button:is(:hover:not(:disabled),:focus-visible) {
+  background: var(--dd-sky);
+  color: var(--dd-brand);
+  outline: 3px solid var(--dd-brand);
+  outline-offset: -3px;
+}
+.hr-school-week .sw-foot {font-size: var(--dd-label); color: var(--dd-muted)}
+.hr-school-week .sw-empty {text-align: center; padding: 3em 1em; color: var(--dd-muted)}
+.hr-studio .hr-school-week dialog {
+  color: var(--dd-ink);
+  background: var(--dd-paper);
+  max-width: 98vw;
+  max-height: 96dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--dd-line);
+  border-radius: var(--dd-radius);
+  overscroll-behavior: contain;
+}
+.hr-school-week dialog::backdrop {background: rgb(12 25 46 / 45%)}
+.hr-school-week>dialog {width: 98vw}
+.hr-school-week>dialog .sw-board {padding: 14px}
+.hr-school-week>dialog .sw-scroll {max-height: calc(96dvh - 142px)}
+.hr-school-week .sw-details {width: min(390px, 92vw); display: grid; gap: 10px; padding: 18px; overflow-wrap: anywhere}
+.hr-school-week .sw-details p {font-size: var(--dd-small); color: var(--dd-body)}
+.hr-studio .hr-school-week .sw-details h3 {font-size: var(--dd-section)}
+.hr-school-week .sw-details>div {margin-top: 6px}
+.hr-school-week .sw-details>div button {flex: 1 1 auto}
+@container school-week (max-width: 630px) {
+  .hr-school-week .sw-tools {flex: 1 0 100%}
+  .hr-school-week .sw-tools select {flex: 1; max-width: 100%}
+  .hr-studio .hr-school-week .sw-date {gap: 4px}
+  .hr-studio .hr-school-week .sw-date input {padding-inline: 4px; flex: 1 1 9em}
+  .hr-studio .hr-school-week .sw-date button:not([data-icon]) {padding-inline: 9px}
+  .hr-school-week>dialog .sw-board {padding: 8px}
+  .hr-school-week>dialog .sw-scroll {max-height: max(180px, calc(96dvh - 220px))}
+  .hr-school-week .sw-foot span:nth-child(2) {order: 1}
+}
+@container school-week (max-width: 385px) {
+  .hr-studio .hr-school-week .sw-toolbar {gap: 5px}
+  .hr-studio .hr-school-week :is(.sw-date, .sw-tools) {display: contents}
+  .hr-studio .hr-school-week .sw-date input {flex: 1 1 calc(100% - 100px)}
+  .hr-studio .hr-school-week .sw-tools select {flex: 1 1 4em; padding-inline: 3px}
+  .hr-studio .hr-school-week .sw-expand {padding-inline: 6px; gap: 4px}
+}
+@media (pointer: coarse) {
+  .hr-school-week {--sw-cell-width: calc(var(--dd-hit) + 1px)}
+  .hr-school-week .sw-scroll table {font-size: var(--dd-size)}
+}
+/* 마우스로 보는 일반 화면은 주간표 아홉 줄을 한 화면에 모은다. */
+@media (min-width: 960px) and (pointer: fine) {
+  .hr-studio .hr-school-week table button {min-height: max(32px, 2.4em)}
+}

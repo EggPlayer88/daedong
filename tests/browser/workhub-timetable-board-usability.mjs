@@ -29,6 +29,9 @@ await check('대상·날짜·보기 선택과 첫 수업이 첫 화면에 보이
   assert.equal(await page.evaluate(() => window.filters.length + window.rangeCalls.length), 0)
   if (process.env.WORKHUB_QA_OUTPUT) { mkdirSync(process.env.WORKHUB_QA_OUTPUT, { recursive: true }); await page.screenshot({ path: join(process.env.WORKHUB_QA_OUTPUT, 'timetable-refined-desktop.png'), fullPage: true }) }
   await page.setViewportSize({ width: 390, height: 844 })
+  assert.equal(await weekly().isVisible(),true)
+  assert.equal(await page.getByLabel('교사로 보기',{exact:true}).isVisible(),true)
+  await page.getByRole('button',{name:'하루 목록',exact:true}).click()
   await page.locator('.ttboard-days').getByRole('button', { name: /내 국어 수업/ }).waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
   assert.ok((await page.locator('.ttboard-days').getByRole('button', { name: /내 국어 수업/ }).boundingBox()).y < 520)
@@ -78,7 +81,9 @@ await check('공통 잠금 중 날짜·출력·변경 요청은 막고 읽기용
   await page.evaluate(() => { window.locked = true; window.refresh() }); await page.waitForFunction(() => document.querySelector('input[aria-label="조회 시작일"]').disabled); assert.equal(await page.getByLabel('조회 시작일', { exact: true }).isDisabled(), true); await page.getByLabel('교사 찾기', { exact: true }).fill('선생님 67'); assert.equal(await page.getByLabel('교사로 보기', { exact: true }).inputValue(), 'teacher-a'); await weekly().getByRole('button', { name: /내 국어 수업/ }).click(); assert.equal(await page.getByRole('button', { name: '이 수업 변경 요청', exact: true }).isDisabled(), true); assert.equal(await page.evaluate(() => window.rangeCalls.length), 0)
 })
 await check('320px·두 배 글씨에서도 검색·선택·상세를 사용할 수 있고 브라우저에 개인정보를 저장하지 않는다', async () => {
-  await page.setViewportSize({ width: 320, height: 740 }); await page.getByLabel('학급 찾기', { exact: true }).fill('7학년'); await page.getByLabel('학급으로 보기', { exact: true }).selectOption('group-67'); await page.locator('.ttboard-days').getByRole('button', { name: /교과 수업 67/ }).click(); await detail().waitFor(); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true); if (process.env.WORKHUB_QA_OUTPUT) { mkdirSync(process.env.WORKHUB_QA_OUTPUT, { recursive: true }); await page.screenshot({ path: join(process.env.WORKHUB_QA_OUTPUT, 'timetable-board-search-320.png'), fullPage: true }) }; await page.setViewportSize({ width: 760, height: 900 }); await page.addStyleTag({ content: 'html{font-size:200%}' }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true); assert.deepEqual(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })), { local: 0, session: 0 })
+  await page.setViewportSize({ width: 320, height: 740 }); await weekly().waitFor()
+  await page.getByRole('button',{name:'하루 목록',exact:true}).click()
+  await page.getByLabel('학급 찾기', { exact: true }).fill('7학년'); await page.getByLabel('학급으로 보기', { exact: true }).selectOption('group-67'); await page.locator('.ttboard-days').getByRole('button', { name: /교과 수업 67/ }).click(); await detail().waitFor(); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true); if (process.env.WORKHUB_QA_OUTPUT) { mkdirSync(process.env.WORKHUB_QA_OUTPUT, { recursive: true }); await page.screenshot({ path: join(process.env.WORKHUB_QA_OUTPUT, 'timetable-board-search-320.png'), fullPage: true }) }; await page.setViewportSize({ width: 760, height: 900 }); await page.addStyleTag({ content: 'html{font-size:200%}' }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true); assert.deepEqual(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })), { local: 0, session: 0 })
 })
 assert.deepEqual(errors, []); assert.deepEqual(external, []); console.log(`시간표 찾기·접근성 브라우저 검사: ${count}개 통과`)
 } catch (error) { console.log(await page.locator('body').innerText()); throw error } finally { await browser.close() }

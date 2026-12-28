@@ -1,0 +1,30 @@
+/* 전교 표와 주간 편집을 우선하고 자료 관리와 연간 작업은 별도 묶음에 둔다. */
+.hr-studio .ha-body[data-week-layout] {gap:10px;min-width:0}
+.hr-studio [data-week-layout] .hr-launch {display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 8px;border-radius:14px}
+.hr-studio [data-week-layout] .hr-main-actions {flex:1 1 auto;padding:0;gap:4px}
+.hr-studio [data-week-layout] .hr-main-actions button {min-height:44px;padding-inline:10px;font-size:var(--ui-small-size,.875rem)}
+.hr-studio [data-week-layout] .hr-main-actions .hr-ask {background:var(--tint);color:var(--blue);border-color:transparent}
+.hr-studio [data-week-layout] .hr-main-actions .hr-sync-link {color:var(--blue)}
+.hr-studio [data-week-layout] .hr-launch .hr-tools-toggle {display:flex;min-height:44px;justify-content:center;font-size:var(--ui-small-size,.875rem);color:var(--soft);padding-inline:10px}
+.hr-studio [data-week-layout] .hr-tools-panel {width:100%;min-width:0}
+.hr-studio [data-week-layout] .hr-tools-panel[data-open=false] {display:none}
+.hr-studio [data-week-layout] .hr-nav {display:flex;flex-wrap:wrap;gap:4px;margin:0;scroll-margin-top:1rem}
+.hr-studio [data-week-layout] .hr-nav button {min-height:44px;border-radius:10px;padding:7px 13px;font-size:var(--ui-small-size,.9rem);font-weight:650}
+.hr-studio [data-week-layout] .hr-nav button[aria-pressed=true] {background:var(--tint);color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.hr-studio [data-week-layout] .hr-nav button:hover:enabled {background:var(--wash);box-shadow:inset 0 0 0 1px var(--blue)}
+@media(min-width:751px) {
+  .hr-studio [data-week-layout] .hr-launch .hr-tools-toggle b {display:none}
+}
+@media(max-width:750px) {
+  .hr-studio [data-week-layout] .hr-launch .hr-main-actions {display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hr-studio [data-week-layout] .hr-main-actions button {width:100%;padding:5px 2px;line-height:1.35;gap:3px;word-break:keep-all;font-size:var(--ui-label-size,.8125rem)}
+  .hr-studio [data-week-layout] .hr-launch .hr-tools-toggle {width:100%}
+  .hr-studio [data-week-layout] .hr-nav {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-block:2px}
+  .hr-studio [data-week-layout] .hr-nav button {flex:0 0 auto;white-space:nowrap}
+  .hr-studio [data-week-layout] .hr-nav button {padding:5px 9px;min-width:0}
+  .hr-studio [data-week-layout] .hr-main-actions .hr-release-area {margin:0;display:contents}
+  .hr-studio [data-week-layout] .hr-release-area small {grid-column:1/-1}
+}
+@media(max-width:500px) {
+  .hr-studio [data-week-layout] .hr-main-actions svg {display:none}
+}
