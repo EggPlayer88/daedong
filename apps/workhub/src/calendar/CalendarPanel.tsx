@@ -116,6 +116,7 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
   const successMessage = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const monthRef = useRef<HTMLDivElement>(null)
+  const selectedHeading = useRef<HTMLHeadingElement>(null)
   const id = useId()
   const recoveryMessage = useRef<HTMLElement>(null)
   const focusRecovery = useRef(false)
@@ -199,6 +200,23 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
   function showAllRelated() { setView('list'); setAllDates(true); setRelation('related'); setSearch(''); changePage('calendar') }
   function clearFilters() { setSearch(''); setRelation('all') }
   function move(direction: -1 | 1) { setAnchor(current => shiftPeriod(current, view, direction)) }
+  // 방향키는 달력 안에서 이동하고 날짜를 눌렀을 때만 하단 목록으로 이어진다.
+  function openDay(day: string) {
+    setAnchor(day)
+    requestAnimationFrame(() => {
+      const title = selectedHeading.current
+      if (!title) return
+      title.focus({ preventScroll: true })
+      title.scrollIntoView({ block: 'center' })
+    })
+  }
+  function focusDate() {
+    const selected = monthRef.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')
+    selected?.focus({ preventScroll: true })
+    // 화면에 달력이 다 들어가면 요일부터, 작은 창에서는 선택한 날짜까지 보여 준다.
+    selected?.closest('.cv-month')?.scrollIntoView({ block: 'center' })
+    selected?.scrollIntoView({ block: 'nearest' })
+  }
   function monthKeyboard(event: KeyboardEvent<HTMLButtonElement>, day: string) {
     const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
     let next: string | undefined
@@ -225,14 +243,14 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
       <div className="calendar-followup-actions"><Action kind="soft" onClick={() => setDetail(returnSource.id)}>후속 업무의 일정 원본 보기</Action>
         <Action kind="plain" onClick={() => { returnMemory.remove(); setReturnSource(undefined) }}>돌아가기 숨기기</Action></div>}
     {page === 'calendar' && <section className="cv-controls" aria-label="일정 보기 설정">
-      <div className="cv-toolbar"><div className="cv-switch" role="group" aria-label="일정 보기 방식">{(['list', 'week', 'month'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}>{({ list: '목록', week: '주', month: '월' })[mode]}</button>)}</div><div className="cv-period"><h2 id={`${id}-period`} aria-live="polite">{activeRange ? rangeLabel(period, view) : '모든 날짜'}</h2><div className="cv-period-buttons"><button type="button" className="secondary" aria-label={view === 'week' ? '이전 주' : '이전 달'} disabled={!activeRange} onClick={() => move(-1)}>←</button><button type="button" className="secondary" onClick={() => { setAnchor(date); setAllDates(false) }}>오늘로</button><button type="button" className="secondary" aria-label={view === 'week' ? '다음 주' : '다음 달'} disabled={!activeRange} onClick={() => move(1)}>→</button></div></div></div>
+      <div className="cv-toolbar"><div className="cv-switch" role="group" aria-label="일정 보기 방식">{(['list', 'week', 'month'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}>{({ list: '목록', week: '주', month: '월' })[mode]}</button>)}</div><div className="cv-period"><h2 id={`${id}-period`} aria-live="polite">{activeRange ? rangeLabel(period, view) : '모든 날짜'}</h2><div className="cv-period-buttons"><button type="button" className="secondary" aria-label={view === 'week' ? '이전 주' : '이전 달'} disabled={!activeRange} onClick={() => move(-1)}><Glyph name="back" /></button><button type="button" className="secondary" onClick={() => { setAnchor(date); setAllDates(false) }}>오늘로</button><button type="button" className="secondary" aria-label={view === 'week' ? '다음 주' : '다음 달'} disabled={!activeRange} onClick={() => move(1)}><Glyph name="right" /></button></div></div></div>
       <div className="cv-filters">
         <label className="search-field" htmlFor={`${id}-search`}>일정 검색
           <input ref={searchInput} id={`${id}-search`} type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="제목·장소·안내" />
         </label>
         <label htmlFor={`${id}-relation`}>표시할 일정
           <select aria-label="표시할 일정" id={`${id}-relation`} value={relation} onChange={event => setRelation(event.target.value as CalendarRelation)}>
-            <option value="all">열람 가능한 전체</option><option value="related">나와 관련된 일정</option>
+            <option value="all">전체 일정</option><option value="related">나와 관련</option>
           </select>
         </label>
         {view === 'list' && <label htmlFor={`${id}-range`}>조회 기간
@@ -242,12 +260,14 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
         </label>}
         {adapter.lifecycle && <label>일정 상태
           <select aria-label="일정 상태" value={history ? 'cancelled' : 'active'} onChange={e => { setHistory(e.target.value === 'cancelled'); setHasLoaded(false) }}>
-            <option value="active">진행 예정·진행 중</option><option value="cancelled">취소한 일정</option>
+            <option value="active">예정·진행</option><option value="cancelled">취소 일정</option>
           </select>
         </label>}
       </div>
       <div className="cv-filter-summary">
         <p role="status">{loading ? '일정 확인 중' : error ? '조회 실패 · 건수 확인 안 됨' : `${history ? '취소한 일정' : '일정'} ${filtered.length}건`}</p>
+        {view === 'month' && !initialLoading && !error && renderLessonAgenda && !showCancelled &&
+          <button type="button" className="text-button cv-jump" onClick={focusDate}><Glyph name="day" />달력으로</button>}
         {(search || relation !== 'all') && <button type="button" className="text-button" aria-label="검색·관련 필터 지우기" onClick={() => { clearFilters(); searchInput.current?.focus() }}>검색·필터 지우기</button>}
       </div>
     </section>}
@@ -271,8 +291,18 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
     </DailyOverviewLayout> : initialLoading ? <section className="loading-state" role="status" aria-live="polite"><div className="skeleton" /><div className="skeleton" /><p>현재 소속의 일정을 불러오는 중…</p></section> : error ? <section className="error-state" role="alert"><span className="state-symbol">!</span><h2>일정을 확인할 수 없어요</h2><p>{error}</p><button className="secondary" onClick={() => setReload(value => value + 1)}>다시 불러오기</button></section> : <section className="calendar-section cv-results" aria-labelledby={`${id}-period`}>
       {view === 'month' ? <><div className="cv-month"><div className="cv-weekdays" aria-hidden="true">{['월', '화', '수', '목', '금', '토', '일'].map(day => <span key={day}>{day}</span>)}</div><div className="cv-month-grid" ref={monthRef} role="group" aria-label="월간 일정 날짜">{monthGrid(anchor).map(day => {
         const dayEvents = monthEvents.filter(event => overlaps(event, { start: day.date, end: day.date }))
-        return <button type="button" key={day.date} className={`cv-month-day${day.inMonth ? '' : ' is-outside'}`} data-calendar-day={day.date} aria-pressed={anchor === day.date} aria-controls={`${id}-day`} tabIndex={anchor === day.date ? 0 : -1} aria-label={`${day.date} ${dayLabel(day.date)}${day.date === date ? ' 오늘' : ''} · 일정 ${dayEvents.length}개`} onClick={() => setAnchor(day.date)} onKeyDown={event => monthKeyboard(event, day.date)}><span className="cv-day-top"><strong>{Number(day.date.slice(8))}</strong>{day.date === date && <span className="cv-today-label">오늘</span>}</span>{dayEvents.length > 0 && <span className="cv-day-count">{dayEvents.length}개</span>}{dayEvents[0] && <span className="cv-day-sample" aria-hidden="true">{dayEvents[0].title}{dayEvents.length > 1 ? ` 외 ${dayEvents.length - 1}` : ''}</span>}</button>
-      })}</div></div><section className="cv-selected-day" id={`${id}-day`} aria-label="선택 날짜의 일정"><h3>{dayLabel(anchor)} · {selectedEvents.length}개</h3><div className="calendar-list">{selectedEvents.length ? selectedEvents.map(event => <EventCard key={event.id} event={event} onOpen={setDetail} shownDate={anchor} />) : <Empty title="선택한 날짜에 표시할 일정이 없어요" text={search || relation !== 'all' ? '검색·관련 필터를 지우거나 다른 날짜를 선택해 보세요.' : '다른 날짜를 선택하거나 일정을 등록해 보세요.'} />}</div></section></> : view === 'week' ? <div className="cv-week">{daysInRange(period).map(day => { const dayEvents = filtered.filter(event => overlaps(event, { start: day, end: day })); return <section className={`cv-week-day${day === date ? ' is-today' : ''}`} key={day} aria-label={`${day} 일정`}><h3>{dayLabel(day)}{day === date && ' · 오늘'}<span>{dayEvents.length}개</span></h3>{dayEvents.length ? dayEvents.map(event => <EventCard key={event.id} event={event} onOpen={setDetail} compact shownDate={day} />) : <p className="cv-no-events">표시할 일정 없음</p>}</section> })}</div> : <div className="calendar-list">{filtered.length ? filtered.map(event => <EventCard key={event.id} event={event} onOpen={setDetail} />) : <Empty title={events.length ? '현재 기간·필터에 맞는 일정이 없어요' : '아직 등록된 일정이 없어요'} text={events.length ? '다른 기간을 선택하거나 검색·관련 필터를 지워 보세요.' : '첫 일정을 등록해 학교와 공유해 보세요.'} />}</div>}
+        return <button type="button" key={day.date} className={`cv-month-day${day.inMonth ? '' : ' is-outside'}`} data-calendar-day={day.date}
+          aria-current={day.date === date ? 'date' : undefined} aria-pressed={anchor === day.date} aria-controls={`${id}-day`}
+          tabIndex={anchor === day.date ? 0 : -1} aria-label={`${day.date} ${dayLabel(day.date)}${day.date === date ? ' 오늘' : ''} · 일정 ${dayEvents.length}개`}
+          onClick={() => openDay(day.date)} onKeyDown={event => monthKeyboard(event, day.date)}>
+          <span className="cv-day-top"><strong>{Number(day.date.slice(8))}</strong>{day.date === date && <span className="cv-today-label">오늘</span>}</span>
+          {dayEvents.length > 0 && <span className="cv-day-count" data-many={dayEvents.length >= 100}>{dayEvents.length}<span>개</span></span>}
+          {dayEvents[0] && <span className="cv-day-sample" aria-hidden="true">{dayEvents[0].title}{dayEvents.length > 1 ? ` 외 ${dayEvents.length - 1}` : ''}</span>}
+        </button>
+      })}</div></div><section className="cv-selected-day" id={`${id}-day`} aria-label="선택 날짜의 일정"><div className="cv-day-heading">
+        <h3 ref={selectedHeading} tabIndex={-1}>{dayLabel(anchor)} · {selectedEvents.length}개</h3>
+        <button type="button" className="text-button" onClick={focusDate}><Glyph name="day" />날짜 선택</button>
+      </div><div className="calendar-list">{selectedEvents.length ? selectedEvents.map(event => <EventCard key={event.id} event={event} onOpen={setDetail} shownDate={anchor} />) : <Empty title="선택한 날짜에 표시할 일정이 없어요" text={search || relation !== 'all' ? '검색·관련 필터를 지우거나 다른 날짜를 선택해 보세요.' : '다른 날짜를 선택하거나 일정을 등록해 보세요.'} />}</div></section></> : view === 'week' ? <div className="cv-week">{daysInRange(period).map(day => { const dayEvents = filtered.filter(event => overlaps(event, { start: day, end: day })); return <section className={`cv-week-day${day === date ? ' is-today' : ''}`} key={day} aria-label={`${day} 일정`}><h3>{dayLabel(day)}{day === date && ' · 오늘'}<span>{dayEvents.length}개</span></h3>{dayEvents.length ? dayEvents.map(event => <EventCard key={event.id} event={event} onOpen={setDetail} compact shownDate={day} />) : <p className="cv-no-events">표시할 일정 없음</p>}</section> })}</div> : <div className="calendar-list">{filtered.length ? filtered.map(event => <EventCard key={event.id} event={event} onOpen={setDetail} />) : <Empty title={events.length ? '현재 기간·필터에 맞는 일정이 없어요' : '아직 등록된 일정이 없어요'} text={events.length ? '다른 기간을 선택하거나 검색·관련 필터를 지워 보세요.' : '첫 일정을 등록해 학교와 공유해 보세요.'} />}</div>}
       {filtered.length === 0 && view !== 'month' && <div className="cv-empty-actions">{(search || relation !== 'all') && <button type="button" className="secondary" onClick={() => { clearFilters(); searchInput.current?.focus() }}>필터 지우기</button>}{activeRange && <button type="button" className="secondary" onClick={() => { setView('list'); setAllDates(true); searchInput.current?.focus() }}>모든 날짜에서 찾기</button>}</div>}
     </section>}
     {page === 'calendar' && <details className="home-display-help cv-help">
