@@ -74,14 +74,16 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     if(action==='publication_check'){
       if(window.scenario==='failedCheck')throw new NeisError('QUERY_FAILED')
       const moved=window.scenario==='movedCheck'
-      const blocked=window.scenario==='blockedCheck'||moved
+      const range=window.scenario==='moveScope'
+      const blocked=window.scenario==='blockedCheck'||moved||range||window.scenario==='firstLoss'
       return {data:{...scope,contract:'desk.publication-check.v1',from:body.from,to:body.to,version:3,
         exams:window.scenario==='examCheck'?[[date,'1-1',2,'영어','수학','교과 차이']]:[],
-        releaseDays:window.scenario==='missingDay'?classes.map(c=>[date,c,6,'하루 누락'])
+        shortDays:window.scenario==='shortDay'?[[date,'1-1',[4,5]]]:[],
+        releaseDays:window.scenario==='firstLoss'?[[date,'2-2',0,'첫 공개 누락']]:window.scenario==='missingDay'?classes.map(c=>[date,c,6,'하루 누락'])
           :window.scenario==='closed'?classes.map(c=>[date,c,6,'휴업 정정'])
           :window.scenario==='classClosure'?[[date,'1-2',6,'휴업 정정']]:[],
         reviewToken:blocked||window.scenario==='missingDay'?null:'d'.repeat(64),matched:2,unlinked:body.from===date&&window.scenario!=='closed'?1:0,unmatched:window.scenario==='unresolved-closure'?1:0,superseded:0,
-        conflicts:moved?[[date,'1-1',1,'수학','','이동 전']]:blocked?[[date,'1-1',1,'수학','과학','승인 보강']]:[]}}
+        conflicts:range?[[date,'1-1',1,'수학','2026-12-14','이동 범위']]:window.scenario==='firstLoss'?[]:moved?[[date,'1-1',1,'수학','','이동 전']]:blocked?[[date,'1-1',1,'수학','과학','승인 보강']]:[]}}
     }
     if(action==='share'){
       if(window.rejectShared)throw new NeisError('CONFLICT')
@@ -105,6 +107,12 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     if(action==='inspect'||action==='refresh')return {data:{
       ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:['stale','impact','retry-impact'].includes(window.scenario)?4:3,
       fetchedAt:'2026-12-17T05:17:00+00:00',refreshStatus:action==='refresh'?'updated':'none',
+      ...(window.scenario==='restoreOne'?{restorable:[[tomorrow,'2-1',3,'역사']]}:{}),
+      ...(window.scenario==='cachedIssue'&&action==='refresh'?{
+        refreshStatus:'kept',sourceComparison:{confirmedAt:null,received:{[date]:'2026-12-17T05:17:00Z'},ranges:[],rows:[]},
+        receiptDays:{[date]:'recent',[tomorrow]:'failed'},heldDays:{[tomorrow]:'failed'},
+        unknownSlots:[[tomorrow,'2-1',4]],apiSlots:[[date,'1-1',1,'국어']]
+      }:{}),
       ...(['partial-refresh','operating'].includes(window.scenario)&&action==='refresh'?{
         sourceComparison:{confirmedAt:null,received:{[date]:'2026-12-17T05:17:00Z'},ranges:[],rows:[]},
         receiptDays:Object.fromEntries(Array.from({length:14},(_,i)=>{
@@ -366,6 +374,21 @@ try{
   await by('선택 초기화').click()
   console.log('  ✓ 관리실 열기는 저장본만 조회, 명시한 기간만 수신, 누락일 채택과 확인 없는 반영 차단')
   await page.setViewportSize({width:320,height:800})
+  await start({tab:'sync',date:'2026-12-17',to:'2026-12-18'},'cachedIssue')
+  await by('최신 자료 조회').click()
+  await page.getByText(/기존 수신본을 사용한 날짜/).waitFor()
+  await page.getByText(/과목 표기를 확인할 수 없어.*2-1반 4교시/).waitFor()
+  await page.getByText('날짜별 수신 시각 확인').click()
+  await page.getByText(/기존 수신본 · 마지막 정상 수신/).waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect','refresh'])
+  await start({tab:'edit',date:'2026-12-18',group:'2-1',action:'change'},'restoreOne')
+  await by('3교시 역사 원본 복원 검토').click()
+  await by('변경안 검토').click()
+  await final()
+  await page.getByText(/1칸을 확정했습니다/).waitFor()
+  assert.deepEqual((await calls())[1].body.edits,[['2026-12-18','2-1',3,'역사']])
+  console.log('  ✓ 320px 기존 수신본과 표기 오류 위치, 마지막 수업 원본 복원 확인')
   await start({tab:'sync'},'reopen')
   await page.getByText('이전 조회에서 누락·실패 2일 · 자료 없음 0일').waitFor()
   for(const label of ['현재 유지','나이스 반영']){
@@ -647,6 +670,26 @@ try{
   await by('공개 기간 다시 선택').click()
   await by('공개 범위 검토').waitFor()
   console.log('  ✓ 다음 날 수업이 정상이어도 기존 공개일 아홉 반 전체 누락이면 공개 차단')
+  for(const scenario of ['firstLoss','moveScope','shortDay']){
+    await start({tab:'publish'},scenario)
+    await by('공개 범위 검토').click()
+    if(scenario==='shortDay'){
+      await page.getByText(/1-1반 · 4·5교시 빠짐/).waitFor()
+      await page.getByLabel(/기간과 빈칸을 확인했고/).check()
+      assert.equal(await by('교사에게 공개').isDisabled(),true)
+      await page.getByLabel(/실제 단축수업임을 확인/).check()
+      await by('교사에게 공개').click()
+      await by('새 시간표 확인').waitFor()
+      assert.equal((await calls())[2].body.acceptShortDays,true)
+    }else{
+      await page.getByText(scenario==='firstLoss'?'첫 공개 누락':/이전 자리까지 공개 기간/).waitFor()
+      assert.equal(await by('교사에게 공개').count(),0)
+      assert.equal(await page.getByRole('button',{name:/학급표 수정/}).count(),0)
+      assert.deepEqual((await calls()).map(c=>c.action),['inspect','publication_check'])
+    }
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  }
+  console.log('  ✓ 첫 공개 누락·연쇄 이동의 이전 공개본 잔류 차단, 단축 교시 별도 확인')
   for(const scenario of ['examCheck','classClosure']){
     await start({tab:'publish'},scenario)
     await by('공개 범위 검토').click()

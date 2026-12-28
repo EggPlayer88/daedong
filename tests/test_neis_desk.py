@@ -160,6 +160,7 @@ class DeskTest(unittest.TestCase):
         return {**body, "reviewToken": review["reviewToken"],
                 "acceptGaps": any(review[k] for k in ("unlinked", "unmatched", "superseded")),
                 **({"acceptExams": True} if review["exams"] else {}),
+                **({"acceptShortDays": True} if review["shortDays"] else {}),
                 **({"acceptClosures": True} if review["releaseDays"] else {})}
 
     def publish(self, start, end):
@@ -446,6 +447,68 @@ class DeskTest(unittest.TestCase):
         self.desk("refresh")
         self.apply(decisions=[[MON, GROUP, 1, "api"]])
         self.assertEqual(subject(self.send(READ)["rows"]), "영어")
+
+    def test_failed_request_between_partial_and_late_receipts_preserves_the_watermark(self):
+        self.base[:] = rows(MON) + rows(TUE)
+        self.desk("refresh", {"from": MON, "to": MON})
+        self.api = items(first="국어", second=None) + items(TUE)
+        self.client.clock = "2026-12-17T04:05:01Z"
+        self.assertEqual(self.desk("refresh", {"from": MON, "to": TUE})["heldDays"][MON], "kept")
+        with patch.object(self, "read", side_effect=service.NeisError("QUERY_FAILED")):
+            self.assertEqual(self.desk("refresh", {"from": MON, "to": MON})["heldDays"][MON], "failed")
+        self.api = items(first="역사") + items(TUE) + items(WED)
+        for second in ("00", "01"):
+            self.client.clock = "2026-12-17T04:05:" + second + "Z"
+            delayed = self.desk("refresh", {"from": MON, "to": WED})
+            self.assertEqual(delayed["heldDays"][MON], "failed")
+            self.assertNotIn(MON, {r[0] for r in delayed["apiSlots"]})
+            with self.assertRaises(service.NeisError):
+                self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        # 다른 조회 구간에 남은 수신본은 누락 경고보다 나중이어도 통신 실패의 해제 근거가 아니다.
+        self.client.clock = "2026-12-17T04:05:02Z"
+        self.client.recent = True
+        self.client.snapshot = items(first="역사")
+        cached = self.desk("refresh", {"from": MON, "to": MON})
+        self.assertEqual(cached["receiptDays"][MON], "failed")
+        self.assertEqual(cached["apiSlots"], [])
+        self.client.recent = False
+        self.client.clock = "2026-12-17T04:05:03Z"
+        self.api = items(first="역사")
+        self.assertNotIn(MON, self.desk("refresh", {"from": MON, "to": MON})["heldDays"])
+        self.apply(decisions=[[MON, GROUP, 1, "api"]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "역사")
+
+    def test_unknown_subject_isolates_day_not_valid_neighbor(self):
+        self.api = items() + items(TUE, "역사")
+        self.api[0]["subject"] = "[보강]수학"
+        result = self.desk("refresh", {"from": MON, "to": TUE})
+        self.assertEqual(result["receiptDays"], {MON: "failed", TUE: "updated"})
+        self.assertEqual(result["unknownSlots"], [[MON, GROUP, 1]])
+        self.assertEqual({row[0] for row in result["apiSlots"]}, {TUE})
+        self.assertEqual(self.send(READ)["rows"], self.base)
+        self.apply(decisions=[[TUE, GROUP, 1, "api"]])
+        self.assertEqual(subject(self.send(READ)["rows"], day=TUE), "역사")
+        self.assertEqual(subject(self.send(READ)["rows"]), "수학")
+        self.api = items(first="국어")
+        self.client.clock = "2026-12-17T05:00:01Z"
+        self.assertNotIn(MON, self.desk("refresh", {"from": MON, "to": MON})["heldDays"])
+
+    def test_short_day_last_period_only_restores_original_after_keep(self):
+        self.base[:] = rows(MON, first="국어", second=None) + rows(TUE)
+        self.excel(first="역사", second=None)
+        self.publish(MON, MON)
+        public = self.teacher()
+        self.apply(edits=[[MON, GROUP, 1, ""]])
+        self.apply(decisions=[[MON, GROUP, 1, "keep"]])
+        self.assertFalse(self.desk()["changes"])
+        self.assertEqual(self.desk()["restorable"], [[MON, GROUP, 1, "역사"]])
+        for wrong in ([MON, GROUP, 2, "역사"], [MON, GROUP, 1, "국어"], [WED, GROUP, 1, "역사"]):
+            with self.assertRaises(service.NeisError):
+                self.apply(edits=[wrong])
+        self.apply(edits=[[MON, GROUP, 1, "역사"]])
+        self.assertEqual(subject(self.send(READ)["rows"]), "역사")
+        self.assertEqual(self.desk()["restorable"], [])
+        self.assertEqual(self.teacher(), public)
 
     def test_unknown_or_corrupt_held_dates_cannot_reenable_prior_changes(self):
         self.desk("refresh")
@@ -1161,7 +1224,9 @@ class DeskTest(unittest.TestCase):
             review = self.review("2026-12-04", WED)
             self.assertEqual(len(self.client.windows), 2)
             self.assertEqual(review["matched"], 1)
-            self.assertEqual(review["conflicts"], [[TUE, GROUP, 3, "수학", "", "이동 전"]])
+            # 최종 수업은 한 번만 세되 최초·중간 출발 칸 모두 중복 공개를 차단한다.
+            self.assertEqual(review["conflicts"], [[MON, GROUP, 1, "수학", "", "이동 전"],
+                                                   [TUE, GROUP, 3, "수학", "", "이동 전"]])
 
     def test_exam_differences_require_specific_confirmation_and_preserve_exam(self):
         for d, _, group, p, raw, *_ in rows(WED):

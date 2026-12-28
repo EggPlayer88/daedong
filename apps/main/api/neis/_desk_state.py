@@ -84,9 +84,8 @@ def unpack(config, value, school, version):
         _check(isinstance(held, dict))
         for d, entry in held.items():
             _check(isinstance(entry, list) and len(entry) == 2 and entry[0] in ("failed", "kept", "empty"))
-            if entry[0] == "failed":
-                _check(entry[1] is None)
-            else:
+            # 이전 실패 기록은 시각이 없다. 수신 후 실패한 경우에는 마지막으로 판정한 자료의 시각을 보존한다.
+            if entry[0] != "failed" or entry[1] is not None:
                 _timestamp(entry[1])
         _check(isinstance(desk["dates"], list) and sorted(set(desk["dates"])) == desk["dates"])
         dates = set(desk["dates"])

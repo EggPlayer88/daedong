@@ -32,6 +32,16 @@ const preflight={...scope,contract:'desk.publication-check.v1',from,to,version:2
 const readCheck=patch=>m.readPublicationCheck({...preflight,...patch},member,2026,2,{from,to})
 assert.equal(readCheck({}).gaps,true)
 assert.equal(readCheck({unlinked:0}).gaps,false)
+const missingFirst=[from,'1-1',0,'첫 공개 누락']
+assert.equal(readCheck({releaseDays:[missingFirst],reviewToken:null}).blockedDays,1)
+assert.throws(()=>readCheck({releaseDays:[[from,'1-1',1,'첫 공개 누락']],reviewToken:null}))
+const reduced=[from,'1-2',[3,4]]
+assert.deepEqual(readCheck({shortDays:[reduced]}).shortDays,[reduced])
+for(const shortDays of [null,[reduced,reduced],[[from,'1-2',[]]],[[from,'1-2',[1,1]]],[[from,'1-2',[4,2]]],
+  [[from,'1-2',[0]]],[[from,'8-8',[1]]],[[term.from,'1-2',[1]]]])assert.throws(()=>readCheck({shortDays}))
+const outOfRange=[from,'1-1',3,'수학',term.from,'이동 범위']
+assert.deepEqual(readCheck({reviewToken:null,conflicts:[outOfRange]}).conflicts,[outOfRange])
+assert.throws(()=>readCheck({reviewToken:null,conflicts:[[...outOfRange.slice(0,4),from,'이동 범위']]}))
 const mismatch=[from,'2-3',4,'수학','역사','승인 보강']
 assert.equal(readCheck({reviewToken:null,conflicts:[mismatch]}).token,null)
 const moved=[from,'2-3',4,'수학','','이동 전']
@@ -92,6 +102,16 @@ const subjects=['수학','국어','역사','영어']
 const data={...scope,contract:'desk.v1',token,version:4,from,to,subjects,changes,
   publishedAt:'2026-12-17T10:05:00+00:00',published:[[from,to]],approvedCount:17,refreshStatus:'recent',fetchedAt:null}
 const read=update=>m.readDesk({...data,...update},member,2026,{from,to})
+const restore=[from,'1-1',1,'수학']
+assert.deepEqual(read({restorable:[restore]}).restorable,[restore])
+for(const bad of [[restore,restore],[[from,'1-1',1,'미확인']],[[from,'1-1',0,'수학']],null])
+  assert.throws(()=>read({restorable:bad}))
+assert.throws(()=>read({unknownSlots:[restore.slice(0,3)]}))
+const prior={date:from,group:'1-1',period:1,action:'change',subject:'수학'}
+assert.deepEqual(m.editPlan([],subjects,prior,term,7,[restore]).edits,[restore])
+for(const bad of [{action:'makeup'},{subject:'국어'},{period:2},{group:'1-2'},{subject:''}])
+  assert.equal(typeof m.editPlan([],subjects,{...prior,...bad},term,7,[restore]),'string')
+assert.equal(typeof m.editPlan([[from,2,'1-1',2,'방학','','휴업·방학']],subjects,prior,term,7,[restore]),'string')
 const through=m.syncThrough(2026)
 assert.equal(through,'2027-01-06')
 const ranges=m.yearWindows(2026,through)
