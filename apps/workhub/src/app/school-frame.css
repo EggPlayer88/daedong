@@ -99,6 +99,13 @@
 }
 .ws-shell.dd-ui .ws-sheet-location strong { color: var(--dd-ink); font-weight: 680 }
 .ws-shell.dd-ui .ws-mobile-sheet .ws-menu-button { border-radius: var(--dd-control) }
+.ws-shell.dd-ui .ws-ai-dock .ws-ai-context {
+  align-items: baseline; padding-block: 8px; gap: 4px 10px; font-size: var(--dd-small);
+  color: var(--dd-ink); background: var(--dd-quiet); overflow-wrap: anywhere;
+}
+.ws-shell.dd-ui .ws-ai-dock .ws-ai-context > small {
+  flex: 0 1 auto; width: auto; font-size: var(--dd-small); color: var(--dd-muted);
+}
 .ws-shell.dd-ui :is(.ws-sheet-close,.ws-ai-heading > button,.ws-utilities > button):enabled:hover {
   color: var(--dd-brand); background: var(--dd-sky);
 }
@@ -122,6 +129,10 @@
   .ws-shell.dd-ui .ws-navigation .ws-more-current {
     color: var(--dd-brand); background: var(--dd-sky); font-weight: 720;
     box-shadow: inset 3px 0 var(--dd-brand);
+  }
+  /* 옆에 열어 둔 비서와 현재 페이지를 같은 선택 표시로 보이지 않게 한다. */
+  .ws-shell.dd-ui .ws-navigation .ws-assistant-trigger[aria-expanded=true]:not([aria-current=page]) {
+    box-shadow: none; background: var(--dd-quiet); color: var(--dd-brand-hover);
   }
   .ws-shell.dd-ui .ws-primary-menus[data-direct=true] .ws-assistant-trigger { position: relative; margin-bottom: 16px }
   .ws-shell.dd-ui .ws-primary-menus[data-direct=true] .ws-assistant-trigger::after {
@@ -214,6 +225,16 @@
   .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-header { padding: 16px 18px }
   .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-body { padding-inline: 18px }
   .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-menus { gap: var(--dd-gap) }
+  /* 글자를 키우면 자연스럽게 한 열로 복귀한다. 메뉴 순서와 키보드 순서는 같다. */
+  .ws-shell.dd-ui .ws-mobile-sheet .ws-sheet-menus > .ws-menu-group {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.75em), 1fr));
+    font-size: var(--dd-size); align-items: stretch; gap: 4px 8px;
+  }
+  .ws-shell.dd-ui .ws-mobile-sheet .ws-menu-group > .ws-group-label { grid-column: 1 / -1; margin-block: 0 2px }
+  .ws-shell.dd-ui .ws-sheet-menus .ws-menu-group .ws-menu-button {
+    min-width: 0; padding-inline: 10px; word-break: keep-all; gap: 7px; text-align: start;
+  }
+  .ws-shell.dd-ui .ws-sheet-menus .ws-menu-group .ws-menu-current { display: none }
   .ws-shell.dd-ui .ws-mobile-sheet .ws-menu-button {
     font-size: var(--dd-size); line-height: 1.4; padding-block: 9px;
   }

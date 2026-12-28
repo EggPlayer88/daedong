@@ -63,6 +63,7 @@ try{
    const before=await page.evaluate(()=>window.qa.calls.filter(x=>x.name==='workhub_teaching_course').length);await button('대화 보기').click();await input().fill('아직 보내지 않은 수업 질문');await button('작성하던 업무 보기').click();await page.getByRole('heading',{name:'가상 1학년 국어',exact:true}).waitFor();await isSingle('.teaching-assistant');assert.equal(await page.evaluate(()=>window.qa.calls.filter(x=>x.name==='workhub_teaching_course').length),before);await button('대화 보기').click();assert.equal(await input().inputValue(),'아직 보내지 않은 수업 질문');await noWrite()
  })
  await check('AI 연결이 준비되지 않아도 무료 전문 업무 요청은 실행한다',async()=>{
+   await page.locator('.assistant-request-settings summary').click()
    await page.getByLabel('대화 분야',{exact:true}).selectOption('timetable');await command('시간표 교환 요청 준비해줘');await page.getByRole('heading',{name:'교환 요청·승인',exact:true}).waitFor();await noWrite()
  })
  await check('활동 CSV 대화 요청은 수업 선택 뒤 기존 가져오기 입력기를 열며 파일·저장은 직접 확인한다',async()=>{
