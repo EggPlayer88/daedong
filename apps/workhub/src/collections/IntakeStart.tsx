@@ -7,6 +7,7 @@ import type { CollectionRequest } from '../workflows/types'
 import type { CollectionDetail, CollectionList, CollectionServer } from './contracts'
 import type { Membership } from '../contracts'
 import { draftInstruction, redactNames, asksForStatus, intakeDraft, intakeExamples, parseIntakeAnswer, type IntakeDraft } from './intake'
+import { COLLECTION_TEXT_LIMITS } from './text-limits'
 import { kinds, readPlan } from './quick-form'
 import { summarizeCollectionSubmission } from './submission-summary'
 
@@ -96,7 +97,10 @@ export function IntakeStart(props:StartProps) {
   const [query,setQuery]=useState('')
   const status=asksForStatus(value)
   const {disabled,date,member,roster,server,ai}=props
-  const draft=intakeDraft(preview ? value : '',date,roster)
+  // 짧은 요청은 입력하는 동안 로컬에서만 해석한다. 긴 원문은 미리보기를 요청할 때 한 번 처리한다.
+  const parseNow=section==='brief' && !status && (preview || value.length<=COLLECTION_TEXT_LIMITS.title)
+  const draft=intakeDraft(parseNow ? value : '',date,roster)
+  const showPreview=preview || Boolean(draft.title && draft.dueDate && !draft.targetHint)
   const context=JSON.stringify([member.id,date,value,draft.targets])
   return <section className="ci-start" aria-label="수합 도우미">
     <div className="ci-line">
@@ -111,12 +115,12 @@ export function IntakeStart(props:StartProps) {
           value={value} disabled={disabled} onChange={e=>{setValue(e.target.value);setPreview(false)}}
           onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.repeat&&!e.nativeEvent.isComposing&&value.trim()){e.preventDefault();setPreview(true)}}}/>
       </label>
-      {!preview && <div className="ci-line">
+      {!showPreview && <div className="ci-line">
         <button type="button" className="cs-primary" disabled={disabled||!value.trim()} onClick={()=>setPreview(true)}>{status?'수합 찾기':'초안 미리보기'}</button>
         {!value.trim() && ['다음 주 금요일까지 체험학습 참가 인원 받아줘','아직 안 낸 선생님 누구야?'].map(example=>
           <button type="button" disabled={disabled} key={example} onClick={()=>{setValue(example);setPreview(true)}}>{example}</button>)}
       </div>}
-      {preview && !status && <DraftPreview key={context} value={value} draft={draft} ai={ai} member={member} roster={roster} disabled={disabled} onStart={props.onStart}/>}
+      {showPreview && !status && <DraftPreview key={context} requested={preview} value={value} draft={draft} ai={ai} member={member} roster={roster} disabled={disabled} onStart={props.onStart}/>}
     </div>}
     {section==='library' && <div className="ci-panel">
       <strong>자주 쓰는 질문지</strong>
@@ -130,10 +134,11 @@ export function IntakeStart(props:StartProps) {
   </section>
 }
 
-function DraftPreview({draft,value,member,roster,disabled,onStart,ai}: Pick<StartProps,'member'|'roster'|'disabled'|'onStart'|'ai'> & {draft:IntakeDraft;value:string}) {
+function DraftPreview({draft,value,member,roster,disabled,onStart,ai,requested}: Pick<StartProps,'member'|'roster'|'disabled'|'onStart'|'ai'> & {draft:IntakeDraft;value:string;requested:boolean}) {
   const [suggested,setSuggested]=useState<IntakeDraft>()
   const preview = useRef<HTMLDivElement>(null)
-  useEffect(() => { revealHelp(preview.current) }, [suggested])
+  // 직접 요청한 경우에만 초점을 옮겨 입력 중인 문장과 한글 조합을 유지한다.
+  useEffect(() => { if (requested || suggested) revealHelp(preview.current) }, [requested,suggested])
   const show=suggested??draft
   const material = redactNames(value,roster)
   return <div className="ci-preview ca-reveal" tabIndex={-1} ref={preview}>
@@ -146,7 +151,10 @@ function DraftPreview({draft,value,member,roster,disabled,onStart,ai}: Pick<Star
       : <p>다음 화면에서 HWPX·XLSX 양식을 선택하면 빈칸을 찾습니다. 작성한 파일 그대로 받을 수도 있습니다.</p>}
     <div className="ci-line">
       <button type="button" className="cs-primary" disabled={disabled} onClick={()=>onStart(show)}>이 내용으로 초안 열기</button>
-      {suggested && <button type="button" onClick={()=>setSuggested(undefined)}>처음 제안으로</button>}
+      {suggested && <button type="button" onClick={()=>{
+        setSuggested(undefined)
+        if (!requested) revealHelp(preview.current)
+      }}>처음 제안으로</button>}
     </div>
     <small>초안에서 직접 수정할 수 있습니다. 아직 교사에게 공개되지 않습니다.</small>
     {ai && !suggested && <CollectionHelp server={ai} memberId={member.id} label="AI로 초안 다듬기" key={material} disabled={disabled}
