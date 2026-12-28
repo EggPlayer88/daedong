@@ -23,9 +23,11 @@ export function TaskCard({ id, task, date, compact, highlighted, locked, editing
     <div className="task-card-content">
       <h3 id={`${id}-task-${task.id}`}>{task.title}</h3>
       <div className="task-meta">
-        {(!compact || task.status !== 'todo') && <span className="task-status-badge">{taskStatusLabels[task.status]}</span>}
-        <span className={overdue ? 'task-overdue' : ''}>{compact && task.dueDate === date ? '오늘까지' : task.dueDate ? `${task.dueDate}까지${overdue ? ' · 기한 지남' : ''}` : '기한 없음'}</span>
-        {!compact && <small>v{task.version}</small>}
+        {compact && task.status !== 'todo' && <span className="task-status-badge">{taskStatusLabels[task.status]}</span>}
+        <span className={overdue ? 'task-overdue' : task.dueDate === date && isOpenTask(task) ? 'task-due-now' : ''}>
+          {task.dueDate === date && isOpenTask(task) ? '오늘까지' : task.dueDate ?
+            <time dateTime={task.dueDate}>{task.dueDate}까지{overdue ? ' · 기한 지남' : ''}</time> : '기한 없음'}
+        </span>
       </div>
       {task.notes && <p className="task-notes">{compact ? taskNoteExcerpt(task.notes) : task.notes}</p>}
     </div>
@@ -37,7 +39,7 @@ export function TaskCard({ id, task, date, compact, highlighted, locked, editing
         <select aria-label={`${task.title} 상태`} value={task.status} disabled={locked} onChange={event => onStatusChange(event.target.value as TaskStatus)}>
           {TASK_STATUSES.map(status => <option value={status} key={status}>{taskStatusLabels[status]}</option>)}
         </select>
-        <button type="button" className="task-text-button" aria-describedby={`${id}-task-${task.id}`} disabled={locked || editing} onClick={event => onEdit(event.currentTarget)}>수정</button>
+        <button type="button" className="task-text-button" aria-describedby={`${id}-task-${task.id}`} title={`수정 · 원본 v${task.version}`} disabled={locked || editing} onClick={event => onEdit(event.currentTarget)}>수정</button>
       </>}
     </div>
   </article>

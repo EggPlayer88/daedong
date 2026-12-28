@@ -62,8 +62,11 @@ await check('협업 이력은 한국시간으로 표시하고 원래 접수 시�
  await page.getByText('처리 이력 1건',{exact:true}).click();
  const detail=page.getByRole('article',{name:'선택한 협업 요청',exact:true});
  await detail.getByText('한국시간 기준',{exact:true}).waitFor();
- assert.equal(await detail.locator('time').textContent(),'2026-10-16 09:00:00');
- assert.equal(await detail.locator('time').getAttribute('datetime'),'2026-10-16T00:00:00Z');
+ const due = detail.locator('.cooperation-detail-heading time')
+ assert.equal(await due.textContent(),'희망 기한 '+await page.evaluate(()=>window.requests[0].dueDate))
+ const recorded = detail.locator('.cooperation-history time')
+ assert.equal(await recorded.textContent(),'2026-10-16 09:00:00');
+ assert.equal(await recorded.getAttribute('datetime'),'2026-10-16T00:00:00Z');
  if(output){mkdirSync(output,{recursive:true});await page.screenshot({path:join(output,'cooperation-history-kst.png'),fullPage:true})}
  assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.name==='workhub_cooperation_mutate').length),0);
  assert.equal(await page.getByRole('button',{name:'수락',exact:true}).isEnabled(),true);
