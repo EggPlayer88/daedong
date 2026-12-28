@@ -71,6 +71,8 @@ export type Desk = {
   publishedAt:string|null; published:Span[]; approvedCount:number; subjects:string[]; changes:Diff[]
   publicationChanges?:PublicationChange[]
   sourceComparison?:SourceComparison
+  restorable?:Edit[]
+  unknownSlots?:Position[]
   apiSlots?:Edit[]
   receiptDays?:AnnualReport
   heldDays?:HeldDays
@@ -178,7 +180,25 @@ export function readDesk(raw:unknown,member:Scope,year:number,span:Span):Desk {
       heldDays[day]=reason
     }
   }
-  return {token:r.token,version:r.version,fetchedAt:stamp(r.fetchedAt),refreshStatus:status as Refresh,
+  function checkedSlots(value:unknown, restore:boolean) {
+    if(value===undefined)return []
+    if(!Array.isArray(value)||value.length>366*classNames.length*20)return fail()
+    const unique=new Set<string>()
+    return value.map((item:unknown)=>{
+      if(!Array.isArray(item)||item.length!==(restore?4:3))return fail()
+      const [d,c,p,s]=item
+      if(!validDate(d,restore?term:span)||!classNames.includes(c)||!natural(p)||!p||p>20||
+        (restore?!subjects.includes(s):receiptDays?.[d]!=='failed'))return fail()
+      const key=keyAt([d,c,p])
+      if(unique.has(key))return fail()
+      unique.add(key)
+      return item
+    })
+  }
+  const restorable=checkedSlots(r.restorable,true) as Edit[]
+  const unknownSlots=checkedSlots(r.unknownSlots,false) as Position[]
+  return {...(restorable.length&&{restorable}),...(unknownSlots.length&&{unknownSlots}),
+    token:r.token,version:r.version,fetchedAt:stamp(r.fetchedAt),refreshStatus:status as Refresh,
     ...(r.heldDays!==undefined&&{heldDays}),
     ...(receiptDays&&{receiptDays,apiSlots}),
     ...(comparison&&{sourceComparison:comparison}),
@@ -206,10 +226,10 @@ export function publicationDelta(changes:PublicationChange[]|undefined,span:Span
   return {rows,added,cleared,changed:rows.length-added-cleared}
 }
 
-const reasons = ['승인 보강','운영표','취소','이동 전','중복 배치','교과 미확인','중복 승인'] as const
+const reasons = ['승인 보강','운영표','취소','이동 전','이동 범위','중복 배치','교과 미확인','중복 승인'] as const
 export type PublicationConflict = [...Position, current:string, actual:string, reason:typeof reasons[number]]
 const examReasons=['고사 과목 미확인','운영 취소','중복 배치','교과 미확인','교과 차이'] as const
-const releaseReasons=['하루 누락','휴업 혼재','휴업 정정','운영 미확인','전교 휴업 미확인'] as const
+const releaseReasons=['첫 공개 누락','하루 누락','휴업 혼재','휴업 정정','운영 미확인','전교 휴업 미확인'] as const
 type ExamIssue=[...Position,exam:string,actual:string,reason:typeof examReasons[number]]
 type ReleaseDay=[date:string,group:string,previous:number,reason:typeof releaseReasons[number]]
 export function readPublicationCheck(raw:unknown,member:Scope,year:number,version:number,span:Span) {
@@ -222,6 +242,7 @@ export function readPublicationCheck(raw:unknown,member:Scope,year:number,versio
   const conflicts:PublicationConflict[]=r.conflicts.map((row:unknown)=>{
     if(!Array.isArray(row)||row.length!==6||!validDate(row[0],span)||!label(row[1])||!/^[1-9]\d?-[1-9]\d?$/.test(row[1])||
       !natural(row[2])||!row[2]||row[2]>20||!label(row[3])||!label(row[4])||!reasons.includes(row[5]))return fail()
+    if(row[5]==='이동 범위'&&(!validDate(row[4],termFor(year))||validDate(row[4],span)))return fail()
     if(row[5]==='이동 전'&&(!row[3]||row[4]!==''))return fail()
     const key=keyAt([row[0],row[1],row[2]])
     if(seen.has(key))return fail()
@@ -242,16 +263,28 @@ export function readPublicationCheck(raw:unknown,member:Scope,year:number,versio
   seen.clear()
   const releaseDays:ReleaseDay[]=r.releaseDays.map((row:unknown)=>{
     if(!Array.isArray(row)||row.length!==4||!validDate(row[0],span)||!classNames.includes(row[1])||
-      !natural(row[2])||row[2]>20||(!row[2]&&row[3]!=='휴업 혼재')||!releaseReasons.includes(row[3]))return fail()
+      !natural(row[2])||row[2]>20||(row[3]==='첫 공개 누락'?row[2]!==0:!row[2]&&row[3]!=='휴업 혼재')||!releaseReasons.includes(row[3]))return fail()
     const key=row[0]+'/'+row[1]
     if(seen.has(key))return fail()
     seen.add(key)
     return row as ReleaseDay
   })
+  const reduced=r.shortDays===undefined?[]:r.shortDays
+  if(!Array.isArray(reduced)||reduced.length>366*classNames.length)return fail()
+  const shortDays:[string,string,number[]][]=reduced.map((item:unknown)=>{
+    if(!Array.isArray(item)||item.length!==3||!validDate(item[0],span)||!classNames.includes(item[1]))return fail()
+    const [d,c,periods]=item
+    if(!Array.isArray(periods)||!periods.length||periods.length>20||
+      periods.some((n,i)=>!natural(n)||n<1||n>20||(i>0&&periods[i-1]>=n)))return fail()
+    const key=d+'/'+c
+    if(seen.has(key))return fail()
+    seen.add(key)
+    return [d,c,periods]
+  })
   const blockedDays=releaseDays.filter(row=>row[3]!=='휴업 정정').length
   const token=r.reviewToken
   if(conflicts.length||blockedDays?token!==null:typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token))return fail()
-  return {conflicts,exams,releaseDays,blockedDays,token:typeof token==='string'?token:null,matched:r.matched,unlinked:r.unlinked,unmatched:r.unmatched,
+  return {conflicts,exams,releaseDays,shortDays,blockedDays,token:typeof token==='string'?token:null,matched:r.matched,unlinked:r.unlinked,unmatched:r.unmatched,
     superseded:r.superseded,gaps:!!(r.unlinked||r.unmatched||r.superseded)}
 }
 export type PublicationCheck=ReturnType<typeof readPublicationCheck>
@@ -282,14 +315,20 @@ export function selectedChanges(diffs:Diff[],selected:Map<string,Choice>):Correc
 }
 
 const protectedSlot=(r?:HoursRow)=>!!r&&r[6]!=='수업·활동'
-export function editPlan(rows:HoursRow[],subjects:string[],intent:DeskIntent,term:Span,periods:number):Correction|string {
+export function editPlan(rows:HoursRow[],subjects:string[],intent:DeskIntent,term:Span,periods:number,restorable:Edit[]=[]):Correction|string {
   const {date,group,period:p,action,subject,otherDate,otherPeriod:q}=intent
-  if(!group||!rows.some(r=>r[2]===group)||!validDate(date,term)||!natural(p)||!p||p>periods)
+  if(!group||(!rows.some(r=>r[2]===group)&&!restorable.some(r=>r[1]===group))||!validDate(date,term)||!natural(p)||!p||p>periods)
     return '학급과 변경할 교시를 선택해 주세요.'
   const sameDay=(d:string)=>rows.filter(r=>r[0]===d&&r[2]===group)
   const blocked=(d:string)=>sameDay(d).some(r=>r[6]==='휴업·방학')||!sameDay(d).some(r=>r[6]==='수업·활동')
   const find=(d:string,hour:number)=>sameDay(d).find(r=>r[3]===hour)
-  if(blocked(date))return '정규 수업이 있는 날을 선택해 주세요.'
+  if(blocked(date)){
+    const original=restorable.find(([d,c,n])=>d===date&&c===group&&n===p)
+    if(!original||action!=='change'||find(date,p)||sameDay(date).some(r=>r[6]==='휴업·방학'||r[6]==='학기 경계'))
+      return '정규 수업이 있는 날을 선택해 주세요.'
+    if(!subject||original[3]!==subject||!subjects.includes(subject))return '비운 마지막 수업은 기존 과목인 '+original[3]+'만 복원할 수 있습니다.'
+    return {decisions:[],edits:[[date,group,p,subject]],rows:[[date,group,p,'',subject,'원본 복원']]}
+  }
   const first=find(date,p), current=first?.[4]??''
   if(protectedSlot(first))return '고사·휴업·행사 교시는 편집할 수 없습니다.'
   if(action==='swap'){

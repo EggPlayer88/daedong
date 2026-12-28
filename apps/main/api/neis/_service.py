@@ -119,7 +119,7 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             verify()
             check_manager()
 
-        def sync(start, end, report=None):
+        def sync(start, end, report=None, issues=None):
             query("timetable", config, start, end, year)
 
             def failed():
@@ -154,7 +154,7 @@ def class_hours(payload, authorization, client, provider=None, env=None):
             try:
                 status = desk.receive(client, internal_config, base, school_id, start, end,
                                       source["rows"], source["fetchedAt"], guarded,
-                                      report=report, cached=result["status"] == "recent")
+                                      report=report, cached=result["status"] == "recent", issues=issues)
             except (NeisError, KeyError, TypeError, ValueError):
                 return failed()
             return "recent" if result["status"] == "recent" and status == "updated" else status

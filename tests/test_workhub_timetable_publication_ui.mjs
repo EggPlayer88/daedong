@@ -51,6 +51,7 @@ check('교환 원일과 새 날짜가 다른 주라면 양쪽 주를 보호한�
     const {items,next}=review({...preview,blockers:[{code,lessonIds:[lesson.id]}]})
     assert.equal(next,'2026-11-02')
     assert.match(items[0].action,/교환/)
+    if(code==='REPLACED_WEEK')assert.match(items[0].action,/교과·연속수업 길이.*한 주 전체/)
     assert.equal(review({...preview,blockers:[{code,lessonIds:[]}]}).next,undefined)
   }
   assert.equal(input.from,'2026-10-19')

@@ -1,6 +1,7 @@
 """교사용 공개 시간표의 기존 참여권과 범위 제한을 합성 자료로 검증한다."""
 import sys
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -10,6 +11,8 @@ from _teacher_publication import read_publication, CheckError, NeisError
 from _desk_state import fields, _slot
 import _service as service
 from test_neis_internal_service import Result
+import test_neis_desk as fixtures
+from test_neis_desk import MON, TUE, WED, GROUP, CONFIG, rows
 
 AUTH = "Bearer " + "a" * 32
 REQUEST = {"kind": "teacher_publication", "year": 2026, "from": "2026-12-14", "to": "2026-12-20",
@@ -119,6 +122,199 @@ class TeacherPublication(unittest.TestCase):
             self.loader.return_value = {**self.release, **extra}
             with self.subTest(extra=extra), self.assertRaises(CheckError):
                 self.read()
+
+
+class ReleaseSafety(unittest.TestCase):
+    """학교별 합성 학급표와 운영표를 같은 저장·재조회 경로로 검증한다."""
+
+    def setUp(self):
+        self.d = fixtures.DeskTest()
+        self.d.setUp()
+        self.addCleanup(self.d.doCleanups)
+        self.d.base[:] = rows(MON) + rows(TUE, "사회") + rows(WED, "국어")
+
+    def connect(self, skip=()):
+        for date, _, group, period, label, *_ in self.d.base:
+            if (date, group, period) not in skip:
+                self.d.client.lesson(label, date, period, group)
+
+    def twice(self, middle=TUE, republished=False):
+        # 월 1 → 다른 날 3 → 수 3. 응답에는 마지막 수업만 남고 요청 이력은 둘이다.
+        d = self.d
+        first = d.moved(end=middle)
+        _, old, ref = d.client.operations.pop()
+        target, _ = d.client.lesson(day=WED, period=3)
+        d.client.operations.pop()
+        if republished:
+            old = dict(old, version=old["version"] + 1)
+        last = dict(old, time=target["time"], version=old["version"] + 1)
+        d.client.operations.append((WED, last, dict(ref, version=last["version"])))
+        second = {"kind": "move", "state": "applied", "changes": [{"before": old, "after": dict(last)}]}
+        d.apply(edits=[[WED, GROUP, 3, "수학"]])
+        return d.requests_for(second, first)
+
+    def test_twice_moved_without_intermediate_entry_cannot_be_waived_as_unlinked(self):
+        d = self.d
+        previous = d.ready(MON, WED)
+        with self.twice():
+            self.connect({(MON, GROUP, 1)})
+            check = d.review(MON, WED)
+            self.assertEqual((check["matched"], check["unlinked"]), (len(d.base), 0))
+            self.assertEqual(check["conflicts"], [[MON, GROUP, 1, "수학", "", "이동 전"]])
+            self.assertIsNone(check["reviewToken"])
+            with self.assertRaises(service.CheckError):
+                d.desk("publish", dict(previous, token=d.desk()["token"], acceptGaps=True))
+            self.assertFalse(d.teacher()["rows"])
+            d.apply(edits=[[MON, GROUP, 1, ""]])
+            self.assertEqual(d.review(MON, WED)["shortDays"], [])
+            d.publish(MON, WED)
+            self.assertEqual([row[:3] for row in d.teacher()["rows"] if row[1] == GROUP and row[3] == "수학"],
+                             [[WED, GROUP, 3]])
+
+    def test_origin_alone_follows_remaining_week_and_pins_latest_exchange(self):
+        d = self.d
+        with self.twice():
+            _, last, ref = d.client.operations[0]
+            last["version"] = ref["version"] = 4
+            d.rules = {last["id"]: {"exchangeVersion": 3}}
+            self.assertEqual(d.review()["conflicts"], [[MON, GROUP, 1, "수학", "", "이동 전"]])
+            self.assertEqual(len(d.client.windows), 2)
+            d.apply(edits=[[MON, GROUP, 1, ""]])
+            body = d.ready()
+            last["version"] = ref["version"] = 5
+            with self.assertRaises(service.CheckError):
+                d.desk("publish", body)
+            self.assertFalse(d.teacher()["rows"])
+
+    def test_republishing_rules_between_moves_does_not_hide_first_origin(self):
+        d = self.d
+        with self.twice(republished=True):
+            self.assertEqual(d.review(MON, WED)["conflicts"], [[MON, GROUP, 1, "수학", "", "이동 전"]])
+
+    def test_destination_alone_does_not_leave_previously_released_origin(self):
+        d = self.d
+        d.publish(MON, MON)
+        before = d.teacher()
+        with self.twice(middle="2026-12-18"):
+            d.apply(edits=[[MON, GROUP, 1, ""]])
+            # 출발 칸이 편집본에서만 비어 있고 금요일을 거쳐 수요일로 돌아왔다.
+            review = d.review(WED, WED)
+            self.assertEqual(review["conflicts"], [[WED, GROUP, 3, "수학", MON, "이동 범위"]])
+            self.assertIsNone(review["reviewToken"])
+            self.assertEqual(d.teacher(), before)
+            d.publish(MON, WED)
+            self.assertNotIn([MON, GROUP, 1, "수학", "수업·활동"], d.teacher()["rows"])
+
+    def test_same_subject_replacement_and_exam_are_not_erased(self):
+        d = self.d
+        d.publish(MON, MON)
+        with self.twice():
+            d.client.lesson()
+            self.assertEqual(d.review(WED, WED)["conflicts"], [])
+            self.assertEqual(d.review(MON, WED)["conflicts"], [])
+            d.client.operations.pop()
+            d.base[:len(rows(MON))] = rows(MON, exam=True)
+            self.assertEqual(d.review(MON, WED)["conflicts"], [])
+
+    def test_first_release_missing_from_both_sources_needs_class_or_explicit_closure(self):
+        d = self.d
+        d.base[:] = [r for r in d.base if (r[0], r[2]) != (MON, GROUP)]
+        self.connect()
+        self.assertEqual(d.assert_release_blocked(MON, TUE), [[MON, GROUP, 0, "첫 공개 누락"]])
+        self.assertFalse(d.teacher()["published"])
+        d.base[:0] = [[MON, 2, GROUP, 1, "재량휴업일", "", "휴업·방학"]]
+        review = d.review(MON, TUE)
+        self.assertEqual((review["shortDays"], review["releaseDays"]), ([], []))
+        d.publish(MON, TUE)
+        self.assertIn([MON, GROUP, 1, "재량휴업일", "휴업·방학"], d.teacher()["rows"])
+
+    def test_republication_lost_period_needs_distinct_consent_and_preserves_prior_release(self):
+        d = self.d
+        d.publish(MON, MON)
+        before = d.teacher()
+        d.apply(edits=[[MON, GROUP, 2, ""]])
+        self.connect({(MON, GROUP, 2)})
+        review = d.review()
+        self.assertEqual((review["unlinked"], review["unmatched"]), (0, 0))
+        self.assertEqual(review["shortDays"], [[MON, GROUP, [2]]])
+        body = d.ready()
+        self.assertIs(body.pop("acceptShortDays"), True)
+        for extra in ({}, {"acceptShortDays": 1}, {"acceptGaps": True}, {"acceptShortDays": False}):
+            with self.subTest(extra=extra), self.assertRaises(service.CheckError):
+                d.desk("publish", {**body, **extra})
+            self.assertEqual(d.teacher(), before)
+        d.desk("publish", dict(body, acceptShortDays=True))
+        self.assertNotIn([MON, GROUP, 2, "과학", "수업·활동"], d.teacher()["rows"])
+        self.assertEqual(d.review()["shortDays"], [])
+        with self.assertRaises(service.CheckError):
+            d.desk("publish", dict(d.ready(), acceptShortDays=True))
+
+    def test_planned_lessons_not_empty_slots_and_verified_cancellations(self):
+        d = self.d
+        d.base[:] = rows(MON, second=None)
+        plan = d.client.roster["plans"][0]["plan"]
+        for slot in plan["slots"]:
+            slot["id"] = str((slot["day"], slot["period"]))
+        for i, course in enumerate(plan["courses"]):
+            course["id"] = "course-" + str(i)
+        plan["lessons"] = [{"courseId": course["id"], "slotId": str((1, period))}
+                           for course in plan["courses"] if course["subject"] == "수학" for period in (1, 2)]
+        self.assertEqual(d.review()["shortDays"], [[MON, g, [2]] for g in sorted(CONFIG["classes"])])
+        for group in CONFIG["classes"]:
+            d.client.lesson(day=MON, group=group, period=2, state="cancelled")
+        self.assertEqual(d.review()["shortDays"], [])
+        d.publish(MON, MON)
+
+    def test_full_semester_then_one_common_omission(self):
+        # 반마다 월~금 6·7·6·7·6교시. API의 교과명과 운영표의 강좌 별칭을 함께 검산한다.
+        d = self.d
+        d.base.clear()
+        first = date(2026, 8, 31)
+        span = (first.isoformat(), (first + timedelta(weeks=17, days=-1)).isoformat())
+        plan = d.client.roster["plans"][0]["plan"]
+        groups = {c["id"]: f'{c["grade"]}-{c["number"]}' for c in plan["classes"]}
+        courses = {}
+        for i, course in enumerate(plan["courses"]):
+            course["id"] = str(i)
+            courses[groups[course["classId"]], course["subject"]] = course["id"]
+        plan["slots"], plan["lessons"] = [], []
+        labels = ["수학", "국어", "사회", "영어", "과학", "역사", "기가"]
+        for day, periods in enumerate((6, 7, 6, 7, 6), 1):
+            for p in range(1, periods + 1):
+                slot_id = f"d{day}p{p}"
+                plan["slots"].append({"id": slot_id, "day": day, "period": p,
+                                      "start": 525 + (p - 1) * 55, "end": 570 + (p - 1) * 55})
+                for i, group in enumerate(CONFIG["classes"]):
+                    label = labels[(p + day + i) % len(labels)]
+                    raw = "기술·가정" if label == "기가" else label
+                    plan["lessons"].append({"courseId": courses[group, label], "slotId": slot_id})
+                    for week in range(17):
+                        when = (first + timedelta(weeks=week, days=day - 1)).isoformat()
+                        d.base.append([when, 2, group, p, raw, raw, "수업·활동"])
+                        lesson, _ = d.client.lesson(label, when, p, group)
+                        if (when, group, p) == (MON, GROUP, 4):
+                            omitted = lesson["id"]
+        d.base.sort(key=lambda r: (r[0], r[2], r[3]))
+        total = 17 * 32 * len(CONFIG["classes"])
+        check = d.review(*span)
+        self.assertEqual((check["matched"], check["shortDays"], check["releaseDays"]), (total, [], []))
+        self.assertEqual(d.publish(*span)["count"], total)
+        d.base[:] = [r for r in d.base if (r[0], r[2], r[3]) != (MON, GROUP, 4)]
+        d.client.operations[:] = [r for r in d.client.operations if r[1]["id"] != omitted]
+        check = d.review(*span)
+        self.assertEqual((check["matched"], check["shortDays"]), (total - 1, [[MON, GROUP, [4]]]))
+        self.assertEqual((check["releaseDays"], check["conflicts"]), ([], []))
+
+    def test_partial_first_release_compares_grade_only_and_excludes_exam_and_event(self):
+        d = self.d
+        d.base[:] = [r for r in rows(MON) if (r[2], r[3]) != (GROUP, 2)]
+        self.assertEqual(d.review()["shortDays"], [[MON, GROUP, [2]]])
+        for raw, subject, kind in (("국어", "국어", "고사"), ("캠프", "", "행사")):
+            d.base.append([MON, 2, GROUP, 2, raw, subject, kind])
+            self.assertEqual(d.review()["shortDays"], [])
+            d.base.pop()
+        d.base[:] = [r for r in d.base if r[2].split("-")[0] != GROUP.split("-")[0] or r[3] == 1]
+        self.assertEqual(d.review()["shortDays"], [])
 
 
 if __name__ == "__main__":
