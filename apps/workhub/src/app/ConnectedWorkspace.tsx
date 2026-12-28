@@ -299,8 +299,12 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const [inboxScope, setInboxScope] = useState<string>()
   useEffect(() => { if (page !== 'messages') setInboxScope(undefined) }, [page])
   const navigate = (next: PageId) => { if (!resource.navigate(next)) return false; if (next === 'assistant' && page !== 'assistant') assistantReturn.current = {scope:currentScope,page}; setHandoff(undefined); setWorkReturn(undefined); return true }
+  // 비서 안의 대화에서 빠져나오면 작은 화면의 모달도 닫아 선택한 원본을 가리지 않는다.
+  function finishWorkNavigation() {
+    setDelivery(undefined); setAssistantOpen(false); setDeliveryTalking(false); setHandoffError('')
+  }
   const messageWork = useMessageWork({
-    readers: { calendar: adapter, collections: collectionServer, operations: collectionOperations }, revision: refreshEpoch,
+    readers: { calendar: adapter, tasks: taskAdapter, collections: collectionServer, operations: collectionOperations }, revision: refreshEpoch,
     member: connectionUnavailable || awaitingRestore ? undefined : member, date: context?.basisDate,
     session: resetKey, page, allowed: connectedPages, locked: navigationLocked, pending: pendingCount > 0,
     busy: target => {
@@ -313,12 +317,16 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     },
     enter: target => {
       if (!navigate(target)) return false
-      setDelivery(undefined); setAssistantOpen(false); setDeliveryTalking(false); setHandoffError('')
+      finishWorkNavigation()
       return true
     },
     back: (thread, message) => resource.openMessage(thread, false, message),
-    show: (target, id) => target === 'collections' ? resource.openCollection(id)
-      : resource.openSearchItem({ kind: target === 'tasks' ? 'task' : 'calendar', id, title:'', description:'', meta:'' }),
+    show: (target, id) => {
+      const opened = target === 'collections' ? resource.openCollection(id)
+        : resource.openSearchItem({ kind: target === 'tasks' ? 'task' : 'calendar', id, title:'', description:'', meta:'' })
+      if (opened && page === 'assistant') finishWorkNavigation()
+      return opened
+    },
   })
   function switchTimetable(studio: boolean) {
     if (studio && !hasStudioRoute) return false

@@ -739,10 +739,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     {!assistant && selected.canSend && !composing && !locked && !messageError && messages.some(message => message.senderMemberId !== member.id) &&
                       !isNotice(messages[messages.length - 1]?.body ?? '') && (
                       <div className="messaging-short-replies" role="group" aria-label="간편 답장">
-                        <span className="messaging-muted">간편 답장</span>
+                        <span className="messaging-muted">간편 답장 · 보내기 전 확인</span>
                         {['확인했습니다.', '검토 후 말씀드리겠습니다.'].map(text => (
-                          <button key={text} type="button" disabled={loadingMessages || text.length > (readiness?.limits?.bodyCharacters ?? 0)}
-                            onClick={() => start(selected, text)}>{text}</button>
+                          <button key={text} type="button" disabled={checking || loadingMessages || text.length > (readiness?.limits?.bodyCharacters ?? 0)}
+                            onClick={() => start(selected, text, 'review')}>{text}</button>
                         ))}
                       </div>
                     )}

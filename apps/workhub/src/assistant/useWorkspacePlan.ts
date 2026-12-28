@@ -59,7 +59,8 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
   const runRequested = Boolean(active && !continuing && /^순서대로\s*준비(?:해\s*(?:줘|주세요))?[.!?。！？]*$/.test(session.prompt.trim()))
   function chooseSequenceStep(id: string) {
     if (!manageable || stale || !saved || (!selectable && !runRequested) || latest.current !== session ||
-        latest.current.workspacePlan !== saved || saved.outcomes?.[id]) return
+        latest.current.workspacePlan !== saved || saved.outcomes?.[id] || !mounted.current || !present.current.active ||
+        present.current.scope !== scope || present.current.date !== date || present.current.actions !== actions) return
     prepareStep(id)
     return latest.current.workspacePlan?.selectedId === id
   }

@@ -52,6 +52,7 @@ export function useMessagingWorkspace({
   openRequest,
   workDestinations,
   onStartWork,
+  savedWork,
   onReturnToSource,
   connection,
   member,
@@ -656,18 +657,22 @@ export function useMessagingWorkspace({
       if (alive.current && generation === recipientGeneration.current) setLoadingRecipients(false)
     }
   }
-  function start(thread: ThreadSummary | null = null, body = '') {
+  function start(thread: ThreadSummary | null = null, body = '', step: 'edit' | 'review' = 'edit') {
     if (locked || dirty) return
     if (thread && (!threadMatches || selected !== thread || !thread.canSend || loadingMessages || messageError)) return
     if (body && (!thread || body.length > (readiness?.limits?.bodyCharacters ?? 0))) return
+    if (step === 'review' && (!thread || !body || !usable || checking)) return
+    const next = { ...blankMessageDraft(), thread, body }
     composerFocus.current = thread ? 'body' : 'heading'
-    setDraft({ ...blankMessageDraft(), thread, body })
+    setDraft(next)
     setComposing(true)
     setFolded(false)
     setError('')
     setNotice('')
     setDiscardTarget(null)
     setConflict(false)
+    // 간편 답장도 수신자와 본문을 같은 방식으로 검증한다. 수정할 때는 선택한 문구로 돌아간다.
+    if (step === 'review') showPreview(next)
   }
   function editPreview() {
     if (!preview || busy) return
@@ -750,7 +755,10 @@ export function useMessagingWorkspace({
   function prepare(event: FormEvent) {
     event.preventDefault()
     if (locked || replyBlocked) return
-    if (draft.body.trim() === noticePrefix.trim()) {
+    showPreview(draft)
+  }
+  function showPreview(value: MessageDraft) {
+    if (value.body.trim() === noticePrefix.trim()) {
       setError('중요 공지에 전달할 내용을 적어 주세요.')
       composerInput.current?.focus()
       return
@@ -758,12 +766,12 @@ export function useMessagingWorkspace({
     try {
       if (
         !readiness?.limits ||
-        draft.body.length > readiness.limits.bodyCharacters ||
-        (draft.mode === 'group' && draft.title.length > readiness.limits.titleCharacters) ||
-        draft.recipients.length > readiness.limits.recipients
+        value.body.length > readiness.limits.bodyCharacters ||
+        (value.mode === 'group' && value.title.length > readiness.limits.titleCharacters) ||
+        value.recipients.length > readiness.limits.recipients
       )
         throw new MessagingError('INVALID_INPUT')
-      setPreview(messageAttempt(draft, member.id, newMessageKey()))
+      setPreview(messageAttempt(value, member.id, newMessageKey()))
       setError('')
       setDiscardTarget(null)
     } catch (failure) {
@@ -995,13 +1003,16 @@ export function useMessagingWorkspace({
   const workBlocked = !usable || checking || loadingMessages || Boolean(messageError) || !threadMatches ||
     tab !== 'messages' || waitingOpen || locked || navigationLocked || composing ||
     Boolean(recovery.request || fileRecovery.request)
-  function startWork(destination: MessageWorkDestination, message: Message) {
+  function startWork(destination: MessageWorkDestination, message: Message, reopen?: boolean) {
     if (workBlocked || !onStartWork || !alive.current || inFlight.current || sourceInFlight.current ||
       !workChoices.some(choice => choice.destination === destination) ||
       !selected || selected.schoolId !== member.schoolId || selected.id !== message.threadId ||
       message.schoolId !== member.schoolId || !message.body.trim() || !messages.includes(message) ||
       !selected.participants.some(person => person.memberId === message.senderMemberId)) return
-    onStartWork(destination, messageWorkSource(message))
+    const source = messageWorkSource(message)
+    if (reopen) {
+      if (savedWork?.(destination, source)) onStartWork(destination, source, true)
+    } else onStartWork(destination, source)
   }
   const liveItems = live?.items
   const liveThread = liveItems?.find(row => row.threadId === openedId)
@@ -1139,6 +1150,7 @@ export function useMessagingWorkspace({
     searchScope: JSON.stringify([revision, search, unreadOnly, readiness?.search]),
     fromSearch: Boolean(threadOrigin.current?.search && threadOrigin.current.button.isConnected),
     workChoices,
+    savedWork,
     workBlocked,
     startWork,
     navigationLocked,

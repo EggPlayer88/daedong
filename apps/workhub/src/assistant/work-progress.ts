@@ -33,7 +33,7 @@ function receiptState(result: WorkflowResult): Status {
     case 'teaching':
       if (result.action === 'assessment_save' && !result.confirmed) return 'draft'
       return ['activity_import', 'activity_correct'].includes(result.action) ? 'check' : 'done'
-    case 'execution': return result.outcome === 'needs_review' ? 'check' : 'done'
+    case 'execution': return result.outcome === 'completed' ? 'done' : 'check'
     default: return 'done'
   }
 }
@@ -60,8 +60,9 @@ function stepTitle({ command, label }: WorkspacePlanStep) {
   }
 }
 
-// 목록은 같은 소속의 화면 상태로 매번 계산한다. 알림·메시지 본문, 검색어, 교사 이름은 가져오지 않는다.
-function resultItem(saved: SavedWorkspacePlan, step: WorkspacePlanStep, title: string): ProgressItem | undefined {
+// 업무 목록과 현황이 같은 검증 결과로 완료를 센다. 초안·대기 단계도 접수됐으면 다시 실행하지 않는다.
+export function planStepResult(saved: SavedWorkspacePlan, step: WorkspacePlanStep): Omit<ProgressItem, 'title'> | undefined {
+  if (!step?.command || !step.id || (step.command.kind === 'search' && !Array.isArray(step.command.kinds))) return
   const outcome = saved.outcomes?.[step.id]
   if (!outcome || outcome.kind === 'opened') return
   if (outcome.kind === 'confirmed') {
@@ -71,7 +72,7 @@ function resultItem(saved: SavedWorkspacePlan, step: WorkspacePlanStep, title: s
         typeof receipt.title !== 'string' || !receipt.title.trim() ||
         typeof receipt.key !== 'string' || !receipt.key.trim() || typeof receipt.id !== 'string' || !receipt.id.trim() ||
         !Number.isSafeInteger(receipt.version) || receipt.version < 1) return
-    return { title, state: 'done', detail: receipt.title, open: step.id }
+    return { state: 'done', detail: receipt.title, open: step.id }
   }
   if (outcome.kind !== 'recorded' || !Array.isArray(outcome.results)) return
   const receipts = progressReceipts(step, outcome.results, saved.scope)
@@ -80,7 +81,7 @@ function resultItem(saved: SavedWorkspacePlan, step: WorkspacePlanStep, title: s
   const target = recordedWorkspacePlanTarget(saved, step.id, saved.scope)
   if (step.command.kind === 'collectionDraft' && target?.kind !== 'collection' ||
       step.command.kind === 'messageDraft' && result.kind !== 'message') return
-  return { title, state: receiptState(result), detail: workflowResultLabel(result),
+  return { state: receiptState(result), detail: workflowResultLabel(result),
     prior: receipts.length > 1 ? receipts.slice(0, -1).map(workflowResultLabel) : undefined,
     open: target ? step.id : undefined }
 }
@@ -152,8 +153,8 @@ export function workProgress(model: ProgressModel, drafts?: readonly WorkDraft[]
       const title = `${index + 1}. ${stepTitle(step)}`
       const outcome = saved.outcomes?.[step.id], selected = saved.selectedId === step.id
       if (outcome && outcome.kind !== 'opened') {
-        const result = resultItem(saved, step, title)
-        if (result) items.push(result)
+        const result = planStepResult(saved, step)
+        if (result) items.push({ title, ...result })
       } else if (selected && current && current.prompt === step.prompt && !workspacePlan.stale) {
         const { prompt: _, ...entry } = current
         items.push({ ...entry, title })

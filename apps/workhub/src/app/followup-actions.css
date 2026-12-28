@@ -2,12 +2,15 @@
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
   margin-block: 10px; color: var(--dd-muted); font-size: var(--dd-small);
 }
-.dd-ui :is(.detail-dialog,.collection-coherent) .wh-followup-links button {
+.dd-ui :is(.detail-dialog,.collection-coherent,.task-card) .wh-followup-links button {
   display: inline-flex; flex: 0 1 auto; gap: 6px; min-height: var(--dd-hit); align-items: center;
   padding: 8px 12px; border: 0; border-radius: var(--dd-control);
   font: 650 var(--dd-small)/1.4 var(--dd-font); color: var(--dd-brand-hover); background: var(--dd-sky);
   letter-spacing: -.02em; cursor: pointer;
 }
+.dd-ui .task-card .wh-followup-links { margin: 0; min-width: 0; max-width: 100% }
+.dd-ui .task-card .wh-followup-links button { min-height: 44px; background: transparent; padding: 4px 8px }
+.dd-ui .task-card .wh-followup-links .dd-icon:last-child { display: none }
 .dd-ui .wh-followup-links .dd-icon { width: 17px; height: 17px; flex: none }
 .dd-ui .wh-followup-links .dd-icon:last-child { width: 14px; height: 14px; margin-left: -2px }
 .dd-ui .wh-followup-links button:enabled:hover { box-shadow: inset 0 0 0 1px currentColor }

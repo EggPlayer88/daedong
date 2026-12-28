@@ -179,10 +179,12 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
     (continuing || model.workspaceOperation.state?.status === 'review')
   // 검색과 AI 답변은 서로 다른 범위를 쓴다. 실제로 해석된 명령과 결과만 표시하고 전송 경로는 그대로 둔다.
   const typed = Boolean(session.prompt.trim())
-  const searchScope = typed
+  const searchKind = typed && !model.openingSearchResult
     ? model.localCommand && workspaceCommand?.kind === 'search' && workspaceCommand.kinds.length === 1
-      ? workspaceCommand.kinds[0] === 'message' ? '메시지' : searchKindLabels[workspaceCommand.kinds[0]] : undefined
-    : workspaceResult?.retry?.scope
+      ? workspaceCommand.kinds[0] : undefined
+    : model.searchSource
+  const searchScope = searchKind ? searchKind === 'message' ? '메시지' : searchKindLabels[searchKind]
+    : !typed ? workspaceResult?.retry?.scope : undefined
   const answerScope = session.mode === 'school' ? '학교 공통 자료' : '내가 볼 수 있는 자료와 업무'
   const answerModel = session.intent === 'student_record_draft'
     ? ASSISTANT_ROUTING.models.review.label : ASSISTANT_ROUTING.models.quick.label
@@ -583,6 +585,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             <p role="status">{workspaceActionNotice.message}</p>
           </section>}
           {workspaceResult && enabled && <WorkspaceCommandResult {...workspaceResult}
+            canContinue={Boolean(model.searchSource)}
             disabled={!workspaceEditable || Boolean(session.prompt.trim())}
             onEdit={model.retrySearch && !composing ? editSearch : undefined}
             onDismiss={dismissTaskMatches} onOpen={openWorkspaceItem} />}

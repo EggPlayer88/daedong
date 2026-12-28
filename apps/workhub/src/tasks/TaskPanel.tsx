@@ -4,6 +4,9 @@ import { activeAt } from '../domain'
 import { TaskError, type PersonalTask, type TaskAdapter, type TaskCommand, type TaskFailureCode, type TaskInput, type TaskStatus } from './contracts'
 import { normalizeTaskInput, taskListResponse, taskRequestKey, taskResponse, TASK_STATUSES, verifyTaskCreationReceipt } from './validation'
 import taskStyles from './tasks.css?inline'
+import { FollowupActions } from '../app/FollowupActions'
+import { taskOrigin } from '../app/followup-draft'
+import followupStyles from '../app/followup-actions.css?inline'
 import { compareTasks, isOpenTask, summarizeTasks, taskDueLabels, taskStatusLabels as labels, TASK_DUE_FILTERS, withSelectedTask, type TaskDueFilter } from './presentation'
 import { LIST_PAGE_SIZE, listWindow } from '../app/list-window'
 import { ListPagination } from '../app/ListPagination'
@@ -491,9 +494,10 @@ function TaskPanelScope({
         onSubmit={submit}
         onCancel={cancelEdit} />}
       {!compact && <div className="task-filters"><label htmlFor={`${id}-search`}>업무 검색<input id={`${id}-search`} aria-label="업무 검색" type="search" value={search} onChange={event => { setSearch(event.target.value); setListPage(0) }} placeholder="제목·나의 메모 검색" /></label><label htmlFor={`${id}-status`}>상태<select id={`${id}-status`} aria-label="상태" value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setListPage(0) }}><option value="open">진행할 업무</option><option value="all">모든 상태</option>{TASK_STATUSES.map(status => <option key={status} value={status}>{labels[status]}</option>)}</select></label><label htmlFor={`${id}-filter-due`}>기한 분류<select id={`${id}-filter-due`} aria-label="기한 분류" value={dueFilter} onChange={event => { setDueFilter(event.target.value); setListPage(0) }}><option value="all">모든 기한</option><option value="overdue">기한 지남</option><option value="today">오늘까지</option><option value="upcoming">앞으로</option><option value="none">기한 없음</option></select></label></div>}
-      {!compact && listActions}
+      {!compact && <><style>{followupStyles}</style>{listActions}</>}
       {initialLoading ? <p className="task-loading" role="status">내 업무를 불러오는 중…</p> : loadError ? <div className="task-error" role="alert"><p>{loadError}</p><button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>다시 불러오기</button></div> : <div className="task-list">{shown.length ? shown.map(task => <TaskCard key={task.id} id={id} task={task} date={date} compact={compact}
         highlighted={selectedTask?.id === task.id} locked={locked || loading} editing={!!editor}
+        followup={!compact && <FollowupActions item={taskOrigin(task, member, date)} disabled={locked || loading || !!editor} />}
         onStatusChange={status => { void perform({ kind: 'status', taskId: task.id, status, expectedVersion: task.version }) }}
         onEdit={trigger => { void beginEdit(task, trigger) }} />) : <p className="task-empty">{emptyMessage}</p>}</div>}
       {!compact && !initialLoading && !loadError && <ListPagination label="내 업무 목록 페이지" window={taskWindow} disabled={navigationLocked} onPageChange={changeListPage} />}

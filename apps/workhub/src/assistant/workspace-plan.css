@@ -15,3 +15,19 @@
 .assistant-plan-actions button{margin:0;min-height:44px;flex:1 1 auto}
 .assistant-plan-actions .assistant-plan-run{background:var(--ui-accent,#2563eb);color:#fff;border-color:transparent;font-weight:700}
 .assistant-plan-actions .assistant-plan-run:hover{filter:brightness(.94)}
+.assistant-workspace .assistant-plan .assistant-plan-review {
+  display: flex; justify-content: center; align-items: center; gap: 6px;
+  width: 100%; min-height: var(--dd-hit, 44px); margin-top: 10px;
+  font-size: var(--dd-small, 14px); word-break: keep-all; overflow-wrap: anywhere;
+  color: var(--dd-brand, #195ad6); background: var(--dd-sky, #edf4ff); border-color: transparent;
+}
+.assistant-plan-review .dd-icon { flex: none; width: 1em; height: 1em }
+.assistant-plan h3 span { display: inline-block; white-space: nowrap }
+.assistant-plan-progress[data-state=done] strong { color: var(--dd-success, #147452) }
+.assistant-plan-progress:is([data-state=draft], [data-state=waiting], [data-state=check]) strong {
+  color: var(--dd-warning, #994600);
+}
+.assistant-plan-progress button { min-height: var(--dd-hit, 44px) }
+.assistant-plan li:has(.assistant-plan-progress) > button:disabled {
+  opacity: 1; color: var(--dd-body, #35435a); background: var(--dd-quiet, #f2f5f9);
+}

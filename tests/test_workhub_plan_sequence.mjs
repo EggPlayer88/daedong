@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { parseWorkspacePlan, sequenceTaskInput, prepareSequenceStep, sequenceState, recordWorkspacePlanOutcome } =
+const { parseWorkspacePlan, sequenceTaskInput, prepareSequenceStep, sequenceState, singleReviewLabel, recordWorkspacePlanOutcome } =
   await loadBrowserModule([
     'workspace-plan', 'plan-task-input', 'plan-sequence', 'plan-control',
   ].map(file => "export * from '../apps/workhub/src/assistant/" + file + ".ts';").join('\n'))
@@ -49,6 +49,10 @@ assert.equal(sequenceState(cursor, complete, 'other', date), 'stop')
 assert.equal(sequenceState(cursor, complete, scope, '2026-12-23'), 'stop')
 console.log('  ✓ 서버 저장 확인 전·계정 변경 후 이어가기 차단')
 const second = prepareSequenceStep(complete, scope, date, actions)
+for (const previous of [null, { kind: 'confirmed', receipt: null }, { kind: 'recorded', results: [] },
+  { kind: 'confirmed', receipt: { ...receipt, version: 0 } }]) {
+  assert.equal(prepareSequenceStep({ ...complete, outcomes: { 'step-1': previous } }, scope, date, actions), undefined)
+}
 assert.equal(second.step.command.kind, 'task')
 assert.deepEqual(second.task, { title: '회의자료 준비', dueDate: '', notes: '' })
 assert.equal(prepareSequenceStep(complete, scope, date, { ...actions, operations: {} }), undefined)
@@ -66,6 +70,15 @@ assert.equal(prepareSequenceStep(confirmed, scope, date, { ...actions, available
 assert.equal(prepareSequenceStep({ ...confirmed, outcomes: { ...confirmed.outcomes, [third.step.id]: { kind: 'opened' } } }, scope, date, actions), undefined)
 assert.equal(prepareSequenceStep(record('1. 학교 자료에서 출장 찾아줘\n2. 내일 종일 연수 일정 잡아줘'), scope, date, actions).automatic, false)
 assert.equal(prepareSequenceStep(record('금요일까지 행사 계획서 수합하고, 같은 날 종일 자료 검토 일정도 잡아줘'), scope, date, actions).step.command.kind, 'collectionDraft')
+assert.equal(singleReviewLabel(first), '일정만 검토')
+assert.equal(singleReviewLabel(second), '할 일만 검토')
+assert.equal(singleReviewLabel(third), '메시지 초안만 준비')
+assert.equal(singleReviewLabel(prepareSequenceStep(saved, scope, date, { ...actions, operations: {} })), undefined)
+for (const firstRequest of ['학교 자료에서 출장 찾아줘', '시간표 보여줘', '메시지 초안: 연락 부탁드립니다']) {
+  const plan = record('1. ' + firstRequest + '\n2. 내일 종일 연수 일정 잡아줘')
+  assert.equal(singleReviewLabel(prepareSequenceStep(plan, scope, date, actions)), undefined)
+}
+console.log('  ✓ 손상된 접수·화면 이동·검색을 제외하고 무료 검토만 한 단계씩 준비')
 
 for (const text of ['내일 오후 3시까지', '내일부터 모레까지', '2월 30일까지', '내일 또는 모레까지', '1월 1일까지 2월 2일까지'])
   assert.equal(sequenceTaskInput(text + ' 자료 준비 할 일로 등록해줘', date), undefined)

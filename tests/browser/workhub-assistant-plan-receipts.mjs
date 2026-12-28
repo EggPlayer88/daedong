@@ -136,6 +136,7 @@ try {
     await button('확인한 변경 저장').click(); await button('같은 요청으로 저장 결과 확인').waitFor()
     await page.evaluate(() => window.advanceDate())
     await button('같은 요청으로 저장 결과 확인').click(); await saved(); await noConfirmed()
+    assert.equal(await plan().locator('.assistant-plan-review').count(), 0)
     assert.equal(await page.evaluate(() => window.applied), 1)
     await request('다음 업무', '업무 목록 확인')
     assert.equal(await input().inputValue(), '다음 업무')

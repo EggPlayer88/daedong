@@ -1,8 +1,9 @@
 import { searchKindLabels, type SearchItem } from '../search/contracts'
+import { displayableSearch } from './search-continuation'
 import type { AssistantWorkspaceSearchResult } from './workspace-model'
 import type { TaskChangeCommand } from './task-change-command'
 
-export function WorkspaceCommandResult({ prompt, query, result, disabled, onOpen, onEdit, taskChange, onDismiss }: {
+export function WorkspaceCommandResult({ prompt, query, result, disabled, onOpen, onEdit, taskChange, onDismiss, canContinue }: {
   prompt: string
   query: string
   result: AssistantWorkspaceSearchResult
@@ -11,7 +12,10 @@ export function WorkspaceCommandResult({ prompt, query, result, disabled, onOpen
   onEdit?: () => void
   taskChange?: TaskChangeCommand
   onDismiss?: () => void
+  canContinue?: boolean
 }) {
+  if (!displayableSearch(result))
+    return <p role="alert">검색 결과를 확인하지 못했습니다. 다시 찾아 주세요.</p>
   const items = taskChange ? result.items.filter(item => item.kind === 'task' &&
     Number.isSafeInteger(item.version) && item.version! > 0) : result.items
   return (
@@ -24,10 +28,12 @@ export function WorkspaceCommandResult({ prompt, query, result, disabled, onOpen
         <h3>{taskChange ? '변경할 내 할 일 선택' : query + ' 검색 결과'}</h3><span>추가 AI 호출 없음</span>
       </div>
       {taskChange && <p>업무를 선택하면 변경 전후를 확인할 수 있습니다.</p>}
+      {canContinue && !taskChange && <p className="assistant-hint">{items.length ? '“1번 열어줘” 또는 ' : ''}
+        “검색어를 연수로 바꿔줘”처럼 이어서 요청할 수 있어요.</p>}
       {items.length ? <ul className="assistant-resource-list">
-        {items.map((item) => <li key={`${item.kind}:${item.id}:${item.version ?? ''}`}>
+        {items.map((item, index) => <li key={`${item.kind}:${item.id}:${item.version ?? ''}`}>
           <button type="button" disabled={disabled} onClick={() => onOpen(item)}>
-            <span className="assistant-resource-kind">{searchKindLabels[item.kind]}</span>
+            <span className="assistant-resource-kind">{canContinue && !taskChange && (index + 1) + '번 · '}{searchKindLabels[item.kind]}</span>
             <strong>{item.title}</strong>
             {item.description && <span className="assistant-resource-description">{item.description}</span>}
             {item.meta && <span className="assistant-resource-meta">{item.meta}</span>}

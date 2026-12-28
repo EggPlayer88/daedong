@@ -140,7 +140,7 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
         setMessage('진행 중인 일정 입력을 유지했습니다. 마친 뒤 대화에서 일정 초안을 다시 열어 주세요.')
       } else {
         const fromMessage = assistantDraftRequest.origin === 'message'
-        const fromWork = fromMessage || assistantDraftRequest.origin === 'collection'
+        const fromWork = fromMessage || assistantDraftRequest.origin === 'collection' || assistantDraftRequest.origin === 'task'
         if (fromMessage && assistantDraftRequest.needsDate) {
           request.draft.startDate = ''
           request.draft.endDate = ''
