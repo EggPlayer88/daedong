@@ -104,7 +104,6 @@ export function IntakeStart(props:StartProps) {
         onClick={()=>{setQuery('');setSection(section==='brief'?undefined:'brief')}}><Glyph name="chat" />한 문장으로 시작</button>
       <button type="button" aria-expanded={section==='library'} disabled={disabled}
         onClick={()=>{setQuery('');setSection(section==='library'?undefined:'library')}}><Glyph name="file" />내 양식함</button>
-      {!section && <small>{ai ? '한 문장으로 초안을 만들고 AI로 질문을 다듬으세요.' : '한 문장으로 초안을 만들거나 지난 수합을 다시 쓰세요.'}</small>}
     </div>
     {section==='brief' && <div className="ci-panel">
       <label>무엇을 받을까요?

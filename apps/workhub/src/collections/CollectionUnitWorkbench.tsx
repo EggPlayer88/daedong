@@ -30,20 +30,25 @@ function Workbench({ detail, memberId, date, locked, activeUnitId, compact = fal
       </div>
       <label className="cs-workbench-search">
         <span>제출 단위·교사 찾기</span><Glyph name="search" />
-        <input type="search" maxLength={200} value={query} disabled={locked} placeholder="제출 단위 또는 교사 이름"
+        <input type="search" maxLength={200} value={query} disabled={locked} placeholder="제출 단위·교사 찾기"
           onChange={event => { setQuery(event.target.value); setPage(0) }} />
       </label>
     </div>
-    <p className="cs-muted" role="status">현재 열람 가능한 단위 중 {matches.length.toLocaleString()}개 · {unitFilterLabels[filter]}{query.trim() ? ` · “${query.trim()}”` : ''}</p>
+    <div role="status">
+      {query.trim() && <p className="cs-muted">{unitFilterLabels[filter]} · 검색 결과 {matches.length.toLocaleString()}부</p>}
+    </div>
   </>
   return <section className="cs-workbench" aria-label="제출 현황 찾기">
-    <h4 ref={heading} tabIndex={-1}>제출 현황 · {rows.length.toLocaleString()}개 단위</h4>
+    <h4 ref={heading} tabIndex={-1}>제출 현황 <span>{rows.length.toLocaleString()}부</span></h4>
     {compact || rows.length < 2 ? <details className="cs-conversation-details"><summary>제출 단위·상태로 찾기</summary>{filters}</details> : filters}
-    {locked && rows.length > 1 && <p className="cs-muted">작성이나 처리를 마치면 검색 조건을 바꿀 수 있습니다.</p>}
-    {pinned && <div className="cs-workbench-pinned"><p className="cs-muted">작성 중인 단위를 현재 목록과 별도로 유지했습니다.</p>{children(pinned.unit)}</div>}
+    {locked && rows.length > 1 && <p className="cs-muted">작업을 마치면 다시 검색할 수 있어요.</p>}
+    {pinned && <div className="cs-workbench-pinned"><p className="cs-muted">검색 결과 외 작성 중인 항목</p>{children(pinned.unit)}</div>}
     {!matches.length && <p className="cs-empty">조건에 맞는 제출 단위가 없습니다.{(query || filter !== 'all') && <button type="button" disabled={locked} onClick={() => { setQuery(''); changeFilter('all') }}>검색 조건 초기화</button>}</p>}
     {window.items.map(row => <div key={row.unit.id} data-collection-unit={row.unit.id}>{children(row.unit)}</div>)}
     <ListPagination label="제출 현황 페이지" window={window} disabled={locked} onPageChange={value => { setPage(value); heading.current?.focus() }} />
-    <details className="cs-workbench-help"><summary>현황 집계 기준</summary><p>수합에 참여하는 교사 수가 아닌 제출 단위 수입니다. 최신 제출·철회·보완·검토 기록을 기준으로 하며, ‘내가 참여’는 다른 상태와 겹칠 수 있습니다. 목록 필터는 저장·제출·검토 권한을 바꾸지 않습니다.</p></details>
+    <details className="cs-workbench-help"><summary>수합 정보·집계 기준</summary>
+      <p>수합 {detail.request.version}판 · 내가 볼 수 있는 제출 단위마다 한 부씩 셉니다. 안내 대상은 교사 수로 표시합니다.</p>
+      <p>최신 제출·철회·보완·검토 기록을 반영합니다. ‘내가 참여’는 다른 상태에도 포함됩니다.</p>
+    </details>
   </section>
 }

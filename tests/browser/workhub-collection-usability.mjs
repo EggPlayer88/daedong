@@ -121,7 +121,7 @@ try {
     await page.getByRole('button', { name: '제출 초안 저장', exact: true }).click(); await page.waitForFunction(() => window.calls.length === 1 && window.state.draft.version === 2)
     await page.waitForFunction(() => { const button = [...document.querySelectorAll('button')].find(element => element.textContent === '저장한 파일 최종 제출'); return button && !button.disabled })
     assert.equal(await page.evaluate(() => window.state.submissions.length), 0); assert.match(await guide().innerText(), /최종 제출/)
-    await submit.click(); await page.waitForFunction(() => window.state.submissions.length === 1); await page.getByText(/제출 v1 · 서버 접수/).waitFor()
+    await submit.click(); await page.waitForFunction(() => window.state.submissions.length === 1); await page.getByText(/1차 접수/).waitFor()
     const calls = await page.evaluate(() => window.calls); assert.deepEqual(calls.map(value => value.command.kind), ['save_draft', 'submit'])
     assert.equal(calls[0].command.input.text, '교사가 확인한 작성 메모'); assert.equal(calls[0].command.input.number, 0)
     assert.equal(calls[1].command.draftId, 'draft-1'); assert.equal(calls[1].command.expectedDraftVersion, 2); assert.equal(calls[1].command.expectedVersion, 1)

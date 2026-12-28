@@ -1587,7 +1587,7 @@ try {
     await page.getByRole('button', { name: '제출 초안 저장', exact: true }).click(); await page.getByRole('button', { name: '저장한 파일 다시 제출' }).waitFor()
     await page.waitForFunction(() => !document.querySelector('form[aria-label="제출 파일 작성"] fieldset').disabled)
     assert.equal(await page.getByLabel('재제출 사유', { exact: true }).inputValue(), '근거 자료 보완'); assert.equal(await page.getByLabel('응답할 보완 요청', { exact: true }).inputValue(), 'supplement-1')
-    await page.getByRole('button', { name: '저장한 파일 다시 제출' }).click(); await page.getByText(/제출 v2/).waitFor(); assert.equal(await page.evaluate(() => window.calls.at(-1).command.correctionRequestId), 'supplement-1')
+    await page.getByRole('button', { name: '저장한 파일 다시 제출' }).click(); await page.getByText(/2차 접수/).waitFor(); assert.equal(await page.evaluate(() => window.calls.at(-1).command.correctionRequestId), 'supplement-1')
   }, 'review')
   await test('실제 소속 변경은 보관 입력을 제거하고 이전 소속의 늦은 파일 응답을 반영하지 않는다', async () => {
     await openRequest(); await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.evaluate(() => { window.fileMode = 'prepare-delay' }); await page.getByLabel('제출 파일 선택', { exact: true }).setInputFiles(file('이전학교.hwpx'))
@@ -1651,7 +1651,7 @@ try {
     assert.equal(await page.evaluate(() => window.state.unit.currentSubmissionId), null); assert.equal(await page.evaluate(() => window.state.unit.effectiveSubmissionId), null); assert.equal(await page.evaluate(() => window.state.withdrawals.length), 1)
     assert.deepEqual(await page.evaluate(() => window.calls[0]), await page.evaluate(() => window.calls[1]))
     await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.getByLabel('재제출 사유', { exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: '저장한 파일 다시 제출' }).isDisabled(), true)
-    await page.getByLabel('재제출 사유', { exact: true }).fill('철회 후 올바른 파일로 재제출'); await page.getByRole('button', { name: '저장한 파일 다시 제출' }).click(); await page.getByText(/제출 v2 · 서버 접수/).waitFor()
+    await page.getByLabel('재제출 사유', { exact: true }).fill('철회 후 올바른 파일로 재제출'); await page.getByRole('button', { name: '저장한 파일 다시 제출' }).click(); await page.getByText(/2차 접수/).waitFor()
     assert.equal(await page.evaluate(() => window.state.submissions[1].previousSubmissionId), null); assert.equal(await page.evaluate(() => window.state.unit.effectiveSubmissionId), 'submission-2')
   }, 'review')
   await test('검토 중인 수정본을 철회해도 이전 완료본은 유지하며 완료본 직접 철회는 제공하지 않는다', async () => {
@@ -1710,14 +1710,14 @@ try {
   }, 'review')
   await test('상세 조회만 실패해 관리 폼이 숨겨져도 미전송 입력은 버리고 나갈 수 있다', async () => {
     await openRequest(); await page.getByRole('button', { name: '제출 철회', exact: true }).click(); await page.getByLabel('철회 사유', { exact: true }).fill('아직 전송하지 않은 철회 사유')
-    await page.evaluate(() => { window.failDetail = true }); await page.getByRole('button', { name: '새로 확인', exact: true }).click(); await page.getByRole('button', { name: '입력 버리고 닫기', exact: true }).click()
+    await page.evaluate(() => { window.failDetail = true }); await page.getByRole('button', { name: '새로고침', exact: true }).click(); await page.getByRole('button', { name: '입력 버리고 닫기', exact: true }).click()
     assert.equal(await page.locator('[data-lock]').innerText(), 'false'); assert.equal(await page.evaluate(() => window.calls.length), 0); await page.evaluate(() => { window.failDetail = false }); await openRequest(); assert.equal(await page.getByRole('form', { name: '제출 관리' }).count(), 0)
   }, 'review')
   await test('보완 응답판 철회로 현재 제출이 비어도 미완료 보완을 선택해 다시 제출할 수 있다', async () => {
     await page.evaluate(() => { const s = window.state; s.submissions.push({ ...structuredClone(s.submissions[0]), id: 'submission-2', revision: 2, previousSubmissionId: 'submission-1', correctionReason: '보완 응답' }); s.unit.currentSubmissionId = 'submission-2'; s.unit.version = 3; s.reviews.push({ id: 'review-1', unitId: 'unit-1', submissionId: 'submission-1', reviewerMemberId: 'member-1', decision: 'changes_requested', note: '근거 보완', recordedAt: '2026-10-15T08:00:00Z' }); s.supplements.push({ id: 'supplement-1', unitId: 'unit-1', submissionId: 'submission-1', dueDate: '2026-10-14', fulfilledSubmissionId: 'submission-2', fulfilledAt: '2026-10-15T08:00:00Z' }) })
     await openRequest(); await page.getByRole('button', { name: '제출 철회', exact: true }).click(); await page.getByLabel('철회 사유', { exact: true }).fill('보완 파일 교체'); await page.getByRole('checkbox', { name: '대상과 처리 내용을 확인했습니다' }).check(); await page.getByRole('button', { name: '확인한 제출 철회 요청' }).click(); await page.waitForFunction(() => document.querySelector('[data-lock]').textContent === 'false')
     assert.equal(await page.evaluate(() => window.state.unit.currentSubmissionId), null); assert.equal(await page.evaluate(() => window.state.supplements[0].fulfilledSubmissionId), null)
-    await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.getByLabel('재제출 사유', { exact: true }).fill('보완 응답 다시 제출'); await page.getByLabel('응답할 보완 요청', { exact: true }).selectOption('supplement-1'); await page.getByRole('button', { name: '저장한 파일 다시 제출' }).click(); await page.getByText(/제출 v3 · 서버 접수/).waitFor()
+    await page.getByRole('button', { name: '내 제출 파일 작성' }).click(); await page.getByLabel('재제출 사유', { exact: true }).fill('보완 응답 다시 제출'); await page.getByLabel('응답할 보완 요청', { exact: true }).selectOption('supplement-1'); await page.getByRole('button', { name: '저장한 파일 다시 제출' }).click(); await page.getByText(/3차 접수/).waitFor()
     assert.equal(await page.evaluate(() => window.calls.at(-1).command.correctionRequestId), 'supplement-1'); assert.equal(await page.evaluate(() => window.state.supplements[0].fulfilledSubmissionId), 'submission-3')
   }, 'review')
   assert.deepEqual(errors, []); assert.deepEqual(external, [])

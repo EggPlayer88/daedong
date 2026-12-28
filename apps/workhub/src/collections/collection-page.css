@@ -49,9 +49,6 @@
 .dd-ui [data-cs-page] .ci-start > .ci-line > button:is(:hover:enabled,[aria-expanded=true]) {
   color: var(--dd-brand-hover); border-color: currentColor;
 }
-.dd-ui [data-cs-page] .ci-start > .ci-line > small {
-  font-size: var(--dd-small); color: var(--dd-muted); margin-inline-start: 6px; line-height: 1.55;
-}
 .dd-ui [data-cs-page] .cs-list:has(.cs-list-item) {
   container: cs-list / inline-size; grid-template-columns: minmax(0,1fr); gap: 0;
 }
@@ -90,7 +87,6 @@
   .dd-ui [data-cs-page] .cs-list-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px }
 }
 @media(max-width: 720px) {
-  .dd-ui [data-cs-page] .ci-start > .ci-line > small { margin: 0 }
   .dd-ui [data-cs-page] .ci-start > .ci-line > button { padding-inline: 8px; flex: 1 1 auto }
 }
 
@@ -105,7 +101,10 @@
 .dd-ui [data-cs-page] .cs-detail > .cs-heading h3, .dd-ui [data-cs-page] .cs-publish-review h3 {
   color: var(--dd-ink); font-size: calc(var(--dd-section) + 3px); font-weight: 740; letter-spacing: -.04em; line-height: 1.42;
 }
-.dd-ui [data-cs-page] .cs-detail > .cs-heading p { font-size: var(--dd-small); margin: 0 }
+.dd-ui [data-cs-page] .cs-detail > .cs-heading p {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  font-size: var(--dd-small); margin: 4px 0 0;
+}
 .dd-ui [data-cs-page] .cs-detail > .cs-heading h3 { width: fit-content; max-width: 100% }
 .dd-ui [data-cs-page] .cs-detail > .cs-heading time { white-space: nowrap }
 .dd-ui [data-cs-page] .cs-instructions { margin: 12px 0 0; line-height: 1.65 }
@@ -153,6 +152,10 @@
 .dd-ui [data-cs-page] .cs-workbench > h4 {
   margin: 0 0 12px; color: var(--dd-ink); font-size: var(--dd-section); letter-spacing: -.035em;
 }
+.dd-ui [data-cs-page] .cs-workbench > h4 > span {
+  margin-left: 3px; font-size: var(--dd-small); font-weight: 600; color: var(--dd-muted);
+}
+.dd-ui [data-cs-page] .cs-workbench-controls { margin-bottom: 10px }
 .dd-ui [data-cs-page] .cs-workbench-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
 .dd-ui [data-cs-page] .cs-workbench-filters { gap: 4px }
 .dd-ui [data-cs-page] .cs-workbench-filters button { border: 0; background: transparent; padding: 8px 11px }
@@ -199,13 +202,19 @@
 .dd-ui [data-cs-page] .csh-details[open] { flex: 1 1 100%; min-width: 0; margin: 0 }
 .dd-ui [data-cs-page] .cs-unit > .cs-muted { margin: 0 }
 .dd-ui [data-cs-page] .cs-unit > .cs-actions { margin: 0 0 0 auto }
+.dd-ui [data-cs-page] .cs-unit [data-cs-focus="manage-button"][data-cs-key$="-open_correction"]:enabled:not(:hover) {
+  color: var(--dd-body); background: var(--dd-quiet); border-color: transparent;
+}
 .dd-ui [data-cs-page] .cs-unit .cs-files li {
   background: var(--dd-quiet); border: 0; border-radius: var(--dd-control); padding: 6px 8px 6px 14px;
 }
 .dd-ui [data-cs-page] .cs-unit .cs-files li > span { font-size: var(--dd-small) }
 @container cs-detail (max-width: 580px) {
   .dd-ui [data-cs-page] .cs-detail .cs-heading h3 { font-size: var(--dd-section) }
-  .dd-ui [data-cs-page] .cs-unit > h4 { flex-basis: 100% }
+  .dd-ui [data-cs-page] .cs-unit > h4 { flex: 1 1 7em }
+  .dd-ui [data-cs-page] .cs-submission-history { flex-basis: auto }
+  .dd-ui [data-cs-page] .cs-unit:has(.csh-details[open],.csh-muted,.csh-pending) .cs-submission-history { flex-basis: 100% }
+  .dd-ui [data-cs-page] .cs-unit .csh-overview { flex-grow: 0 }
   .dd-ui [data-cs-page] .cs-unit > .cs-actions, .dd-ui [data-cs-page] .cs-missing-reminder { width: 100% }
   .dd-ui [data-cs-page] .cs-missing-reminder > button { width: 100% }
   .dd-ui [data-cs-page] .cs-workbench-filters button { flex: 1 1 7em; padding-inline: 6px }
