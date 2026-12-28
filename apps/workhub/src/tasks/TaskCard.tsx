@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { PersonalTask, TaskStatus } from './contracts'
 import { TASK_STATUSES } from './validation'
 import { isOpenTask, taskNoteExcerpt, taskStatusLabels } from './presentation'
@@ -11,12 +12,13 @@ interface Props {
   highlighted: boolean
   locked: boolean
   editing: boolean
+  followup?: ReactNode
   onStatusChange: (status: TaskStatus) => void
   onEdit: (trigger: HTMLButtonElement) => void
 }
 
 // 카드는 표시와 조작 의도만 전달한다. 저장 요청·버전 검증은 상위 화면이 맡는다.
-export function TaskCard({ id, task, date, compact, highlighted, locked, editing, onStatusChange, onEdit }: Props) {
+export function TaskCard({ id, task, date, compact, highlighted, locked, editing, followup, onStatusChange, onEdit }: Props) {
   const action = isOpenTask(task) ? '완료' : '다시 시작'
   const overdue = task.dueDate && task.dueDate < date && isOpenTask(task)
   return <article className={`task-card task-status-${task.status}${highlighted ? ' task-card-highlighted' : ''}`} data-task-id={task.id} tabIndex={-1} aria-label={task.title}>
@@ -28,6 +30,7 @@ export function TaskCard({ id, task, date, compact, highlighted, locked, editing
           {task.dueDate === date && isOpenTask(task) ? '오늘까지' : task.dueDate ?
             <time dateTime={task.dueDate}>{task.dueDate}까지{overdue ? ' · 기한 지남' : ''}</time> : '기한 없음'}
         </span>
+        {followup}
       </div>
       {task.notes && <p className="task-notes">{compact ? taskNoteExcerpt(task.notes) : task.notes}</p>}
     </div>

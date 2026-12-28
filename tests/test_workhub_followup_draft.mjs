@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { collectionOrigin, eventOrigin, followupDraft, verifyOrigin, originKey } =
+const { collectionOrigin, eventOrigin, taskOrigin, followupDraft, verifyOrigin, originKey } =
   await loadBrowserModule("export * from '../apps/workhub/src/app/followup-draft'")
 const me = { id: 'self', userId: 'u', schoolId: 'school', role: 'teacher', active: true,
   validFrom: '2026-03-01', validThrough: '2027-02-28' }
@@ -61,5 +61,31 @@ await check('화면의 기한·제목과 판을 다시 확인하고 소속 만�
   assert.equal(await verifyOrigin(origin(), { ...me, active: false }, today, {}), false)
   assert.equal(await verifyOrigin(calendar(), { ...me, schoolId: 'other' }, today, {}), false)
   assert.ok(!originKey(origin()).includes(request.title))
+})
+await check('기한이 있는 나의 미완료 업무만 비공개 종일 일정으로 준비하고 메모는 전달하지 않는다', async () => {
+  const task = { id: 't', version: 3, schoolId: me.schoolId, ownerMemberId: me.id, status: 'doing',
+    title: '학년 회의 준비', notes: '공유하면 안 되는 메모', dueDate: '2027-01-05' }
+  const item = taskOrigin(task, me, today)
+  assert.deepEqual(item, { id: 't', version: 3, schoolId: me.schoolId, title: task.title, kind: 'tasks', day: task.dueDate })
+  const value = draft(item, 'calendar')
+  assert.equal(value.origin, 'task')
+  assert.equal(value.draft.title, '학년 회의 준비 마감')
+  assert.equal(value.draft.startDate, task.dueDate)
+  assert.equal(value.draft.allDay, true)
+  assert.equal(value.draft.visibility, 'private')
+  assert.deepEqual(value.draft.audience.includeMemberIds, [me.id])
+  assert.equal(value.draft.description, '')
+  assert.throws(() => draft(item, 'tasks'))
+  assert.ok(taskOrigin({...task, status:'waiting', dueDate:today}, me, today))
+  for (const change of [{status:'done'}, {status:'cancelled'}, {status:'other'}, {ownerMemberId:'other'}, {schoolId:'other'},
+    {dueDate:'2026-12-30'}, {dueDate:'2026-13-31'}, {dueDate:''}, {version:0}]) {
+    assert.equal(taskOrigin({...task,...change}, me, today), undefined)
+  }
+  const verify = change => verifyOrigin(item, me, today, {tasks: {get: async (mid, id) => {
+    assert.deepEqual([mid,id], [me.id,task.id]); return {...task, ...change}
+  }}})
+  assert.equal(await verify({}), true)
+  for (const change of [{id:'different'}, {version:4}, {dueDate:today}, {status:'done'}, {ownerMemberId:'other'}, {title:'교체'}])
+    assert.equal(await verify(change), false)
 })
 console.log('업무 연결 초안 ' + count + '건 통과')

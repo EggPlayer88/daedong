@@ -22,7 +22,8 @@ export interface MessagingWorkspaceProps {
   showThreadList?: boolean
   openRequest?: { key: string; id: string; fromInbox?: boolean; messageId?: string }
   workDestinations?: readonly MessageWorkDestination[]
-  onStartWork?: (destination: MessageWorkDestination, message: MessageWorkSource) => void
+  onStartWork?: (destination: MessageWorkDestination, message: MessageWorkSource, reopen?: boolean) => void
+  savedWork?: (destination: MessageWorkDestination, message: MessageWorkSource) => string | undefined
   onReturnToSource?: () => void
   composeRequest?: MessageComposeRequest
   onComposeRequestConsumed?: (id: string) => void

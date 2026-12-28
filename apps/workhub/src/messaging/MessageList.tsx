@@ -9,7 +9,7 @@ import { timeLabel } from './workspace-model'
 
 type ListModel = Pick<ReturnType<typeof useMessagingWorkspace>,
   'messages' | 'selected' | 'openingMessage' | 'messageList' | 'member' | 'fromSearch' | 'closeThread' | 'navigationLocked' | 'highlightedMessageId' | 'originalMessage' | 'workChoices' |
-  'workBlocked' | 'start' | 'startWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
+  'workBlocked' | 'start' | 'startWork' | 'savedWork' | 'busy' | 'readiness' | 'downloadMessageFile'>
 
 export function MessageList({ model }: { model: ListModel }) {
   const { messages, member, highlightedMessageId, originalMessage, workChoices,
@@ -35,6 +35,9 @@ export function MessageList({ model }: { model: ListModel }) {
         const original = highlightedMessageId === message.id
         const canConnect = workChoices.length > 0 && Boolean(message.body.trim())
         const open = canConnect && !workBlocked && expanded === message
+        const links = open ? workChoices.map(choice => ({
+          ...choice, saved: model.savedWork?.(choice.destination, message),
+        })) : []
         const key = `${id}-${message.sequence}`
         return <li key={message.id} data-own={message.senderMemberId === member.id}
           aria-current={original || undefined} ref={original ? originalMessage : message === opening ? model.openingMessage : undefined}
@@ -62,14 +65,21 @@ export function MessageList({ model }: { model: ListModel }) {
             </Action>}
             {open && <div ref={options} className="messaging-work-choices" role="group" aria-label="업무 초안 선택"
               aria-describedby={`${key}-hint`} id={`${key}-choices`}>
-              {workChoices.map(({ destination, label }) => <Action key={destination}
+              {links.map(({ destination, saved }) => saved && <Action key={'view-' + destination}
+                onClick={() => {
+                  setExpanded(undefined)
+                  startWork(destination, message, true)
+                }}>
+                <Glyph name={destination} />{saved}
+              </Action>)}
+              {links.map(({ destination, label, saved }) => <Action key={destination}
                 onClick={() => {
                   setExpanded(undefined)
                   startWork(destination, message)
                 }}>
-                <Glyph name={destination} />{label}
+                <Glyph name={destination} />{saved ? destination === 'tasks' ? '새 할 일' : '새 ' + label : label}
               </Action>)}
-              <p id={`${key}-hint`}>메시지 본문만 초안에 담습니다.</p>
+              <p id={`${key}-hint`}>{links.some(link => link.saved) ? '보기는 이 탭에서 마지막으로 저장한 항목을 엽니다.' : '메시지 본문만 초안에 담습니다.'}</p>
             </div>}
           </div>
           {important && <strong className="messaging-notice-tag">중요 공지 · {message.sequence}번</strong>}

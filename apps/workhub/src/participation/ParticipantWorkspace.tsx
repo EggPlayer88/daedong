@@ -101,7 +101,7 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
   return true
  }
  const messageWork = useMessageWork({
-  readers: { calendar: calendarAdapter, collections: collectionServer, operations: collectionOperations },
+  readers: { calendar: calendarAdapter, tasks: taskAdapter, collections: collectionServer, operations: collectionOperations },
   member: !error && !awaitingRestore ? context?.member : undefined, date: context?.date, session: accessKey,
   page, allowed: displayModules.map(item => item.id), locked, pending: pendingCount > 0,
   busy: target => {
