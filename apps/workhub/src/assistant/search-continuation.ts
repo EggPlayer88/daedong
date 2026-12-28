@@ -17,7 +17,7 @@ const clarify = (message: string): SearchTurn => ({ kind: 'clarify', message })
 
 // 잘못된 행을 건너뛰어 표시 번호와 실제로 열릴 원문이 달라지지 않도록 같은 기준으로 확인한다.
 export function displayableSearch(result: AssistantWorkspaceSearchResult | undefined): result is AssistantWorkspaceSearchResult {
-  return Array.isArray(result?.items) && result.items.every(item => typeof item?.id === 'string' && item.id &&
+  return typeof result?.hasMore === 'boolean' && Array.isArray(result.items) && result.items.every(item => typeof item?.id === 'string' && item.id &&
     SEARCH_KINDS.includes(item.kind) && typeof item.title === 'string' && typeof item.description === 'string' &&
     typeof item.meta === 'string') && Array.isArray(result.coverage) && result.coverage.every(value => typeof value === 'string')
 }
@@ -32,9 +32,11 @@ export function continueSearch(prompt: string, result: AssistantWorkspaceSearchR
   const replacement = selected ? null : change.exec(text) ?? (text.includes('에서') ? null : again.exec(text))
   if (!selected && !replacement) return
   if (choosingTask) return clarify('변경할 할 일은 목록에서 직접 선택해 주세요.')
-  if (!displayableSearch(result) || !source || !SEARCH_KINDS.includes(source) || source === 'menu')
+  if (!source || !SEARCH_KINDS.includes(source) || source === 'menu' || result !== undefined && !displayableSearch(result))
     return clarify('먼저 한 곳에서 자료를 찾아 주세요. 예) 문서함에서 행사 찾아줘')
   if (selected) {
+    // 조회 실패 뒤에는 범위만 남긴다. 검색어 교체는 허용하되 이전 번호로 원본을 열지 않는다.
+    if (!result) return clarify('검색을 다시 마친 뒤 열 자료를 골라 주세요.')
     const items = result.items
     if (!items.length) return clarify('열 수 있는 검색 결과가 없습니다. 검색어를 바꿔 주세요.')
     if (!selected[1] && !selected[2] && (items.length !== 1 || result.hasMore !== false))

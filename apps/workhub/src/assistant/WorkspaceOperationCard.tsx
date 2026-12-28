@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { WorkspaceOperationReceipt, WorkspaceOperationReview, WorkspaceOperationStatus } from './workspace-operations'
 import operationStyles from './workspace-operations.css?inline'
 import { taskChangeConfirmLabel } from '../tasks/assistant-change'
@@ -13,7 +13,7 @@ export interface WorkspaceOperationCardProps {
   onConfirm: () => void
   onCancel: () => void
   onRetry: () => void
-  onOpenResult?: () => void
+  onOpenResult?: () => boolean
   onOpenEditor?: () => void
   onResumeCalendar?: () => void
   onReviseCalendar?: () => void
@@ -42,6 +42,12 @@ export function WorkspaceOperationCard(props: WorkspaceOperationCardProps) {
 function WorkspaceOperationCardContent({ review, status, correcting, hasCorrection, receipt, error, onConfirm, onCancel, onRetry, onOpenResult, onOpenEditor, onResumeCalendar, onReviseCalendar }: WorkspaceOperationCardProps) {
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
+  const [blockedKey, setBlockedKey] = useState<string>()
+  function openResult() {
+    // 저장과 원본 이동은 별개다. 다시 누를 때도 이미 받은 접수 결과로만 연다.
+    try { setBlockedKey(onOpenResult?.() ? undefined : review.key) }
+    catch { setBlockedKey(review.key) }
+  }
   useEffect(() => { heading.current?.focus() }, [review.key, status])
   const task = review.kind === 'taskChange' ? review.task : undefined
   const newTask = review.kind === 'taskCreate' ? review.command.input : undefined
@@ -68,10 +74,11 @@ function WorkspaceOperationCardContent({ review, status, correcting, hasCorrecti
     {status === 'saving' && <p className="workspace-operation-note" role="status">검토한 내용을 저장하고 있습니다…</p>}
     {status === 'pending' && <p className="workspace-operation-note" role="status">저장이 처리된 뒤 응답만 끊겼을 수 있습니다. 같은 내용과 요청 번호로 결과를 확인합니다. 확인 전에는 새 작업을 저장하지 않습니다.</p>}
     {saved && <p className="workspace-operation-note" role="status">{receipt.title} · 저장된 원본 v{receipt.version}</p>}
+    {saved && blockedKey === review.key && <p className="workspace-operation-error" role="alert">원본을 열지 못했습니다. 저장은 완료됐습니다.</p>}
     <div className="workspace-operation-actions">
       {status === 'review' && <button type="button" className="workspace-operation-primary" disabled={correcting} onClick={onConfirm}>{task ? taskChangeConfirmLabel(task) : newTask ? '확인한 할 일 등록' : '확인한 일정 등록'}</button>}
       {status === 'pending' && <button type="button" className="workspace-operation-primary" onClick={onRetry}>같은 요청으로 저장 결과 확인</button>}
-      {saved && onOpenResult && <button type="button" className="workspace-operation-primary" onClick={onOpenResult}>저장된 원본 보기</button>}
+      {saved && onOpenResult && <button type="button" className="workspace-operation-primary" onClick={openResult}>저장된 원본 보기</button>}
       {status === 'review' && draft && onResumeCalendar && <button type="button" className="workspace-operation-secondary" disabled={correcting} onClick={onResumeCalendar}>대상 이어 입력</button>}
       {status === 'review' && draft && onReviseCalendar && <button type="button" className="workspace-operation-secondary" disabled={correcting} onClick={onReviseCalendar}>내용 이어 수정</button>}
       {status === 'review' && !newTask && onOpenEditor && <button type="button" className="workspace-operation-secondary" disabled={correcting} onClick={onOpenEditor}>편집 화면에서 계속</button>}

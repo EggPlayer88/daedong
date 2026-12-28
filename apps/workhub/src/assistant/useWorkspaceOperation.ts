@@ -44,7 +44,7 @@ export function useWorkspaceOperation({ member, date, actions, onSaved }: {
   const hasPending = Boolean(recovery.request)
   const locked = preparing || hasPending || Boolean(state && state.status !== 'saved')
 
-  async function prepare(prompt: string, create: () => Promise<WorkspaceOperationReview>) {
+  async function prepare(prompt: string, create: () => Promise<WorkspaceOperationReview>, onFailure?: (message: string) => void) {
     if (flight.current || hasPending || current.current && current.current.status !== 'saved' || !actions || !activeAt(member, date)) return
     const epoch = life.current
     flight.current = true; setPreparing(true); setError('')
@@ -53,7 +53,7 @@ export function useWorkspaceOperation({ member, date, actions, onSaved }: {
       if (epoch !== life.current) return
       store({ review, prompt, status: 'review' })
     } catch (cause) {
-      if (epoch === life.current) setError(cause instanceof Error ? cause.message : '변경할 내용을 확인하지 못했습니다. 입력은 유지됩니다.')
+      if (epoch === life.current) (onFailure ?? setError)(cause instanceof Error ? cause.message : '변경할 내용을 확인하지 못했습니다. 입력은 유지됩니다.')
     } finally {
       if (epoch === life.current) { flight.current = false; setPreparing(false) }
     }

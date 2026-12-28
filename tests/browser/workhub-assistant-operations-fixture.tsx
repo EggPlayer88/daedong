@@ -62,9 +62,18 @@ function App() {
   w.switchAccount = () => { w.epoch++; member = { ...member, id: 'member-two', userId: 'user-two', schoolId: 'school-two' }; setRevision(value => value + 1) }
   const actions: AssistantWorkspaceActions = {
     navigate: () => true,
-    open: item => { w.opened.push(structuredClone(item)); return true },
+    availableSearchKinds: ['task'],
+    open: item => {
+      if (w.blockOpen === 'throw') throw new Error('합성 내부 오류')
+      if (w.blockOpen) return false
+      w.opened.push(structuredClone(item)); return true
+    },
     calendar: command => { w.calendarHandoffs.push(structuredClone(command)); return true },
-    search: async query => ({ items: w.task.title.includes(query) ? [{ kind: 'task', id: w.task.id, title: w.task.title, description: w.task.notes, meta: '나만 보는 업무', version: w.task.version, date: w.task.dueDate }] : [], coverage: ['현재 소속 본인의 개인 업무'], hasMore: false }),
+    search: async (query, kinds) => {
+      (w.searches ??= []).push({query, kinds})
+      if (w.failSearch) throw new Error('자료를 확인하지 못했습니다.')
+      return { items: w.task.title.includes(query) ? [{ kind: 'task', id: w.task.id, title: w.task.title, description: w.task.notes, meta: '나만 보는 업무', version: w.task.version, date: w.task.dueDate }] : [], coverage: ['현재 소속 본인의 개인 업무'], hasMore: false }
+    },
     operations: {
       prepareTask: (command, item) => prepareTaskOperation(adapters.task, { key: crypto.randomUUID(), schoolId: member.schoolId, memberId: member.id, basisDate: date, taskId: item.id, title: item.title, expectedVersion: item.version!, change: command.change }, member, date),
       prepareCalendar: async command => prepareCalendarOperation({ id: crypto.randomUUID(), schoolId: member.schoolId, memberId: member.id, draft: buildAssistantCalendarDraft(command, member, date) }, member, date),

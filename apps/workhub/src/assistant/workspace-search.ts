@@ -4,6 +4,7 @@ import { SEARCH_LIMITS } from '../search/limits'
 import { filterSearchItems } from '../search/presentation'
 import type { AssistantWorkspaceActions } from './workspace-model'
 import type { WorkspaceCommand } from './workspace-commands'
+import { displayableSearch } from './search-continuation'
 
 export interface AssistantSearchResult {
   items: SearchItem[]
@@ -16,10 +17,17 @@ export interface AssistantSearchResult {
 export async function searchCommand(actions: Pick<AssistantWorkspaceActions, 'search'>,
   command: Extract<WorkspaceCommand, { kind: 'search' | 'taskChange' }>, signal: AbortSignal) {
   const { query } = command
-  const result = await actions.search(query, command.kind === 'taskChange' ? ['task'] : command.kinds, signal)
+  const kinds: SearchKind[] = command.kind === 'taskChange' ? ['task'] : command.kinds
+  async function load(term: string) {
+    const result = await actions.search(term, kinds, signal)
+    if (!displayableSearch(result) || result.items.some(item => !kinds.includes(item.kind)))
+      throw new Error('검색 결과를 확인하지 못했습니다. 다시 찾아 주세요.')
+    return result
+  }
+  const result = await load(query)
   if (command.kind === 'search' && command.fallbackQuery && command.kinds.length === 1 && command.kinds[0] === 'knowledge' &&
       !result.items.length && !result.hasMore && !signal.aborted) {
-    const next = await actions.search(command.fallbackQuery, command.kinds, signal)
+    const next = await load(command.fallbackQuery)
     if (next.items.length || next.hasMore) return { query: command.fallbackQuery, result: next }
   }
   return { query, result }
