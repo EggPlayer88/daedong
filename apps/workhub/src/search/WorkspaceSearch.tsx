@@ -152,9 +152,10 @@ export function SearchResultsView({ states, query, kind, locked = false, moreDis
       }}>{failed || unavailable ? '조회 상태 확인' : '조회 범위'} <span aria-hidden="true">↓</span></button>
     </div>
     {!matches.length && <p className="ws-search-empty" data-state={loading ? 'loading' : failed || unavailable ? 'attention' : 'empty'}>
-      <strong>{loading ? '자료 확인 중' : failed || unavailable ? '조회 상태를 확인해 주세요' : '찾은 항목이 없습니다'}</strong>
+      <strong>{loading ? '자료 확인 중' : failed || unavailable || !relevant.length ? '조회 상태를 확인해 주세요' :
+        query.trim() || limited ? '찾은 항목이 없습니다' : '일치하는 업무가 없습니다'}</strong>
       {!loading && (failed ? '실패한 범위를 다시 불러와 주세요.' : unavailable ? '연결 상태와 이용 권한을 확인해 주세요.' :
-        limited ? '검색어나 아래 조회 범위를 확인해 주세요.' : states.length ? '검색어나 범위를 바꿔 보세요.' : '현재 찾을 수 있는 업무 범위가 없습니다.')}
+        limited ? '검색어나 아래 조회 범위를 확인해 주세요.' : relevant.length ? '검색어나 범위를 바꿔 보세요.' : '현재 찾을 수 있는 업무 범위가 없습니다.')}
     </p>}
     {matches.length > 0 && <ul ref={list} className="ws-search-list" aria-label="업무 검색 결과">
       {matches.slice(0, visible).map(item => <li data-kind={item.kind} key={`${item.kind}:${item.id}:${item.unitId ?? ''}`}>
