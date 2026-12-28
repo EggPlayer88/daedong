@@ -28,6 +28,7 @@ try{
   await history();assert.equal(await page.locator('.assistant-no-source').count(),1);await button('이 초안을 작성 화면으로 보내기').click();await page.locator('.assistant-workspace').getByRole('alert').filter({hasText:'원본 양식을 다시 선택'}).waitFor();assert.equal(await page.getByText('첫 번째 일반 안내',{exact:true}).count(),1);assert.deepEqual(errors,[])
  })
  await test('분야 선택창에서 Escape를 눌러도 AI를 닫지 않는다',{},async()=>{
+  await page.locator('.assistant-request-settings summary').click()
   const select=page.locator('.assistant-focus-control select');await select.focus();await select.press('Escape');assert.equal(await page.evaluate(()=>qa.closed),0);assert.equal(await input().isVisible(),true)
  })
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log(`AI 검토 사용성 ${passed}건 통과 · 외부·유료 호출 0`)

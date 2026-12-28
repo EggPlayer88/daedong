@@ -52,7 +52,7 @@ function HomeOverviewScope({ onOverview, onOverviewError, connection, member, re
     {failed ? <div className="home-overview-failure" role="alert">
       <p>업무를 불러오지 못했어요</p>
       <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>추가 업무 다시 확인</button>
-    </div> : !data ? <p className="home-overview-empty" role="status">내게 연결된 업무를 확인 중…</p> : <>
+    </div> : !data ? <p className="home-overview-empty" role="status">업무 확인 중…</p> : <>
       <ul className="home-overview-items" id={listId}>{shownItems.map(item => {
         const urgent = item.priority === 'urgent'
         const row = (item.kind === 'collection' || item.kind === 'supplement') && statuses?.items.find(r => r.requestId === item.sourceId)
@@ -71,9 +71,9 @@ function HomeOverviewScope({ onOverview, onOverviewError, connection, member, re
       {!empty && <div className="home-overview-counts" aria-label="종류별 전체 업무 건수">{counts.filter(row => row.count !== 0).map(row => <div key={row.kind}>
         {row.count === null ? <span>{row.label}<strong>확인 중</strong></span> : onOpenList ? <button type="button" disabled={locked || loading} onClick={() => onOpenList(row.kind)} aria-label={`${row.label} ${row.count.toLocaleString()}${row.unit} · ${row.destination} 목록 열기`}><span>{row.label}</span><strong>{row.count.toLocaleString()}{row.unit}</strong><Glyph name="right" /></button> : <span>{row.label}<strong>{row.count.toLocaleString()}{row.unit}</strong></span>}
       </div>)}</div>}
-      {empty && <p className="home-overview-empty">지금 표시할 추가 업무가 없습니다.</p>}
+      {empty && <p className="home-overview-empty">지금은 확인할 일이 없어요.</p>}
       {data.unavailable.length > 0 && <div className="home-overview-retry">
-        <p className="home-overview-note">일부 연결 항목은 확인 중입니다. 확인되지 않은 항목은 건수에 포함하지 않았습니다.</p>
+        <p className="home-overview-note">일부 업무를 불러오지 못해 확인된 건수만 표시합니다.</p>
         <Action kind="plain" disabled={locked || loading} onClick={() => setReload(value => value + 1)}>
           {loading ? '확인 중…' : '추가 업무 다시 확인'}
         </Action>

@@ -102,7 +102,7 @@ try {
   })
   await test('준비 중 이동을 잠그고 취소하면 늦게 도착한 파일을 버린다', async () => {
     await page.evaluate(() => { window.mode = 'delay' }); await prepare().click(); await cancel().waitFor()
-    assert.equal(await page.locator('[data-lock]').innerText(), 'true'); assert.equal(await page.getByRole('button', { name: '목록으로', exact: true }).isDisabled(), true); assert.equal(await page.getByRole('button', { name: '새로 확인', exact: true }).isDisabled(), true)
+    assert.equal(await page.locator('[data-lock]').innerText(), 'true'); assert.equal(await page.getByRole('button', { name: '목록으로', exact: true }).isDisabled(), true); assert.equal(await page.getByRole('button', { name: '새로고침', exact: true }).isDisabled(), true)
     await cancel().click(); assert.equal(await page.locator('[data-lock]').innerText(), 'false'); await page.evaluate(() => { window.mode = 'normal'; window.release() }); await settle()
     assert.equal(await zipButton().count(), 0); assert.equal(await prepare().isEnabled(), true)
   })

@@ -21,24 +21,27 @@ const fileRows = (value: Submission['files']): FileReference[] => Array.isArray(
 
 export function CollectionSubmissionHistory({ detail, unit, date, onDownload, disabled = false, members }: Props) {
   const summary = summarizeCollectionSubmission(detail, unit, date)
+  // 최신 제출과 완료본이 다를 때만 두 판을 함께 보여 준다. 철회·보완 이력은 그대로 남긴다.
+  const prior = summary.effective && summary.effective.id !== summary.current?.id
+  const state = stateLabels[summary.reviewState]
   const [open, setOpen] = useState(false)
   const [visibleCount, setVisibleCount] = useState(20)
   return <section className="cs-submission-history" aria-label={`${text(unit?.label, '제출 단위')} 제출 현황과 이력`}>
     <style>{styles}</style>
     <dl className="csh-overview" data-review={summary.reviewState}>
-      <div><dt>현재 제출</dt><dd>{summary.current ? `v${summary.current.revision} · ${stateLabels[summary.reviewState]}` : stateLabels[summary.reviewState]}</dd></div>
-      <div><dt>완료본</dt><dd>{summary.effective ? `v${summary.effective.revision}` : '없음'}</dd></div>
+      <div><dt className={prior ? undefined : 'cs-sr-only'}>현재 제출</dt><dd>{prior && summary.current ? `v${summary.current.revision} · ${state}` : state}</dd></div>
+      {prior && summary.effective && <div><dt>완료본</dt><dd>v{summary.effective.revision}</dd></div>}
     </dl>
     {summary.effective && summary.effective.id !== summary.current?.id && <p className="csh-muted">새 제출의 검토가 끝나기 전에는 완료본 v{summary.effective.revision}이 유지됩니다.</p>}
     {summary.pendingSupplements.length > 0 && <p className="csh-pending">남은 보완 요청 {summary.pendingSupplements.length}건 · 가장 빠른 기한 <time dateTime={summary.pendingSupplements[0].dueDate}>{summary.pendingSupplements[0].dueDate}</time>{summary.supplementOverdue ? ' · 보완 기한 초과' : ''}</p>}
     {text(unit?.correctionUntil) && <p className="csh-muted">정정·철회 허용 기간: <time dateTime={unit.correctionUntil}>{unit.correctionUntil}</time>까지{summary.correctionExpired ? ' · 종료됨' : summary.correctionOpen ? ' · 현재 기간 내' : ''}{text(unit.correctionReason) && <> · 사유: {unit.correctionReason}</>}</p>}
     {summary.history.length > 0 ? <details className="csh-details" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>제출 이력 · {summary.history.length}판</summary>
-      {open && <><p className="csh-muted">제출판 최신순 · 시각은 한국 표준시(Asia/Seoul)입니다. 기한과 접수일은 서버에서 받은 날짜입니다.</p>
+      {open && <><p className="csh-muted">최근 제출순 · 한국 시간 기준 · 기한과 접수일은 서버 기록 기준</p>
         <CollectionSubmissionHistoryEntries detail={detail} unit={unit} date={date} onDownload={onDownload} disabled={disabled} members={members} summary={summary} visibleCount={visibleCount} />
         {visibleCount < summary.history.length && <button type="button" className="csh-more" onClick={() => setVisibleCount(value => value + 20)}>이전 제출 이력 더 보기 · {Math.min(visibleCount, summary.history.length)}/{summary.history.length}판 표시</button>}
       </>}
-    </details> : <p className="csh-muted">{summary.reviewState === 'unavailable' ? '제출 이력을 확인할 수 없습니다. 다시 조회해 주세요.' : '서버에 접수된 제출 이력이 없습니다.'}</p>}
+    </details> : summary.reviewState === 'unavailable' && <p className="csh-muted">제출 이력을 확인할 수 없습니다. 다시 조회해 주세요.</p>}
   </section>
 }
 

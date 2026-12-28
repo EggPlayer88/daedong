@@ -339,11 +339,11 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               disabled={!!busy || !!pending || loading || exportBusy}
               onClick={() => setReload((value) => value + 1)}
             >
-              새로 확인
+              새로고침
             </button>
             {!hasWork && !personalQuick && !personalFile && <button
               type="button"
-              className="cs-primary"
+              className={detail ? undefined : 'cs-primary'}
               data-cs-focus="create-button"
               disabled={!canStartEditor}
               onClick={() => startEditor()}
@@ -718,7 +718,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <h3 tabIndex={-1} data-cs-focus="editor">
                   {session.editor!.original ? '수합 초안 수정' : '새 수합 초안'}
                 </h3>
-                <span className="cs-draft-badge">담당자 초안 · 공개 전</span>
+                <span className="cs-draft-badge">공개 전</span>
               </div>
               <fieldset disabled={inputBlocked}>
                 <legend className="cs-sr-only">수합 내용</legend>
@@ -731,9 +731,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       {editingPlan?.format==='form'?'화면에서 답변 받기':<>나눠 줄 양식 <small>선택</small></>}
                     </h4>
                     <p className="cs-muted cs-template-note">
-                      {quickEdit ? '교사는 파일을 다시 올릴 필요가 없습니다.' : session.editor!.staged !== undefined
-                        ? '한 파일을 선택하면 작성할 항목을 먼저 찾습니다. 초안 저장 시 파일을 검사합니다.'
-                        : '양식을 선택하고 검사 완료 후 초안 변경을 저장하세요.'}
+                      {quickEdit ? '파일 없이 화면에서 답변합니다.' : session.editor!.staged !== undefined
+                        ? '파일 한 개를 올리면 입력 항목을 찾습니다. 저장할 때 파일을 검사합니다.'
+                        : '양식 검사 후 변경 내용을 저장하세요.'}
                     </p>
                     {quickEdit ? <p>{session.editor!.staged?.map(item=>item.file.name).join(', ')}</p> : session.editor!.staged !== undefined ? (
                       <>
@@ -1107,17 +1107,14 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     {detail.request.title}
                   </h3>
                   <p>
-                    <time dateTime={detail.request.dueDate}><Glyph name="clock" />{detail.request.dueDate}까지</time> ·{' '}
-                    {detail.request.status === 'draft'
-                      ? '담당자 초안'
-                      : submissionClosed
-                        ? operationState?.phase === 'archived'
-                          ? '보관'
-                          : '마감'
-                        : detail.request.dueDate < date
-                          ? '공개됨 · 기한 지남'
-                          : '공개됨'}{' '}
-                    · v{detail.request.version}
+                    <time dateTime={detail.request.dueDate}><Glyph name="clock" />{detail.request.dueDate}까지</time>
+                    {' '}<StatusTag tone={detail.request.status === 'draft' ? 'assistant' : submissionClosed ? 'neutral' : detail.request.dueDate < date ? 'warning' : 'info'}>
+                      {detail.request.status === 'draft'
+                        ? `담당자 초안 · ${detail.request.version}판`
+                        : submissionClosed
+                          ? operationState?.phase === 'archived' ? '보관' : '마감'
+                          : detail.request.dueDate < date ? '공개됨 · 기한 지남' : '공개됨'}
+                    </StatusTag>
                   </p>
                 </div>
                 <button
@@ -1137,7 +1134,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <section className="qf-callout" aria-label="내 파일 제출">
                   <strong>{myUnit.label} · {mySummary.reviewState==='changes_requested'?'보완 요청':mySummary.current?(mySummary.reviewState==='pending'?'검토 중':'제출 완료'):'파일 제출'}</strong>
                   {receipt}
-                  {!mySummary.current&&<p>양식을 내려받아 작성한 뒤 완성한 파일을 첨부하세요.</p>}
+                  {!mySummary.current&&<p>양식을 작성한 뒤 첨부하세요.</p>}
                   {filesView(detail.request.fileCollection!.templates, {kind:'template',requestId:detail.request.id,version:detail.request.version})}
                   {canWriteSubmission(myUnit.id)&&<button type="button" className={mySummary.current?'':'cs-primary'} data-cs-focus="answer-button" data-cs-key={myUnit.id}
                     disabled={locked||!readiness?.available} onClick={()=>void openAnswer(myUnit.id)}>내 제출 파일 작성</button>}
@@ -1149,7 +1146,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                     mySummary.current ? (mySummary.reviewState==='pending' ? '검토 중' : '제출 완료') :
                     '작성할 항목 '+activePlan.fields.filter(f=>f.kind!=='unit').length+'개'}</strong>
                   {receipt}
-                  {!mySummary.current && <p>파일을 첨부할 필요 없이 화면에서 답변만 작성하세요.</p>}
+                  {!mySummary.current && <p>파일 없이 화면에서 답변하세요.</p>}
                   {canWriteSubmission(myUnit.id) && (
                     <button type="button" className={mySummary.current?'':'cs-primary'} data-cs-focus="answer-button" data-cs-key={myUnit.id}
                       disabled={locked || !readiness?.available} onClick={() => void openAnswer(myUnit.id)}>
@@ -1165,8 +1162,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               </div>}
               {!quick && incomingFile?.requestId === detail.request.id && (
                 <p className="cs-notice" role="status">
-                  문서함에서 만든 {incomingFile.fileName} 파일이 있습니다. 내 제출 파일 작성을 열고
-                  첨부한 뒤 최종 제출을 확인하세요.
+                  문서함에서 만든 {incomingFile.fileName} 파일을 ‘내 제출 파일 작성’에서 첨부하고 최종 제출하세요.
                 </p>
               )}
               <div className="cs-followup">
@@ -1399,7 +1395,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                         />
                         {submission && (
                           <p className="cs-muted">
-                            제출 v{submission.revision} · 서버 접수{' '}
+                            {submission.revision}차 접수{' '}
                             <time dateTime={submission.receiptAt}>
                               {formatCollectionRecordedTime(submission.receiptAt)}
                             </time>

@@ -27,9 +27,9 @@ export function TaskEditor({
   return <form className="task-editor wh-composer" onSubmit={onSubmit} aria-describedby={errorId} aria-label={original ? '내 업무 수정' : '내 업무 등록'}>
     <style>{composerStyles}</style>
     <header className="wh-compose-heading">
-      <span className="wh-compose-eyebrow">{fromMessage ? '메시지에서 가져온 초안' : '내 업무'}</span>
+      <span className="wh-compose-eyebrow">{fromMessage ? '연결한 초안' : '내 업무'}</span>
       <h3>{original ? '업무 내용 수정' : '새 할 일'}</h3>
-      <p>{fromMessage ? '내용과 기한을 확인해 주세요. 추가한 할 일은 나만 볼 수 있습니다.' : '해야 할 일을 적고, 기한이 있으면 함께 정해 주세요.'}</p>
+      {fromMessage && <p>제목과 기한을 확인해 주세요.</p>}
     </header>
     <fieldset className="wh-compose-body" disabled={locked}>
       <legend className="task-sr-only">업무 입력</legend>
@@ -43,11 +43,11 @@ export function TaskEditor({
         </label>
       </div>
       <label htmlFor={`${id}-notes`}>나만 보는 메모
-        <textarea id={`${id}-notes`} aria-describedby={`${id}-notes-hint`} name="task-notes" aria-label="나만 보는 메모" rows={3} placeholder="참고할 내용이 있을 때만 적어 주세요." value={input.notes} onChange={event => onNotesChange(event.target.value)} />
+        <textarea id={`${id}-notes`} aria-describedby={`${id}-notes-hint`} name="task-notes" aria-label="나만 보는 메모" rows={3} value={input.notes} onChange={event => onNotesChange(event.target.value)} />
         <small id={`${id}-notes-hint`}>선택 · {Array.from(input.notes).length.toLocaleString()}/{TASK_INPUT_LIMITS.notesChars.toLocaleString()}자</small>
       </label>
     </fieldset>
-    <footer className="wh-compose-footer"><p>내 업무 목록에 저장됩니다.</p><div className="task-actions">
+    <footer className="wh-compose-footer"><p>나만 보기</p><div className="task-actions">
       <button type="submit" className="task-primary" disabled={locked}>{saving ? '저장 중…' : original ? '수정 저장' : '내 업무에 추가'}</button>
       <button type="button" className="task-secondary" disabled={locked} onClick={onCancel}>편집 취소</button>
       {original && <small>확인한 원본 v{original.version}</small>}

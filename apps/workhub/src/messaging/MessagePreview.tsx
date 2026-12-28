@@ -29,7 +29,7 @@ function MessagePreviewContent({ attempt, busy, onConfirm, onEdit, blocked, retr
   const duplicateNames = attempt.recipientSnapshots?.filter(person => attempt.recipientSnapshots!.some(other => other.memberId !== person.memberId && other.name === person.name)) ?? []
   const singleRecipient = attempt.recipientNames.length === 1 && attempt.recipientSnapshots?.length === 1 ? attempt.recipientSnapshots[0] : null
   return <section className="messaging-preview" aria-label="보내기 전 확인"><h3 tabIndex={-1} ref={heading}>보내기 전 확인</h3>
-    {sent.kind === 'start' && sent.mode !== 'direct' && <p>{sent.mode === 'individual' ? '각 교사와의 개별 대화로 보냅니다. 받는 사람끼리는 서로의 명단을 보지 않습니다.' : '참여자가 함께 보는 단체 대화입니다. 참여자 이름과 답장이 서로에게 보입니다.'}</p>}
+    {sent.kind === 'start' && sent.mode !== 'direct' && <p>{sent.mode === 'individual' ? '각 교사와의 개별 대화 · 받는 사람끼리는 서로의 명단을 보지 않습니다.' : '단체 대화 · 참여자 이름과 답장이 서로에게 보입니다.'}</p>}
     <dl>
       <dt>받는 사람 · {attempt.recipientNames.length}명</dt>
       <dd>{singleRecipient ? recipientLabel(singleRecipient) : attempt.recipientNames.join(', ')}</dd>

@@ -53,9 +53,9 @@ try{
  await check('넓고 좁은 화면 모두 대화·입력 뒤에 도구를 두며 자동 호출하지 않는다','assistant',async()=>{
   const compose=page.locator('.assistant-compose'),tools=page.getByRole('complementary',{name:'AI 대화 도구'})
   await capture('00-assistant-start');const a=await compose.boundingBox(),b=await tools.boundingBox();assert(b.y>=a.y+a.height);assert.equal(await page.getByRole('group',{name:'비서의 자료 범위'}).isVisible(),false);await page.getByText('자료 범위 변경',{exact:true}).click();assert.equal(await page.getByRole('group',{name:'비서의 자료 범위'}).isVisible(),true)
-  await field('질문 또는 부탁할 일').fill('잠시 보관할 질문');await field('대화 분야').selectOption('documents');assert.equal(await field('요청 종류').inputValue(),'school_advice');await page.locator('.assistant-request-settings summary').click();await field('요청 종류').selectOption('document_draft');assert.equal(await field('요청 종류').inputValue(),'document_draft');assert.equal(await field('질문 또는 부탁할 일').inputValue(),'잠시 보관할 질문');assert.equal(await page.getByRole('button',{name:'학교 업무 안내',exact:true}).getAttribute('aria-pressed'),'true')
+  await field('질문 또는 부탁할 일').fill('잠시 보관할 질문');await page.locator('.assistant-request-settings summary').click();await field('대화 분야').selectOption('documents');assert.equal(await field('요청 종류').inputValue(),'school_advice');await field('요청 종류').selectOption('document_draft');assert.equal(await field('요청 종류').inputValue(),'document_draft');assert.equal(await field('질문 또는 부탁할 일').inputValue(),'잠시 보관할 질문');assert.equal(await page.getByRole('button',{name:'학교 업무 안내',exact:true}).getAttribute('aria-pressed'),'true')
   await page.setViewportSize({width:390,height:844});await fits();const narrow=await tools.boundingBox();assert(narrow.y>(await compose.boundingBox()).y);assert.equal(await field('질문 또는 부탁할 일').inputValue(),'잠시 보관할 질문')
-  await page.getByText('학교 AI 예산 · 기본 Haiku',{exact:true}).click();await page.getByText('이전 대화 0개',{exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.length),0)
+  await page.locator('.assistant-budget-disclosure summary').filter({hasText:/^학교 AI 예산$/}).click();await page.locator('.assistant-budget-disclosure').getByText(/기본 답변은 Haiku/).waitFor();await page.getByText('이전 대화 0개',{exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.length),0)
  })
  await check('답변·판·인용 줄바꿈은 유지하고 식별 정보는 명시적으로 펼쳐 본다','assistant',async()=>{
   await answer();const citation=page.locator('.assistant-citations');assert.match(await citation.innerText(),/판 3/)
@@ -71,7 +71,7 @@ try{
  })
  await check('정밀 검토 비용 안내는 버튼과 함께 보이고 직접 누른 뒤에만 Sonnet 요청이 생긴다','assistant',async()=>{
   await answer();assert.equal(await page.locator('.assistant-compose').evaluate(el=>Boolean(document.querySelector('.assistant-conversation')?.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING)),true);const review=page.locator('.assistant-review');assert.match(await review.innerText(),/학교 예산에서 비용/)
-  await page.getByText('학교 AI 예산 · 기본 Haiku',{exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.length),1)
+  await page.locator('.assistant-budget-disclosure summary').filter({hasText:/^학교 AI 예산$/}).click();await page.locator('.assistant-budget-disclosure').getByText(/기본 답변은 Haiku/).waitFor();assert.equal(await page.evaluate(()=>window.calls.length),1)
   await button('이 답변 정밀 검토').click();assert.equal(await page.evaluate(()=>window.calls.length),1);await button('정밀 검토 취소').click();assert.equal(await page.evaluate(()=>window.calls.length),1);await button('이 답변 정밀 검토').click();await page.getByRole('button',{name:'비용 사용 확인하고 정밀 검토',exact:true}).click();await page.getByText('Sonnet 정밀 검토',{exact:true}).waitFor();const requests=await page.evaluate(()=>window.calls);assert.equal(requests.length,2);assert.equal(requests[1].input.reviewOf.requestKey,requests[0].requestKey)
  })
  await check('작은 화면·두 배 글씨에서도 인용·입력·요청 복구가 넘치거나 접혀 숨지 않는다','assistant',async()=>{

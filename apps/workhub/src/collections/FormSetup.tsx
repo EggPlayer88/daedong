@@ -265,7 +265,6 @@ export function FormSetup({
     if (!total)
       return (
         <div className="qf-inline">
-          <span>파일을 나눠 주지 않고 답만 받고 싶다면</span>
           <button type="button" onClick={add}>
             파일 없이 질문 만들기
           </button>

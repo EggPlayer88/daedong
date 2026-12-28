@@ -112,8 +112,8 @@ try {
     await tasks().getByText('현재 미완료 할 일이 없습니다.', { exact: true }).waitFor()
     await calendar().getByText('오늘 나와 관련된 일정이 없습니다.', { exact: true }).waitFor()
     await meals().getByText('이 날짜에 등록된 급식이 없습니다.', { exact: true }).waitFor()
-    await home().getByText('일부 연결 항목은 확인 중입니다. 확인되지 않은 항목은 건수에 포함하지 않았습니다.', { exact: true }).waitFor()
-    assert.equal(await home().getByText('지금 표시할 추가 업무가 없습니다.', { exact: true }).count(), 0)
+    await home().getByText('일부 업무를 불러오지 못해 확인된 건수만 표시합니다.', { exact: true }).waitFor()
+    assert.equal(await home().getByText('지금은 확인할 일이 없어요.', { exact: true }).count(), 0)
   })
   await test('기준일 변경 뒤 늦게 도착한 업무·일정·급식 응답을 표시하지 않음', async () => {
     await start({ defer: ['tasks', 'calendar', 'home', 'meals'], label: '이전날' })

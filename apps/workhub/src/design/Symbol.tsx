@@ -2,6 +2,7 @@ import { WorkspaceIcon } from '../app/WorkspaceIcon'
 
 // 메뉴는 기존 토스페이스를 그대로 쓰고, 동작은 단색 기호로 구별한다.
 const shapes = {
+  refresh: 'M20 10a8 8 0 1 0-.5 5M20 4v6h-6',
   right: 'm9 6 6 6-6 6', back: 'm14 6-6 6 6 6', down: 'm6 9 6 6 6-6', next: 'M4 12h16m-7-7 7 7-7 7',
   send: 'M12 20V4m-7 7 7-7 7 7', close: 'M6 6l12 12M6 18 18 6', add: 'M5 12h14M12 5v14',
   check: 'm5 12 5 5 9-10', menu: 'M3 6h18M3 12h18M3 18h18',

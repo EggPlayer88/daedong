@@ -25,3 +25,25 @@
 .task-editor.wh-composer .task-actions small{margin:0}
 .task-editor.wh-composer textarea{min-height:100px}
 @media(max-width:720px){.task-editor.wh-composer .task-form-row{grid-template-columns:1fr;gap:12px}}
+
+/* 상태는 바로 변경할 수 있는 선택 상자에서 한 번만 표시한다. */
+.task-panel:not(.task-compact) { container: task-list / inline-size; width: 100%; min-width: 0 }
+.task-panel:not(.task-compact) .task-card { align-items: center; padding: 16px 18px; gap: 12px }
+.task-panel:not(.task-compact) .task-card-actions { align-self: center; gap: 8px }
+.task-panel:not(.task-compact) .task-card-actions :is(button,select) { min-height: 44px; min-width: 44px }
+.task-panel:not(.task-compact) .task-card-actions select { width: auto; max-width: 100%; min-width: 6em }
+.task-panel:not(.task-compact) .task-card .task-card-content { width: 100% }
+.task-panel:not(.task-compact) .task-card h3 { margin-bottom: 4px; font-size: var(--ui-body-size,1rem) }
+.task-panel:not(.task-compact) .task-card .task-notes { margin: 6px 0 0; line-height: 1.6 }
+.task-panel:not(.task-compact) .task-meta { font-size: var(--ui-small-size,.86rem) }
+.task-panel:not(.task-compact) .task-due-now { color: var(--ui-accent,#147c72); font-weight: 650 }
+@container task-list (max-width: 38rem) {
+  .task-panel:not(.task-compact) .task-card { padding: 14px; flex-direction: column }
+  .task-panel:not(.task-compact) .task-filters { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .task-panel:not(.task-compact) .task-filters label:first-child { grid-column: 1/-1 }
+  .task-panel:not(.task-compact) .task-card-actions { align-self: stretch; justify-content: flex-start }
+  .task-panel:not(.task-compact) .task-card-actions .task-text-button { margin-inline-start: auto }
+}
+@container task-list (max-width: 20rem) {
+  .task-panel:not(.task-compact) .task-filters { grid-template-columns: minmax(0,1fr) }
+}

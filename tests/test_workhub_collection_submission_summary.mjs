@@ -98,6 +98,22 @@ check('기록 시각은 브라우저 시간대와 무관한 한국시간으로 �
   assert.match(recordedTime('2026-10-15T15:05:00Z'), /00:05/)
   assert.equal(recordedTime('잘못된 시각'), '시각 확인 필요')
 })
+check('미제출 상태를 한 번만 표시하고 완료본이나 빈 이력 안내를 반복하지 않는다', () => {
+  const source = clone(detail)
+  Object.assign(source.units[0], { currentSubmissionId: null, effectiveSubmissionId: null, withdrawnSubmissionIds: [] })
+  source.submissions = []
+  const html = withoutStyles(render(props(source)))
+  assert.match(html, /<dd>미제출<\/dd>/)
+  assert.doesNotMatch(html, /<dt>완료본|서버에 접수된 제출 이력이 없습니다|<details/)
+})
+check('같은 판으로 완료된 경우에는 상태와 이력만 보여 주고 다른 판과 혼동하지 않는다', () => {
+  const source = clone(detail)
+  source.units[0].effectiveSubmissionId = source.units[0].currentSubmissionId
+  const html = withoutStyles(render(props(source)))
+  assert.match(html, /<dd>검토 완료<\/dd>/)
+  assert.match(html, /제출 이력 · 3판/)
+  assert.doesNotMatch(html, /<dt>완료본|검토가 끝나기 전에는/)
+})
 check('서버 제출 이력은 기본 접힘·명시적 시간 기준·기존 완료본을 제공한다', () => {
   const html = withoutStyles(render(props()))
   assert.match(html, /<details class="csh-details">/)

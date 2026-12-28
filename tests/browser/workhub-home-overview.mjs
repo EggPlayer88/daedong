@@ -45,8 +45,8 @@ try {
     assert.equal(await panel().locator('.home-overview-counts,.home-overview-empty').count(), 0, '조회 실패를 0건이나 빈 목록으로 표시하지 않습니다')
     await page.evaluate(() => { window.state.mode = 'partial' })
     await panel().getByRole('button', { name: '추가 업무 다시 확인', exact: true }).click()
-    await panel().getByText('일부 연결 항목은 확인 중입니다. 확인되지 않은 항목은 건수에 포함하지 않았습니다.', { exact: true }).waitFor()
-    assert.equal(await panel().getByText('지금 표시할 추가 업무가 없습니다.', { exact: true }).count(), 0)
+    await panel().getByText('일부 업무를 불러오지 못해 확인된 건수만 표시합니다.', { exact: true }).waitFor()
+    assert.equal(await panel().getByText('지금은 확인할 일이 없어요.', { exact: true }).count(), 0)
     assert.equal(await panel().getAttribute('class').then(value => value.includes('home-overview-empty-state')), false)
   })
   await test('일부 업무가 미확인일 때 메뉴를 벗어나지 않고 한 번의 재조회로 복구한다', async () => {
@@ -58,7 +58,7 @@ try {
     assert.deepEqual(await page.evaluate(n => window.state.calls.slice(n).map(row => row.name), before), ['workhub_home_overview'])
   })
   await test('정상 빈 상태는 작은 줄로 표시하고 미완료 조회는 빈 상태가 되지 않는다', async () => {
-    await state('empty'); await panel().getByText('지금 표시할 추가 업무가 없습니다.', { exact: true }).waitFor()
+    await state('empty'); await panel().getByText('지금은 확인할 일이 없어요.', { exact: true }).waitFor()
     assert.equal(await panel().getAttribute('class').then(value => value.includes('home-overview-empty-state')), true)
     assert((await panel().boundingBox()).height < 160, '정상 빈 홈 업무가 큰 카드로 남지 않습니다')
     // 재조회는 마지막 확인 결과를 유지하고 busy로 구분한다. 첫 조회의 빈 결과와 섞지 않는다.
@@ -69,7 +69,7 @@ try {
     await panel().getByRole('button', { name: '확인할 업무 8개 모두 보기', exact: true }).waitFor()
   })
   await test('확인된 빈 학교 업무는 모바일에서도 간결하게 표시하고 불필요한 기준 안내를 노출하지 않는다', async () => {
-    await state('empty'); await panel().getByText('지금 표시할 추가 업무가 없습니다.', { exact: true }).waitFor()
+    await state('empty'); await panel().getByText('지금은 확인할 일이 없어요.', { exact: true }).waitFor()
     for (const width of [584, 390, 320]) {
       await page.setViewportSize({ width, height: 760 })
       assert((await panel().boundingBox()).height <= 180, width + 'px 빈 학교 업무는 한두 줄 요약으로 표시됩니다')
@@ -98,7 +98,7 @@ try {
   await test('대표 카드가 없어도 실제 건수를 표시하고 올바른 전체 메뉴를 열며 입력 잠금은 따른다', async () => {
     await state('counts')
     const messages=panel().getByRole('button',{name:'안 읽은 대화 108개 · 메시지 목록 열기',exact:true})
-    await messages.waitFor();assert.equal(await panel().getByText('지금 표시할 추가 업무가 없습니다.',{exact:true}).count(),0)
+    await messages.waitFor();assert.equal(await panel().getByText('지금은 확인할 일이 없어요.',{exact:true}).count(),0)
     assert.equal(await panel().getByRole('button',{name:'기록 확인할 수업 3개 · 수업·학생 목록 열기',exact:true}).count(),1)
     await messages.focus();await page.keyboard.press('Enter')
     assert.deepEqual(await page.evaluate(()=>window.state.lists),['message'])
