@@ -12,7 +12,7 @@ import { captureTaskPlanOrigin, recordTaskPlanReceipt } from './plan-task-receip
 import { recordedWorkspacePlanTarget } from './plan-workflow-results'
 import { unavailableWorkspaceCommand } from './workspace-availability'
 import { followupIntent, progressFilter, type WorkHint } from './next-actions'
-import { assistantPageActions } from './page-actions'
+import { assistantPageActions, editPageSearch, pageSearchCommand } from './page-actions'
 import { searchCommand } from './workspace-search'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { recoveryScope, usePendingRequest } from '../app/pending-requests'
@@ -128,6 +128,7 @@ export function useAssistantWorkspace({
     result: AssistantWorkspaceSearchResult
     scope: object
     taskChange?: TaskChangeCommand
+    retry?: ReturnType<typeof editPageSearch>
   }>()
   const [workspaceSearching, setWorkspaceSearching] = useState(false)
   const [workspaceActionNotice, setWorkspaceActionNotice] = useState<{ prompt: string; message: string }>()
@@ -273,15 +274,20 @@ export function useAssistantWorkspace({
   // 이어지는 답은 현재 초안에만 사용한다. 잘못된 날짜나 이름도 유료 질문이 되지 않는다.
   // 다음 질문은 이 탭에서 막 열어 둔 조회에만 연결한다. 복구된 대화·새 대화에 이전 결과를 추정해 붙이지 않는다.
   const [dismissedDaily, dismissDaily] = useState<string>()
-  const contextAllowed = commandContext && enabled && !session.proposal && !session.workspacePlan &&
+  const currentPageAllowed = commandContext && enabled && !session.proposal && !session.workspacePlan &&
     !session.calendarDialogue && !session.calendarReviewDialogue && !session.draftDialogue &&
-    !session.thread && !workspaceResult && !homeQuestion && !contextRequest && !reviewConfirm &&
+    !session.thread && !workspaceResult?.taskChange && !homeQuestion && !contextRequest && !reviewConfirm &&
     conversationFocus === 'auto' && (session.intent === 'school_advice' || session.intent === 'personal_assistant')
+  const contextAllowed = currentPageAllowed && !workspaceResult
+  const currentActions = useMemo(() => currentPageAllowed ? assistantPageActions(workspaceActions, date) : [],
+    [currentPageAllowed, workspaceActions, date])
+  const pageSearch = currentActions.find(action => action.scope)
   const dailyContext = contextAllowed && workspaceActions?.currentDaily?.key !== dismissedDaily
     ? visibleDaily(workspaceActions, date) : undefined
   const reply = contextAllowed ? continueDaily(session.prompt, dailyContext, date) : undefined
+  const hereSearch = !reply && currentPageAllowed ? pageSearchCommand(session.prompt, pageSearch, date) : undefined
   const workspaceCommand = !canCorrect && commandContext && !session.proposal
-    ? continuation.draftFollowup?.command ?? calendarFollowup ?? reply ?? parseWorkspaceCommand(session.prompt, date)
+    ? continuation.draftFollowup?.command ?? calendarFollowup ?? reply ?? hereSearch ?? parseWorkspaceCommand(session.prompt, date)
     : null
   const workspacePlan = useWorkspacePlan({ session, latest, scope: dialogueScope, date, actions: workspaceActions, active: commandContext && enabled,
     editable: workspaceEditable && !operation.current, update,
@@ -357,6 +363,7 @@ export function useAssistantWorkspace({
     workspaceCommand?.kind === 'taskChange' ? '내 할 일 찾기' :
     workspaceCommand?.kind === 'specialist' ? '업무 시작' :
     workspaceCommand?.kind === 'navigate' ? '바로 이동' :
+    hereSearch?.kind === 'search' && pageSearch ? pageSearch.scope + '에서 찾기' :
     workspaceCommand?.kind === 'search' ? '자료 찾기' :
     workspaceCommand?.kind === 'messageDraft' ? (workspaceCommand.firstTurn ? '메시지 초안 확인' : '메시지 초안 열기') :
     workspaceCommand?.kind === 'collectionDraft' ? (workspaceCommand.firstTurn ? '수합 초안 확인' : '수합 초안 열기') :
@@ -751,7 +758,7 @@ export function useAssistantWorkspace({
       const { query, result } = await searchCommand(workspaceActions, command, controller.signal)
       if (controller.signal.aborted || searchEpoch.current !== epoch || life.current !== lifecycle) return
       setWorkspaceResult({ prompt, query, scope, result,
-        ...(command.kind === 'taskChange' ? { taskChange: command } : {}) })
+        ...(command.kind === 'taskChange' ? { taskChange: command } : { retry: editPageSearch(command, pageSearch, date) }) })
       const plan = latest.current.workspacePlan
       const generated = plan?.plan.goal && plan.scope === dialogueScope && plan.plan.basisDate === date &&
         latest.current.prompt === prompt && plan.plan.steps.some(step => step.id === plan.selectedId &&
@@ -833,7 +840,18 @@ export function useAssistantWorkspace({
   const allowActions = workspaceEditable && commandContext && !locked && !session.prompt &&
     !session.thread && !session.calendarReviewDialogue && !contextRequest && !homeQuestion &&
     !workspaceResult && !workspaceSearching && !loading && !reviewConfirm
-  const pageActions = pageContext && allowActions ? assistantPageActions(workspaceActions, date) : []
+  const pageActions = pageContext && allowActions ? currentActions : []
+  const retrySearch = workspaceResult?.retry && workspaceResult.retry.scope === pageSearch?.scope &&
+    workspaceResult.result.items.length > 0 && workspaceEditable && !locked && !loading && !session.prompt
+    ? workspaceResult.retry : undefined
+  function editSearch() {
+    if (!retrySearch || latest.current !== session || operation.current) return
+    setWorkspaceResult(undefined)
+    setError('')
+    setNotice('')
+    update({ ...session, prompt: retrySearch.prompt })
+    return retrySearch
+  }
   const nextQueries = dailyContext && allowActions ? dailyChoices(dailyContext, date, workspaceActions) : []
   function pickQuery(item: (typeof nextQueries)[number]) {
     if (!workspaceEditable || latest.current !== session || operation.current || !nextQueries.includes(item) ||
@@ -844,7 +862,7 @@ export function useAssistantWorkspace({
   const preparationActions = !nextQueries.length && preparation && allowActions
     ? assistantPageActions({ ...workspaceActions, currentPage: 'assistant' }, date) : []
   // 대화나 작성 중인 카드를 가리지 않고, 현재 열 수 있는 원본만 제안한다.
-  const workHints = !nextQueries.length && workspaceEditable && commandContext && !locked && !session.prompt && !session.thread &&
+  const workHints = !sourceLabel && !nextQueries.length && workspaceEditable && commandContext && !locked && !session.prompt && !session.thread &&
     !session.calendarReviewDialogue && !contextRequest && !homeQuestion && !workspaceResult && !workspaceSearching &&
     !loading && !reviewConfirm && conversationFocus === 'auto' && !workspacePlan.saved &&
     Array.isArray(workspaceActions?.workHints) && Array.isArray(workspaceActions?.availablePages)
@@ -1363,7 +1381,7 @@ export function useAssistantWorkspace({
     workHints,
     openHint,
     progressReveal, progressView, eventKit,
-    pageActions, preparationActions, nextQueries, pickQuery, dailyContext,
+    pageActions, pageSearch, retrySearch, editSearch, preparationActions, nextQueries, pickQuery, dailyContext,
     startPageAction,
     moreMessages,
     moreThreads,

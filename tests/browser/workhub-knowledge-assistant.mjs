@@ -127,6 +127,27 @@ await test('같은 제목의 두 적용 자료만 비교하고 차이가 난 기
  await page.evaluate(()=>{window.qa.deferred=true;window.qa.syncChange('revision')})
  assert.equal(await page.locator('.knowledge-compare').count(),0)
 })
+await test('인용 본문 안에서 앞뒤로 일치 위치를 순환하고 검색 입력과 원문을 유지한다',async()=>{
+ const body='첫 문단 연수\n둘째 문단 연수\n셋째 문단 연수'
+ await page.evaluate(body=>{window.qa.source.body=body;window.qa.open({})},body)
+ const panel=citation(),field=panel.getByLabel('원문에서 찾기'),status=panel.locator('.knowledge-find [role=status]')
+ await field.fill('연수')
+ await field.press('Enter')
+ assert.equal(await status.innerText(),'1 / 3')
+ assert.equal(await field.evaluate(el=>el===document.activeElement),true)
+ await field.press('Shift+Enter')
+ assert.equal(await status.innerText(),'3 / 3')
+ assert.equal(await panel.locator('mark').evaluate(el=>el.previousSibling.textContent),body.slice(0,-2))
+ await panel.getByRole('button',{name:'이전 일치'}).click()
+ assert.equal(await status.innerText(),'2 / 3')
+ await panel.getByRole('button',{name:'다음 일치'}).click()
+ assert.equal(await status.innerText(),'3 / 3')
+ await field.fill('셋째')
+ assert.equal(await status.count(),0)
+ assert.equal(await panel.locator('mark').count(),0)
+ assert.equal(await panel.locator('.knowledge-body').textContent(),body)
+ assert.deepEqual(await page.evaluate(()=>window.qa.asks),[])
+})
 await test('정확한 문단 주소로 이동한 뒤 원문 검색 실패와 권한 철회를 구분하고 같은 판으로 복구한다',async()=>{
  const locator='Contents/section0.xml / 문단 3 / 표 2행 1열'
  await page.evaluate(locator=>{window.qa.source.body='첫 줄\n['+locator+'] 합성 규정';window.qa.open({locator})},locator)

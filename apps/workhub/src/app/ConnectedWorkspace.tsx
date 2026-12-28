@@ -55,6 +55,7 @@ import { WorkspaceHelp } from '../support/WorkspaceHelp'
 import { createConnectedSearchSources } from '../search/connected-sources'
 import type { SearchItem } from '../search/contracts'
 import { useMessageWork } from './useMessageWork'
+import { FollowupContext } from './FollowupActions'
 import { useResourceNavigation } from './resource-navigation'
 import { createPendingRequests, PendingRequestsProvider, recoveryScope } from './pending-requests'
 import { watchSchoolDay } from './school-day'
@@ -299,6 +300,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   useEffect(() => { if (page !== 'messages') setInboxScope(undefined) }, [page])
   const navigate = (next: PageId) => { if (!resource.navigate(next)) return false; if (next === 'assistant' && page !== 'assistant') assistantReturn.current = {scope:currentScope,page}; setHandoff(undefined); setWorkReturn(undefined); return true }
   const messageWork = useMessageWork({
+    readers: { calendar: adapter, collections: collectionServer, operations: collectionOperations }, revision: refreshEpoch,
     member: connectionUnavailable || awaitingRestore ? undefined : member, date: context?.basisDate,
     session: resetKey, page, allowed: connectedPages, locked: navigationLocked, pending: pendingCount > 0,
     busy: target => {
@@ -989,6 +991,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
       <MessageLiveProvider connection={connection} member={connectedPages.includes('messages') ? member : undefined}
         locked={navigationLocked || pendingCount > 0} open={id => resource.openMessage(id)}>
       <CurrentWork.Provider value={original.provider}>
+      <FollowupContext.Provider value={messageWork.bridge}>
       <WorkspaceShell navigationModules={teacherPilot ? displayModules : undefined} onOpenAssistant={openAssistant} assistantOpen={assistantOpen || page === 'assistant'} sidePanel={assistantPanel} mode="connected" page={page} onNavigate={navigate} schoolName={school.name} memberName={member.name}
         onOpenInbox={() => { if (!navigationLocked && navigate('messages')) setInboxScope(resetKey) }}
         serviceTools={!teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
@@ -1042,7 +1045,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
               homeExtras={<ModuleBoundary moduleName="내 업무" resetKey={resetKey}><TaskPanel key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} compact onNavigationLockChange={setTaskNavigationLocked} onOpenTasks={resource.openTasks} /></ModuleBoundary>}
               homeSupplementary={<ModuleBoundary moduleName="학교 급식" resetKey={resetKey}><Suspense fallback={null}><NeisMeals connection={connection} member={member} date={context.basisDate}/></Suspense></ModuleBoundary>} />}
         </ModuleBoundary>
-      </WorkspaceShell></CurrentWork.Provider></MessageLiveProvider>}
+      </WorkspaceShell></FollowupContext.Provider></CurrentWork.Provider></MessageLiveProvider>}
     {connectionUnavailable && !teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
   </StyleBoundary></PendingRequestsProvider></EditDraftsProvider>
 }

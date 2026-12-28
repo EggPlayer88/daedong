@@ -70,6 +70,25 @@ async function assertNoShortcutWrites() {
   assert.deepEqual(paid, [])
 }
 try{
+ await test('현재 메뉴에서만 찾고 검색어만 다시 선택하며 다른 입력은 지우지 않는다', async () => {
+   await button('AI 비서 열기').first().click()
+   await shortcutGroup.waitFor()
+   await command('여기서 학교 행사 문서 02 찾아줘', '문서함에서 찾기')
+   const results = page.getByRole('region', { name: '대화에서 찾은 자료', exact: true })
+   await results.getByRole('button', { name: /학교 행사 문서 02/ }).waitFor()
+   await input().fill('입력 유지')
+   assert.equal(await button('검색어 수정').count(), 0)
+   assert.equal(await input().inputValue(), '입력 유지')
+   await input().clear()
+   await button('검색어 수정').click()
+   assert.equal(await selectedText(), '학교 행사 문서 02')
+   await page.keyboard.insertText('학교 행사 문서 01')
+   assert.equal(await input().inputValue(), '문서함에서 학교 행사 문서 01 찾아줘')
+   await button('자료 찾기').click()
+   await results.getByRole('button', { name: /학교 행사 문서 01/ }).waitFor()
+   assert.equal(await page.evaluate(() => window.qa.calls.some(c => c.name === 'workhub_document_get')), false)
+   await assertNoShortcutWrites()
+ }, { view: 'documents', width: 390 })
  await test('문서함 검색어를 바꿔 요청한 뒤 새 대화에서 인수인계 문서를 연다', async () => {
    await open()
    await shortcutGroup.waitFor()

@@ -4,7 +4,7 @@ import { recoveryScope } from '../app/pending-requests'
 import type { WorkflowResultListener } from '../app/workflow-results'
 import { requestBlobDownload } from '../files/download'
 import { TeachingError, teachingScope, type TeachingAdapter } from './contracts'
-import { readRecordExport, recordExportCsv, RecordExportError, RECORD_EXPORT_NOTICE, recordConfirmationLabel, recordReviewLabel, recordStateLabel, type RecordExportReport, type RecordExportSelection } from './record-export'
+import { readRecordExport, recordExportCsv, RecordExportError, recordConfirmationLabel, recordReviewLabel, recordStateLabel, type RecordExportReport, type RecordExportSelection } from './record-export'
 import { openRecordPrintWindow, type RecordPrintSession } from './record-export-print'
 import policy from './record-export-policy.json'
 import styles from './record-export.css?inline'
@@ -60,8 +60,8 @@ export function RecordExportPanel({adapter,member,courseId,studentId,firstDay,la
     } finally {if(current()){inFlight.current=false;setBusy(false);setFeedbackVersion(v=>v+1)}}
   }
   const visible=blockedReason?undefined:report,pages=Math.max(1,Math.ceil((visible?.rows.length??0)/policy.limits.previewPageSize)),actualPage=Math.min(page,pages-1),rows=visible?.rows.slice(actualPage*policy.limits.previewPageSize,(actualPage+1)*policy.limits.previewPageSize)??[]
-  return <section className="record-export" aria-labelledby={id+'-title'}><style>{styles}</style><header><div><h3 id={id+'-title'} ref={heading} tabIndex={-1}>기록 출력·내보내기</h3><p>관찰과 평가를 기간별로 정리합니다. 상담 기록은 포함하지 않습니다.</p></div><button type="button" className="secondary" onClick={()=>{generation.current++;printWindow.current?.close();onClose()}}>출력 닫기</button></header>
-    <p className="record-export-note">{RECORD_EXPORT_NOTICE} 현재 기록판이 2판 이상이어도 정정 이유·이전 본문은 이 출력에서 확인할 수 없습니다.</p>
+  return <section className="record-export" aria-labelledby={id+'-title'}><style>{styles}</style><header><h3 id={id+'-title'} ref={heading} tabIndex={-1}>기록 출력·내보내기</h3><button type="button" className="secondary" onClick={()=>{generation.current++;printWindow.current?.close();onClose()}}>출력 닫기</button></header>
+    <p className="record-export-note"><strong>상담 기록은 포함하지 않습니다.</strong> 조회 가능한 관찰·평가의 현재 판만 표시합니다. 활동 원문·정정 사유·이전 판은 제외합니다. 공식 생활기록부 제출 양식이 아닙니다.</p>
     {blockedReason&&<p role="alert">{blockedReason} 출력 자료를 숨겼습니다. 연결을 확인한 뒤 미리보기를 다시 만들어 주세요.</p>}
     <fieldset disabled={busy||Boolean(blockedReason)}><legend>출력 범위</legend><div className="record-export-dates"><label htmlFor={id+'-first'}>출력 시작일<input id={id+'-first'} type="date" value={selection.firstDay} onChange={e=>update({...selection,firstDay:e.target.value})}/></label><label htmlFor={id+'-last'}>출력 종료일<input id={id+'-last'} type="date" value={selection.lastDay} onChange={e=>update({...selection,lastDay:e.target.value})}/></label></div><div className="record-export-options"><label><input type="checkbox" checked={selection.observations} onChange={e=>update({...selection,observations:e.target.checked})}/>관찰 기록</label><label><input type="checkbox" checked={selection.assessments} onChange={e=>update({...selection,assessments:e.target.checked})}/>평가 기록</label><label><input type="checkbox" checked={selection.includeWithdrawn} onChange={e=>update({...selection,includeWithdrawn:e.target.checked})}/>철회 기록도 참고용으로 포함</label></div><button type="button" onClick={()=>void run('preview')}>기록 미리보기</button></fieldset>
     {busy&&<p role="status">최신 기록과 조회 범위를 확인하고 있습니다.</p>}

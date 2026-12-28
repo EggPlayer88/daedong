@@ -4,6 +4,8 @@ import type { CalendarEvent, EventDraft, Membership } from '../contracts'
 import { activeAt, canEdit, canRead, homeItems } from '../domain'
 import { dateLabel, EventEditor, visibilityLabels, type Adapter, type EventEditorSnapshot } from './EventEditor'
 import { validateAssistantCalendarDraftRequest, type AssistantCalendarDraftRequest } from './assistant-draft'
+import { FollowupActions } from '../app/FollowupActions'
+import { eventOrigin } from '../app/followup-draft'
 import type { RelationOptions } from './contracts'
 import { eventTiming } from './formatting'
 import { addDays, dateRange, dayLabel, daysInRange, filterCalendarEvents, monthGrid, overlaps, rangeLabel, shiftPeriod, upcomingPreview, type CalendarRelation, type CalendarView } from './presentation'
@@ -138,13 +140,14 @@ function CalendarPanelScope({ detailReturn, member, members, schoolName, date, a
         setMessage('진행 중인 일정 입력을 유지했습니다. 마친 뒤 대화에서 일정 초안을 다시 열어 주세요.')
       } else {
         const fromMessage = assistantDraftRequest.origin === 'message'
+        const fromWork = fromMessage || assistantDraftRequest.origin === 'collection'
         if (fromMessage && assistantDraftRequest.needsDate) {
           request.draft.startDate = ''
           request.draft.endDate = ''
         }
         setEditor({ initialDraft: request.draft, ...(request.audienceQueries ? { audienceQueries: request.audienceQueries } : {}) },
-          fromMessage ? { composeId: request.id, clipped: assistantDraftRequest.clipped === true } : undefined)
-        setMessage(fromMessage ? '' : '대화에서 가져온 일정 초안입니다. 날짜·시간과 공유 범위를 확인한 뒤 저장해 주세요.')
+          fromWork ? { composeId: request.id, clipped: fromMessage && assistantDraftRequest.clipped === true } : undefined)
+        setMessage(fromWork ? '' : '대화에서 가져온 일정 초안입니다. 날짜·시간과 공유 범위를 확인한 뒤 저장해 주세요.')
         accepted = true
       }
     } catch (failure) {
@@ -297,6 +300,7 @@ function EventDetail({ id, followupSources, rememberSource, returnAction, member
   useEffect(() => { const element = dialog.current; const root = element?.getRootNode(); const previous = (root instanceof ShadowRoot ? root.activeElement : document.activeElement) as HTMLElement | null; element?.showModal(); return () => { element?.close(); if (previous?.isConnected) previous.focus() } }, [])
   useEffect(() => { let active = true; setLoading(true); setEvent(undefined); setError(''); adapter.get(member.id, id).then(result => { if (active) setEvent(result) }).catch(failure => { if (active) setError(failure.message) }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [adapter, id, member.id, member.active, attempt])
   return <dialog ref={dialog} className="detail-dialog" aria-labelledby="detail-title" onCancel={event => { event.preventDefault(); closeDetail() }}><header className="dialog-header"><div><p className="eyebrow">학교 일정 · 원본 보기</p><h2 id="detail-title">{event?.title ?? '일정 상세'}</h2></div><button className="icon-button" aria-label="일정 상세 닫기" onClick={closeDetail}>✕</button></header><div className="dialog-body">{loading ? <p role="status">원본을 불러오는 중…</p> : error ? <div role="alert" className="error-box"><p>{error}</p><button className="secondary" onClick={() => setAttempt(value => value + 1)}>다시 불러오기</button></div> : event && <><div className="detail-tags"><span className="reason-tag">{visibilityLabels[event.visibility]}</span><span className="version-tag">원본 v{event.version}</span>{event.status === 'cancelled' && <span className="reason-tag">취소됨</span>}</div><dl className="event-detail">{event.status === 'cancelled' && <div><dt>취소 사유</dt><dd>{event.cancelReason}</dd></div>}<div><dt>일정</dt><dd>{dateLabel(event.startDate)}{event.endDate !== event.startDate ? ` ~ ${dateLabel(event.endDate)}` : ''}<br />{eventTiming(event).description}</dd></div><div><dt>장소</dt><dd>{event.location || '장소 미지정'}</dd></div><div><dt>안내</dt><dd className="description">{event.description || '등록된 안내가 없습니다.'}</dd></div></dl><details><summary>일정 식별 정보</summary><span className="mono">{event.id}</span></details>
+    {event.id === id && !editingBlocked && <FollowupActions item={eventOrigin(event, member, date)} disabled={!!pendingTask.request} />}
     {canPrepare && started && <label><input type="checkbox" checked={additional} onChange={e => setAdditional(e.target.checked)} />
       이 탭에서 준비하거나 연결한 업무를 확인했고 추가로 준비합니다.</label>}
     {canPrepare && (!started || additional) && <MeetingFollowup event={event}

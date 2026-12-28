@@ -119,15 +119,23 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
   } = model
   const promptInput = useRef<HTMLTextAreaElement>(null)
   const [composing, setComposing] = useState(false)
-  const pendingSelection = useRef<{ session: typeof session; text: string }>()
+  const pendingSelection = useRef<{ session: typeof session; text: string; start?: number }>()
   useEffect(() => {
     const selection = pendingSelection.current, input = promptInput.current
     pendingSelection.current = undefined
     if (!selection || selection.session !== session || latest.current !== session || !input ||
         composing || !input.matches(':focus') || input.value !== session.prompt) return
-    const start = input.value.indexOf(selection.text)
+    const start = selection.start ?? input.value.indexOf(selection.text)
     if (start >= 0) input.setSelectionRange(start, start + selection.text.length)
   }, [session, composing, latest])
+  function editSearch() {
+    const input = promptInput.current
+    if (!input || input.disabled || input.value || composing) return
+    const retry = model.editSearch()
+    if (!retry) return
+    pendingSelection.current = { session: latest.current, text: retry.text, start: retry.start }
+    input.focus()
+  }
   function startPageAction(action: (typeof model.pageActions)[number]) {
     const input = promptInput.current
     if (!input || input.disabled || input.value || composing || latest.current !== session) return
@@ -168,6 +176,9 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
   // 대화 이력·계획 제목은 유지하고, 작성 카드와 겹치는 첫 인사만 생략한다.
   const hasWorkHeading = !readError && !plan && !session.thread && !model.workspaceOperation.state?.receipt &&
     (continuing || model.workspaceOperation.state?.status === 'review')
+  const greeting = model.sourceLabel ? '이어서 할 일' : model.dailyContext ? '이어서 질문하기' :
+    model.workHints.length ? '지금 이어서 할 일' : model.pageSearch ? model.pageSearch.scope + '에서 시작' :
+    '무엇을 도와드릴까요?'
   const quickButton = useRef<HTMLButtonElement>(null)
   const submitButton = useRef<HTMLButtonElement>(null)
   function chooseWork(item: (typeof model.choices)[number]) {
@@ -256,7 +267,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
       {enabled && <WorkProgress model={model} drafts={workspaceActions?.workDrafts} reveal={model.progressReveal} />}
       {!hasWorkHeading && <div className="assistant-thread-heading">
         <h3 className={!readError && !session.thread ? 'assistant-greeting' : undefined}>
-          {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? (model.dailyContext ? '이어서 질문하기' : '무엇을 도와드릴까요?'))}
+          {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? greeting)}
         </h3>
         <button
           type="button"
@@ -267,6 +278,18 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           <Glyph name="add" />새 대화
         </button>
       </div>}
+      {model.sourceLabel && !session.prompt && (
+        <div className="assistant-page-actions assistant-current-actions">
+          <button type="button" disabled={starterBlocked || !workspaceEditable}
+            onClick={model.useOriginal}>{model.sourceLabel}<Glyph name="right" /></button>
+        </div>
+      )}
+      {!model.sourceLabel && model.nextQueries.length > 0 && (
+        <div className="assistant-page-actions assistant-current-actions" role="group" aria-label="방금 본 목록에서 이어서">
+          {model.nextQueries.map(item => <button type="button" key={item.prompt} disabled={starterBlocked}
+            onClick={() => model.pickQuery(item)}>{item.label}<Glyph name="right" /></button>)}
+        </div>
+      )}
       {model.workHints.length > 0 && <WorkHints items={model.workHints} onOpen={model.openHint} />}
       {recovery.request && busy && (
         <div className="assistant-status" role="status" aria-label="요청 처리 중">
@@ -547,6 +570,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           </section>}
           {workspaceResult && enabled && <WorkspaceCommandResult {...workspaceResult}
             disabled={!workspaceEditable || Boolean(session.prompt.trim())}
+            onEdit={model.retrySearch && !composing ? editSearch : undefined}
             onDismiss={dismissTaskMatches} onOpen={openWorkspaceItem} />}
           {calendarFollowup && <CalendarFollowupCard command={calendarFollowup} date={date}
             disabled={!canSubmit} pendingInput={Boolean(session.prompt)} onAnswer={ask} onCancel={cancelCalendar} />}
@@ -615,8 +639,8 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               aria-invalid={Array.from(session.prompt).length > model.promptLimit}
               placeholder={model.canCorrect ? model.workspaceOperation.state?.review.kind === 'taskCreate'
                 ? '예) 기한만 내일로' : '예) 장소만 도서관으로' : draft ? '예: 기한만 내일로 · 제목은 자료 점검으로 바꿔줘' : draftFollowup ? draftPlaceholder : calendarFollowup ? '빠진 정보나 바꿀 항목만 알려 주세요. 예: 날짜만 내일로' : model.dailyContext ?
-                  (model.nextQueries[0] ? '예) ' + model.nextQueries[0].prompt : '이어서 확인할 내용을 적어 주세요.') :
-                  '질문이나 필요한 업무를 적어 주세요.'}
+                  '이어서 확인할 내용을 적어 주세요.' :
+                  model.pageSearch ? '예) 여기서 ' + model.pageSearch.select + ' 찾아줘' : '질문이나 필요한 업무를 적어 주세요.'}
               disabled={busy || draftSearching || memoryLocked || Boolean(recovery.request) || Boolean(draft && session.taskReview) || (model.workspaceOperation.locked && !model.canCorrect)}
               value={session.prompt}
               onCompositionStart={() => setComposing(true)}
@@ -719,24 +743,13 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
                 : (model.localCommand || model.topic) && <span className="assistant-hint assistant-local-note">AI 사용료 없이 처리</span>}
             </div>
           </form>
-          {model.sourceLabel && !session.prompt && (
-            <div className="assistant-page-actions">
-              <button type="button" disabled={starterBlocked || !workspaceEditable}
-                onClick={model.useOriginal}>{model.sourceLabel}<Glyph name="right" /></button>
-            </div>
-          )}
-          {!model.sourceLabel && model.nextQueries.length > 0 && (
-            <div className="assistant-page-actions" role="group" aria-label="방금 본 목록에서 이어서">
-              {model.nextQueries.map(item => <button type="button" key={item.prompt} disabled={starterBlocked}
-                onClick={() => model.pickQuery(item)}>{item.label}<Glyph name="right" /></button>)}
-            </div>
-          )}
-          {!model.sourceLabel && [model.pageActions, model.preparationActions].map((actions, i) => actions.length > 0 && (
-            <div key={i} className="assistant-page-actions" role="group" aria-label={i ? '업무 미리 확인' : '현재 화면에서 시작'}>
+          {!model.sourceLabel && !model.nextQueries.length && [model.pageActions, model.preparationActions].map((actions, i) => actions.length > 0 && (
+            <div key={i} className={'assistant-page-actions' + (i ? ' assistant-preparation-actions' : '')} role="group" aria-label={i ? '업무 미리 확인' : '현재 화면에서 시작'}>
               {actions.map(action => (
                 <button type="button" key={action.prompt} disabled={starterBlocked}
                   onClick={() => startPageAction(action)}>
-                  {action.label}<Glyph name={action.select ? 'add' : 'right'} />
+                  {action.scope && <Glyph name="search" />}{action.label}
+                  {!action.scope && <Glyph name={action.select ? 'add' : 'right'} />}
                 </button>
               ))}
             </div>

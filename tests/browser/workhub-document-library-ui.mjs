@@ -24,6 +24,19 @@ try{
  await check('문서 주요 작업이 본문 앞에 있고 조회만으로 수정·확정하지 않는다','documents',async()=>{
   await page.getByText('불러온 문서 1개',{exact:true}).waitFor();const detail=page.getByRole('region',{name:'선택한 문서',exact:true});assert.equal(await detail.evaluate(el=>Boolean(el.querySelector('.library-detail-actions').compareDocumentPosition(el.querySelector('.library-document-body'))&Node.DOCUMENT_POSITION_FOLLOWING)),true);assert.equal(await detail.getByText('행사 원본',{exact:true}).count(),1);assert.match(await detail.locator('.library-document-meta').innerText(),/종류.*행사 계획/s);assert.match(await detail.locator('.library-document-meta').innerText(),/기준일.*2026-10-16/s);assert.match(await detail.locator('.library-document-meta').innerText(),/공개 범위.*나만 보기/s);assert.equal(await writes(),0);await capture('document-library')
  })
+ await check('작은 화면에서 직접 연 문서의 본문과 목록을 오갈 때 읽던 항목에 초점이 돌아온다','documents',async()=>{
+  await button('본문 내려받기').waitFor()
+  assert.equal(await button('문서 목록').isVisible(),false)
+  await page.setViewportSize({width:390,height:480})
+  const entry=page.getByRole('button',{name:/행사 원본/})
+  await entry.click()
+  await button('문서 목록').waitFor()
+  assert.equal(await page.locator('.library-reader-title h3').evaluate(el=>el===document.activeElement),true)
+  await button('문서 목록').click()
+  assert.equal(await entry.evaluate(el=>el===document.activeElement),true)
+  assert.equal(await writes(),0)
+  assert.equal(await page.evaluate(()=>window.aiRequests.length),0)
+ })
  await check('복사·보관은 문서 작업 더보기에서 명시적으로 열고 복사는 저장 전 초안으로만 이어진다','documents',async()=>{
   const detail=page.getByRole('region',{name:'선택한 문서',exact:true});assert.equal(await button('이 문서부터 새로 작성').isVisible(),false);assert.equal(await button('보관함으로 이동').isVisible(),false);await detail.getByText('문서 작업 더보기',{exact:true}).click();assert.equal(await button('보관함으로 이동').isVisible(),true);assert.equal(await writes(),0);await button('이 문서부터 새로 작성').click();await field('문서 본문').waitFor();assert.equal(await field('문서 본문').inputValue(),'원래 행사 계획');assert.equal(await writes(),0);assert.equal(await button('보관함으로 이동').isDisabled(),true)
  })

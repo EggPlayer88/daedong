@@ -1,0 +1,161 @@
+/* 일반 수업 화면에서만 명부와 기록의 폭을 조절한다. AI 옆자리의 접기 동작은 그대로 둔다. */
+.teaching-page {
+  container: teaching-page / inline-size;
+  --course-gap: clamp(12px, var(--dd-gap, 18px), 18px);
+  --course-paper: var(--ui-surface, #fff);
+  --course-quiet: var(--ui-surface-muted, #f2f5f9);
+  --course-line: var(--ui-line, #dfe5ee);
+  --course-blue: var(--ui-accent, #195ad6);
+  --course-tint: var(--ui-accent-soft, #ebf3ff);
+}
+.teaching-page .dd-icon { width: 18px; height: 18px; flex: none }
+.teaching-page .teaching-query { display: block; position: relative; min-width: 0 }
+.teaching-page .teaching-query svg {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  pointer-events: none; color: var(--ui-muted, #627087);
+}
+.teaching-page.school-records-ui :is(.teaching-course-search,.teaching-roster) .teaching-query input[type=search] { padding-inline-start: 39px; margin: 0 }
+.teaching-page .teaching-change-student { display: none }
+.teaching-page :is(.teaching-content,.teaching-roster) { scroll-margin-top: 82px }
+.teaching-page.school-records-ui .teaching-heading { margin-bottom: 14px; padding: 0; gap: 8px }
+.teaching-page .teaching-heading h2 { margin: 0; font-size: var(--dd-title, 1.65rem); letter-spacing: -.045em }
+.teaching-page.school-records-ui :is(.teaching-course-picker,.teaching-roster,.teaching-content,.record-export) {
+  min-width: 0; padding: var(--course-gap); border-radius: var(--dd-radius, 16px); box-shadow: var(--dd-shadow);
+}
+.teaching-page.school-records-ui :is(.teaching-course-search,.teaching-roster) label {
+  gap: 5px; font-weight: 640; color: var(--dd-body, inherit);
+}
+.teaching-page.school-records-ui :is(.teaching-course-search,.teaching-roster) :is(input,select) {
+  font-size: var(--dd-size, 1rem); font-weight: 500; height: auto; min-height: 46px;
+  background-color: var(--course-quiet); border-color: transparent; margin: 0; border-radius: 11px;
+}
+.teaching-page.school-records-ui :is(.teaching-course-search,.teaching-roster) :is(input,select):focus {
+  background-color: var(--course-paper); border-color: var(--course-blue);
+}
+.teaching-page.school-records-ui .teaching-course-picker {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+  margin-bottom: 0; padding-block: 14px 10px; gap: 6px 10px;
+}
+.teaching-page .teaching-course-search { grid-column: 1 / -1; gap: 8px 14px }
+.teaching-page .teaching-course-picker > p { margin: 0 }
+.teaching-page.school-records-ui .school-records-tools { margin: 0; min-width: 0; background: transparent; border: 0; padding: 0 }
+.teaching-page .school-records-tools > summary {
+  min-height: 44px; gap: 10px; font-size: var(--dd-small,.9rem); color: var(--course-blue);
+  padding: 6px; border-radius: 10px; overflow-wrap: anywhere;
+}
+.teaching-page .school-records-tools > summary::after { font-size: 18px; color: inherit; margin: 0 }
+.teaching-page .school-records-tools > summary:hover { background: var(--course-tint) }
+.teaching-page .teaching-course-picker .school-records-tools[open] { grid-column: 1 / -1 }
+.teaching-page .teaching-course-context {
+  margin: 16px 2px 0; gap: 6px; align-items: center;
+}
+.teaching-page .teaching-course-context > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px }
+.teaching-page .teaching-course-context p { margin: 0; font-variant-numeric: tabular-nums }
+.teaching-page .teaching-course-context h3 { font-size: var(--dd-section,1.2rem) }
+.teaching-page .teaching-course-context .school-records-kicker { margin: 0; font-size: var(--dd-label,.82rem) }
+.teaching-page .teaching-course-tools summary { width: fit-content }
+.teaching-page .teaching-layout { margin-top: 6px; gap: var(--course-gap); grid-template-columns: minmax(235px,26%) minmax(0,1fr) }
+.teaching-page .teaching-pane-selection-default { min-width: 0 }
+.teaching-page .teaching-roster > h3, .teaching-page .teaching-roster > p[role=status] { display: inline; margin: 0 8px 0 0 }
+.teaching-page .teaching-roster > label { margin: 10px 0 6px }
+.teaching-page .teaching-roster ul {
+  overflow: auto; max-height: clamp(236px, 57dvh, 640px); padding: 4px; margin-inline: -4px;
+  scrollbar-width: thin; scroll-padding: 6px;
+}
+.teaching-page .teaching-roster ul > li { margin: 2px 0 }
+.teaching-page .teaching-roster li button.secondary {
+  flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  min-height: 48px; gap: 0 8px; padding: 8px 10px; border: 0; background: transparent;
+  border-radius: 10px; overflow-wrap: anywhere;
+}
+.teaching-page .teaching-roster li button strong { font-size: var(--dd-size,1rem); font-weight: 650 }
+.teaching-page .teaching-roster li button span { font-size: var(--dd-label,.84rem); font-variant-numeric: tabular-nums }
+.teaching-page .teaching-roster li button.secondary:hover:enabled { background: var(--course-quiet) }
+.teaching-page .teaching-roster li button.secondary[aria-current=true] {
+  color: var(--course-blue); background: var(--course-tint); box-shadow: inset 3px 0 currentColor;
+}
+.teaching-page .teaching-roster li button[aria-current=true] span { color: inherit }
+.teaching-page .teaching-student-context { gap: 6px; border: 0; padding: 0; margin-bottom: 4px }
+.teaching-page .teaching-student-context > div { margin-right: auto }
+.teaching-page .teaching-student-context h3 { font-size: calc(var(--dd-section,1.2rem) + 2px); letter-spacing: -.04em }
+.teaching-page .teaching-student-context h3 small {
+  margin-left: 4px; font-size: var(--dd-small,.9rem); font-weight: 550;
+  letter-spacing: normal; color: var(--dd-body,inherit);
+}
+.teaching-page .teaching-student-context + p { margin: 4px 0 0 }
+.teaching-page .teaching-content .teaching-tabs {
+  display: flex; flex-wrap: wrap; padding: 4px; background: var(--course-quiet);
+  gap: 3px; border: 0; margin-block: 14px 10px;
+}
+.teaching-page .teaching-content .teaching-tabs > button {
+  flex: 1 1 auto; border: 0; border-radius: 9px; padding-inline: 10px; min-height: 44px;
+}
+.teaching-page .teaching-content .teaching-tabs button[aria-pressed=true] {
+  background: var(--course-paper); box-shadow: 0 1px 5px #182d4915;
+}
+.teaching-page .teaching-content > .teaching-actions { margin: 10px 0; justify-content: flex-end }
+.teaching-page .teaching-content > .teaching-actions button:has(.dd-icon) {
+  display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+}
+.teaching-page .teaching-content .teaching-record-card {
+  padding: 14px 0 8px; margin: 0; border: none; border-radius: 0;
+  border-top: 1px solid var(--course-line); box-shadow: none;
+}
+.teaching-page .teaching-content .teaching-record-card .teaching-record-meta {
+  color: var(--dd-body, inherit); font-weight: 630; margin: 0; font-variant-numeric: tabular-nums;
+}
+.teaching-page .teaching-record-card[data-withdrawn] .teaching-record-meta { color: var(--dd-danger,#93312b) }
+.teaching-page .teaching-record-card .teaching-actions { margin: 4px 0 0; padding: 0; border: none; gap: 4px }
+.teaching-page .teaching-record-card .teaching-actions button.secondary {
+  border: 0; background: transparent; color: var(--dd-body, inherit); font-size: var(--dd-small,.9rem);
+}
+.teaching-page .teaching-record-card .teaching-actions button.secondary:enabled:hover { color: var(--course-blue); background: var(--course-tint) }
+.teaching-page .teaching-content .teaching-text { margin-block: 6px; font-size: var(--dd-size,1rem); line-height: 1.7 }
+.teaching-page .teaching-total { margin: 8px 0; font-weight: 700; color: var(--course-blue) }
+.teaching-page .teaching-evidence-block h4 { margin: 18px 0 4px; font-size: var(--dd-size,1rem) }
+.teaching-page .teaching-evidence-block .school-records-muted { margin: 6px 0 12px }
+.teaching-page .teaching-evidence > li { padding: 12px 14px; background: var(--course-quiet); border: none; border-radius: 12px; margin: 8px 0 }
+.teaching-page .teaching-evidence > li[data-picked] { background: var(--course-tint); box-shadow: inset 3px 0 var(--course-blue) }
+.teaching-page .teaching-evidence > li .teaching-check { align-items: center; min-height: 44px; margin: -8px 0 0; cursor: pointer }
+.teaching-page .teaching-evidence .teaching-check input { margin: 0; accent-color: var(--course-blue) }
+.teaching-page .teaching-evidence-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 12px 0 }
+.teaching-page .teaching-evidence-actions span { font-size: var(--dd-small,.9rem); color: var(--course-blue); font-weight: 650 }
+.teaching-page .teaching-empty { text-align: center; padding: clamp(20px, 5vw, 60px) 10px }
+.teaching-page .teaching-empty p { margin: 0; font-size: var(--dd-small,.92rem); color: var(--ui-muted,#526070) }
+.teaching-page .record-export header { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px }
+.teaching-page .record-export header h3 { font-size: var(--dd-section,1.2rem); margin-bottom: 0 }
+.teaching-page .record-export .record-export-note { font-size: var(--dd-small,.9rem); margin-block: 10px }
+.teaching-page .record-export fieldset { background: var(--course-quiet); padding: 0 14px 14px; border: 0; border-radius: 12px; margin: 12px 0 }
+.teaching-page .record-export legend { float: left; width: 100%; font-weight: 700; padding: 12px 0 4px }
+.teaching-page .record-export-dates { clear: both; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); gap: 8px 12px }
+.teaching-page .record-export .record-export-options {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 4px 0 10px;
+}
+.teaching-page .record-export :is(.record-export-dates,.record-export-options) label { margin: 0 }
+.teaching-page .record-export-options label { align-items: center }
+.teaching-page .record-export-options input[type=checkbox] { margin: 0; accent-color: var(--course-blue) }
+.teaching-page .record-export .record-export-records > li { padding-block: 12px }
+.teaching-page .record-export .record-export-records p { margin: 4px 0 }
+@container teaching-page (max-width: 800px) {
+  .teaching-page .teaching-heading h2 { font-size: var(--dd-section,1.24rem) }
+  .teaching-page .teaching-layout { grid-template-columns: minmax(0,1fr) }
+  .teaching-page .teaching-roster ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,141px),1fr)); gap: 3px; max-height: clamp(145px, 26dvh, 215px) }
+  .teaching-page .teaching-roster ul li { margin: 0 }
+  .teaching-page .teaching-roster li button.secondary { flex-direction: column; align-items: start; padding: 6px 10px; border: 1px solid var(--course-line) }
+  .teaching-page .teaching-change-student.secondary { display: inline-flex; align-items: center; justify-content: center }
+}
+@container teaching-page (max-width: 580px) {
+  .teaching-page.school-records-ui :is(.teaching-course-picker,.teaching-roster,.teaching-content,.record-export) { padding: 12px }
+  .teaching-page .teaching-course-search { grid-template-columns: minmax(0,1fr) }
+  .teaching-page .teaching-course-picker > p { overflow-wrap: anywhere; font-size: var(--dd-label,.84rem) }
+  .teaching-page .teaching-course-context .school-records-kicker { display: none }
+  .teaching-page .teaching-course-context .teaching-actions { margin: 0 }
+  .teaching-page .teaching-student-context > div { width: 100% }
+  .teaching-page .teaching-student-context > button { flex: 1 1 auto; padding-inline: 8px }
+  .teaching-page .teaching-content .teaching-tabs button { padding: 6px 4px }
+  .teaching-page .teaching-evidence-actions button, .teaching-page .record-export fieldset > button { width: 100% }
+}
+@container teaching-page (max-width: 345px) {
+  .teaching-page.school-records-ui .teaching-course-picker { grid-template-columns: minmax(0,1fr) }
+  .teaching-page .teaching-content .teaching-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
+}

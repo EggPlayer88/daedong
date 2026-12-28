@@ -11,6 +11,7 @@ import { createEditDrafts, EditDraftsProvider } from '../app/edit-drafts'
 import { createPendingRequests, PendingRequestsProvider, recoveryScope } from '../app/pending-requests'
 import { participantCheckpoint, participantAccessKey, type ParticipantAccess } from './participant-recovery'
 import { useMessageWork } from '../app/useMessageWork'
+import { FollowupContext } from '../app/FollowupActions'
 import { useWorkspaceNavigation } from '../app/navigation'
 import { ModuleBoundary } from '../app/ModuleBoundary'
 import { watchSchoolDay } from '../app/school-day'
@@ -100,6 +101,7 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
   return true
  }
  const messageWork = useMessageWork({
+  readers: { calendar: calendarAdapter, collections: collectionServer, operations: collectionOperations },
   member: !error && !awaitingRestore ? context?.member : undefined, date: context?.date, session: accessKey,
   page, allowed: displayModules.map(item => item.id), locked, pending: pendingCount > 0,
   busy: target => {
@@ -139,6 +141,7 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
    locked={locked || pendingCount > 0} open={id=>open('messages',id)}><WorkspaceShell participant mode="connected" page={page} onNavigate={next=>{open(next)}} schoolName={context?.name??'업무실'} memberName={context?.member.name??'선생님'} navigationModules={displayModules} locked={locked} notice={navigation.announcement&&<p role="status">{navigation.announcement}</p>}><main className="main-content participant-workspace"><header className="page-header"><div><p className="eyebrow">{context?.name??'업무실'} · 업무 참여</p><h1>{pages.find(scope=>participantPage(scope.id)===page)?.label??'업무실'}</h1></div></header>
  {checkpointStatus==='unavailable'&&<p role="status">이 브라우저에서는 새로고침 후 입력 복구를 사용할 수 없습니다. 작성 중에는 탭을 유지해 주세요.</p>}
  {error?<div role="alert"><p>{error}</p><button onClick={()=>setAttempt(n=>n+1)}>학교 소속 다시 확인</button></div>:props&&context?<ModuleBoundary moduleName={pages.find(s=>participantPage(s.id)===page)?.label??'업무'} resetKey={`${access.userId}:${access.memberId}:${page}`}><Suspense fallback={<p role="status">업무 화면을 준비하고 있습니다…</p>}>
+ <FollowupContext.Provider value={messageWork.bridge}>
  {messageWork.trail}
  {messageWork.issue}
  {page==='messages'?<Messages {...props} {...messageWork.messageProps} openRequest={opened?.page===page?{key:opened.key,id:opened.id,fromInbox:!opened.messageId,messageId:opened.messageId}:undefined} canOpenSource={s=>['messages','cooperation','timetable','collections','tasks','calendar','transitions'].includes(s.module)&&access.scopes.includes(s.module)} onOpenSource={s=>{if(!open(s.module==='transitions'?'schoolAdmin':s.module as PageId,s.id))throw new Error(navigationBlockedMessage)}}/>:null}
@@ -150,7 +153,7 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
  {page==='timetable'?<><div role="group" aria-label="시간표 기준" className="participant-timetable-mode"><button type="button" disabled={locked||pendingCount>0||draftCount>0} aria-pressed={!basicTimetable} onClick={()=>setBasicTimetable(false)}>날짜별 시간표</button><button type="button" disabled={locked||pendingCount>0||draftCount>0} aria-pressed={basicTimetable} onClick={()=>setBasicTimetable(true)}>기본 주간표</button></div>{basicTimetable?<PublishedRoster connection={connection} member={context.member} date={opened?.page===page&&opened.lessonDate||context.date}/>:<Timetable embeddedHeader {...props} aiEnabled={false} initialOperationTab={opened?.page===page&&opened.lessonDate?'shared':undefined} initialNotificationId={opened?.page===page&&!opened.lessonDate?opened.id:undefined} initialLessonId={opened?.page===page&&opened.lessonDate&&opened.id?opened.id:undefined} initialDate={opened?.page===page?opened.lessonDate:undefined}/>}</>:null}
  {page==='students'?<Teaching {...props}/>:null}
  {page==='collections'?<Collections {...messageWork.collectionProps} server={collectionServer} operations={collectionOperations} member={context.member} members={context.members} date={context.date} onNavigationLockChange={setLocked} openRequest={opened?.page===page?{key:opened.key,id:opened.id}:undefined}/>:null}
- </Suspense></ModuleBoundary>:<p role="status">학교 소속을 확인하고 있습니다…</p>}
+ </FollowupContext.Provider></Suspense></ModuleBoundary>:<p role="status">학교 소속을 확인하고 있습니다…</p>}
  </main></WorkspaceShell></MessageLiveProvider>
  return <div ref={host}>{root?createPortal(<EditDraftsProvider store={drafts}><PendingRequestsProvider store={pending}><style>{theme.replaceAll(':root',':host').replace(/(^|[}\s,])body(?=\s*[{,])/g,'$1.participant-workspace')}{`:host{display:block}.participant-workspace{min-width:0}.ws-participant .participant-workspace>.page-header{margin-bottom:20px}.ws-participant .ws-context{min-height:64px}@media(max-width:720px){.ws-shell.ws-participant .ws-navigation{grid-template-columns:repeat(var(--ws-nav-count),minmax(0,1fr))}.ws-participant .ws-context{min-height:36px}}`}</style>{content}</PendingRequestsProvider></EditDraftsProvider>,root):<p role="status">업무 참여 화면을 준비하고 있습니다…</p>}</div>
 }
