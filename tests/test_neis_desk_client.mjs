@@ -102,6 +102,13 @@ const subjects=['수학','국어','역사','영어']
 const data={...scope,contract:'desk.v1',token,version:4,from,to,subjects,changes,
   publishedAt:'2026-12-17T10:05:00+00:00',published:[[from,to]],approvedCount:17,refreshStatus:'recent',fetchedAt:null}
 const read=update=>m.readDesk({...data,...update},member,2026,{from,to})
+const heldOlder={heldDays:{[from]:'kept'}}
+const older=[from,'1-1',1,'2026-12-17','2026-12-16']
+assert.deepEqual(read({...heldOlder,olderSources:[older]}).olderSources,[older])
+assert.deepEqual(read({...heldOlder,olderSources:[[...older.slice(0,4),null]]}).olderSources[0][4],null)
+assert.throws(()=>read({olderSources:[older]}))
+for(const invalid of [[older,older],null,[[...older.slice(0,4),'2026-12-18']],[[...older.slice(0,4),'2026-02-29']]])
+  assert.throws(()=>read({...heldOlder,olderSources:invalid}))
 const restore=[from,'1-1',1,'수학']
 assert.deepEqual(read({restorable:[restore]}).restorable,[restore])
 for(const bad of [[restore,restore],[[from,'1-1',1,'미확인']],[[from,'1-1',0,'수학']],null])
@@ -183,6 +190,10 @@ assert.throws(()=>m.selectedChanges(changes,new Map(choices).set(to+'/1-2/2','ap
 assert.throws(()=>m.selectedChanges(changes,new Map(choices).set(to+'/2-1/3','keep')))
 const receipt={...scope,contract:'desk.receipt.v1',version:5,action:'apply',count:2}
 assert.equal(m.verifyDeskReceipt(receipt,member,2026,4,'apply'),2)
+assert.match(m.releaseWarning({action:'publish',releaseCheck:'changed'}),/공개본은 저장됐습니다/)
+assert.match(m.releaseWarning({action:'publish',releaseCheck:'unchecked'}),/대조를 완료하지 못/)
+assert.throws(()=>m.verifyDeskReceipt({...receipt,releaseCheck:'changed'},member,2026,4,'apply'))
+assert.throws(()=>m.verifyDeskReceipt({...receipt,action:'publish',releaseCheck:'ok'},member,2026,4,'publish'))
 for(const bad of [{action:'publish'},{memberId:'other'},{version:6},{version:4},{count:-1}])
   assert.throws(()=>m.verifyDeskReceipt({...receipt,...bad},member,2026,4,'apply'))
 console.log('  ✓ 학년도 전체 차이와 선택, 보호 칸, 소속·판·처리 종류·회신을 검산한다')

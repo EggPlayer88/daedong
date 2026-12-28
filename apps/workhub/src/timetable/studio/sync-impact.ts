@@ -3,7 +3,7 @@ import { currentRegister } from './curriculum'
 import { keyAt, type ChangeView, type Choice, type Diff } from './desk'
 import { editImpact } from './edit-impact'
 import type { Register } from './register'
-import { mergeReplacements } from './replacements'
+import { mergeReplacements, withApprovedCourses } from './replacements'
 import type { SourceRow } from './source-comparison'
 
 export type SyncBasis = {report: HoursReport; rows: HoursRow[]}
@@ -29,7 +29,7 @@ export function refreshedBasis(register: Register, previous: HoursReport,
   const {cutoff} = currentRegister(register, previous.today)
   return {
     rows: register.rows,
-    report: computeHours(effective.rows, targets, cutoff, previous.today, register.year),
+    report: withApprovedCourses(computeHours(effective.rows, targets, cutoff, previous.today, register.year), approved.rows),
   }
 }
 

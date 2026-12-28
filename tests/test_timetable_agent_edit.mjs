@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { prepareAgentEdit, agentWeek, reviewAgentEdit, computeHours, createAvailability, editedWeek, render } =
+const { prepareAgentEdit, agentWeek, reviewAgentEdit, computeHours, withApprovedCourses, createAvailability, editedWeek, render } =
   await loadBrowserModule(`
     import { renderToStaticMarkup } from 'react-dom/server'
     import { AgentEdit } from '../apps/workhub/src/timetable/studio/AgentEdit'
     export * from '../apps/workhub/src/timetable/studio/agent-edit'
     export * from '../apps/workhub/src/timetable/studio/analysis'
+    export { withApprovedCourses } from '../apps/workhub/src/timetable/studio/replacements'
     export * from '../apps/workhub/src/timetable/studio/availability'
     export * from '../apps/workhub/src/timetable/studio/weekly-edits'
     export const render = props => renderToStaticMarkup(<AgentEdit {...props}/>)
@@ -53,6 +54,9 @@ assert.equal(typeof reload({},{...proposal.handoff,agentEdits:{version:4,edits:[
 assert.equal(typeof reload({},{...proposal.handoff,group:'1-2'}),'string')
 const approved=computeHours(rows.map((r,i)=>i?r:[date,2,group,1,'과학','수학','수업·활동']),[],today,today)
 assert.equal(typeof agentWeek(proposal.handoff,register,approved,desk),'string')
+const retained=withApprovedCourses(report,[{date,className:group,period:1,from:'수학',to:'과학'}])
+assert.match(prepareAgentEdit([first],register,retained),/승인.*과학/)
+assert.match(agentWeek(proposal.handoff,register,retained,desk),/승인.*과학/)
 console.log('  ✓ 중복·다른 학급·보호 교시·빈칸·승인 변경·판 불일치·일부 과목 누락은 전체 보류')
 
 const props={context,register,intents:[first]}

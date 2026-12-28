@@ -62,7 +62,7 @@ export function useEditImpact(rows:HoursRow[], plan:Correction|undefined, contex
   const picks = hoursOnly ? [] : impact?.picks ?? []
   const {busy,check,retry} = useChecks(picks,context)
   if (!plan || !report || !plan.rows.some(r=>r[3]!==r[4])) return null
-  if (!impact || impact.error) return <p className="hr-attention">{impact?.error ?? '승인 내역 확인 전 · 변경 후 시수 미산출'}</p>
+  if (!impact?.changes) return <p className="hr-attention">{impact?.error ?? '승인 내역 확인 전 · 변경 후 시수 미산출'}</p>
   const changes = impact.changes
   return <section className="hr-detail" aria-label="변경 후 시수와 배정">
     <div className="hr-line"><strong>{changes.length?'변경 후 시수':'시수 변동 없음'}</strong>

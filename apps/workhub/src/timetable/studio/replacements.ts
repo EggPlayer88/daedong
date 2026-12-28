@@ -2,7 +2,8 @@ import type { SupabaseConnection } from '../../connection/supabase-connection'
 import { createScopedRpc, exact, ServiceError, text } from '../../services/scoped-rpc'
 import { iso, range } from '../../neis/contracts'
 import { INTERVENTIONS_CONTRACT } from '../interventions-contracts'
-import type { HoursRow } from './analysis'
+import type { HoursReport, HoursRow } from './analysis'
+import { slotKey } from './comparison'
 import type { MakeupPick } from './makeup-plan'
 import type { Register } from './register'
 import { subjectKey } from './subject-aliases'
@@ -36,6 +37,17 @@ export function parseReplacements(raw:unknown, year:number) {
 export function loadReplacements(connection:SupabaseConnection, memberId:string, year:number) {
   return createScopedRpc(connection, INTERVENTIONS_CONTRACT).call(
     memberId, 'workhub_timetable_course_hours', {p_year:year}, raw => parseReplacements(raw,year))
+}
+
+// 변경 전후가 같은 칸은 병합 결과만으로 승인 여부를 구분할 수 없다.
+export function withApprovedCourses(report:HoursReport, approvals?:readonly MakeupPick[]):HoursReport {
+  if (!approvals) return report
+  const approvedCourses = new Map<string,string|null>()
+  for(const pick of approvals) {
+    const key = slotKey(pick.date,pick.className,pick.period)
+    approvedCourses.set(key, approvedCourses.has(key) ? null : pick.to)
+  }
+  return {...report, approvedCourses}
 }
 
 // 나이스 원문은 보존한다. 같은 교시에 승인 두 건이 겹치면 어느 쪽도 추정하지 않는다.

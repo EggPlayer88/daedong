@@ -13,6 +13,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
   import { createNeisServer } from './apps/workhub/src/neis/server'
   import { NeisError } from './apps/workhub/src/neis/contracts'
   import { computeHours } from './apps/workhub/src/timetable/studio/analysis'
+  import { withApprovedCourses } from './apps/workhub/src/timetable/studio/replacements'
   import { OperationStatus } from './apps/workhub/src/timetable/studio/OperationStatus'
   import { ControlDesk } from './apps/workhub/src/timetable/studio/ControlDesk'
   import { HoursWorkspace } from './apps/workhub/src/timetable/studio/HoursWorkspace'
@@ -39,6 +40,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     }
   }
   const weekReport=computeHours(weekRows,[{className:'1-1',subject:'국어',hours:9}],register.cutoff,date,2026)
+  const accepted=[{date,className:'1-1',period:1,from:'국어',to:'수학'}]
   const syncReport=computeHours(register.rows,['수학','국어','과학'].map(subject=>({className:'1-1',subject,hours:1}))
     .concat({className:'3-1',subject:'수학',hours:1}),register.cutoff,date,2026)
   // 9학급의 같은 날 1교시를 기준으로, 더 보기 뒤에 나오는 2-1 한 칸만 대조한다.
@@ -64,7 +66,7 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       ...register,coverageEnd:'2027-02-28',rows:[...register.rows.slice(0,2),['2027-02-28',2,'1-1',1,'방학','','휴업·방학']],
       internal:{version:window.deskVersion,confirmedAt:null,ranges:[],canConfirm:true}}}
     if(window.scenario==='retry-impact'&&payload.kind==='class_hours'&&!window.retryReady)throw new NeisError('QUERY_FAILED')
-    if(['impact','retry-impact'].includes(window.scenario)&&payload.kind==='class_hours'){
+    if(['impact','retry-impact','impact-approved'].includes(window.scenario)&&payload.kind==='class_hours'){
       // 검토 목록 밖에서 이미 수학 한 시간이 추가된 새 판
       return {data:{...scope,...register,contract:'class-hours.v1',internal:{version:4,confirmedAt:null,ranges:[],canConfirm:true},
         rows:[...register.rows,[tomorrow,2,'1-1',4,'수학','수학','수업·활동']]}}
@@ -105,9 +107,11 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       return {data:{...scope,...body,contract:'desk.window.v1',days}}
     }
     if(action==='inspect'||action==='refresh')return {data:{
-      ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:['stale','impact','retry-impact'].includes(window.scenario)?4:3,
+      ...scope,...body,contract:'desk.v1',token:'b'.repeat(64),version:['stale','impact','retry-impact','impact-approved'].includes(window.scenario)?4:3,
       fetchedAt:'2026-12-17T05:17:00+00:00',refreshStatus:action==='refresh'?'updated':'none',
       ...(window.scenario==='restoreOne'?{restorable:[[tomorrow,'2-1',3,'역사']]}:{}),
+      ...(window.scenario==='olderSource'?{heldDays:{[date]:'kept'},
+        olderSources:[[date,'1-1',1,'2026-12-17','2026-12-16']]}:{}),
       ...(window.scenario==='cachedIssue'&&action==='refresh'?{
         refreshStatus:'kept',sourceComparison:{confirmedAt:null,received:{[date]:'2026-12-17T05:17:00Z'},ranges:[],rows:[]},
         receiptDays:{[date]:'recent',[tomorrow]:'failed'},heldDays:{[tomorrow]:'failed'},
@@ -140,10 +144,12 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
     }}
     if(window.scenario==='lost')throw Error('lost')
     if(window.scenario==='conflict')throw new NeisError('CONFLICT')
+    if(window.scenario==='not-ready')throw new NeisError('NOT_READY')
     if(window.scenario==='denied')throw new NeisError('FORBIDDEN')
     const count=action==='publish'?(window.scenario==='closed'?closedRows:window.scenario==='classClosure'?classClosure:register.rows).filter(r=>r[0]>=body.from&&r[0]<=body.to&&r[6]!=='학기 경계').length:
       action==='apply_batch'?new Set(body.steps.flat().map(r=>r.slice(0,3).join('/'))).size:body.decisions.length+body.edits.length
-    return {data:{...scope,contract:'desk.receipt.v1',action,count,version:4}}
+    return {data:{...scope,contract:'desk.receipt.v1',action,count,version:4,
+      ...(['changed','unchecked'].includes(window.scenario)?{releaseCheck:window.scenario}:{})}}
   }
   const server=createNeisServer(connection,request)
   const operating={...connection,rpcVerified:async(name,args)=>{
@@ -174,11 +180,13 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       :scenario==='classClosure'?{register:{...register,rows:classClosure}}
       :scenario==='missingDay'?{register:{...register,rows:register.rows.filter(r=>r[0]!==date)}}
       :scenario==='operating'?{connection:operating}:scenario==='single'?{report:dayReport,hoursStatus:'school',register:{...register,rows:dayRows,cutoff:date}}
-      :['impact','retry-impact'].includes(scenario)?{report:syncReport,hoursStatus:'school',connection:{...connection,
+      :scenario==='local-approved'?{report:withApprovedCourses(initial.tab==='week'?weekReport:syncReport,accepted),hoursStatus:'school'}
+      :['impact','retry-impact','impact-approved'].includes(scenario)?{report:syncReport,hoursStatus:'school',connection:{...connection,
       rpcVerified:async (name,params)=>{
         window.calls.push({name})
         if(name!=='workhub_timetable_course_hours')throw Error(name)
-        return {contract:'timetable-interventions.v1',schoolId:'s',memberId:'m',data:{year:params.p_year,conflicts:0,rows:[]}}
+        return {contract:'timetable-interventions.v1',schoolId:'s',memberId:'m',data:{year:params.p_year,conflicts:0,
+          rows:scenario==='impact-approved'?accepted:[]}}
       }}}:{}
     root.render(<StrictMode><main className="hr-studio"><style>{css}</style>
       <ControlDesk key={++nonce} initial={initial} member={member} date={date} school="시험중학교"
@@ -374,6 +382,27 @@ try{
   await by('선택 초기화').click()
   console.log('  ✓ 관리실 열기는 저장본만 조회, 명시한 기간만 수신, 누락일 채택과 확인 없는 반영 차단')
   await page.setViewportSize({width:320,height:800})
+  await start({tab:'sync',date:'2026-12-17'},'olderSource')
+  await page.getByText(/나이스 원본 적재일이 이전보다/).waitFor()
+  await page.getByText(/적재일 확인이 필요한 교시/).click()
+  await page.getByText(/1-1반 1교시 · 기존 2026-12-17 → 수신 2026-12-16/).waitFor()
+  assert.equal(await by('2026-12-17 1-1반 1교시 나이스 반영').isDisabled(),true)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect'])
+  await shot('older')
+  for(const status of ['changed','unchecked']){
+    await start({tab:'publish',date:'2026-12-17',to:'2026-12-17'},status)
+    await by('공개 범위 검토').click()
+    await final('교사에게 공개')
+    const alert=page.getByRole('alert').filter({hasText:'공개본은 저장됐습니다'})
+    await alert.waitFor()
+    assert.match(await alert.innerText(),status==='changed'?/달라졌습니다/:/대조를 완료하지 못했습니다/)
+    assert.equal(await by('교사에게 공개').count(),0)
+    assert.deepEqual((await calls()).map(c=>c.action),['inspect','publication_check','publish'])
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await shot('release-'+status)
+  }
+  console.log('  ✓ 적재일 역전 시 반영 차단, 공개 직후 변경·검사 실패는 저장 상태와 재확인 안내, 중복 전송 없음')
   await start({tab:'sync',date:'2026-12-17',to:'2026-12-18'},'cachedIssue')
   await by('최신 자료 조회').click()
   await page.getByText(/기존 수신본을 사용한 날짜/).waitFor()
@@ -478,6 +507,30 @@ try{
   assert.deepEqual((await calls()).map(r=>r.action||r.name||r.kind),['refresh','class_hours','workhub_timetable_course_hours'])
   console.log('  ✓ 최신 판 재집계, 고사 보호, 대기 전체와 필터 밖 선택안 구분, 시수 확인만으로 저장·공개 없음')
   await page.setViewportSize({width:320,height:840})
+  for(const scenario of ['impact-approved','local-approved']){
+    await start({tab:'sync',refresh:true},scenario)
+    await by('2026-12-17 1-1반 1교시 나이스 반영').click()
+    await by('선택한 교시 검토').click()
+    await impact.getByText(/1-1반 1교시.*승인.*수학/).waitFor()
+    assert.doesNotMatch(await impact.innerText(),/학교 전체 부족/)
+    assert.equal(await page.getByRole('checkbox').isDisabled(),true)
+    assert.equal(await by('학급표 확정').isDisabled(),true)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await by('다시 편집').click()
+    await by('2026-12-17 1-1반 1교시 현재 유지').click()
+    await by('선택한 교시 검토').click()
+    await page.getByRole('checkbox').check()
+    assert.equal(await by('학급표 확정').isEnabled(),true)
+    assert.ok(!(await calls()).some(c=>c.action==='apply'))
+  }
+  await start({tab:'edit',action:'change',date:'2026-12-17',group:'1-1',period:1,subject:'국어'},'local-approved')
+  await by('변경안 검토').click()
+  await page.getByText(/1-1반 1교시.*승인.*수학/).waitFor()
+  assert.equal(await by('학급표 확정').isDisabled(),true)
+  await start({tab:'week',date:'2026-12-17',group:'1-1'},'local-approved')
+  assert.equal(await page.locator('.we [data-x="3"][data-y="1"]').isDisabled(),true)
+  assert.equal(await page.locator('.we [data-x="4"][data-y="3"]').isEnabled(),true)
+  console.log('  ✓ 이미 반영된 승인 과목을 나이스·직접 편집·주간 교환에서 보호하고 현재 유지는 허용')
   await start({tab:'sync'},'single')
   const source=page.getByRole('table',{name:'엑셀과 API 원본 차이'})
   const oneCell=page.getByRole('dialog',{name:'2026-12-17 · 2-1반 1교시'})
@@ -582,6 +635,11 @@ try{
   assert.deepEqual((await calls()).map(r=>r.action),['inspect','refresh_window','refresh_window'])
   console.log('  ✓ 학년도 전체 명시 실행, 27구간 중 실패·누락만 재조회, 중단·권한 회수·공개 잠금')
   const edit={tab:'edit',action:'swap',date:'2026-12-17',group:'1-1',period:1,otherDate:'2026-12-18',otherPeriod:3}
+  await start(edit,'not-ready')
+  await by('변경안 검토').click()
+  await final()
+  await page.getByText(/승인 내역을 확인할 수 없어 변경을 보류/).waitFor()
+  assert.equal(await by('학급표 확정').count(),0)
   await start(edit)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert.equal(await by('변경할 수업 2교시 영어').isDisabled(),true)

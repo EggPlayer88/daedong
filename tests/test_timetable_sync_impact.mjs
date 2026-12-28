@@ -62,6 +62,23 @@ assert.deepEqual(applied.changes,[])
 assert.deepEqual(applied.missing,{before:1,after:1})
 assert.match(syncHourImpact(fresh,[[past,group,1,'수학','국어','excel',true]]).error,/승인/)
 assert.equal(refreshedBasis(register,report,{...approval,conflicts:1}),undefined)
+// 승인 후 나이스까지 같은 과목이 되면 병합 전후 행이 같아도 이후 원복은 승인과 충돌한다.
+const sameRows=structuredClone(rows)
+sameRows[0][4]=sameRows[0][5]='역사'
+const already=refreshedBasis({...register,rows:sameRows},report,
+  {...approval,rows:[{...approval.rows[0],to:'역사'}]})
+const revert=[past,group,1,'역사','수학','manual',true]
+for(const target of ['수학','국어','캠프','']) {
+  const error=syncHourImpact(already,[[past,group,1,'역사',target,'manual',true]])
+  assert.match(error.error,/1-1반 1교시.*승인.*역사/)
+  assert.equal(error.missing,undefined)
+}
+assert.match(singleHourImpact(already,[past,group,1,'역사','수학','역사','kept']).error,/승인/)
+assert.match(syncHourImpact(already,[insert,revert]).error,/승인/)
+const preserved=syncHourImpact(already,[insert,revert],new Map([[keyAt(insert),'api'],[keyAt(revert),'keep']]))
+assert.deepEqual(preserved.changes.map(c=>[c.group,c.subject,c.after-c.before]),[[other,'수학',1]])
+assert.equal(preserved.kept,1)
+console.log('  ✓ 학급표와 일치한 승인도 보존하며 원복·제3과목·행사·공란 예상치를 차단하고 다른 반 선택만 계산')
 assert.ok(syncHourImpact(basis,[[past,group,1,'수학','새 과목','excel',true]]).error)
 assert.ok(syncHourImpact(basis,[[past,group,1,'국어','영어','excel',true]]).error)
 console.log('  ✓ 자동 갱신분과 승인 보강을 재집계하고, 중복·충돌·낡은 교시·미분류 교과는 잘못 합산하지 않음')
