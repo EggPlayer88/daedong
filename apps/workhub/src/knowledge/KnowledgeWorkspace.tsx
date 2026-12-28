@@ -14,6 +14,7 @@ import {KnowledgeImport,KnowledgeSourceFile} from './KnowledgeImport'
 import {KnowledgeCitationPanel} from './KnowledgeCitationPanel'
 import {KnowledgeHistoryPanel} from './KnowledgeHistoryPanel'
 import {KnowledgeComparison} from './KnowledgeComparison'
+import {KnowledgeIntake,PublicationReview} from './KnowledgeIntake'
 import {KnowledgeBody} from './KnowledgeBody'
 import {applicationLabel,sameTitleNote} from './evidence'
 import {knowledgeAssistantRequest,validKnowledgeOpenRequest,type KnowledgeAssistantRequest,type KnowledgeOpenRequest} from './assistant-links'
@@ -89,9 +90,11 @@ function ScopedKnowledgeWorkspace({connection,member,date,revision=0,onNavigatio
  <label className="library-wide">확인한 원문<textarea aria-label="확인한 원문" required maxLength={100000} value={draft.input.body} onChange={e=>setDraft({...draft,input:{...draft.input,body:e.target.value}})}/></label>
  <p className="knowledge-muted">초안 저장 후 담당자가 게시합니다. 이전 판은 이력에 남습니다.</p>
  </fieldset><div className="knowledge-actions"><button className="knowledge-primary" disabled={busy||!!draft.pending}>초안 저장</button><button type="button" disabled={busy||!!draft.pending} onClick={()=>{setDraft(undefined);setError('')}}>작성 취소</button></div></form>}
+ {action?.kind==='publish'&&draftAllowed&&data&&<PublicationReview draft={action.source} items={data.items} date={date}/>}
  {action&&draftAllowed&&<form aria-label="자료 게시 상태 변경" onSubmit={event=>{event.preventDefault();if(busy||draft?.pending||!draftAllowed)return;void save({kind:action.kind,id:action.source.id,expectedVersion:action.source.version,reason:action.reason})}}><h3>{action.source.title} · {action.kind==='publish'?'게시 확인':'게시 종료'}</h3><p>확인한 {action.source.version}판에 적용합니다. 최신 판이 다르면 변경을 멈춥니다.</p><label>확인 근거 또는 사유<textarea aria-label="확인 근거 또는 사유" required maxLength={1000} disabled={busy||!!draft?.pending} value={action.reason} onChange={e=>setAction({...action,reason:e.target.value})}/></label><div className="knowledge-actions"><button className="knowledge-primary" disabled={busy||!!draft?.pending}>확인한 변경 적용</button><button type="button" disabled={busy||!!draft?.pending} onClick={()=>setAction(undefined)}>취소</button></div></form>}
  {!draft&&!action&&<><form role="search" onSubmit={event=>{event.preventDefault();setApplied(query.trim());setCursor(null);setHistory([])}}><label>학교 자료 검색<input type="search" placeholder="규정·업무 안내 검색" maxLength={200} value={query} onChange={e=>setQuery(e.target.value)}/></label><button>검색</button></form>
  {loading?<p role="status">학교 자료를 불러오는 중…</p>:data?<><div className="library-list-heading"><h3>학교 자료 목록</h3><span>{date} 기준 · <span>현재 쪽 {data.items.length}개</span></span></div>
+ <KnowledgeIntake/>
  <KnowledgeComparison items={data.items} date={date}/>
  <div className="knowledge-list">{data.items.map(source=>{const note=sameTitleNote(source,data.items,date);return <article key={source.id}><header><div><h3 ref={source.id===importedSource?importedHeading:undefined} tabIndex={source.id===importedSource?-1:undefined}>{source.title}</h3><p className="knowledge-muted">{sourceLabels[source.kind]} · {applicationLabel(source,date)} · {source.version}판</p></div>{source.status==='published'&&<span className="knowledge-published">게시 중</span>}</header>
  {note&&<p className="knowledge-note">{note}</p>}

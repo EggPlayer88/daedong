@@ -2,10 +2,10 @@
 .knowledge{min-width:0}
 .knowledge .knowledge-note{margin:0;border-inline-start:3px solid var(--ui-accent,#4b6db1);padding-inline-start:.75rem;line-height:1.6}
 .knowledge .knowledge-published{font-size:var(--ui-small-size,.875rem);color:var(--ui-muted,#626e82)}
-.knowledge .knowledge-compare{border:1px solid var(--dd-line);background:var(--dd-paper);border-radius:var(--dd-control);padding:.5rem 1rem}
-.knowledge .knowledge-compare summary{display:flex;align-items:center;gap:.5rem;min-height:var(--dd-hit);cursor:pointer;font-weight:700}
-.knowledge .knowledge-compare summary::before{content:'＋';color:var(--dd-brand)}
-.knowledge .knowledge-compare[open]>summary::before,.knowledge .knowledge-compare details[open]>summary::before{content:'−'}
+.knowledge :is(.knowledge-compare,.knowledge-intake){border:1px solid var(--dd-line);background:var(--dd-paper);border-radius:var(--dd-control);padding:.5rem 1rem;overflow-wrap:anywhere}
+.knowledge :is(.knowledge-compare,.knowledge-intake) summary{display:flex;align-items:center;gap:.5rem;min-height:var(--dd-hit);cursor:pointer;font-weight:700}
+.knowledge :is(.knowledge-compare,.knowledge-intake) summary::before{content:'＋';color:var(--dd-brand)}
+.knowledge :is(.knowledge-compare,.knowledge-intake)[open]>summary::before,.knowledge .knowledge-compare details[open]>summary::before{content:'−'}
 .knowledge .knowledge-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;margin:.75rem 0;overflow-wrap:anywhere}
 .knowledge .knowledge-pair>*{min-width:0;margin:0}
 .knowledge.document-library-ui .knowledge-pair select{background:var(--dd-paper);border-color:var(--dd-field);font:inherit}
