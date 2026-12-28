@@ -33,9 +33,47 @@ async function compose() {
   await page.getByLabel('김민준 · 교무부', { exact: true }).check(); await page.getByLabel('이소연 · 교육연구부', { exact: true }).check()
   await page.getByLabel('메시지', { exact: true }).fill('다음 주 학년 협의회 자료를 확인해 주세요.\n검토 의견은 금요일까지 부탁드립니다.')
 }
-async function capture(name) { if (output) { mkdirSync(output, { recursive: true }); await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: join(output, name + '.png'), fullPage: true }) } }
+async function capture(name, fullPage = true) { if (output) { mkdirSync(output, { recursive: true }); await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: join(output, name + '.png'), fullPage }) } }
 async function fits() { assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true) }
 try {
+  await test('320px 큰 글씨에서 미읽음 배지와 수신자 조작이 보이고, 화면이 줄면 본문을 계속 볼 수 있다', async () => {
+    await page.setViewportSize({ width: 320, height: 600 }); await start('light', 'large')
+    await page.evaluate(() => document.fonts.ready)
+    const unread = page.locator('.messaging-list .messaging-badge').first()
+    await unread.waitFor()
+    assert(await unread.evaluate(badge => {
+      const row = badge.closest('button')
+      const title = row.querySelector('strong').getBoundingClientRect()
+      const meta = row.querySelector('small').getBoundingClientRect()
+      const mark = badge.getBoundingClientRect()
+      return mark.top < title.bottom && mark.left >= title.right && mark.bottom <= meta.top
+    }), '미읽음 수가 날짜 아래에 별도 줄로 떨어지거나 제목을 가리지 않는다')
+    await fits(); await capture('messaging-list-320', false)
+    await button('새 메시지').click()
+    const names = picker().locator('.messaging-person-id > summary')
+    await names.first().waitFor()
+    assert(await names.evaluateAll(items => items.every(item => {
+      const r = item.getBoundingClientRect()
+      return r.width >= 44 && r.height >= 44
+    })))
+    const body = page.getByLabel('메시지', { exact: true })
+    const clearOfMenus = async control => assert(await control.evaluate(async el => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const r = el.getBoundingClientRect()
+      return [r.top + 3, r.bottom - 3].every(y => el.contains(document.elementFromPoint(r.x + r.width / 2, y)))
+    }), '입력이나 확인 버튼이 고정 메뉴 뒤로 가려지지 않는다')
+    await page.getByLabel('김민준 · 교무부', { exact: true }).check()
+    await body.and(page.locator(':focus')).waitFor()
+    await clearOfMenus(body); await clearOfMenus(button('받는 사람과 내용 확인'))
+    await body.fill('학년 협의 자료 확인 부탁드립니다.')
+    await capture('messaging-body-320', false)
+    await page.setViewportSize({ width: 320, height: 300 })
+    await clearOfMenus(body)
+    assert(await body.evaluate(el => el === document.activeElement))
+    assert.equal(await body.inputValue(), '학년 협의 자료 확인 부탁드립니다.')
+    assert.deepEqual(await page.evaluate(() => window.qa.writes), [])
+    await fits(); await page.setViewportSize({ width: 1440, height: 1100 })
+  })
   await test('390px에서 받는 사람을 직접 고르면 명단이 접히고, 내용 수정·최종 확인까지 전송하지 않는다', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await button('새 메시지').click()

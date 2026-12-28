@@ -76,18 +76,21 @@
   }
   & .messaging-list { gap: 0; grid-template-columns: minmax(0, 1fr) }
   & .messaging-list li > button {
-    display: flex; align-items: center; flex-wrap: wrap; position: relative;
+    display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; position: relative;
     gap: 3px 10px; margin: 3px 0; padding: calc(var(--dd-row) / 2 - 17px) 10px; padding-left: 62px;
     word-break: keep-all; overflow-wrap: anywhere; border: none; transition: background-color var(--dd-motion);
   }
   & .messaging-list .messaging-avatar { position: absolute; top: calc(var(--dd-row) / 2 - 14px); left: 10px }
-  & .messaging-list strong { flex: 1 0 100%; min-width: 0; font-weight: 680; line-height: 1.45; letter-spacing: -.02em }
+  & .messaging-list strong { min-width: 0; font-weight: 680; line-height: 1.45; letter-spacing: -.02em }
+  & .messaging-list li > button:not(:has(.messaging-badge)) strong,
+  & .messaging-list small { grid-column: 1 / -1 }
   & .messaging-list small { font-size: var(--dd-label) }
   & .messaging-list button[aria-current=true] { background: var(--dd-sky) }
   & .messaging-list button[aria-current=true] small { color: var(--dd-body) }
   & .messaging-list button[aria-current=true] .messaging-avatar { color: var(--dd-brand); background: var(--dd-paper) }
   & .messaging-list button[aria-current=true]:hover:enabled { background: var(--dd-sky) }
   & .messaging-list .messaging-badge {
+    grid-column: 2; grid-row: 1; align-self: start;
     background: var(--dd-brand); color: var(--dd-on-brand); padding: 1px 6px;
     min-width: 1.7em; border-radius: 999px; margin-left: auto; text-align: center;
     font-size: var(--dd-label); font-weight: 680; line-height: 1.5; max-width: 100%;

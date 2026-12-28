@@ -59,6 +59,41 @@ async function test(name, action, options) {
   results.push(name); console.log('  ✓ ' + name)
 }
 try {
+  await test('작은 화면에서 제목을 처음 쓰거나 지워도 입력 위치와 초점이 그대로 남는다', async () => {
+    await page.setViewportSize({ width: 320, height: 680 })
+    await button('새 수합 만들기').click()
+    const title = page.getByLabel('수합 제목', { exact: true })
+    await title.click()
+    const position = async () => title.evaluate(async el => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const r = el.getBoundingClientRect()
+      return el === document.activeElement && r.top > 0 && r.bottom < innerHeight ? r.top : -1
+    })
+    await page.setViewportSize({ width: 320, height: 300 })
+    const before = await position()
+    assert(before > 0)
+    await title.press('a')
+    assert(Math.abs(await position() - before) <= 2, '누락 안내가 입력란을 밀지 않는다')
+    await title.press('Backspace')
+    assert(Math.abs(await position() - before) <= 2)
+    await title.fill('방학 전 협의 자료')
+    if (output) { mkdirSync(output, { recursive: true }); await page.screenshot({ path: join(output, 'collection-title-320.png') }) }
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.setViewportSize({ width: 320, height: 270 })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await page.evaluate(() => scrollY), 0, '작성자가 일부러 위로 이동하면 입력란으로 끌어오지 않는다')
+    await button('기한 선택').click()
+    assert(await page.getByLabel('제출 기한', { exact: true }).evaluate(el => el === document.activeElement))
+    await page.setViewportSize({ width: 320, height: 600 })
+    await page.getByText('함께 받을 답변 · 글과 숫자', { exact: true }).click()
+    for (const label of ['글 응답 필수', '숫자 응답 필수 · 0도 유효한 응답']) {
+      const checkbox = page.getByLabel(label, { exact: true })
+      assert(await checkbox.evaluate(el => el.closest('label').getBoundingClientRect().height >= 44))
+    }
+    assert.equal(await title.inputValue(), '방학 전 협의 자료')
+    assert.deepEqual(await writes(), [])
+    await page.setViewportSize({ width: 1080, height: 850 })
+  }, { presentation: 'page' })
   await test('전달받은 개인 제출 대상만 바로 해제하고 마지막 대상을 지우면 명부를 펼친다', async () => {
     await button('담당교사 선택 해제').click()
     const target = page.getByRole('checkbox', { name: '시험교사', exact: true })
