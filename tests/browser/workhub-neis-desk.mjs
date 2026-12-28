@@ -218,6 +218,14 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         sample.push([day,day<'2026-08-13'?1:2,grade+'-1',j+1,s,s,'수업·활동'])
       })
     }
+    // 기본 주간표의 9학급을 만드는 동안에도 시수 원본과 승인 내역은 합성 응답만 쓴다.
+    if(studio==='all'||studio==='teacher'){
+      sample.length=0
+      for(let i=0;i<5;i++)for(let c=0;c<9;c++)for(let p=1;p<=(i%2?7:6);p++){
+        const s=i===3&&p===7?'창체':['수학','국어','영어','과학','사회','역사','체육','미술','음악','정보'][(p+c+2*i)%10]
+        sample.push(['2026-12-'+(14+i),2,classes[c],p,s,s,'수업·활동'])
+      }
+    }
     const curriculum={year:2026,termWeeks:17,source:'시험용',weeklySource:'합성',
       rows:[1,2,3].flatMap(grade=>subjects.map(subject=>({grade,subject,annual:102,firstWeekly:3,weekly:3})))}
     window.fetch=async (url,options)=>{
@@ -246,6 +254,11 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         }
         return Response.json({data:window.savedSheet||blank})
       }
+      if(studio==='teacher'&&body.kind==='teacher_publication'){
+        window.calls.push(body)
+        return Response.json({data:{...scope,contract:'teacher-publication.v1',from:body.from,to:body.to,
+          published:[...new Set(sample.map(r=>r[0]))],rows:sample.map(([d,,group,p,s,,k])=>[d,group,p,s,k])}})
+      }
       if(body.kind==='class_hours'){
         window.summary++
         return Response.json({data:{...scope,...register,contract:'class-hours.v1',rows:sample,curriculum,
@@ -263,6 +276,15 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
         const wrap=data=>({contract:t3?'timetable-interventions.v1':'timetable-operations.v1',schoolId:'s',memberId:'m',data})
         if(name.endsWith('readiness'))return wrap(t3?{available:true,reason:null}:{available:true})
         const {p_from:from,p_until:until}=params
+        if(studio==='teacher'&&!t3){
+          const lessons=sample.filter(([d,,group,p])=>group===classes[(p+2*Number(d.slice(-2)))%9]).map(([d,,group,p],index)=>{
+            const mine=(p+Number(d.slice(-2)))%3!==2
+            return {
+            id:'lesson-'+index,label:mine?'수학':'영어',version:1,groupNames:[group],roomNames:[group],
+            teachers:mine?[{id:'m',name:'합성 교사'}]:[{id:'other',name:'동료 교사'}],
+            state:'scheduled',canRequest:false,allowedTargets:[],time:{startsAt:d+'T0'+(p-1)+':00:00.000Z',endsAt:d+'T0'+(p-1)+':45:00.000Z'}}})
+          return wrap({from,until,asOf:'2026-12-17T03:00:00.000Z',timeZone:'Asia/Seoul',lessons,requests:[],canPublish:false,canRequest:false,drafts:[],publications:[]})
+        }
         if(window.testLink&&!t3)return wrap({from,until,asOf:new Date().toISOString(),timeZone:'Asia/Seoul',
           lessons:[],requests:[],canPublish:true,canRequest:false,drafts:[],publications:[]})
         window.weeklyVisits.push([name,from])
@@ -324,7 +346,8 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       window.rosterReads=0
       return root.render(<EditDraftsProvider store={createEditDrafts()}><PendingRequestsProvider store={createPendingRequests()}>
         <TimetableWorkspace connection={connection} member={member} date={date} revision={1}
-          surface="studio" onOpenSchoolAdmin={()=>{throw Error('학교 관리로 이동하지 않음')}}/>
+          initialLessonId={studio==='teacher'?'lesson-1':undefined} initialDate={studio==='teacher'?'2026-12-17':undefined}
+          key={String(studio)} surface={studio==='teacher'?'core':'studio'} onOpenSchoolAdmin={()=>{throw Error('학교 관리로 이동하지 않음')}}/>
       </PendingRequestsProvider></EditDraftsProvider>)
     }
     const key=++nonce
@@ -1043,6 +1066,7 @@ try{
   await page.evaluate(()=>{window.scenario='ok'})
   console.log('  ✓ 월별 연간표와 졸업식까지 23구간 연동, 결정한 원본 차이 보존과 미공개')
   await page.evaluate(()=>window.mountHours(true))
+  await page.getByRole('button',{name:/자료·배정/}).click()
   await by('교사 배정').click()
   await page.getByLabel('준비한 명부·시간표 가져오기').waitFor()
   await by('시수표로 돌아가기').click()
@@ -1086,6 +1110,7 @@ try{
   await page.clock.setFixedTime(new Date('2026-12-17T03:05:00.000Z'))
   await page.evaluate(()=>{window.shared=undefined;window.mountHours(true)})
   await by('승인함').waitFor()
+  await by('교과별 시수').click()
   await by('시수 마감').click()
   await by('운영표 대조').waitFor()
   assert.deepEqual(await page.evaluate(()=>window.weeklyVisits),[])
@@ -1100,9 +1125,12 @@ try{
   await inbox.getByRole('button',{name:'이번 주'}).click()
   await inbox.getByText('이번 주 대기 중인 요청이 없습니다.').waitFor()
   await page.setViewportSize({width:320,height:760})
-  const tools=page.getByRole('button',{name:/자료·배정.*나이스 차이 4건/})
+  await by('나이스 차이 4건').waitFor()
+  const tools=page.getByRole('button',{name:/자료·배정/})
+  assert.equal(await by('학년 말 조정').count(),0)
   assert.equal(await by('교사 배정').count(),0)
   await tools.click()
+  await by('학년 말 조정').waitFor()
   await by('교사 배정').waitFor()
   await tools.click()
   await inbox.getByRole('button',{name:'다음 주'}).click()
@@ -1170,4 +1198,74 @@ try{
   assert.ok((await calls()).every(c=>c.name||c.action==='inspect'||c.kind==='teacher_publication'))
   assert.deepEqual(faults,[])
   console.log('  ✓ 운영 현황의 교사 공개본 대조·누락일·이전 판 차단·재확인·320px 확대·외부 호출 없음')
+  await page.setViewportSize({width:1120,height:850})
+  await page.evaluate(()=>{window.testLink=false;window.mountHours('all')})
+  const allClasses=page.getByRole('region',{name:'전교 주간 시간표',exact:true})
+  const table=allClasses.getByRole('table',{name:'전체 학급 주간 시간표'})
+  await table.waitFor()
+  assert.equal(await table.locator('tbody tr').count(),9)
+  assert.equal(await table.locator('[data-cell]').count(),288)
+  assert.equal(await by('전교 주간표').getAttribute('aria-pressed'),'true')
+  assert.equal(await table.evaluate(el=>el.parentElement.scrollWidth<=el.parentElement.clientWidth+1),true)
+  assert.ok((await table.boundingBox()).y+(await table.boundingBox()).height<768)
+  await shot('school-week')
+  await allClasses.getByLabel('과목 강조').selectOption('수학')
+  assert.ok(await table.locator('[data-match=true]').count()>0)
+  await by('넓게 보기').click()
+  const wide=page.getByRole('dialog',{name:'전교 주간 시간표 넓게 보기'})
+  await wide.locator('[data-cell="0-0"]').click()
+  await page.getByRole('dialog',{name:'선택 교시 상세'}).waitFor()
+  await page.keyboard.press('Escape')
+  await wide.locator('[data-cell="0-0"]').focus()
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.cell),'1-0')
+  await page.keyboard.press('Escape')
+  await wide.waitFor({state:'hidden'})
+  await by('3-2반 주간 시간표 열기').click()
+  assert.equal(await page.getByLabel('주간 시간표 학급').inputValue(),'3-2')
+  await by('전교 주간표').click()
+  await by('전교표 다음 주').click()
+  await allClasses.getByText(/등록된 학급표가 없습니다/).waitFor()
+  await by('전교표 이전 주').click()
+  await page.setViewportSize({width:320,height:740})
+  await table.waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  assert.ok((await table.boundingBox()).y<560)
+  await shot('school-week-mobile')
+  await table.locator('[data-cell="0-0"]').click()
+  await by('선택 교시 대조').click()
+  assert.equal(await by('나이스 대조').getAttribute('aria-pressed'),'true')
+  assert.ok((await calls()).every(x=>x.kind==='class_hours'||x.action==='shared'||x.action==='inspect'||x.name))
+  console.log('  ✓ 관리실 첫 화면 전체 9학급·288교시, 강조·확대·키보드·빈 주·학급 이동·교시 대조')
+  await page.evaluate(()=>window.mountHours('teacher'))
+  const teacherWeek=page.getByRole('region',{name:'주간 시간표',exact:true})
+  await teacherWeek.waitFor()
+  assert.equal(await teacherWeek.locator('.ttboard-lesson').count(),22)
+  assert.equal(await page.getByLabel('교사로 보기',{exact:true}).isVisible(),true)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  assert.ok(await teacherWeek.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.ok((await teacherWeek.boundingBox()).y<565)
+  await shot('teacher-menu-mobile')
+  await page.setViewportSize({width:1120,height:850})
+  assert.equal(await teacherWeek.locator('tbody tr').count(),7)
+  await shot('teacher-menu')
+  const box=await teacherWeek.boundingBox()
+  assert.ok(box.y+box.height<850,JSON.stringify(box))
+  await page.getByLabel('교사로 보기',{exact:true}).selectOption('other')
+  assert.equal(await teacherWeek.locator('.ttboard-lesson').count(),10)
+  await by('학급별 시간표').click()
+  await page.getByRole('group',{name:'학급 바로 선택'}).getByRole('button',{name:'3학년 2반'}).click()
+  await page.getByRole('table',{name:'3학년 2반 주간 시간표'}).waitFor()
+  await shot('class-menu')
+  await page.getByLabel('시간표 날짜',{exact:true}).fill('2026-12-15')
+  await by('교사별 시간표 보기').click()
+  await teacherWeek.waitFor()
+  assert.equal(await page.getByLabel('교사로 보기',{exact:true}).inputValue(),'other')
+  assert.equal(await page.locator('.ttboard-filter-date input').inputValue(),'2026-12-15')
+  assert.equal(await teacherWeek.locator('[aria-pressed=true]').count(),0)
+  await by('학급별 시간표').click()
+  await page.getByRole('table',{name:'3학년 2반 주간 시간표'}).waitFor()
+  assert.deepEqual((await calls()).map(r=>r.kind),['teacher_publication','teacher_publication'])
+  assert.deepEqual(faults,[])
+  console.log('  ✓ 교사용 주간표에서 학급별 공개표 한 번에 전환·선택 반 복귀·조회 외 동작 없음')
 }finally{await browser.close()}

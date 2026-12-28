@@ -1,0 +1,83 @@
+/* 확정표는 교시를 추정하지 않고 해당 주의 시작 순서를 공통 눈금으로 쓴다. */
+.ttboard .ttboard-shortcuts {display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0}
+.ttboard .ttboard-shortcuts:empty {display:none}
+.timetable-operations .ttboard .ttboard-shortcuts label.tt-quick-teacher {display:flex; flex-direction:row; gap:8px; align-items:center; font-weight:650; min-width:0}
+.ttboard .tt-quick-teacher select {
+  width:13rem; max-width:100%; min-width:0; min-height:44px; font:inherit; border-radius:10px;
+  padding:6px 10px; color:var(--text); border:1px solid var(--border); background:var(--surface)
+}
+.ttboard .tt-quick-teacher span {flex-shrink:0; color:var(--text-muted); font-size:var(--ui-small-size,.875rem)}
+.ttboard .ttboard-toolbar .ttboard-filters summary {min-height:44px;display:flex;align-items:center;gap:6px}
+.ttboard .ttboard-toolbar .ttboard-filters summary::after {content:'⌄';font-size:1rem}
+.ttboard .ttboard-toolbar .ttboard-filters[open] summary::after {content:'⌃'}
+.ttboard .ttboard-shortcuts + .ttboard-toolbar {margin:4px 0 10px}
+.ttboard .ttboard-week {isolation:isolate;border-radius:12px;overflow:auto}
+.ttboard .ttboard-week table, .ws-shell .ttboard .ttboard-week table {width:100%;min-width:0;table-layout:fixed;border-spacing:0}
+.ttboard .ttboard-week th[scope=col] {position:sticky;top:0;z-index:2;background:var(--surface-soft);font-weight:700}
+.ttboard .ttboard-week th[scope=row] {position:sticky;left:0;z-index:1;background:var(--surface-soft)}
+.ttboard .ttboard-week th.ttboard-today {color:var(--accent);background:var(--accent-soft)}
+.ttboard .ttboard-week td[data-today] {background:color-mix(in srgb,var(--accent) 4%,var(--surface))}
+.ttboard .ttboard-week th:first-child,.ws-shell .ttboard .ttboard-week th:first-child {width:3.3em}
+.ttboard .ttboard-week td,.ttboard .ttboard-week th {text-align:center;vertical-align:middle;overflow-wrap:anywhere}
+.ttboard .ttboard-week[data-compact=true] td,.ws-shell .ttboard .ttboard-week[data-compact=true] td {height:52px;padding:3px}
+.timetable-operations .ttboard .ttboard-week button.ttboard-lesson {
+  border-radius:8px; border:1px solid transparent; text-align:center; overflow-wrap:anywhere;
+  background:color-mix(in srgb,var(--mark,var(--accent)) 10%,var(--surface)); color:var(--text);
+}
+.ttboard .ttboard-week .ttboard-lesson[data-class-tone="1"] {--mark:#15947a}
+.ttboard .ttboard-week .ttboard-lesson[data-class-tone="2"] {--mark:#b4750c}
+.ttboard .ttboard-week .ttboard-lesson[data-class-tone="3"] {--mark:#8961cd}
+.ttboard .ttboard-week .ttboard-lesson[data-class-tone="4"] {--mark:#ca5472}
+.ttboard .ttboard-week .ttboard-lesson[data-class-tone="5"] {--mark:#1286ab}
+.timetable-operations .ttboard .ttboard-week button.ttboard-lesson:is(:hover,[aria-pressed=true],:has([data-current=true])) {
+  border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)
+}
+.timetable-operations .ttboard .ttboard-week button.ttboard-cancelled {background:var(--surface-soft);color:var(--text-muted)}
+.timetable-operations .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson,
+.ws-shell .timetable-operations .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson {
+  min-height:48px; margin:0; padding:5px 3px; line-height:1.3; width:100%; font-size:var(--ui-small-size,.875rem);
+}
+.ttboard .ttboard-week button.ttboard-lesson+button.ttboard-lesson {margin-top:3px}
+.ttboard .ttboard-week[data-compact=true] button.ttboard-lesson strong {margin:0;line-height:1.35;font-size:var(--ui-body-size,1rem)}
+.ttboard .ttboard-week[data-compact=true] button.ttboard-lesson span {line-height:1.3; overflow-wrap:anywhere}
+.ttboard .ttboard-week .ttboard-status:not([data-current=true]) {font-size:.8rem;color:var(--text-muted)}
+@media(min-width:760px) {
+  .ttboard:not(:has(.ttboard-filters[open])) .ttboard-shortcuts:not(:empty) {float:left; margin:0 16px 6px 0}
+  .ttboard .ttboard-canvas {clear:both}
+}
+@media(max-width:650px) {
+  .ttboard .tt-quick-teacher {flex:1 1 145px}
+  .ttboard .tt-quick-teacher select {flex:1}
+  .ws-shell .timetable-operations .ttboard[data-view=day] .ttboard-shortcuts label.tt-quick-teacher {flex-direction:row;margin:0}
+
+  .ttboard .ttboard-toolbar,.ttboard .ttboard-main-heading {gap:5px}
+  .ttboard .ttboard-main-heading .ttboard-current-target {flex-basis:100px}
+  .ttboard .ttboard-main-heading .ttboard-mode button {padding-inline:6px;font-size:var(--ui-label-size,.8125rem)}
+  .timetable-operations .ttboard .ttboard-toolbar .ttboard-density-toggle {font-size:var(--ui-label-size,.8125rem);padding-inline:4px}
+  .ttboard .ttboard-toolbar .ttboard-filters summary {font-size:var(--ui-label-size,.8125rem);padding-inline:5px}
+  .timetable-operations .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson {padding:3px 1px}
+  .ttboard .ttboard-week table,.ws-shell .ttboard .ttboard-week table {min-width:0}
+  .ttboard .ttboard-week table:has(th:nth-child(7)),.ws-shell .ttboard .ttboard-week table:has(th:nth-child(7)) {min-width:21rem}
+  .ttboard .ttboard-week[data-compact=false] table {min-width:34rem}
+  .ttboard .ttboard-week th,.ws-shell .ttboard .ttboard-week th {padding:6px 1px;font-size:.8125rem}
+  .ttboard .ttboard-week th:first-child,.ws-shell .ttboard .ttboard-week th:first-child {width:2em}
+  .ttboard .ttboard-week th span {display:block;font-size:.75rem;letter-spacing:-.03em}
+  .ttboard .ttboard-week[data-compact=true] td,.ws-shell .ttboard .ttboard-week[data-compact=true] td {padding:1px}
+  .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson strong,
+  .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson span {font-size:.8125rem;white-space:normal;word-break:keep-all}
+  .ws-shell .timetable-operations .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson {padding:4px 1px}
+}
+.ttboard .ttboard-week[data-compact=true] .ttboard-lesson .ttboard-status[data-past] {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+.timetable-operations[data-teacher-home] > h2.sr-only {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0
+}
+
+@media (min-width: 960px) {
+  .timetable-operations .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson {
+    display:flex;gap:4px 8px;justify-content:center;align-items:center;flex-wrap:wrap
+  }
+  .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson :is(strong,span) {margin:0;max-width:100%}
+  .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson span:not(.ttboard-status) {color:var(--text-muted)}
+}

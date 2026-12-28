@@ -159,7 +159,7 @@ await check('모든 새 모듈의 조회 실패가 메뉴·가용한 일정에 �
 await check('시간표 운영 RPC 미설치는 편성·기존 일정 이동을 막거나 자동 공개하지 않는다', async () => {
   await page.evaluate(() => { window.scenario.timetablePreparationEnabled = true })
   await go('시간표')
-  await page.getByRole('button', { name: '시간표 보기', exact: true }).click()
+  await page.getByRole('button', { name: '교사별 시간표 보기', exact: true }).click()
   await page.waitForFunction(() => window.scenario.calls.some(call => call.name === 'workhub_timetable_operations_readiness'))
   await page.getByRole('alert').filter({ hasText: /다시|확인|연결|못/ }).first().waitFor()
   assert.equal(await page.getByRole('button', { name: '편성 관리', exact: true }).count(), 0)
