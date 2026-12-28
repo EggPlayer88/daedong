@@ -30,8 +30,12 @@ export function WeeklyEditor({state,groups,desk,periods,term,register,context,to
   const start=range('timetable',day).from
   const data=useMemo(()=>editedWeek(register.rows,state),[register.rows,state])
   const {now,plan,steps,changed}=data
-  const special=useMemo(()=>new Map((report?approvedDifferences(register.rows,report):[])
-    .map(r=>[keyAt([r.date,r.group,r.period]),r.subject])),[register.rows,report])
+  const special=useMemo(()=>{
+    const locked=new Map((report?approvedDifferences(register.rows,report):[])
+      .map(r=>[keyAt([r.date,r.group,r.period]),r.subject]))
+    for(const [id,subject] of report?.approvedCourses??[])locked.set(id,subject??'중복 확인')
+    return locked
+  },[register.rows,report])
   const names=useMemo(()=>new Map(staff?.rows.map(([d,c,p,s,n])=>[keyAt([d,c,p]),{s,n}])),[staff])
   const days=Array.from({length:7},(_,i)=>addDays(start,i)).filter((d,i)=>validDate(d,term)
     &&(i<5||Array.from({length:periods},(_,p)=>now.has(keyAt([d,group,p+1]))).some(Boolean)))

@@ -73,6 +73,7 @@ export type Desk = {
   sourceComparison?:SourceComparison
   restorable?:Edit[]
   unknownSlots?:Position[]
+  olderSources?:[...Position,previous:string,incoming:string|null][]
   apiSlots?:Edit[]
   receiptDays?:AnnualReport
   heldDays?:HeldDays
@@ -197,7 +198,22 @@ export function readDesk(raw:unknown,member:Scope,year:number,span:Span):Desk {
   }
   const restorable=checkedSlots(r.restorable,true) as Edit[]
   const unknownSlots=checkedSlots(r.unknownSlots,false) as Position[]
-  return {...(restorable.length&&{restorable}),...(unknownSlots.length&&{unknownSlots}),
+  const olderSources:NonNullable<Desk['olderSources']>=[]
+  if(r.olderSources!==undefined){
+    if(!Array.isArray(r.olderSources)||r.olderSources.length>366*classNames.length*20)return fail()
+    const unique=new Set<string>()
+    for(const item of r.olderSources){
+      if(!Array.isArray(item)||item.length!==5)return fail()
+      const [d,c,p,previous,incoming]=item
+      if(!validDate(d,term)||!heldDays[d]||!classNames.includes(c)||!natural(p)||p<1||p>20||
+        iso(previous)!==previous||incoming!==null&&(iso(incoming)!==incoming||incoming>=previous))return fail()
+      const key=keyAt([d,c,p])
+      if(unique.has(key))return fail()
+      unique.add(key)
+      olderSources.push([d,c,p,previous,incoming])
+    }
+  }
+  return {...(olderSources.length&&{olderSources}),...(restorable.length&&{restorable}),...(unknownSlots.length&&{unknownSlots}),
     token:r.token,version:r.version,fetchedAt:stamp(r.fetchedAt),refreshStatus:status as Refresh,
     ...(r.heldDays!==undefined&&{heldDays}),
     ...(receiptDays&&{receiptDays,apiSlots}),
@@ -289,9 +305,18 @@ export function readPublicationCheck(raw:unknown,member:Scope,year:number,versio
 }
 export type PublicationCheck=ReturnType<typeof readPublicationCheck>
 
+export function releaseWarning(raw:unknown) {
+  const r=record(raw)
+  if(r.releaseCheck===undefined)return ''
+  if(r.action!=='publish'||(r.releaseCheck!=='changed'&&r.releaseCheck!=='unchecked'))return fail()
+  return (r.releaseCheck==='changed'?'공개 직후 운영표나 승인 내역이 달라졌습니다.':'공개 직후 운영표와의 대조를 완료하지 못했습니다.')+
+    ' 공개본은 저장됐습니다. 새 시간표에서 ‘교환·공개본 점검’으로 확인하세요.'
+}
+
 export function verifyDeskReceipt(raw:unknown,member:Scope,year:number,version:number,action:'apply'|'apply_batch'|'publish'){
   const r=scoped(raw,member,year)
   if(r.contract!=='desk.receipt.v1'||r.action!==action||r.version!==version+1||!natural(r.count))return fail()
+  releaseWarning(r)
   return r.count
 }
 

@@ -25,7 +25,7 @@ import { OperationLedger } from './OperationLedger'
 import { OperationStatus } from './OperationStatus'
 import { WeeklyInbox } from './WeeklyInbox'
 import { HoursPriorities } from './HoursPriorities'
-import { effectiveRegister } from './replacements'
+import { effectiveRegister, withApprovedCourses } from './replacements'
 import { emptyShared, readShared, sharedCurriculum, type SharedState } from './shared'
 import { SharedDesk, type SharedTab } from './SharedDesk'
 import { HourGrid } from './HourGrid'
@@ -283,7 +283,8 @@ function HoursBoard(props:Loaded) {
     if(props.memory)props.memory.current={scope,page,day,group,filter,plan,course,focus,compareGroup,period,custom,internalVersion:planVersion.current}
   },[props.memory,scope,page,day,group,filter,plan,course,focus,compareGroup,period,custom,version])
   const [query,setQuery]=useState(''), [question,ask]=useState('')
-  const report=useMemo(()=>computeHours(approvals.rows,targetsOf(values),cutoff,date,year),[approvals.rows,values,cutoff,date,year])
+  const report=useMemo(()=>withApprovedCourses(computeHours(approvals.rows,targetsOf(values),cutoff,date,year),
+    approvals.approved),[approvals.rows,approvals.approved,values,cutoff,date,year])
   const exams=useMemo(()=>report.rows.filter(r=>r[6]==='고사').length,[report])
   const sharedStaff=shared?.staffCurrent&&shared.version!==ignoreStaff?shared.staff:null
   const staff=canEdit&&props.current&&version!==undefined?(props.staff?.version===version?props.staff:sharedStaff??undefined):undefined
