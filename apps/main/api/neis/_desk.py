@@ -5,7 +5,7 @@ from datetime import datetime
 
 from _provider import day, hash_value, NeisError
 from _hwpx_basic import CheckError
-from _internal_timetable import _check, _key, _index, _days, _term, _category, school_key, protected
+from _internal_timetable import _check, _key, _index, _days, _term, _category, school_key, protected, effective
 from _desk_state import (fields, views, stamp, next_revision, _slot, _position, _overlay, ranges, differences,
                          publication_changes, source_comparison, last_received)
 from _internal_store import load, append
@@ -22,7 +22,7 @@ def _raw(row):
 
 
 def _periods(config, items, start, end):
-    groups = {}
+    groups, invalid = {}, set()
     for row in items:
         _check(isinstance(row, dict) and type(row.get("grade")) is int
                and isinstance(row.get("className"), str) and re.fullmatch(r"0*[1-9]\d?", row["className"])
@@ -33,7 +33,12 @@ def _periods(config, items, start, end):
         _check(start <= key[0] <= end)
         raw = row.get("subject")
         _check(isinstance(raw, str))
-        _category(config, raw, False)
+        try:
+            _category(config, raw, False)
+        except NeisError:
+            # 미등록 표기를 임의로 교과에 매핑하지 않는다. 유효한 위치만 알리고 그 날짜 전체를 격리한다.
+            invalid.add(key)
+            continue
         # 학기 전환일에 1학기의 방학 표시와 2학기 시간표가 함께 공개되는 경우가 있다.
         if key[0] == config["termChange"] and row["semester"] == 1 and raw == "여름방학":
             continue
@@ -41,7 +46,7 @@ def _periods(config, items, start, end):
         date_rows = groups.setdefault(key[0], {})
         _check(key not in date_rows or date_rows[key] == raw)
         date_rows[key] = raw
-    return groups
+    return groups, invalid
 
 
 def _window_results(config, start, end, previous, working, days):
@@ -77,7 +82,9 @@ def failed_receipt(client, config, school_id, start, end, before_save):
     candidate = next_revision(config, state, school, "나이스")
     held = fields(candidate).setdefault("held", {})
     for d in _days(start, end):
-        held[d] = ["failed", None]
+        # 통신 실패에는 새 원본 시각이 없다. 먼저 확인한 누락일보다 과거인 응답을 다시 열지 않는다.
+        prior = held.get(d)
+        held[d] = ["failed", prior[1] if prior else None]
     if held != fields(state).get("held", {}):
         before_save()
         append(client, config, candidate)
@@ -91,11 +98,13 @@ def _moment(value):
 
 
 def receive(client, config, base, school_id, start, end, items, fetched_at, before_save=None,
-            *, report=None, cached=False):
+            *, report=None, cached=False, issues=None):
     # 빈 응답이나 일부 반만 도착한 날로 기존 자료를 지우지 않는다.
     _check(isinstance(items, list) and isinstance(fetched_at, str))
     moment = _moment(fetched_at)
-    days = _periods(config, items, start, end)
+    days, invalid = _periods(config, items, start, end)
+    bad_dates = {key[0] for key in invalid}
+    diagnosed = set()
     school = school_key(school_id, config)
     state = load(client, config, school)
     candidate = next_revision(config, state, school, "나이스")
@@ -118,7 +127,15 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
                 (prior and prior[1] and _moment(prior[1]) > moment)):
             results[d] = prior[0] if prior else "kept"
             continue
-        if prior and cached and (not prior[1] or _moment(prior[1]) >= moment):
+        if d in bad_dates:
+            diagnosed.add(d)
+            held[d] = ["failed", fetched_at]
+            results[d] = "failed"
+            incomplete = True
+            continue
+        # 통신이 실패한 날짜는 다른 구간의 저장본으로 해제하지 않는다.
+        if prior and ((cached and prior[0] == "failed") or
+                      (prior[1] and _moment(prior[1]) == moment and (cached or prior[0] == "failed"))):
             results[d] = prior[0]
             incomplete |= bool(rows)
             continue
@@ -172,7 +189,13 @@ def receive(client, config, base, school_id, start, end, items, fetched_at, befo
         append(client, config, candidate)
     if report is not None:
         report.update(results)
-    return "empty" if not days else "kept" if incomplete else "updated" if updated else "recent"
+    if issues is not None:
+        issues.extend(list(key) for key in sorted(invalid) if key[0] in diagnosed)
+    if diagnosed or incomplete:
+        return "kept"
+    if not days:
+        return "empty"
+    return "updated" if updated else "recent"
 
 
 def _token(state, member, school, base):
@@ -187,7 +210,25 @@ def _subjects(config):
     return sorted(set(config["subjects"]) | set(config["aliases"]))
 
 
-def _apply(config, candidate, data, working, changes):
+def _restorable(config, state, base, working):
+    # 마지막 정규 수업까지 비웠다면 원본으로 확인되는 그 칸만 되살린다.
+    # 새 API 수신을 위해 만들어진 빈칸을 임의 수업일로 열지 않는다.
+    desk = fields(state)
+    blanks = {slot for slot, raw in desk["manual"].items() if not raw}
+    if not blanks:
+        return {}
+    occupied = {(r[0], r[2]) for r in working if r[6] in ("수업·활동", "휴업·방학", "학기 경계")}
+    result = {}
+    for row in effective(base, state):
+        key = _key(row)
+        if (key[0], key[1]) in occupied or row[6] != "수업·활동":
+            continue
+        if _slot(config, key) in blanks:
+            result[key] = row[4]
+    return result
+
+
+def _apply(config, candidate, data, working, changes, restores=None):
     decisions, edits = data["decisions"], data["edits"]
     _check(isinstance(decisions, list) and isinstance(edits, list) and bool(decisions) != bool(edits)
            and len(decisions) <= 1000 and len(edits) <= 2)
@@ -216,7 +257,8 @@ def _apply(config, candidate, data, working, changes):
             # 임의 편집은 학급의 같은 날짜에 수업이 가능한 경우에만 허용한다.
             same_day = [r for r in working if r[0] == key[0] and r[2] == key[1]]
             _check(not any(r[6] == "휴업·방학" for r in same_day))
-            _check(any(r[6] == "수업·활동" for r in same_day))
+            _check(any(r[6] == "수업·활동" for r in same_day) or
+                   (len(edits) == 1 and value and (restores or {}).get(key) == value))
             desk["manual"][slot] = value
             desk["kept"].pop(slot, None)
     if len(edits) == 2:
@@ -274,14 +316,17 @@ def _release_days(config, desk, working, span, unmatched_dates):
     teaching = {date for (date, _), values in kinds.items() if active & values}
     holiday = {"휴업·방학"}
     corrections = []
-    for date, group in sorted(before.keys() | kinds.keys()):
+    # 첫 공개 때도 다른 반이 수업한 날은 전 학급에 근거가 있어야 한다.
+    # 학급표와 운영표에서 동시에 사라진 반을 공란으로 공개하지 않는다.
+    expected = {(date, group) for date in teaching for group in config["classes"]}
+    for date, group in sorted(before.keys() | kinds.keys() | expected):
         values = kinds.get((date, group), set())
         count = before.get((date, group), 0)
         if holiday & values and values != holiday:
             reason = "휴업 혼재"
-        elif count and not values:
+        elif not values:
             # 이미 교사가 본 휴업·행사도 다음 파일의 빈 날짜로 지우지 않는다.
-            reason = "하루 누락"
+            reason = "하루 누락" if count else "첫 공개 누락"
         elif (date, group) not in teaching_before or active & values:
             continue
         elif values != holiday:
@@ -327,7 +372,7 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
              "publication_check": {"token","from","to"},
              "publish": {"token","from","to","reviewToken","acceptGaps"}}
     if action == "publish":
-        shape[action].update(body.keys() & {"acceptExams", "acceptClosures"})
+        shape[action].update(body.keys() & {"acceptExams", "acceptClosures", "acceptShortDays"})
     _check(action in shape and set(body) == shape[action])
     scope = {"schoolId": school_id, "memberId": member, "year": config["year"]}
     # 전체 갱신도 매번 기존 N1 범위·권한·최근 조회 검사를 통과한다.
@@ -345,8 +390,11 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
         a, b = _span(config, body)
         if action == "refresh":
             report = dict.fromkeys(_days(a, b), "failed")
-            status = sync(a, b, report)
+            issues = []
+            status = sync(a, b, report, issues)
             receipt["receiptDays"] = report
+            if issues:
+                receipt["unknownSlots"] = issues
     state = load(client, config, school)
     latest, working = views(config, base, state)
     changes = differences(config, state, latest, working)
@@ -363,6 +411,7 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
                 "heldDays": {d: entry[0] for d, entry in desk.get("held", {}).items()},
                 "publishedAt": desk["publishedAt"], "published": ranges(desk["dates"]),
                 "publicationChanges": publication_changes(config, state, working),
+                "restorable": [[*k, raw] for k, raw in _restorable(config, state, base, working).items()],
                 "sourceComparison": source_comparison(config, state, latest, working, changes),
                 "approvedCount": len(desk["released"]), "subjects": _subjects(config), "changes": changes}}
     _check(isinstance(body["token"], str) and re.fullmatch("[0-9a-f]{64}", body["token"]))
@@ -373,7 +422,10 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
         from _publication_review import review_publication
         # 검토 때와 실제 공개 직전에 같은 소속으로 다시 조회한다. 화면이 넘긴 과목은 쓰지 않는다.
         span = _span(config, body)
-        review = review_publication(read_schedule, scope, config, working, span, token, final_checks=final_checks)
+        previous = {_position(config, slot): row for slot, row in desk["released"].items()
+                    if row[1] in ("수업·활동", "고사")}
+        review = review_publication(read_schedule, scope, config, working, span, token,
+                                    previous=previous, final_checks=final_checks)
         changes_by_day = _release_days(config, desk, working, span, set(review.pop("unmatchedDates")))
         review["releaseDays"] = changes_by_day
         if any(reason != "휴업 정정" for *_, reason in changes_by_day):
@@ -386,12 +438,13 @@ def run(client, config, base, school_id, member, action, body, verify, sync, rea
                 or not hmac.compare_digest(body["reviewToken"], review["reviewToken"])
                 or body.get("acceptExams", False) is not bool(review["exams"])
                 or body.get("acceptClosures", False) is not bool(changes_by_day)
+                or body.get("acceptShortDays", False) is not bool(review["shortDays"])
                 or body["acceptGaps"] is not bool(review["unlinked"] or review["unmatched"] or review["superseded"])):
             raise CheckError("CONFLICT", 409)
     candidate = next_revision(config, state, school, member)
     if action in ("apply", "apply_batch"):
         count = (_apply_batch(config, candidate, working, body["steps"]) if action == "apply_batch"
-                 else _apply(config, candidate, body, working, changes))
+                 else _apply(config, candidate, body, working, changes, _restorable(config, state, base, working)))
         proposed = views(config, base, candidate)[1]
         _check(any(r[5] for r in proposed))
         if action == "apply" and body["decisions"]:
