@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { normalizeAppearancePreferences, type AppearancePreferences } from './preferences'
 import appearanceStyles from './appearance.css?inline'
+import { PanelHeading } from '../design/PanelHeading'
 
 type AppearancePanelProps = {
   preferences: AppearancePreferences
@@ -50,7 +51,9 @@ export function AppearanceDialog({ preferences: input, onChange, onReset, persis
   function change(patch: Partial<AppearancePreferences>) { setResetNotice(false); onChange(patch) }
   const summary = `${themes.find(item => item.value === preferences.theme)?.label} · ${densities.find(item => item.value === preferences.density)?.label} · ${textSizes.find(item => item.value === preferences.textSize)?.description}`
   return <dialog ref={dialog} className="appearance-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`} onCancel={event => { event.preventDefault(); onClose() }}>
-    <header className="appearance-header"><div><h2 id={`${id}-title`}>화면 설정</h2><p id={`${id}-help`}>색상과 글자 크기를 편하게 바꿔 보세요.</p></div><button type="button" className="appearance-close" aria-label="화면 설정 닫기" onClick={onClose}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+    <PanelHeading className="appearance-header" id={`${id}-title`} title="화면 설정" onClose={onClose}>
+      <p id={`${id}-help`}>색상과 글자 크기를 편하게 바꿔 보세요.</p>
+    </PanelHeading>
     <div className="appearance-body">
       <fieldset className="appearance-fieldset"><legend>화면 색상</legend><div className="appearance-options appearance-theme-options">{themes.map(option => <label key={option.value} className="appearance-option" data-selected={preferences.theme === option.value}>
         <span className="appearance-theme-swatch" data-preview-theme={option.value} aria-hidden="true"><i/><i/><i/></span>

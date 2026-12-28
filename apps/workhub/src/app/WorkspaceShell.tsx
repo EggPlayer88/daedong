@@ -22,6 +22,7 @@ import welcomeStyles from '../home/HomeWelcome.css?inline'
 import overviewStyles from '../home/overview-design.css?inline'
 import { Glyph } from '../design/Symbol'
 import { SchoolMark } from '../design/SchoolMark'
+import { PanelHeading } from '../design/PanelHeading'
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
@@ -143,7 +144,7 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
     const element = mobileSheet.current
     if (expanded) {
       element?.showModal()
-      element?.querySelector<HTMLButtonElement>('.ws-sheet-close')?.focus()
+      element?.querySelector<HTMLButtonElement>('.ws-panel-close')?.focus()
     } else element?.close()
     return () => { element?.close() }
   }, [expanded])
@@ -246,7 +247,9 @@ export function WorkspaceShell({ page, onNavigate, mode, schoolName, memberName,
             if (event.shiftKey && active === first && last) { event.preventDefault(); last.focus() }
             else if (!event.shiftKey && active === last && first) { event.preventDefault(); first.focus() }
           }} onCancel={event => { event.preventDefault(); closeMobile() }}>
-            {expanded && <><header className="ws-sheet-header"><div><h2 id={`${moreId}-title`}>더보기</h2><p>{school} · {name}</p></div><button type="button" className="ws-sheet-close" aria-label="더보기 닫기" onClick={() => closeMobile()}>✕</button></header>
+            {expanded && <><PanelHeading className="ws-sheet-header" id={`${moreId}-title`} title="더보기" onClose={() => closeMobile()}>
+              <p>{school} · {name}</p>
+            </PanelHeading>
               <div className="ws-sheet-body"><p className="ws-sheet-location">현재 위치 <strong>{sitePage?.title ?? current?.title ?? '화면 확인'}</strong></p>
                 {sheetModules.length > 0 && <div className="ws-sheet-menus">{group('today')}{group('school')}{group('work')}{group('teaching')}</div>}{site.seasonal && <section className="ws-site-seasonal-mobile" aria-label="진행 중인 기간 업무"><h3>기간 업무</h3>{site.seasonal}</section>}
                 {locked && <p className="ws-sheet-lock">작성 중인 내용을 저장하거나 편집을 마친 뒤 이동할 수 있습니다.</p>}

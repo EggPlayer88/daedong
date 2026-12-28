@@ -1,6 +1,5 @@
 /* 화면 설정은 선택 결과를 바로 보여 주는 작은 설정 시트로 유지한다. */
 .appearance-trigger,
-.appearance-close,
 .appearance-reset,
 .appearance-done {
   display: inline-flex;
@@ -22,12 +21,9 @@
   font-size: .875em;
 }
 .appearance-trigger:hover,
-.appearance-close:hover,
 .appearance-reset:hover { background: var(--ui-surface-muted,#f4f6f8); }
-.appearance-trigger svg,
-.appearance-close svg { flex-shrink: 0; }
+.appearance-trigger svg { flex-shrink: 0; }
 .appearance-trigger:focus-visible,
-.appearance-close:focus-visible,
 .appearance-reset:focus-visible,
 .appearance-done:focus-visible,
 .appearance-option input:focus-visible {
@@ -50,36 +46,6 @@
 }
 .appearance-dialog::backdrop { background: #0b13215c; }
 .appearance-dialog * { box-sizing: border-box; }
-.appearance-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 28px 28px 0;
-}
-.appearance-header h2 {
-  margin: 0;
-  font-size: 1.45em;
-  font-weight: 650;
-  line-height: 1.4;
-  letter-spacing: -.035em;
-}
-.appearance-header p {
-  margin: 6px 0 0;
-  color: var(--ui-muted,#596370);
-  font-size: .875em;
-  line-height: 1.6;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-.appearance-close {
-  flex-shrink: 0;
-  min-width: 44px;
-  margin: -7px -8px 0 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
 .appearance-body { padding: 24px 28px; display: grid; gap: 24px; }
 .appearance-fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .appearance-fieldset legend { padding: 0; margin-bottom: 12px; font-size: .9375em; font-weight: 600; }
@@ -203,7 +169,6 @@
 .appearance-reset { padding: 10px 14px; border: 1px solid var(--ui-line,#dce1e8); background: var(--ui-surface,#fff); font-size: .875em; }
 .appearance-done { padding: 10px 24px; border: 1px solid var(--ui-accent,#315e9b); background: var(--ui-accent,#315e9b); color: var(--ui-on-accent,#fff); font-size: .875em; font-weight: 600; }
 @media(max-width:480px) {
-  .appearance-header { padding: 22px 18px 0; }
   .appearance-body { padding: 22px 18px; gap: 20px; }
   .appearance-footer { padding: 14px 18px; }
   .appearance-theme-options { grid-template-columns: 1fr; }
@@ -215,5 +180,5 @@
   .appearance-storage-error { margin-top: -8px; }
 }
 @media(prefers-reduced-motion:reduce) {
-  .appearance-trigger,.appearance-close,.appearance-reset,.appearance-done { transition: none; }
+  .appearance-trigger,.appearance-reset,.appearance-done { transition: none; }
 }

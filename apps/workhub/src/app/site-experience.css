@@ -56,8 +56,7 @@
 .ws-shell .ws-info-button{border:0;background:transparent;text-align:left;padding:8px 12px;color:var(--ui-muted);font-size:12px;min-height:44px;border-radius:10px;cursor:pointer}
 .ws-shell .ws-info-button:hover{background:var(--ui-surface-muted);color:var(--ui-text)}
 .ws-shell .ws-service-dialog{inset:0;margin:auto;width:min(600px,calc(100% - 32px));max-height:85dvh;padding:0;border:1px solid var(--ui-line);border-radius:22px;background:var(--ui-surface);color:var(--ui-text);box-shadow:0 24px 80px #10182826;overflow:auto}
-.ws-service-dialog::backdrop{background:#17233966}.ws-service-dialog>header{display:flex;justify-content:space-between;align-items:flex-start;padding:24px;gap:18px;border-bottom:1px solid var(--ui-line)}
-.ws-service-dialog h2{margin:0;font-size:22px}.ws-service-dialog header p{margin:6px 0 0;color:var(--ui-muted);font-size:var(--ui-small-size)}
+.ws-service-dialog::backdrop{background:#17233966}
 .ws-service-body{padding:24px;display:grid;gap:24px}.ws-service-body h3{margin:0 0 8px;font-size:16px}.ws-service-body p{margin:0;font-size:var(--ui-small-size);color:var(--ui-muted)}
 .ws-service-body summary{min-height:44px;align-content:center;cursor:pointer;font-size:var(--ui-small-size)}.ws-service-body pre{font-family:inherit;font-size:12px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
 .ws-shell .ws-service-body .connected-diagnostics{margin:0;color:var(--ui-muted);font:inherit}
@@ -81,7 +80,7 @@
  .ws-shell .ws-related{padding:0 16px;gap:18px}.ws-shell .ws-related button{font-size:13px;min-height:46px}
  .ws-shell :is(.page-header h1,.wf-page-heading h2,.students-header h1){font-size:25px}.ws-shell .ws-page-intro{align-items:flex-start}
  .ws-shell .ws-content :is(input,textarea,select){font-size:max(16px,var(--ui-body-size))}.ws-shell .ws-selection-empty{min-height:190px;padding:24px 18px}
- .ws-shell .ws-sheet-menus{grid-template-columns:1fr}.ws-shell .ws-service-dialog{max-height:88dvh}.ws-service-dialog>header,.ws-service-body{padding:20px}
+ .ws-shell .ws-sheet-menus{grid-template-columns:1fr}.ws-shell .ws-service-dialog{max-height:88dvh}.ws-service-body{padding:20px}
 }
 @media(prefers-reduced-motion:no-preference){.ws-shell :is(.ws-menu-button,.ws-more-button,.primary,.secondary){transition:background-color .15s ease,border-color .15s ease}}
 
