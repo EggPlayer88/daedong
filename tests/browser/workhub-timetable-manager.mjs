@@ -79,6 +79,16 @@ async function boot(scenario,path=routePath) {
 }
 const heading=page.getByRole('heading',{name:'시간표 관리실',exact:true})
 const button=name=>page.getByRole('button',{name,exact:true})
+async function openAssignmentTools(){
+  await page.getByRole('table',{name:'전체 학급 주간 시간표'}).waitFor()
+  assert.equal(await button('전교 주간표').getAttribute('aria-pressed'),'true')
+  const tools=button('자료·배정')
+  assert.equal(await tools.getAttribute('aria-expanded'),'false')
+  assert.equal(await button('교사 배정').count(),0)
+  await tools.click()
+  assert.equal(await tools.getAttribute('aria-expanded'),'true')
+  await button('교사 배정').waitFor()
+}
 try{
   for(const scenario of ['denied','missing']){
     await boot(scenario)
@@ -94,11 +104,14 @@ try{
   await boot('noDesign')
   await page.getByText('현재 학교의 시간표 관리 권한이 필요합니다.').waitFor()
   assert.equal(await button('교사 명부').count(),0)
+  assert.equal(await button('자료·배정').count(),0)
+  assert.equal(await button('교사 배정').count(),0)
+  assert.equal(await page.getByRole('table',{name:'전체 학급 주간 시간표'}).count(),0)
   assert.equal(await button('시수 AI').count(),0)
   await boot('ready','/')
   await page.getByRole('link',{name:'시간표 관리실',exact:true}).first().click()
   await heading.waitFor()
-  await button('교사 배정').waitFor()
+  await openAssignmentTools()
   assert.equal(new URL(page.url()).pathname,routePath)
   assert.equal(await button('AI 비서').count(),0)
   await button('시수 AI').click()
@@ -113,7 +126,7 @@ try{
   await page.waitForURL(base+'/')
   assert.equal(await heading.count(),0)
   await boot('ready',routePath+'?view=schoolAdmin')
-  await button('교사 배정').waitFor()
+  await openAssignmentTools()
   assert.equal(new URL(page.url()).search,'')
   await button('시간표 가져오기').click()
   await page.getByRole('heading',{name:'실제 시간표 가져오기'}).waitFor()
