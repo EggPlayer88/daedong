@@ -163,7 +163,7 @@ export function MessageAttachments({ server, member, enabled, disabled, files, o
         {!transfer && limits.size > 1 && [...limits].map(([limit, names]) =>
           <span key={limit}>{names.join(' · ')} 파일당 {sizeLabel(limit)} 이하</span>)}
       </p>
-    </div> : <p className="messaging-muted">현재 파일 첨부 없이 메시지를 보낼 수 있습니다.</p>}
+    </div> : <p className="messaging-muted">현재는 글만 보낼 수 있습니다.</p>}
     {transfer && <details className="messaging-file-guide">
       <summary>첨부 가능한 파일과 용량</summary>
       {[...limits].map(([limit, names]) => <p key={limit}><strong>파일당 {sizeLabel(limit)} 이하</strong><br />{names.join(' · ')}</p>)}

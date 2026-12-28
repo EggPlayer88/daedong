@@ -88,12 +88,9 @@
   & .messaging-list button[aria-current=true] .messaging-avatar { color: var(--dd-brand); background: var(--dd-paper) }
   & .messaging-list button[aria-current=true]:hover:enabled { background: var(--dd-sky) }
   & .messaging-list .messaging-badge {
-    background: transparent; color: var(--dd-brand); padding: 0;
-    font-size: var(--dd-label); font-weight: 660; line-height: 1.5; max-width: 100%;
-  }
-  & .messaging-list .messaging-badge::before {
-    content: ''; display: inline-block; width: 6px; height: 6px; vertical-align: .15em;
-    margin-right: 5px; border-radius: 50%; background: currentColor;
+    background: var(--dd-brand); color: var(--dd-on-brand); padding: 1px 6px;
+    min-width: 1.7em; border-radius: 999px; margin-left: auto; text-align: center;
+    font-size: var(--dd-label); font-weight: 680; line-height: 1.5; max-width: 100%;
   }
   & .messaging-empty {
     background: transparent; text-align: center; border: none; gap: 6px; justify-items: center;
@@ -108,9 +105,16 @@
   }
 }
 @media (min-width: 801px) {
+  .dd-ui .messaging-workspace[data-presentation=page] { container: message-page / inline-size }
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-grid {
     grid-template-columns: minmax(min(17.5em, 50%), 1fr) minmax(0, 1.65fr);
   }
+}
+/* AI 비서가 옆에 열리면 창 전체가 넓어도 대화에 남은 폭은 휴대폰과 비슷하다. */
+@container message-page (max-width: 700px) {
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-grid { grid-template-columns: minmax(0, 1fr) }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-grid[data-open=true] > .messaging-panel:not(.messaging-thread-detail),
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-grid[data-open=false] > .messaging-thread-detail { display: none }
 }
 
 /* 발신자와 시각은 말풍선 밖에 남긴다. 본문만큼만 배경을 채워 짧은 답장도 방향이 드러난다. */
@@ -119,12 +123,15 @@
     container: message-thread / inline-size; grid-template-columns: minmax(0, 1fr);
     gap: 12px; padding: calc(var(--dd-pad) - 4px); padding-top: 10px;
   }
-  & .messaging-thread-nav { gap: 4px; margin-inline: -5px }
-  & .messaging-thread-nav > button {
+  & .messaging-thread-nav, & .messaging-origin { gap: 4px 12px; margin-inline: -5px }
+  & .messaging-origin { margin-block: -8px }
+  & .messaging-origin .messaging-muted { font-size: var(--dd-label) }
+  & .messaging-thread-nav > button, & .messaging-origin > button {
     flex: none; padding: 6px 5px; font-size: var(--dd-small); color: var(--dd-muted); font-weight: 560;
     border: none; background: transparent; gap: 3px;
   }
-  & .messaging-thread-nav > button:hover:enabled { background: var(--dd-quiet); color: var(--dd-ink) }
+  & .messaging-thread-nav > button:hover:enabled,
+  & .messaging-origin > button:hover:enabled { background: var(--dd-quiet); color: var(--dd-ink) }
   & .messaging-thread-heading {
     display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px;
     margin-top: -8px; padding-bottom: 8px;
@@ -182,7 +189,6 @@
 }
 @container message-thread (max-width: 420px) {
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-thread-nav { padding-block: 0 }
-  .dd-ui .messaging-workspace[data-presentation=page] .messaging-thread-heading h3 { flex-basis: 100% }
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-thread-nav > button { font-size: var(--dd-label) }
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-reply-actions > button { padding-inline: 12px }
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-short-replies button { padding-inline: 10px }
@@ -236,7 +242,9 @@
 .dd-ui .messaging-workspace[data-presentation=page] .messaging-inbox {
   container: message-inbox / inline-size;
   grid-template-columns: minmax(0, 1fr); padding: calc(var(--dd-pad) - 6px) var(--dd-pad); gap: 8px;
-  & .messaging-inbox-guidance { margin: 0 }
+  & .messaging-inbox-guidance { margin: -8px 0 0; font-size: var(--dd-small); overflow-wrap: anywhere }
+  & .messaging-inbox-guidance > summary { cursor: pointer; min-height: var(--dd-hit); align-content: center }
+  & .messaging-inbox-guidance[open] > p { margin: 0 0 6px; color: var(--dd-body) }
   & .messaging-notice, & .messaging-notice-group {
     border: 0; border-top: 1px solid var(--dd-line); border-radius: 0; padding: 16px 0 10px; gap: 6px;
     background: transparent;
@@ -251,7 +259,14 @@
   & .messaging-notice .messaging-actions { display: flex; flex-wrap: wrap }
   & .messaging-notice .messaging-actions:empty { display: none }
   & .messaging-notice .messaging-actions button { width: auto; font-size: var(--dd-small); font-weight: 590; padding: 8px 12px }
+  & .messaging-notice .messaging-actions button:not(.messaging-notice-open) { border-color: transparent; color: var(--dd-body) }
   & .messaging-notice .messaging-notice-open { border-color: transparent }
+}
+/* 수신자와 본문을 확인하는 동안 비활성 대화 목록은 감추고, 오류·복구·편집은 유지한다. */
+.dd-ui .messaging-workspace[data-presentation=page] > .messaging-preview ~ :is(.messaging-tabs,.messaging-grid,.messaging-inbox) { display: none }
+@container message-inbox (max-width: 420px) {
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice .messaging-actions { gap: 6px }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice .messaging-actions button { flex: 1 0 auto; padding-inline: 8px }
 }
 @container message-inbox (min-width: 680px) {
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice {

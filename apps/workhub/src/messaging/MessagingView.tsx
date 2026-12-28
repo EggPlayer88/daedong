@@ -188,7 +188,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     {draft.thread
                       ? '답장을 보낼 수 있는지 참여자를 다시 확인해 주세요. 작성한 내용은 보관됩니다.'
                       : draft.reminder ? '받는 사람 정보가 바뀌었습니다. 수합에서 미제출 대상을 다시 선택해 주세요.'
-                      : '받는 사람 정보를 다시 확인해 주세요. 교사 명단을 다시 조회하고 받는 사람을 다시 선택하면 최신 정보를 사용합니다. 메시지 내용은 유지됩니다.'}
+                      : '교사 명단을 새로 불러와 받는 사람을 다시 선택해 주세요. 작성한 내용은 유지됩니다.'}
                   </p>
                   {draft.thread && (
                     <button
@@ -284,7 +284,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                               <span>{recipientLabel(recipient, recipientPeers)}</span>
                             </label>
                             <details className="messaging-person-id">
-                              <summary>소속 번호 보기</summary>
+                              <summary aria-label="소속 번호 보기">소속</summary>
                               <small id={`${id}-person-${recipient.memberId}`}>
                                 소속 번호: {recipient.memberId}
                               </small>
@@ -429,11 +429,12 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
         </button>}
       </header>
       {openRequest && (openRequest.fromInbox ? tab === 'messages' : onReturnToSource) && (
-        <div className="messaging-actions">
+        <div className="messaging-actions messaging-origin">
           <button type="button" disabled={navigationLocked} onClick={openRequest.fromInbox ? returnToInbox : onReturnToSource}>
+            {!assistant && <Glyph name="back" />}
             {openRequest.fromInbox ? '업무 알림으로 돌아가기' : '홈으로 돌아가기'}
           </button>
-          <p className="messaging-muted">대화를 열어도 자동으로 읽음 처리하지 않습니다.</p>
+          {tab === 'messages' && <p className="messaging-muted">읽음은 직접 표시합니다.</p>}
         </div>
       )}
       {waitingOpen && usable && navigationLocked && (
@@ -483,7 +484,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
             {readyError ||
               (!enabled || denied
                 ? '현재 학교의 메시지 이용 권한을 다시 확인해 주세요.'
-                : '메시지와 알림의 서버 연결을 준비하고 있습니다. 준비되지 않은 대화를 빈 목록으로 표시하지 않습니다.')}
+                : '메시지와 알림에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.')}
           </p>
           <button type="button" onClick={() => setRefresh((value) => value + 1)}>
             연결 다시 확인
@@ -623,8 +624,9 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                           {thread.kind === 'group' ? '단체 대화' : '1:1 대화'}
                         </small>
                         {thread.unreadCount > 0 && (
-                          <span className="messaging-badge">
-                            읽지 않은 메시지 {thread.unreadCount}개
+                          <span className="messaging-badge" title={`읽지 않은 메시지 ${thread.unreadCount}개`}>
+                            <span className="messaging-sr-only">읽지 않은 메시지 {thread.unreadCount}개</span>
+                            <span aria-hidden="true">{thread.unreadCount}</span>
                           </span>
                         )}
                       </button>
@@ -634,7 +636,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 {!loadingThreads && !threadError && !threads.items.length && (
                   <div className="messaging-empty">
                     <strong>조건에 맞는 대화가 없습니다.</strong>
-                    <p>검색어나 읽지 않은 항목만 보기 조건을 확인해 주세요.</p>
+                    {(unreadOnly || query) && <p>검색어나 읽지 않은 항목만 보기 조건을 확인해 주세요.</p>}
                   </div>
                 )}
                 {threads.nextCursor && (
@@ -650,9 +652,10 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               <section className="messaging-panel messaging-thread-detail" aria-label="선택한 대화">
                 {openedId && (
                   <div className="messaging-actions messaging-thread-nav">
-                    <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}>
+                    <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}
+                      aria-label={!assistant && !model.fromSearch ? '대화 목록으로 돌아가기' : undefined}>
                       {!assistant && <Glyph name="back" />}
-                      {assistant ? '발송 결과로 돌아가기' : model.fromSearch ? '검색 결과로 돌아가기' : '대화 목록으로 돌아가기'}
+                      {assistant ? '발송 결과로 돌아가기' : model.fromSearch ? '검색 결과로 돌아가기' : '대화 목록'}
                     </button>
                     {!assistant && messages.length > 5 && <button type="button" onClick={() => {
                       const latest = model.messageList.current?.querySelector<HTMLLIElement>('li:last-child')
@@ -666,10 +669,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     <header className="messaging-thread-heading"><h3 ref={threadHeading} tabIndex={-1}>
                       {threadTitle(selected, member.id)}
                     </h3>
-                    <p className="messaging-muted">
-                      {selected.kind === 'group' ? '단체 대화' : '1:1 대화'} · 참여자 {selected.participants.length}명
-                    </p>
-                    <details className="messaging-record-details"><summary>참여자·대화 정보</summary>
+                    <details className="messaging-record-details">
+                      <summary>{selected.kind === 'group' ? '단체 대화' : '1:1 대화'} · 참여자 {selected.participants.length}명</summary>
                       <p>{selected.participants.map(person => recipientLabel(person, selected.participants)).join(', ')}</p>
                       <p>대화 번호: {selected.id} · 원본 v{selected.version}</p>
                     </details></header>
@@ -716,8 +717,9 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         {!assistant && <Glyph name="chat" />}답장
                       </button>
                       {earlierUnread === 0 ? (
-                        <button type="button" disabled={readDisabled} onClick={markThroughOpened}>
-                          화면에 연 메시지까지 읽음 표시
+                        <button type="button" disabled={readDisabled} onClick={markThroughOpened}
+                          aria-label="화면에 연 메시지까지 읽음 표시" title="화면에 연 메시지까지 읽음 표시">
+                          {!assistant && <Glyph name="check" />}읽음 표시
                         </button>
                       ) : (
                         <details className="messaging-read-range" key={`${selected.id}-${selectedSequence}-${messages.length}`}>
@@ -774,7 +776,6 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   <div className="messaging-empty">
                     {!assistant && <Glyph name="messages" />}
                     <strong>대화를 선택해 주세요.</strong>
-                    <p>목록에서 대화를 열면 메시지와 첨부 파일을 확인할 수 있습니다.</p>
                   </div>
                 )}
                 {replyAtConversation && composer}
@@ -783,15 +784,16 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
           ) : (
             <section className="messaging-panel messaging-inbox" aria-label="내 업무 알림">
               {listFilters}
-              <p className="messaging-muted messaging-inbox-guidance">
-                알림을 읽거나 원본을 열어도 협업 수락·완료 확인, 업무 완료, 수합 제출, 승인 상태가
-                바뀌지는 않습니다. 협업의 현재 담당자와 처리 상태는 원본에서 확인해 주세요.
-              </p>
+              {!!inbox.items.length && (
+                <details className="messaging-muted messaging-inbox-guidance">
+                  <summary>{inbox.items.some(item => item.source?.module === 'messages')
+                    ? '알림과 메시지는 따로 읽음 표시합니다.' : '알림 읽음과 업무 처리 안내'}</summary>
+                  <p>원본을 열어도 읽음으로 표시되지 않습니다. 알림을 읽어도 협업 수락·완료 확인, 제출·승인 상태는 그대로입니다.</p>
+                  <p>담당자와 진행 상황은 원본에서 확인하세요.</p>
+                </details>
+              )}
               {inboxError && <p role="alert">{inboxError}</p>}
               {loadingInbox && <p role="status">알림을 불러오는 중…</p>}
-              {inbox.items.some(item => item.source?.module === 'messages') && (
-                <p className="messaging-muted">메시지 읽음과 알림 읽음은 별도입니다. 원본을 열어도 읽음으로 바뀌지 않습니다.</p>
-              )}
               <NoticeGroups inbox={inbox}>{(item) => (
                 <article
                   key={item.id}
@@ -827,12 +829,13 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                       <button
                         type="button"
                         className="messaging-notice-open"
+                        aria-label={openingSource === item.id ? undefined : `${sourceLabels[item.source.module]} 원본 열기`}
                         disabled={navigationLocked || Boolean(openingSource)}
                         onClick={() => void openNoticeSource(item)}
                       >
                         {openingSource === item.id
                           ? `${sourceLabels[item.source.module]} 원본 확인 중…`
-                          : `${sourceLabels[item.source.module]} 원본 열기`}
+                          : '원본 열기'}
                         {!assistant && <Glyph name="right" />}
                       </button>
                     )}

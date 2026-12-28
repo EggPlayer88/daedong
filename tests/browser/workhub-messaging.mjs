@@ -271,7 +271,14 @@ try {
     await page.getByRole('button', { name: '업무 알림', exact: true }).click(); assert.equal(await page.getByRole('button', { name: /원본 열기/ }).count(), 2); await page.getByRole('button', { name: '문서 수합 원본 열기' }).click(); assert.deepEqual(await page.evaluate(() => window.sources), [{ module: 'collections', id: 'collection-one' }]); await page.getByRole('article').filter({ has: page.getByRole('heading', { name: '수합 제출 기한' }) }).getByRole('button', { name: '읽음으로 표시' }).click(); await page.getByText('읽음', { exact: true }).waitFor(); assert.deepEqual(await page.evaluate(() => window.calls.map(c => c.command.kind)), ['read_notice'])
   })
   await test('협업 알림 원본 열기와 읽음은 협업 상태를 자동 변경하지 않는다', async () => {
-    await page.getByRole('button',{name:'업무 알림',exact:true}).click();const item=page.getByRole('article').filter({has:page.getByRole('heading',{name:'협업 요청 도착'})});await item.getByRole('button',{name:'협업 요청 원본 열기'}).click();assert.deepEqual(await page.evaluate(()=>window.sources),[{module:'cooperation',id:'cooperation-one'}]);assert.equal(await page.evaluate(()=>window.calls.length),0);assert.equal(await item.getByRole('button',{name:'읽음으로 표시'}).count(),1);
+    await page.getByRole('button', { name: '업무 알림', exact: true }).click()
+    const guidance = page.locator('.messaging-inbox-guidance')
+    await guidance.locator('summary').waitFor()
+    assert.equal(await guidance.evaluate(el => el.open), false)
+    await guidance.locator('summary').click()
+    assert.match(await guidance.innerText(), /제출·승인 상태는 그대로입니다/)
+    assert.equal(await page.evaluate(() => window.calls.length), 0)
+    const item=page.getByRole('article').filter({has:page.getByRole('heading',{name:'협업 요청 도착'})});await item.getByRole('button',{name:'협업 요청 원본 열기'}).click();assert.deepEqual(await page.evaluate(()=>window.sources),[{module:'cooperation',id:'cooperation-one'}]);assert.equal(await page.evaluate(()=>window.calls.length),0);assert.equal(await item.getByRole('button',{name:'읽음으로 표시'}).count(),1);
     await item.getByRole('button',{name:'읽음으로 표시'}).click();await item.getByText('읽음',{exact:true}).waitFor();assert.deepEqual(await page.evaluate(()=>window.calls.map(c=>c.command)),[{kind:'read_notice',noticeId:'cooperation-notice',expectedVersion:1}]);assert.match(await page.getByRole('region',{name:'내 업무 알림'}).innerText(),/협업 수락·완료 확인/)
   })
   for(const failure of ['NOT_FOUND','FORBIDDEN','QUERY_FAILED'])await test('협업 원본 오류는 알림을 보존하고 읽음이나 완료로 바꾸지 않는다: '+failure,async()=>{
@@ -313,7 +320,7 @@ try {
     await page.evaluate(() => window.changeScope()); await page.getByLabel('메시지',{exact:true}).waitFor({state:'detached'}); assert.doesNotMatch(await page.locator('body').innerText(), /학급자료\.hwpx|확인 부탁드립니다\./); assert.equal(await page.getByRole('button',{name:'같은 파일 확인 계속하기'}).count(),0); assert.equal(await page.evaluate(()=>window.calls.length),0)
   }, 'files')
   await test('첨부 서버 준비 전 파일 선택기를 열지 않고 본문 전송은 사용할 수 있다', async () => {
-    await compose(); assert.equal(await page.getByLabel('첨부할 HWPX 파일', { exact: true }).count(), 0); assert.match(await page.getByRole('region', { name: '메시지 HWPX 첨부' }).innerText(), /파일 첨부 없이 메시지를 보낼 수/)
+    await compose(); assert.equal(await page.getByLabel('첨부할 HWPX 파일', { exact: true }).count(), 0); assert.match(await page.getByRole('region', { name: '메시지 HWPX 첨부' }).innerText(), /현재는 글만 보낼 수 있습니다\./)
   })
   await test('320px 화면에서도 작성·최종 확인의 본문과 버튼이 가로로 넘치지 않는다', async () => {
     await page.setViewportSize({ width: 320, height: 740 }); await compose(); await page.getByLabel('메시지', { exact: true }).fill('가'.repeat(150)); await page.getByRole('button', { name: '받는 사람과 내용 확인' }).click(); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
