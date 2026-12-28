@@ -44,7 +44,7 @@ export function SchoolAdministration({ connection, member, date, revision = 0, o
   // 연결 재조회로 화면이 다시 만들어져도 처음 요청한 메뉴보다 보관한 업무의 복구가 우선이다.
   // 명령과 요청 번호는 기존 저장소에 두고, 여기서는 복구할 화면만 선택한다.
   const [restoredSection] = useState<SchoolAdministrationSection | undefined>(() => {
-    const requests = [['teachers', 'teacherRoster'], ['roster', 'schoolRoster'], ['settings', 'schoolAdmin'], ['transitions', 'handover'], ['neis', 'neis'], ['ai', 'assistantSchoolSettings']] as const
+    const requests = [['teachers', 'teacherRoster'], ['roster', 'schoolRoster'], ['settings', 'schoolAdmin'], ['transitions', 'handover'], ['neis', 'annualPlan'], ['neis', 'neis'], ['ai', 'assistantSchoolSettings']] as const
     const pending = requests.find(([, kind]) => recovery.get(scope, kind))
     if (pending) return pending[0]
     return teachersDraft.dirty ? 'teachers' : rosterDraft.dirty ? 'roster' : settingsDraft.dirty ? 'settings' : transitionDraft.dirty ? 'transitions' : undefined

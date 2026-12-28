@@ -38,6 +38,7 @@ import { activeAt } from '../domain'
 import { ContractError } from '../contracts'
 import { createSupabaseConnection, type SupabaseConnection } from '../connection/supabase-connection'
 import { createSupabaseCalendarAdapter } from '../connection/supabase-calendar'
+import { createEventLinks } from '../calendar/event-links'
 import type { ConnectionContext } from '../connection/contracts'
 import theme from '../style.css?inline'
 import timetableNavigationStyles from './timetable-navigation.css?inline'
@@ -104,6 +105,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const displayModules = teacherPilot ? teacherPilotModules() : enabledModules('connected')
   const pilotKey = teacherPilot ? JSON.stringify(teacherPilot) : ''
   const [adapter] = useState(() => createSupabaseCalendarAdapter(connection))
+  const [eventLinks] = useState(() => createEventLinks(connection))
   const [taskAdapter] = useState(() => createSupabaseTaskAdapter(connection))
   // 수합에서 AI 요청을 확인한 시점에만 기존 전송 모듈을 불러온다.
   const [collectionAI] = useState(() => createAssistantServer(connection, {
@@ -854,7 +856,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     return <AssistantCalendarWorkspace
       returnAction={returnToReport && !deliveryDraftActive &&
         <button type="button" className="secondary" onClick={() => changeReport(returnToReport)}>{returnLabel(returnToReport)}</button>}
-      followupSources={meetingFollowup ? { tasks: taskAdapter, collections: collectionServer } : undefined} onMeetingFollowup={meetingFollowup} onWorkflowResult={activeDelivery?.onResult} key={`${resetKey}:${activeDelivery?.key}`} connection={connection} adapter={adapter}
+      followupSources={connectedPages.includes('tasks') && connectedPages.includes('collections') ? { tasks: taskAdapter, collections: collectionServer, store: eventLinks } : undefined} onMeetingFollowup={meetingFollowup} onWorkflowResult={activeDelivery?.onResult} key={`${resetKey}:${activeDelivery?.key}`} connection={connection} adapter={adapter}
       member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} revision={refreshEpoch}
       relationOptions={context.schoolLabels[school.id] ?? context.relationLabels} openRequest={activeDelivery?.request}
       onNavigationLockChange={setDeliveryLocked} onPageChange={next => { if (next === 'home') navigate('home') }}
@@ -1029,7 +1031,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
 
           </Suspense></main> : page === 'collections' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>자료 수합</h1></div></header><Suspense fallback={<p role="status">자료 수합 화면을 준비하고 있습니다…</p>}>{renderCollections(false)}</Suspense></main> : page === 'tasks' ? <main id="main-content" className="main-content"><header className="page-header"><div><p className="eyebrow">{school.name} · {context.basisDate}</p><h1 tabIndex={-1}>내 업무</h1></div></header><TaskPanel {...messageWork.taskProps} key={resetKey} adapter={taskAdapter} member={member} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setTaskNavigationLocked} openRequest={assistantTask?.scope === currentScope ? {key:assistantTask.request.key, taskId:assistantTask.request.taskId, change:assistantTask.request} : requested?.kind === 'task' ? { key: requested.key, taskId: requested.id, dueFilter: requested.dueFilter } : undefined} onAssistantTaskHandled={key => setAssistantTask(current => current?.request.key === key ? undefined : current)} /></main> :
             page === 'calendar' && batchOpen ? <main id="main-content" className="main-content"><header className="page-header"><h1 tabIndex={-1}>시트에서 일정 가져오기</h1></header><Suspense fallback={<p role="status">일괄 가져오기를 준비하고 있습니다…</p>}><CalendarBatchImport connection={connection} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={setBatchNavigationLocked} onClose={() => setBatchOpen(false)} onSaved={() => setRefreshEpoch(value => value + 1)} /></Suspense></main> :
-            <CalendarPanel onOpenDaily={homeReportsAvailable() ? openHomeReport : undefined} followupSources={meetingFollowup ? { tasks: taskAdapter, collections: collectionServer } : undefined} onMeetingFollowup={meetingFollowup} onOpenAssistant={connectedPages.includes('assistant') ? openHomeAssistant : undefined} key={resetKey} member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} adapter={adapter} revision={refreshEpoch}
+            <CalendarPanel onOpenDaily={homeReportsAvailable() ? openHomeReport : undefined} followupSources={connectedPages.includes('tasks') && connectedPages.includes('collections') ? { tasks: taskAdapter, collections: collectionServer, store: eventLinks } : undefined} onMeetingFollowup={meetingFollowup} onOpenAssistant={connectedPages.includes('assistant') ? openHomeAssistant : undefined} key={resetKey} member={member} members={context.memberships} schoolName={school.name} date={context.basisDate} adapter={adapter} revision={refreshEpoch}
               page={page === 'calendar' ? 'calendar' : 'home'} onPageChange={navigate} onNavigationLockChange={setCalendarNavigationLocked} onOpenBatchImport={() => setBatchOpen(true)}
               assistantDraftRequest={assistantCalendar?.scope === currentScope ? assistantCalendar.request : undefined}
               onAssistantDraftHandled={(id,accepted) => {

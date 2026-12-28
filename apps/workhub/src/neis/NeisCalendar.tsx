@@ -33,7 +33,21 @@ function SchedulePanel({server,member,date,onLock,onUpdated}:Props){
  },[])
  const load=useCallback(async(refresh=false, previous?:Record<string,Selection>)=>{
   const token=++generation.current;setBusy(true);setError('')
-  try{const r=range('schedule',date,year),[value,calendar]=await Promise.all([refresh?server.refresh(member,r):server.read(member,r),server.events(member)])
+  try{const r=range('schedule',date,year)
+   const read=async()=>{
+    if(refresh)return server.refresh(member,r)
+    const cached=await server.read(member,r)
+    // 정기 수신 전 첫 연결 때만 보충한다. 선택한 일정은 수신으로 변경하지 않는다.
+    if(alive.current && token===generation.current && cached.configured && cached.canManage && !cached.fetchedAt && !cached.errorCode && year===academicYear(date)){
+     try{return await server.refresh(member,r)}
+     catch(e){
+      if(e instanceof NeisError && ['FORBIDDEN','CANCELLED','INACTIVE_MEMBERSHIP'].includes(e.code))throw e
+      if(alive.current&&token===generation.current)setError(message(e))
+     }
+    }
+    return cached
+   }
+   const [value,calendar]=await Promise.all([read(),server.events(member)])
    if(alive.current&&token===generation.current){
     const rows=checkedScheduleRows(value.rows as Schedule[],calendar)
     setData({...value,rows});setEvents(calendar.filter(event=>event.status!=='cancelled'));setStale(false);setConfirmed(false)

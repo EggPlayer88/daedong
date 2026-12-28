@@ -6,6 +6,7 @@ import { collectionStateLabel } from '../collections/presentation'
 import { isOpenTask, taskStatusLabels } from '../tasks/presentation'
 
 export interface FollowupSources {
+  store?: (member: Membership, event: CalendarEvent, change?: Pick<FollowupLink,'kind'|'id'> & {remove:boolean}) => Promise<FollowupLink[]|null>
   tasks: Pick<TaskAdapter, 'list' | 'get'>
   collections: Pick<CollectionServer, 'list' | 'statuses' | 'detail'>
 }

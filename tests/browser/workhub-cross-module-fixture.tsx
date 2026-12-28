@@ -116,6 +116,12 @@ const connection:any={getIdentity:async()=>({...copy(identity),approved:!w.cross
     effectiveFrom:'2026-03-01',effectiveThrough:'2027-02-28',updatedAt:'2026-10-19T00:00:00Z'}
   return envelope(member,'knowledge.v1',{items:w.cross.goalLookup==='found'&&args.p_query==='현장체험학습'?[source]:[],nextCursor:null,canManage:true})
  }
+ if(name==='workhub_event_links'){
+  if(args.p_change!==null){w.cross.writes.push(copy({name,args}));throw Error('합성 조회 중 연결 변경 요청')}
+  const event=await calendar.get(member.id,args.p_event_id)
+  if(event.version!==args.p_version||event.schoolId!==member.schoolId)throw Error('합성 행사 또는 소속 불일치')
+  return {schoolId:member.schoolId,memberId:member.id,eventId:event.id,version:event.version,links:[]}
+ }
  if(name==='workhub_calendar_list')return calendar.list(member.id)
  if(name==='workhub_calendar_get' && w.cross.revisedMeeting){
   const item=await calendar.get(member.id,args.p_event_id)

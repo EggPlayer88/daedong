@@ -1,4 +1,5 @@
 import type { Membership } from '../contracts'
+import type {Plan,Register} from './annual-plan'
 import type {SupabaseConnection} from '../connection/supabase-connection'
 import type {LegacySession} from '../connection/contracts'
 import {activeAt} from '../domain'
@@ -34,6 +35,26 @@ export function createNeisServer(connection:SupabaseConnection,http:RefreshHttp,
   try{return await Promise.race([work(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new NeisError(writing?'RESULT_UNKNOWN':'QUERY_FAILED'))},timeoutMs)})])}finally{expired=true;clearTimeout(timer)}
  }
  return{
+  annual(member:Membership,year:number){
+   return call(member,false,async()=>{
+    const r=record(await connection.rpcVerified('workhub_annual_plan',{p_member_id:member.id,p_year:year,p_command:null,p_request_key:null}))
+    if(r.year!==year||r.schoolId!==member.schoolId||r.memberId!==member.id||!Array.isArray(r.bindings)||!Array.isArray(r.tasks)||!Array.isArray(r.eligible))throw new NeisError('INVALID_RESPONSE')
+    const eligible=new Set(r.eligible)
+    const info=scope(member)
+    const people=info.memberships.filter(m=>m.schoolId===member.schoolId&&activeAt(m,info.basisDate)&&eligible.has(m.id))
+    const departments=info.schoolLabels[member.schoolId]?.departmentIds??info.relationLabels.departmentIds
+    if(!r.bindings.every(b=>typeof b?.eventId==='string'&&typeof b.key==='string'&&['site','neis','excel'].includes(b.choice)&&Number.isInteger(b.version))||
+      !r.tasks.every(t=>['key','memberId','department','title','notes','dueDate','eventKey','offset'].every(k=>typeof t?.[k]==='string')))throw new NeisError('INVALID_RESPONSE')
+    return {...(r as Register),people,departments}
+   })
+  },
+  saveAnnual(member:Membership,year:number,plan:Plan,key:string){
+   return call(member,true,async()=>{
+    const r=record(await connection.rpcVerified('workhub_annual_plan',{p_member_id:member.id,p_year:year,p_command:plan,p_request_key:key}))
+    if(r.year!==year||r.schoolId!==member.schoolId||r.memberId!==member.id||r.requestKey!==key||r.events!==plan.events.filter(e=>e.choice!=='reference').length||r.tasks!==plan.tasks.length)throw new NeisError('RESULT_UNKNOWN')
+    return {events:r.events,tasks:r.tasks}
+   })
+  },
   desk(member:Membership,year:number,action:string,body:Record<string,unknown>){
    const writing=['apply','apply_batch','publish','share','save_lesson_sheet','approve_dated','apply_dated'].includes(action)
    return call(member,writing,async()=>record(await http({memberId:member.id,kind:'desk',year,action,body},member.userId)).data)

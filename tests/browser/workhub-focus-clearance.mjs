@@ -80,6 +80,8 @@ try {
     await detail.getByRole('button', { name: '일정 상세 닫기' }).press('Tab')
     await page.keyboard.press('Tab')
     await focused(prepare, 'AI로 할 일과 수합 준비')
+    await detail.getByText(/내 소속에 연결을 저장합니다/).waitFor()
+    assert.ok(await page.evaluate(()=>window.cross.calls.some(c=>c.name==='workhub_event_links'&&c.args.p_change===null)))
     await page.screenshot({ path: join(output, 'event-preparation.png') })
     for (const name of ['내 할 일 고르기', '수합 고르기']) {
       await page.keyboard.press('Tab')
