@@ -1,0 +1,54 @@
+/* 조회 전환과 업무 동작을 구분하고 좁은 화면에서는 탭 순서대로 줄을 바꾼다. */
+.timetable-entry-header[data-week-entry] {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px 24px; margin:0 0 8px;
+}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation {
+  display:flex; align-items:center; flex:1 1 auto; flex-wrap:wrap; gap:6px; min-width:0;
+}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button {
+  display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:0;
+  padding:8px 16px; font-size:var(--ui-body-size, .95rem); line-height:1.35; border-radius:12px;
+  border:1px solid transparent; background:transparent; color:var(--text-muted); font-weight:650;
+  cursor:pointer; word-break:keep-all; overflow-wrap:anywhere;
+}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button[aria-pressed=true] {
+  color:var(--on-accent); background:var(--accent);
+}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button.tt-request-tab:not([aria-pressed=true]),
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button.tt-studio-link {
+  color:var(--accent); background:var(--surface); border-color:var(--border);
+}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button.tt-studio-link {margin-left:auto;gap:8px}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button:hover:enabled {box-shadow:inset 0 0 0 2px var(--accent)}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button:focus-visible {outline:3px solid var(--ui-focus,var(--accent));outline-offset:2px}
+.timetable-entry-header[data-week-entry] .timetable-entry-navigation button:disabled {opacity:.55;cursor:default}
+.timetable-operations[data-teacher-home] .ttops-navigation {
+  display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:flex-end; margin:0 0 6px;
+}
+.timetable-operations[data-teacher-home] .ttops-navigation .ttops-tabs {margin:0;border:0;flex:0 1 auto;padding:0}
+.timetable-operations[data-teacher-home] .ttops-navigation :is(button.ttops-refresh,summary) {
+  border:0; margin:0; padding:6px 10px; font-size:var(--ui-small-size,.875rem);
+}
+.timetable-operations[data-teacher-home] .ttops-period-tools[open] {width:100%}
+@media(max-width:760px) {
+  .timetable-entry-header[data-week-entry] h1 {margin:0;font-size:var(--ui-title-size,1.375rem)}
+  .timetable-entry-header[data-week-entry] .timetable-entry-navigation {
+    display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; width:100%;
+  }
+  .timetable-entry-header[data-week-entry] .timetable-entry-navigation button {
+    grid-column:span 2; font-size:var(--ui-small-size,.875rem); padding:6px 2px;
+  }
+  .timetable-entry-header[data-week-entry] .timetable-entry-navigation :is(button.tt-studio-link,button.tt-request-tab) {
+    margin:0; width:100%; grid-column:span 3;
+  }
+  .timetable-operations[data-teacher-home] .ttops-navigation {gap:2px;justify-content:space-between}
+}
+
+@media(max-width:760px) {
+  .tt-studio-header .tt-studio-sections {
+    display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:3px;max-width:100%
+  }
+  .tt-studio-header .tt-studio-sections>button {
+    flex:0 0 auto;min-height:44px;white-space:nowrap;padding-inline:10px
+  }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useEditDraft } from '../app/edit-drafts'
 import { usePendingRequest } from '../app/pending-requests'
 import type { TimetableServer } from './contracts'
@@ -7,6 +7,9 @@ import { useTimetableManagement } from './useTimetableManagement'
 
 // 교사 화면과 관리실의 진입 우선순위, 요청 복구, 입력 잠금을 한 곳에서 관리한다.
 export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer) {
+  const [returnView, setReturnView] = useState<{ key: string; date: string; tab: 'shared' | 'exchange' }>()
+  // 같은 학교·계정 화면을 열어 둔 동안만 조회 지점과 선택을 유지한다. 공개본과 운영표의 학급 ID는 섞지 않는다.
+  const browsing = useRef<{ date?: string; publishedClass?: string; filter?: { teacher: string; group: string } }>({})
   const studio = props.surface === 'studio'
   const coreOnly = props.surface === 'core'
   const route = useEditDraft<TimetableMode>(props.member, 'timetable-entry')
@@ -109,8 +112,25 @@ export function useTimetableEntry(props: WorkspaceProps, server: TimetableServer
   }
   const inConversation = props.presentation === 'assistant'
   const recovering = Boolean(importRecovery.request || hasEditorRecovery || hasOperationsRecovery)
+  // 다른 보기에서 직접 돌아오면 기존 알림의 수업·요청을 다시 열지 않는다.
+  // 새 알림과 처리 중인 요청의 복구는 기존 진입 절차를 따른다.
+  const entryKey = JSON.stringify([props.initialDate, props.initialLessonId, props.initialRequestId, props.initialNotificationId, props.initialOperationTab, props.initialOperationMode, props.initialIntent?.token])
+  const returning = coreOnly && returnView?.key === entryKey ? returnView : undefined
+  function returnTo(tab: 'shared' | 'exchange') {
+    if (locked) return
+    setReturnView({ key: entryKey, date: browsing.current.date ?? props.initialDate ?? props.date, tab })
+    navigate('operations')
+  }
+  const operationTarget: Partial<WorkspaceProps> = {
+    initialOperationTab: returning?.tab ?? (exchangeDate ? 'exchange' : studio ? 'publish' : props.initialOperationTab),
+    initialOperationMode: returning ? undefined : inboxItem?.mode ?? props.initialOperationMode,
+    initialRequestId: returning ? undefined : inboxItem ? inboxItem.requestId : props.initialRequestId,
+    initialNotificationId: returning ? undefined : props.initialNotificationId,
+    initialLessonId: returning ? undefined : props.initialLessonId,
+    initialDate: exchangeDate ?? returning?.date ?? props.initialDate,
+  }
   return {
-    studio, coreOnly, inConversation, management, canManage, selectedMode, locked, recovering,
+    studio, coreOnly, browsing, operationTarget, returnTo, inConversation, management, canManage, selectedMode, locked, recovering,
     hasEditorRecovery, hasImportRecovery: Boolean(importRecovery.request), rosterDate,
     exchangeDate, exchangeDraft, publicationDraft, consumedIntent, consumeIntent, consumePublicationDraft,
     notifyLock, navigate, openExchange, openPublication, openBasicTimetable, inboxItem, openInboxItem,

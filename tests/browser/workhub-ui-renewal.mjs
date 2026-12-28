@@ -78,7 +78,7 @@ try {
   })
   await check('시간표는 확정표부터 열리고 수업 상세가 표 옆에 연결된다', async () => {
     await go('시간표'); await page.getByRole('heading', { name: '학교가 확정한 수업', exact: true }).waitFor()
-    assert.equal(await page.getByRole('button', { name: '시간표 보기', exact: true }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.getByRole('button', { name: '교사별 시간표 보기', exact: true }).getAttribute('aria-pressed'), 'true')
     await page.getByRole('region', { name: '주간 시간표', exact: true }).getByRole('button').first().click()
     await page.getByRole('complementary', { name: '수업 상세와 작업', exact: true }).waitFor()
     await page.getByRole('region', { name: '선택한 수업', exact: true }).waitFor()

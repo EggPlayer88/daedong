@@ -109,6 +109,7 @@ try {
     assert.equal(await page.getByRole('button', { name: '이전 주', exact: true }).isVisible(), true)
     const week = page.getByRole('region', { name: '주간 시간표', exact: true })
     const first = week.getByRole('button', { name: /국어/ }).first()
+    await screenshot('teacher-landing')
     const name = await first.getAttribute('aria-label')
     // 합성 자료의 기준일은 실행일에 따라 달라진다. 주간표의 첫 수업은 그 주 월요일이다.
     const monday = new Date((await page.evaluate(() => window.cross.basisDate)) + 'T00:00:00Z')
@@ -208,6 +209,11 @@ try {
       await page.setViewportSize(size)
       await page.locator('.ws-context').waitFor({state:'hidden'})
       assert(await nav().getByRole('button',{name:'메시지',exact:true}).isVisible())
+      const weekly=page.getByRole('region',{name:'주간 시간표',exact:true})
+      if(size.width===390){
+        await weekly.waitFor()
+        await page.getByRole('button',{name:'하루 목록',exact:true}).click()
+      }
       const day=page.locator('.ttboard-days')
       // 모바일 일간표는 월요일이 아니라 시험 교사의 기준일을 바로 연다.
       const selectedDate=await page.evaluate(()=>window.cross.basisDate)

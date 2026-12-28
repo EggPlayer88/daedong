@@ -1,76 +1,84 @@
 .tp-view {
-  --tp-text:var(--ui-text,#192b44);
-  --tp-sub:var(--ui-muted,#526780);
-  --tp-line:var(--ui-line,#e3e9f1);
-  --tp-paper:var(--ui-surface,#fff);
-  --tp-soft:var(--ui-surface-muted,#f4f7fb);
-  --tp-blue:var(--ui-accent,#2459ca);
-  --tp-tint:var(--ui-accent-soft,#edf4ff);
   container:tp-view / inline-size;
   display:grid;
   grid-template-columns:minmax(0,1fr);
-  gap:16px;
-  color:var(--tp-text);
+  gap:12px;
   min-width:0;
-  letter-spacing:-.015em;
+  letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;
 }
-.tp-view .tp-toolbar,.tp-view .tp-mode,.tp-view .tp-dates {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tp-view :is(.tp-toolbar,.tp-mode,.tp-dates,.tp-quick) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tp-view .tp-toolbar {gap:12px}
 .tp-view .tp-dates {margin-inline-start:auto}
 .tp-view :is(button,select,input) {
-  box-sizing:border-box;
-  min-width:0;
+  min-width:var(--dd-hit);
   max-width:100%;
   width:auto;
-  min-height:44px;
-  border:1px solid var(--tp-line);
-  border-radius:12px;
-  background:var(--tp-paper);
-  color:var(--tp-text);
-  padding:8px 13px;
+  min-height:var(--dd-hit);
+  border:1px solid var(--dd-line);
+  border-radius:var(--dd-control);
+  background:var(--dd-paper);
+  color:var(--dd-ink);
+  padding:7px 13px;
   font:inherit;
   font-weight:590;
   letter-spacing:inherit;
 }
 .tp-view :is(select,button):enabled {cursor:pointer}
-.tp-view select {font-size:1.06rem;font-weight:720;min-width:min(8.5rem,100%)}
-.tp-view :is(button,select,input,.tp-grid):focus-visible {outline:3px solid var(--ui-focus,var(--tp-blue));outline-offset:2px}
-.tp-view .tp-mode {padding:3px;border-radius:13px;background:var(--tp-soft);gap:1px}
-.tp-view .tp-mode button {border:none;background:transparent;min-height:38px;color:var(--tp-sub);border-radius:10px}
-.tp-view .tp-mode button[aria-pressed=true] {color:var(--tp-blue);background:var(--tp-paper);box-shadow:0 1px 5px #192b4417;font-weight:720}
-.tp-view :is(.tp-prev,.tp-next) {width:44px;display:grid;place-items:center;padding:0}
-.tp-view :is(.tp-prev,.tp-next)::before {content:"";display:block;box-sizing:border-box;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:translateX(-2px) rotate(45deg)}
-.tp-view .tp-prev::before {transform:translateX(2px) rotate(-135deg)}
-.tp-view :is(select,button):disabled {opacity:.48;cursor:default}
-.tp-view .tp-notice {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;padding:44px 16px;text-align:center;color:var(--tp-sub);margin:0;background:var(--tp-soft);border-radius:16px;word-break:keep-all}
-.tp-view .tp-grid {min-width:0;overflow:auto;overscroll-behavior-inline:contain;border:1px solid var(--tp-line);border-radius:17px;background:var(--tp-paper)}
-.tp-view .tp-grid table {width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:1rem;line-height:1.35}
-.tp-view .tp-grid :is(th,td) {padding:0 6px;text-align:center;box-sizing:border-box;border:none;color:var(--tp-text);background:var(--tp-paper);white-space:normal}
-.tp-view .tp-grid thead th {height:54px;background:var(--tp-soft);color:var(--tp-sub);font-weight:600;font-size:.94rem}
-.tp-view .tp-grid tbody :is(td,th) {height:clamp(54px,8vh,72px);border-top:1px solid var(--tp-line)}
-.tp-view .tp-grid th:first-child {position:sticky;left:0;z-index:1;width:4rem;color:var(--tp-sub);background:var(--tp-soft);font-size:.88rem}
-.tp-view .tp-grid th button {color:inherit;font-weight:650;font-size:.94rem;background:none;border:none;width:100%;padding:5px}
-.tp-view .tp-grid th button span {font-size:.9em;font-weight:550;margin-inline-start:2px}
-.tp-view .tp-grid th[aria-current=date] {background:var(--tp-tint);color:var(--tp-blue)}
-.tp-view .tp-grid td[data-today=true] {background:color-mix(in srgb,var(--tp-tint) 50%,var(--tp-paper))}
-.tp-view .tp-grid td .tp-subject {display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;max-width:100%;padding:7px 0;font-weight:630;word-break:keep-all;overflow-wrap:anywhere}
-.tp-view .tp-grid :is(.tp-muted,[data-kind="휴업·방학"]) {font-weight:450;color:var(--tp-sub);font-size:.9rem}
-.tp-view .tp-grid .tp-subject small {font-size:.72rem;padding:3px 6px;border-radius:6px;color:var(--tp-blue);background:var(--tp-tint)}
-.tp-view .tp-grid .tp-subject[data-kind="고사"] small {color:var(--ui-warning,#845314);background:var(--ui-warning-soft,#fff4d8)}
+.tp-view select {font-weight:720;min-width:min(8.5em,100%)}
+.tp-view :is(button,select,input,.tp-grid):focus-visible {outline:3px solid var(--dd-brand);outline-offset:2px}
+.tp-view .tp-mode {padding:3px;border-radius:13px;background:var(--dd-quiet);gap:1px}
+.tp-view .tp-mode button {border:none;background:transparent;color:var(--dd-muted);border-radius:10px}
+.tp-view .tp-mode button[aria-pressed=true] {color:var(--dd-brand);background:var(--dd-paper);box-shadow:var(--dd-shadow);font-weight:720}
+.tp-view :is(select,button):disabled {opacity:.6;cursor:default}
+.tp-view .tp-quick {gap:5px}
+.tp-view .tp-quick button {flex:1 1 44px;max-width:9em;padding:6px 2px;line-height:1.25}
+.tp-view .tp-quick button[aria-pressed=true] {background:var(--dd-brand);border-color:var(--dd-brand);color:var(--dd-on-brand);font-weight:740}
+.tp-view .tp-source {display:grid;gap:3px;line-height:1.5;color:var(--dd-muted);font-size:var(--dd-small)}
+.tp-view .tp-source time {display:inline-block;max-width:100%}
+.tp-view .tp-notice {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;padding:44px 16px;text-align:center;color:var(--dd-muted);margin:0;background:var(--dd-quiet);border-radius:16px}
+.tp-view .tp-grid {min-width:0;overflow:auto;overscroll-behavior-inline:contain;scroll-padding-left:44px;border:1px solid var(--dd-line);border-radius:16px;background:var(--dd-paper)}
+.tp-view .tp-grid table {width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:var(--dd-size);line-height:1.35}
+.tp-view .tp-grid :is(th,td) {padding:0 5px;text-align:center;box-sizing:border-box;border:none;color:var(--dd-ink);background:var(--dd-paper);white-space:normal}
+.tp-view .tp-grid thead th {height:54px;background:var(--dd-quiet);color:var(--dd-muted);font-weight:600}
+.tp-view .tp-grid tbody :is(td,th) {height:clamp(48px,7vh,68px);border-top:1px solid var(--dd-line)}
+.tp-view .tp-grid th:first-child {position:sticky;left:0;z-index:1;width:4em;color:var(--dd-muted);background:var(--dd-quiet);font-size:var(--dd-small)}
+.tp-view .tp-grid th:not(:first-child) {padding:0}
+.tp-view .tp-grid th button {color:inherit;font-weight:720;background:none;border:none;width:100%;padding:3px 0;border-radius:6px}
+.tp-view .tp-grid th button:focus-visible {outline-offset:-3px}
+.tp-view .tp-grid th button span {font-size:var(--dd-small);font-weight:530;margin-inline-start:2px}
+.tp-view .tp-grid th[aria-current=date] {background:var(--dd-sky);color:var(--dd-brand);box-shadow:inset 0 -3px var(--dd-brand)}
+.tp-view .tp-grid td[data-today=true] {background:color-mix(in srgb,var(--dd-sky) 57%,var(--dd-paper))}
+.tp-view .tp-grid td .tp-subject {display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;max-width:100%;padding:6px 0;font-weight:650;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+.tp-view .tp-grid :is(.tp-muted,[data-kind="휴업·방학"]) {font-weight:450;color:var(--dd-muted);font-size:var(--dd-small)}
+.tp-view .tp-grid .tp-subject small {font-size:var(--dd-label);padding:2px 5px;border-radius:6px;color:var(--dd-brand);background:var(--dd-sky)}
+.tp-view .tp-grid .tp-subject[data-kind="고사"] small {color:var(--dd-warning);background:var(--dd-sand)}
 @media (hover:hover) {
-  .tp-view :is(button,th button):enabled:hover {color:var(--tp-blue);background:var(--tp-tint)}
+  .tp-view button:enabled:not([aria-pressed=true]):hover {color:var(--dd-brand);background:var(--dd-sky)}
 }
 @container tp-view (max-width:700px) {
-  .tp-view .tp-toolbar {justify-content:space-between;gap:10px}
+  .tp-view .tp-toolbar {justify-content:space-between;gap:8px}
   .tp-view .tp-dates {width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;gap:5px}
-  .tp-view .tp-dates input {width:100%;padding-inline:6px;font-size:1rem}
+  .tp-view .tp-dates input {width:100%;min-width:0;padding-inline:4px}
   .tp-view .tp-dates button:last-child {padding-inline:10px}
-  .tp-view .tp-grid table {font-size:.94rem}
+  .tp-view .tp-grid table {font-size:var(--dd-small)}
+  .tp-view .tp-grid th:first-child {width:44px}
+  .tp-view .tp-grid th button span {display:block;margin:0;font-size:var(--dd-label)}
+  .tp-view .tp-grid :is(td,th) {padding-inline:2px}
+  .tp-view .tp-grid tbody :is(td,th) {height:48px}
+  .tp-view .tp-grid thead th {height:48px}
+  .tp-view .tp-grid .tp-muted {font-size:var(--dd-label)}
+  .tp-view .tp-grid[data-daily=false] .tp-subtitle {display:block;font-size:var(--dd-label);letter-spacing:-.05em}
 }
-@container tp-view (max-width:287px) {
+@container tp-view (max-width:435px) {
+  .tp-view .tp-quick {display:grid;grid-template-columns:repeat(auto-fit,minmax(max(var(--dd-hit),calc((100% - 25px) / 6)),1fr))}
+}
+@container tp-view (max-width:310px) {
+  .tp-view .tp-mode button {padding-inline:8px}
+  .tp-view .tp-dates button:last-child {padding-inline:5px}
+  .tp-view select {min-width:0;padding-inline:6px}
+}
+@container tp-view (max-width:275px) {
   .tp-view .tp-dates {grid-template-columns:44px minmax(0,1fr) 44px}
   .tp-view .tp-dates button:last-child {grid-column:1/-1}
-  .tp-view .tp-mode {flex:auto}
-  .tp-view .tp-mode button {flex:auto}
 }
