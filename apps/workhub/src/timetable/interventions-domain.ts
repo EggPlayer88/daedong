@@ -47,6 +47,14 @@ export function duplicateInterventionRequests(input: InterventionInput, list: In
     return activeStates.includes(interventionDisplayState(row, now)) && meaning(row.input) === meaning(input)
   })
 }
+// 날짜의 경계는 브라우저의 시간대나 교환 전 날짜가 아니라 실제 휴강한 수업의 학교 시간대를 따른다.
+function makeupDateProblem(zone: string, original: string, start: number, end: number): string | null {
+  if (![Date.parse(original), start, end].every(Number.isFinite) || end <= start) return '보강 시각을 다시 확인해 주세요.'
+  const formatter = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  const first = formatter.format(start)
+  if (first < formatter.format(Date.parse(original))) return '보강은 교환을 반영한 실제 휴강일 당일부터 가능합니다.'
+  return first !== formatter.format(end - 1) ? '보강은 학교 시간대의 같은 날 안에 끝나도록 입력해 주세요.' : null
+}
 /** 권한 판단은 서버에 맡기고 날짜·길이·현재 대상처럼 화면에서 확실한 실수만 안내한다. */
 export function interventionInputProblem(input: InterventionInput, source: InterventionsView, now = Date.now()): string | null {
   if (input.kind === 'reopen') {
@@ -67,8 +75,7 @@ export function interventionInputProblem(input: InterventionInput, source: Inter
   const start = Date.parse(input.target.startsAt), end = Date.parse(input.target.endsAt)
   if (start <= now) return '보강 시작 시각을 현재 시각 이후로 선택해 주세요.'
   if (end - start !== Date.parse(lesson.time.endsAt) - Date.parse(lesson.time.startsAt)) return '보강 길이를 원수업과 같게 맞춰 주세요.'
-  const day = (at: number) => new Intl.DateTimeFormat('en-CA', { timeZone: source.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
-  return day(start) !== day(end - 1000) ? '보강은 학교 시간대의 같은 날 안에 끝나도록 입력해 주세요.' : null
+  return makeupDateProblem(source.timeZone, lesson.time.startsAt, start, end)
 }
 function response<T>(read: () => T): T { try { return read() } catch { return fail() } }
 export function interventionTimestamp(v: unknown): string {
@@ -137,7 +144,8 @@ function checkMeaning(input: InterventionInput, list: OperationLessonChange[], s
     if (input.kind === 'makeup') {
       if (before || after.id === input.lessonId || after.state !== 'scheduled' || !same(after.time, input.target)) fail()
       const original = source?.lessons.find(row => row.id === input.lessonId)
-      if (source && (!original || original.state !== 'cancelled' || original.version !== input.expectedVersion || !same(lessonIdentity(original), lessonIdentity(after)) || !same(original.teachers, after.teachers) || seconds(original) !== seconds(after))) fail()
+      if (source && (!original || original.state !== 'cancelled' || original.version !== input.expectedVersion || !same(lessonIdentity(original), lessonIdentity(after)) || !same(original.teachers, after.teachers) || seconds(original) !== seconds(after)
+          || makeupDateProblem(source.timeZone, original.time.startsAt, Date.parse(after.time.startsAt), Date.parse(after.time.endsAt)))) fail()
     } else {
       if (!before) fail()
       if (input.kind !== 'reopen' && (before.id !== input.lessonId || before.version !== input.expectedVersion)) fail()

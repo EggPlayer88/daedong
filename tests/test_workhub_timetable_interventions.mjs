@@ -89,6 +89,23 @@ await test('보강은 취소 원수업을 유지하고 새 수업 ID·같은 길
   assert.equal(api.parseInterventionPreview(p, i, s, now).changes[0].after.id, 'new-lesson')
   p.changes[0].after.id = 'l1'; invalid(() => api.parseInterventionPreview(p, i, s, now))
 })
+await test('교환 후 휴강일 직전은 차단하고 학교 시간대 당일 0시부터 입력과 미리보기를 허용', () => {
+  const s = source()
+  s.lessons = [lesson({ state: 'cancelled', canRequest: false, time: nextSpan })]
+  for (const [start, allowed] of [['2026-10-21T14:00:00.000Z',false], ['2026-10-21T15:00:00.000Z',true], [nextSpan.startsAt,true]]) {
+    const target = { startsAt: start, endsAt: new Date(Date.parse(start) + 2700000).toISOString() }
+    const i = { kind: 'makeup', lessonId: 'l1', expectedVersion: 1, target, reason: '휴강 보강' }
+    const p = { ...preview(), input: i, participants: [teacher()], changes: [{ before: null,
+      after: lesson({ id: 'new-lesson', time: target, canRequest: false }) }], hours: { removedSeconds: 0, addedSeconds: 2700 } }
+    if (allowed) {
+      assert.equal(api.interventionInputProblem(i, s, now), null)
+      assert.equal(api.parseInterventionPreview(p, i, s, now).changes[0].after.id, 'new-lesson')
+    } else {
+      assert.match(api.interventionInputProblem(i, s, now), /실제 휴강일/)
+      invalid(() => api.parseInterventionPreview(p, i, s, now))
+    }
+  }
+})
 await test('보강의 원담당·학급 바꾸기와 과거 원판 바꾸기는 거부', () => {
   const s = source(); s.lessons = [lesson({ state: 'cancelled', canRequest: false })]
   const i = { kind: 'makeup', lessonId: 'l1', expectedVersion: 1, target: nextSpan, reason: '보강' }
