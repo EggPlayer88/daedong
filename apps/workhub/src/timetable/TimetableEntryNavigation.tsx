@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import type { useTimetableEntry } from './useTimetableEntry'
 import type { WorkspaceProps, TimetableMode as Mode } from './designer-model'
 
@@ -65,22 +66,47 @@ export function TimetableStudioHeader({ mode, locked, onOpenCore, onNavigate, on
   onOpenAgent?: () => void
   onOpenRoster?: () => void
 }) {
-  return <header className="tt-studio-header">
+  const [panel, setPanel] = useState<'setup' | 'ai'>()
+  const setupButton = useRef<HTMLButtonElement>(null)
+  const aiButton = useRef<HTMLButtonElement>(null)
+  const setup = mode !== 'hours' || panel === 'setup'
+  function run(open: () => void) {
+    setPanel(undefined)
+    open()
+  }
+  return <header className="tt-studio-header" onKeyDown={event => {
+    if (event.key !== 'Escape' || !panel) return
+    event.stopPropagation()
+    const trigger = panel === 'ai' ? aiButton : setupButton
+    trigger.current?.focus()
+    setPanel(undefined)
+  }}>
     <div className="tt-studio-title">
       <h1 tabIndex={-1}>시간표 관리실</h1>
       {onOpenCore && <button type="button" className="secondary tt-core" disabled={locked} onClick={onOpenCore}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m11 5-7 7 7 7M4 12h16"/></svg>
         <span>시간표 보기</span>
       </button>}
-      {mode && onOpenRoster && <button type="button" className="secondary" disabled={locked} onClick={onOpenRoster}>교사 명부</button>}
-      {mode && mode !== 'hours' && onOpenAgent && <button type="button" className="secondary" disabled={locked} onClick={onOpenAgent}>시간표 AI</button>}
-      {mode && onOpenAdvisor && <button type="button" className="tt-hours-ai" disabled={locked} onClick={onOpenAdvisor}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M10 3C11.5 10 12 11 19 13c-7 1.6-7.6 2.6-9 10-1.5-7.4-2-8.4-9-10 7-2 7.5-3 9-10ZM19 0c.7 3.6 1.3 4.1 5 5-3.7.8-4.3 1.4-5 5-.8-3.6-1.3-4.2-5-5 3.7-.9 4.2-1.4 5-5Z"/></svg>
-        시수 AI
+      {mode === 'hours' && <button type="button" className="secondary tt-settings" aria-label="편성·학기 설정" ref={setupButton} disabled={locked}
+        aria-expanded={setup} onClick={() => setPanel(setup ? undefined : 'setup')}>
+        편성·학기<span className="tt-settings-suffix">설정</span><span aria-hidden="true">{setup ? '▴' : '▾'}</span>
+      </button>}
+      {mode && (onOpenAgent || onOpenAdvisor) && <button type="button" ref={aiButton} className="tt-hours-ai" disabled={locked}
+        aria-expanded={panel === 'ai'} onClick={() => setPanel(panel === 'ai' ? undefined : 'ai')}>
+        <span aria-hidden="true">✦</span> AI 도움
       </button>}
     </div>
-    {mode && <nav aria-label="시간표 관리 작업" className="tt-studio-sections">
-      {studioSections.map(([id, label]) => <button key={id} type="button" aria-pressed={mode === id} disabled={locked && mode !== id} onClick={() => onNavigate(id)}>{label}</button>)}
+    {mode && panel === 'ai' && <div className="tt-studio-helpers" role="group" aria-label="어떤 도움이 필요한가요?">
+      {onOpenAgent && <button type="button" className="secondary" disabled={locked} onClick={() => run(onOpenAgent)}>
+        <strong>시간표 AI</strong> 수업 찾기·변경안 준비
+      </button>}
+      {onOpenAdvisor && <button type="button" className="secondary" disabled={locked} onClick={() => run(onOpenAdvisor)}>
+        <strong>시수 AI</strong> 과목별 과부족·보강 상담
+      </button>}
+    </div>}
+    {mode && setup && <nav aria-label="시간표 관리 작업" className="tt-studio-sections">
+      {studioSections.map(([id, label]) => <button key={id} type="button" aria-pressed={mode === id} disabled={locked && mode !== id} onClick={() => run(() => onNavigate(id))}>{label}</button>)}
+      {onOpenRoster && <button type="button" disabled={locked} onClick={() => run(onOpenRoster)}>교사 명부</button>}
     </nav>}
   </header>
 }

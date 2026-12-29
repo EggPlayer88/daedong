@@ -24,10 +24,11 @@ import styles from './desk.css?inline'
 
 type Props = EditContext & {
   register:Register; date:string; school:string; server:NeisServer
+  schoolDay?:string; schoolCell?:Register['rows'][number]
   initial:DeskIntent; onBack:()=>void; onRefresh:()=>void; onLock:(v:boolean)=>void; onAgent?:()=>void
 }
 type Review = {action:'apply'; plan:Correction}|{action:'apply_batch'; plan:Correction; steps:import('./desk').Edit[][]}|{action:'publish'; span:Span; result:PublicationCheck}
-const tabs=[['sync','나이스 대조'],['week','주간 편집기'],['edit','학급표 편집'],['publish','교사 공개']] as const
+const tabs=[['sync','나이스 검토'],['week','주간 편집기'],['edit','학급표 편집'],['publish','교사 공개']] as const
 const num=(n:number)=>n.toLocaleString('ko-KR')
 const sorted=(a:string,b:string)=>a.localeCompare(b,'ko',{numeric:true})
 const weekday=(d:string)=>'일월화수목금토'[new Date(d+'T00:00:00Z').getUTCDay()]
@@ -44,7 +45,9 @@ const denied=['CANCELLED','FORBIDDEN','INACTIVE_MEMBERSHIP','UNAUTHENTICATED']
 export function ControlDesk(props:Props) {
   const {initial,register,member,date,school,server,current,onBack,onRefresh,onAccessLost}=props
   const {year,rows,internal}=register, term=termFor(year)
-  const base=validDate(initial.date,term)?initial.date:validDate(date,term)?date:register.cutoff
+  // 조회·공개의 기본 날짜만 전교표에 맞춘다. '오늘'과 명시적 갱신 명령의 기준은 유지한다.
+  const viewed=!initial.refresh&&!initial.syncYear&&validDate(props.schoolDay,term)?props.schoolDay:undefined
+  const base=validDate(initial.date,term)?initial.date:viewed??(validDate(date,term)?date:register.cutoff)
   const [tab,open]=useState(initial.tab)
   const [loadedDesk,load]=useState<Desk>(), [review,show]=useState<Review>()
   const [draft,fill]=useState<DeskIntent>({...initial,tab:'edit',action:initial.action??'change',
@@ -84,6 +87,7 @@ export function ControlDesk(props:Props) {
   }))
   const periods=useMemo(()=>(desk?.restorable??[]).reduce((p,r)=>Math.max(p,r[2]),rows.reduce((p,r)=>Math.max(p,r[3]),1)),[rows,desk])
   const agentPending=useRef(initial.tab==='week'&&!!initial.agentEdits)
+  const [entryCell,forgetCell]=useState(()=>initial.tab==='week'&&!initial.agentEdits?props.schoolCell:undefined)
 
   useEffect(()=>{
     title.current?.focus()
@@ -125,6 +129,7 @@ export function ControlDesk(props:Props) {
 
   function reset(){
     show(undefined);check(false);select(new Map());mark(false);warn('')
+    forgetCell(undefined)
     setWeek(w=>({...w,history:[],cursor:0}))
     fill({tab:'edit',action:'change',date:base,otherDate:base})
   }
@@ -263,6 +268,7 @@ export function ControlDesk(props:Props) {
   }
   function changeTab(next:DeskIntent['tab']){
     if(loading.current||review||tab===next||hasInput)return
+    forgetCell(undefined)
     open(next);warn('')
   }
   const edit=useMemo(()=>({...draft,group:draft.group??(draft.period?'':groups[0])}),[draft,groups])
@@ -288,8 +294,8 @@ export function ControlDesk(props:Props) {
       <div className="hd-title"><h2 ref={title} tabIndex={-1}>{review?'최종 확인':'학급표 관리'}</h2>
         <small>{school} · {year}학년도</small></div>
       {!halt&&!done&&<div className="hr-controls">
-        <button type="button" aria-label="시수표로 돌아가기" onClick={stale?onRefresh:back} disabled={!!busy||allowed&&hasInput}>
-          <span aria-hidden="true">← </span>시수표<span className="hd-back-long">로 돌아가기</span>
+        <button type="button" aria-label={props.schoolDay?'전교 주간표로 돌아가기':'시수표로 돌아가기'} onClick={stale?onRefresh:back} disabled={!!busy||allowed&&hasInput}>
+          <span aria-hidden="true">← </span>{props.schoolDay?'전교 주간표':'시수표'}<span className="hd-back-long">로 돌아가기</span>
         </button>
         {props.onAgent&&allowed&&desk&&!stale&&!changed&&!review&&<button type="button" className="hd-agent"
           disabled={locked} onClick={props.onAgent}><span aria-hidden="true">✦ </span>시간표 AI</button>}
@@ -329,8 +335,8 @@ export function ControlDesk(props:Props) {
           term={term} span={sync} setSpan={changeSync} refresh={()=>void inspect(true)}
           preview={()=>preview({action:'apply',plan:selectedChanges(desk.changes,choices)})}/>
         :tab==='week'?<WeeklyEditor state={week} groups={groups} today={date} desk={desk} periods={periods} term={term}
-          register={register} context={props}
-          onChange={next=>{setWeek(next);mark(next.cursor>0);warn('')}}
+          register={register} context={props} entryCell={entryCell}
+          onChange={next=>{forgetCell(undefined);setWeek(next);mark(next.cursor>0);warn('')}}
           preview={(plan,steps)=>preview({action:'apply_batch',plan,steps})}/>
         :tab==='edit'?<EditPanel intent={edit} groups={groups} periods={periods} register={register} desk={desk} term={term} plan={plan} impact={impact}
           fill={update=>{mark(true);fill({...edit,...update})}} preview={plan=>preview({action:'apply',plan})}/>
@@ -393,20 +399,25 @@ function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setS
     select(next)
   }
   return <>
-    <small>‘최신 자료 조회’로 선택한 수업 날짜의 나이스 공개 자료를 확인하세요. ‘나이스 반영’은 이미 수신한 값을 선택합니다. 최종 확인 전에는 시수표와 교사별 시간표가 그대로입니다.</small>
+    <div className="hd-steps" aria-label="나이스 검토 순서" role="group">
+      <strong>기간 조회</strong><span aria-hidden="true">→</span><strong>차이 선택</strong><span aria-hidden="true">→</span><strong>최종 확인</strong>
+    </div>
+    <small>이미 받은 차이는 바로 선택할 수 있습니다. 최종 확인 전에는 시수표와 교사별 시간표가 그대로입니다.</small>
     <div className="hr-detail hd-sync">
       <div className="hd-ranged">
         <div className="hd-query">
-          <h3>기간 조회 <small>최대 {refreshDays}일</small></h3>
+          <h3>나이스 수업일 조회 <small>최대 {refreshDays}일</small></h3>
           <small>{desk.fetchedAt?'마지막 정상 수신 '+localTime(desk.fetchedAt):'조회 기록 없음'}</small>
         </div>
         <div className="hr-controls">
           <Dates span={span} term={term} setSpan={setSpan}/>
-          <button type="button" disabled={!valid||!!count} onClick={refresh}>최신 자료 조회</button>
+          <button type="button" disabled={!valid||!!count} onClick={refresh}>선택 기간 조회</button>
         </div>
         <small>시수 누계 기준일은 {cutoff}입니다. {through&&<>일괄 조회는 {through}까지입니다. </>}기간 조회는 직접 선택한 수업 날짜를 기준으로 합니다.</small>
         <small>나이스 공개 자료는 매일 갱신됩니다. 수정 직후에는 변경 전 값이 보일 수 있습니다. 같은 기간은 직전 조회 시도 후 30분간 기존 수신본을 사용할 수 있습니다.</small>
-        {queried&&(queried.from!==span.from||queried.to!==span.to)&&<p className="hr-attention">기간을 변경했습니다. 아래는 이전 조회 결과입니다. 새 기간의 최신 자료를 조회하세요.</p>}
+        {/* 처음 읽는 학년도 저장본은 사용자가 직접 조회한 기간이 아니다. */}
+        {queried&&validSpan(queried,term,refreshDays)&&(queried.from!==span.from||queried.to!==span.to)&&
+          <p className="hr-attention">기간을 변경했습니다. 아래는 이전 조회 결과입니다. 새 기간의 최신 자료를 조회하세요.</p>}
         {!valid?<p role="alert">학년도 안에서 최대 {refreshDays}일을 선택해 주세요.</p>:status!=='none'&&
           <p role="status" className={status==='empty'||status==='kept'||held.length?'hr-attention':'hr-muted'}>
             {queried&&dateLabel(queried)+' · '}{statusText[held.length?'kept':status]}
@@ -452,6 +463,7 @@ function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setS
       show(undefined)
     }}/>}
     <h3>반영할 차이 검토 <small>· 선택한 교시만 관리실에 반영</small></h3>
+    <small>‘현재 유지’는 기존 수업을 보존하고 ‘나이스 반영’은 수신한 값을 고릅니다. 아래에서 선택한 교시를 검토한 뒤 확정하세요.</small>
     <div className="hr-line hd-filters">
       <div className="hr-controls">
         <select aria-label="나이스 비교 범위" value={filter} onChange={e=>{choose(e.target.value);move(0)}}>
@@ -709,7 +721,7 @@ function PublishPanel({desk,register,date,span,term,setSpan,preview,context}:Pub
       </div>
     </div>
     <div className="hr-line">
-      <h3>공개할 기간</h3>
+      <h3>공개할 기간 · 전체 학급</h3>
       <Dates span={span} term={term} setSpan={setSpan}/>
     </div>
     {valid?<Impact desk={desk} register={register} span={span} context={context}/>:<p role="alert">해당 학년도의 시작일과 종료일을 확인해 주세요.</p>}

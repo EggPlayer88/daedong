@@ -11,6 +11,12 @@ type Props = {
   day: string
   classes: string[]
   today: string
+  covered: boolean
+  selected?: HoursRow
+  approved?: ReadonlyMap<string, string | null>
+  onSelect: (row: HoursRow) => void
+  onEdit?: (row: HoursRow) => void
+  editBlocked?: boolean
   onDate: (day: string) => void
   onOpenClass: (group: string, day: string) => void
   onCompare: (day: string, group: string, period?: number) => void
@@ -40,13 +46,15 @@ function Modal({ name, close, children }: { name: string; close: () => void; chi
     onClick={e => { if (e.target === e.currentTarget) close() }}>{children}</dialog>
 }
 
-export function SchoolWeek({ register, day, classes, today, onDate, onOpenClass, onCompare }: Props) {
+export function SchoolWeek({ register, day, classes, today, covered, selected, approved, onSelect, onEdit, editBlocked, onDate, onOpenClass, onCompare }: Props) {
   const [wide, expand] = useState(false)
   const [subject, select] = useState('')
   const [active, pick] = useState('')
   const [focus, remember] = useState('')
   const trigger = useRef<HTMLElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
+  const restoreCell = useRef(false)
+  const selectedKey = selected && rowKey(selected)
   const term = range('schedule', register.year + '-03-01')
   const monday = range('timetable', day).from
   const dates = Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter(d => d >= term.from && d <= term.to)
@@ -68,18 +76,44 @@ export function SchoolWeek({ register, day, classes, today, onDate, onOpenClass,
   const columns = days.flatMap(d => Array.from({ length: week.periods.get(d) ?? 1 }, (_, i) => ({ date: d, period: i + 1 })))
   const chosen = week.subjects.has(subject) ? subject : ''
   const first = week.rows.find(r => r[0] === day) ?? week.rows[0]
-  const highlighted = week.bySlot.has(focus) ? focus : first ? rowKey(first) : ''
+  const highlighted = week.bySlot.has(focus) ? focus : selectedKey ?? (first ? rowKey(first) : '')
   const row = week.bySlot.get(active)
   const before = row && register.beforeApproval?.get(active)
+  const reason = row && (editBlocked ? '최신 시간표와 승인 내역 확인 후 편집할 수 있습니다.'
+    : before || approved?.has(active) ? '승인된 교시는 주간 편집기에서 변경할 수 없습니다.'
+    : row[6] !== '수업·활동' ? row[6] + ' 교시는 주간 편집 대상에서 제외됩니다.'
+    : week.rows.some(r => r[0] === row[0] && r[2] === row[2] && r[6] === '휴업·방학') ? '휴업일은 편집할 수 없습니다.' : '')
 
-  // 작은 화면에서도 선택한 요일의 첫 교시와 반 이름부터 읽을 수 있게 한다.
+  // 이미 보던 교시를 선택하면 스크롤을 유지하고, 편집을 닫으면 원래 칸으로 돌아간다.
   useEffect(() => {
+    if (covered) { restoreCell.current = true; return }
     const pane = scroll.current
     if (!pane) return
+    const cell = pane.querySelector<HTMLButtonElement>('button[aria-current=true]')
+    if (cell) {
+      if (restoreCell.current) cell.focus({ preventScroll: true })
+      cell.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    restoreCell.current = false
     const header = pane.querySelector<HTMLElement>('th[scope=colgroup][data-selected=true]')
     const left = pane.querySelector<HTMLElement>('th')
-    pane.scrollLeft = header && left ? header.offsetLeft - left.offsetWidth : 0
-  }, [day, wide, columns.length])
+    // 넓은 화면에서 창을 줄이거나 휴대폰을 돌린 뒤에도 선택한 날짜를 놓치지 않는다.
+    const alignDate = () => {
+      if (!cell) {
+        pane.scrollLeft = header && left ? header.offsetLeft - left.offsetWidth : 0
+        return
+      }
+      const bounds = pane.getBoundingClientRect()
+      const target = cell.getBoundingClientRect()
+      const limit = bounds.left + (left?.offsetWidth ?? 0)
+      if (target.left < limit) pane.scrollLeft += target.left - limit
+      else if (target.right > bounds.right) pane.scrollLeft += target.right - bounds.right
+    }
+    alignDate()
+    const resize = new ResizeObserver(alignDate)
+    resize.observe(pane)
+    return () => resize.disconnect()
+  }, [day, wide, covered, selectedKey, columns.length])
 
   function move(date: string) {
     if (!date) return
@@ -154,17 +188,18 @@ export function SchoolWeek({ register, day, classes, today, onDate, onOpenClass,
             {columns.map(({ date, period }, x) => {
               const key = keyOf(date, group, period)
               const r = week.bySlot.get(key)
-              const approved = register.beforeApproval?.has(key)
+              const protectedSlot = register.beforeApproval?.has(key) || approved?.has(key)
               const label = r && (r[5] || r[4])
-              const info = r && [date, group + '반', period + '교시', label, r[6] === '수업·활동' ? '' : r[6], approved ? '승인' : ''].filter(Boolean).join(' ')
+              const info = r && [date, group + '반', period + '교시', label, r[6] === '수업·활동' ? '' : r[6], protectedSlot ? '승인' : ''].filter(Boolean).join(' ')
               return <td key={key} data-start={period === 1}>
                 {r ? <button type="button" data-cell={x + '-' + y} aria-label={info} aria-haspopup="dialog"
                   title={info + (label !== r[4] ? ' · 원문 ' + r[4] : '')} data-tone={r[5] ? tone(r[5]) : 'excluded'}
                   data-match={chosen ? r[5] === chosen : undefined} tabIndex={key === highlighted ? 0 : -1}
-                  onFocus={() => remember(key)} onKeyDown={e => navigate(e, x, y)} onClick={() => pick(key)}>
+                  aria-current={key === selectedKey || undefined}
+                  onFocus={() => remember(key)} onKeyDown={e => navigate(e, x, y)} onClick={() => { pick(key); onSelect(r) }}>
                   <span>{label}</span>
                   {r[6] === '고사' && label !== '고사' && <small>고사</small>}
-                  {approved && <small>승인</small>}
+                  {protectedSlot && <small>승인</small>}
                 </button> : <span aria-label="자료 없음">—</span>}
               </td>
             })}
@@ -177,7 +212,7 @@ export function SchoolWeek({ register, day, classes, today, onDate, onOpenClass,
         <span>— 자료 없음</span>
       </div>
     </> : <p className="sw-empty" role="status">이 주에 등록된 학급표가 없습니다. 다른 주를 선택해 주세요.</p>}
-    {row && <Modal name="선택 교시 상세" close={() => pick('')}>
+    {row && !covered && <Modal name="선택 교시 상세" close={() => pick('')}>
       <div className="sw-details">
         <header><strong>{dateLabel(row[0])} · {row[2]}반 · {row[3]}교시</strong>
           <Action iconLabel="상세 닫기" kind="plain" onClick={() => pick('')}><Glyph name="close" /></Action></header>
@@ -185,15 +220,17 @@ export function SchoolWeek({ register, day, classes, today, onDate, onOpenClass,
         <p>{row[6]} · {row[5] ? (row[0] <= register.cutoff ? '누계 포함' : '예정 시수') : '시수 집계 제외'}</p>
         {before && <p>승인 전 {before[5] || before[4]} → 승인 후 {row[5]}</p>}
         {(before ?? row)[4] !== (before ?? row)[5] && <p>원문 {(before ?? row)[4]}</p>}
+        {onEdit && reason && <p role="status">{reason}</p>}
         <div><Action onClick={() => open(row[2], row[0])}>{row[2]}반 주간표</Action>
-          <Action kind="solid" onClick={() => open(row[2], row[0], row[3])}>선택 교시 대조</Action></div>
+          <Action onClick={() => open(row[2], row[0], row[3])}>선택 교시 대조</Action>
+          {onEdit && !reason && <Action kind="solid" onClick={() => { pick(''); onEdit(row) }}>이 교시 편집</Action>}</div>
       </div>
     </Modal>}
   </div>
   return <DesignSurface>
     <style>{styles}</style>
     <section className="hr-school-week" aria-label="전교 주간 시간표" ref={trigger}>
-      {wide ? <Modal name="전교 주간 시간표 넓게 보기" close={restore}>{board}</Modal> : board}
+      {wide ? !covered && <Modal name="전교 주간 시간표 넓게 보기" close={restore}>{board}</Modal> : board}
     </section>
   </DesignSurface>
 }

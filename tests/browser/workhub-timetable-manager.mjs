@@ -1,6 +1,8 @@
 // 실제 라우터와 관리실을 합성 일반 교사로 확인한다. 운영·유료 요청은 전부 차단한다.
 import assert from 'node:assert/strict'
 import { buildSync } from 'esbuild'
+import { join } from 'node:path'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { launchBrowser } from './launch-browser.mjs'
 
@@ -50,16 +52,26 @@ const bundle = buildSync({ stdin:{resolveDir:root,loader:'jsx',contents:`
  define:{'import.meta.env':JSON.stringify({MODE:'test',VITE_SUPABASE_URL:'https://example.invalid',VITE_SUPABASE_ANON_KEY:'synthetic'}),'process.env.NODE_ENV':'"production"'},logLevel:'silent'})
 
 const browser=await launchBrowser(),page=await browser.newPage(),errors=[],paid=[],other=[]
+const output=process.env.WORKHUB_QA_OUTPUT
+if(output)mkdirSync(output,{recursive:true})
+const subjects=['국어','수학','역사','영어','체육','과학','음악','사회','도덕','미술']
+const rows=[6,7,6,7,6].flatMap((periods,d)=>Array.from({length:9},(_,i)=>
+  Array.from({length:periods},(_,p)=>{
+    const subject=subjects[(i+d*3+p)%subjects.length]
+    return ['2026-12-'+(14+d),2,(1+Math.floor(i/3))+'-'+(1+i%3),p+1,subject,subject,'수업·활동']
+  })).flat())
 const base='http://127.0.0.1:5176',routePath='/workhub/timetable'
 page.setDefaultTimeout(12000)
 page.on('pageerror',e=>errors.push(e.message))
 await page.route('**/*',r=>{
   const url=new URL(r.request().url())
   if(url.origin===base){
-    if(r.request().isNavigationRequest())return r.fulfill({contentType:'text/html',body:'<html><meta charset="utf-8"><div id="root"></div></html>'})
+    const font=url.pathname.match(/(PretendardVariable|TossFaceFontMac-0[789])\.woff2$/)
+    if(font)return r.fulfill({contentType:'font/woff2',body:readFileSync(join(root,'apps/workhub/src/assets/fonts',font[1].startsWith('Toss')?'tossface':'',font[0]))})
+    if(r.request().isNavigationRequest())return r.fulfill({contentType:'text/html',body:'<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div></html>'})
     if(url.pathname==='/api/neis/data'&&r.request().postDataJSON().kind==='class_hours'){
       return r.fulfill({json:{data:{contract:'class-hours.v1',schoolId:'school',memberId:'member',year:2026,
-        cutoff:'2026-12-18',coverageEnd:'2026-12-18',rows:[['2026-12-18',2,'1-1',1,'수학','수학','수업·활동']],
+        cutoff:'2026-12-18',coverageEnd:'2026-12-18',rows,
         internal:{version:1,canConfirm:true,confirmedAt:null,ranges:[]},desk:{pending:0,receivedAt:null,publishedAt:null}}}})
     }
     if(url.pathname==='/api/workhub-ai/chat'){
@@ -74,6 +86,7 @@ await page.route('**/*',r=>{
 })
 async function boot(scenario,path=routePath) {
   await page.goto(base+path)
+  await page.addStyleTag({content:['apps/main/src/styles.css','apps/workhub/src/typography.css'].map(file=>readFileSync(join(root,file),'utf8')).join('\n')})
   await page.evaluate(s=>window.scenario=s,scenario)
   await page.addScriptTag({content:bundle.outputFiles[0].text})
 }
@@ -107,14 +120,66 @@ try{
   assert.equal(await button('자료·배정').count(),0)
   assert.equal(await button('교사 배정').count(),0)
   assert.equal(await page.getByRole('table',{name:'전체 학급 주간 시간표'}).count(),0)
+  assert.equal(await button('AI 도움').count(),0)
   assert.equal(await button('시수 AI').count(),0)
   await boot('ready','/')
   await page.getByRole('link',{name:'시간표 관리실',exact:true}).first().click()
   await heading.waitFor()
+  const school=page.getByRole('table',{name:'전체 학급 주간 시간표'})
+  await school.waitFor()
+  assert.equal(await school.locator('[data-cell]').count(),288)
+  assert.equal(await school.locator('tbody tr').count(),9)
+  for(const size of [{width:1440,height:900},{width:390,height:844},{width:320,height:680}]){
+    await page.setViewportSize(size)
+    await page.evaluate(()=>window.scrollTo(0,0))
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+    const box=await school.boundingBox()
+    if(size.width===1440)assert.ok(box.y+box.height<=size.height,'PC에서 전교표 9개 행을 한 번에 확인')
+    else {
+      assert.ok(box.y+120<size.height,'모바일에서 첫 학급 노출')
+      const selectedVisible=await school.evaluate(async table=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+        const area=table.parentElement.getBoundingClientRect()
+        const selected=table.querySelector('th[scope=colgroup][data-selected=true]').getBoundingClientRect()
+        return selected.right<=area.right+1 && selected.left>=area.left
+      })
+      assert.ok(selectedVisible,'창 너비가 달라져도 선택일이 표 안에 보인다')
+    }
+    if(output)await page.screenshot({path:join(output,'manager-'+size.width+'.png')})
+  }
+  for(const size of [{width:390,height:844},{width:320,height:680}]){
+    await page.setViewportSize(size)
+    // 모바일 하단 메뉴가 있는 실제 셸에서 편집기 복귀와 같은 방식으로 선택 칸에 맞춘다.
+    const cell=school.locator('[data-cell="30-7"]')
+    await cell.click()
+    await button('상세 닫기').click()
+    await page.getByRole('dialog',{name:'선택 교시 상세'}).waitFor({state:'hidden'})
+    assert.equal(await cell.getAttribute('aria-current'),'true')
+    const visible=await cell.evaluate(async el=>{
+      window.scrollTo(0,0)
+      el.scrollIntoView({block:'nearest',inline:'nearest'})
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      const rect=el.getBoundingClientRect()
+      const hit=el.getRootNode().elementFromPoint(rect.x+rect.width/2,rect.bottom-2)
+      return el.contains(hit)
+    })
+    assert.ok(visible,'선택 교시가 하단 고정 메뉴 위에 온전히 보여야 한다')
+  }
+  await button('편성·학기 설정').click()
+  await button('시간표 가져오기').waitFor()
+  assert.equal(await page.locator('.tt-studio-header').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+  await button('편성·학기 설정').click()
+  await page.setViewportSize({width:1280,height:900})
   await openAssignmentTools()
   assert.equal(new URL(page.url()).pathname,routePath)
   assert.equal(await button('AI 비서').count(),0)
-  await button('시수 AI').click()
+  assert.equal(await button('편성·학기 설정').getAttribute('aria-expanded'),'false')
+  await button('AI 도움').click()
+  await button('시간표 AI 수업 찾기·변경안 준비').waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await button('AI 도움').getAttribute('aria-expanded'),'false')
+  await button('AI 도움').click()
+  await button('시수 AI 과목별 과부족·보강 상담').click()
   await page.getByText(/2026-12 · 사용/).waitFor()
   await button('교사 배정').click()
   await page.getByRole('button',{name:'새 편성'}).waitFor()
@@ -128,6 +193,7 @@ try{
   await boot('ready',routePath+'?view=schoolAdmin')
   await openAssignmentTools()
   assert.equal(new URL(page.url()).search,'')
+  await button('편성·학기 설정').click()
   await button('시간표 가져오기').click()
   await page.getByRole('heading',{name:'실제 시간표 가져오기'}).waitFor()
   assert.equal(await button('교사·학급 관리').count(),0)

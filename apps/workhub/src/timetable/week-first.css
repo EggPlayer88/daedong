@@ -81,3 +81,35 @@
   .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson :is(strong,span) {margin:0;max-width:100%}
   .ttboard .ttboard-week[data-compact=true] button.ttboard-lesson span:not(.ttboard-status) {color:var(--text-muted)}
 }
+
+/* 작은 화면에서 조회 대상과 주 이동을 먼저 보이고, 선택한 주의 연도와 상세 이름은 읽을 수 있게 유지한다. */
+.ttboard .ttboard-short-range,.ttboard .ttboard-scroll-hint {display:none}
+@media(max-width:650px) {
+  .ttboard[data-view=week] .ttboard-schedule {container-type:inline-size;container-name:week-table}
+  .ttboard[data-view=week] .ttboard-main-heading {gap:4px;margin-bottom:6px}
+  .ttboard[data-view=week] .ttboard-main-heading .ttboard-navigation {
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:3px;align-items:center
+  }
+  .ttboard[data-view=week] .ttboard-main-heading .ttboard-navigation button {padding:4px;min-width:44px;min-height:44px}
+  .ttboard[data-view=week] .ttboard-main-heading .ttboard-navigation strong {grid-column:auto;grid-row:auto;text-align:center;white-space:normal}
+  .ttboard .ttboard-full-range {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .ttboard .ttboard-short-range {display:inline;font-variant-numeric:tabular-nums;word-break:keep-all}
+  .ttboard[data-view=week] .ttboard-shortcuts + .ttboard-toolbar {margin:4px 0 6px;gap:4px}
+  .ttboard[data-view=week] .ttboard-toolbar .ttboard-density-toggle {min-height:44px}
+  .ttboard .ttboard-week[data-compact=true] table:has(th:nth-child(7)),.ws-shell .ttboard .ttboard-week[data-compact=true] table:has(th:nth-child(7)) {min-width:20rem}
+  .ttboard .ttboard-scroll-hint {text-align:right;font-size:.8125rem;color:var(--text-muted);margin:0 0 4px}
+}
+@container week-table (width < 34rem) {
+  .ttboard .ttboard-scroll-hint:has(+ .ttboard-week[data-compact=false]) {display:block}
+}
+@container week-table (width < 20rem) {
+  .ttboard .ttboard-scroll-hint {display:block}
+}
+
+@media(max-width:650px) {
+  .timetable-operations .ttboard .ttboard-shortcuts button.ttboard-home {
+    flex:0 0 auto;min-height:44px;padding:4px 6px;white-space:nowrap;font-size:var(--ui-label-size,.8125rem)
+  }
+  .ttboard .ttboard-shortcuts button.ttboard-home span {display:none}
+  .ws-participant .ttboard .ttboard-shortcuts:has(.participant-target):has(.ttboard-home) label.tt-quick-teacher {flex:1 1 75px;min-width:0}
+}

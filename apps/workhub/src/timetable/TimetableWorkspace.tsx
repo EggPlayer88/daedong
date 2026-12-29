@@ -77,7 +77,7 @@ function TimetableWorkspaceEntry(props: WorkspaceProps) {
         <TeacherRosterPanel allowAccountLink={!props.delegated} connection={props.connection} member={props.member} date={props.date} onNavigationLockChange={notifyLock}/>
       </Suspense>
     </> : selectedMode === 'hours' ? <Suspense fallback={<p role="status">학급별 시수를 확인하고 있습니다.</p>}>
-      <HoursWorkspace weekFirst memory={studioMemory} connection={props.connection} member={props.member} date={props.date} revision={props.revision}
+      <HoursWorkspace weekFirst headerAI memory={studioMemory} connection={props.connection} member={props.member} date={props.date} revision={props.revision}
         advisorRequested={panel==='advisor'} onAdvisorOpened={clearPanel}
         agentRequested={panel==='agent'} onAgentOpened={clearPanel}
         onOpenRoster={canOpenRoster?()=>openPanel('roster'):undefined}

@@ -46,6 +46,23 @@ for(const bad of [null,[],{},...[
 ].map(patch=>({...first.target,...patch}))]) assert.equal(consentDestination(bad,member,from,now),undefined)
 console.log('  ✓ 잘못된 주소 정보·다른 소속·다른 계정·만료된 요청을 직접 열지 않음')
 
+const distant={...choices[1],date:'2026-12-21',reason:'옮기지 않을 사유'}
+const across=consentNotice([choices[0],distant],owner,now).target
+assert.doesNotMatch(JSON.stringify(across),/옮기지 않을 사유/)
+const validRelated={requestId:distant.requestId,date:distant.date,expires:distant.expires}
+assert.deepEqual(across.related,[validRelated])
+const invalidRelated=[
+  null, [], {...validRelated,date:'2026-12-32'}, {...validRelated,date:until}, {...validRelated,date:'2026-12-17'},
+  {...validRelated,expires:now}, {...validRelated,expires:NaN}, {...validRelated,requestId:'../foreign'},
+  {...validRelated,requestId:choices[0].requestId},
+]
+const other={...across,related:[...invalidRelated,validRelated]}
+assert.deepEqual(consentDestination(other,member,from,now).initialConsentChoices,[choices[0],validRelated])
+assert.equal(consentDestination(other,{...member,schoolId:'other'},from,now),undefined)
+assert.equal(consentDestination(other,member,from,first.target.expires),undefined)
+assert.deepEqual(consentDestination({...other,related:invalidRelated},member,from,now),consentDestination(first.target,member,from,now))
+console.log('  ✓ 다른 수업일 안내도 현재 소속·31일·기한과 요청 번호를 재검사하고 사유·중복을 제외')
+
 const context={schools:[{id:'school'}],basisDate:from,memberships:[member]}
 const connection={loadContext:async()=>context,getIdentity:async()=>({userId:'user',approved:true,profile:{role:'teacher'}}),
   info:()=>context,rpcVerified:async()=>{throw Error('기간 검사 전에 교환 자료를 조회함')}}

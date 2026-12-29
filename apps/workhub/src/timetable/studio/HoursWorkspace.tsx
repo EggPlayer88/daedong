@@ -5,7 +5,7 @@ import { message, useServer } from '../../neis/shared'
 import { NeisError } from '../../neis/contracts'
 import type { NeisServer } from '../../neis/server'
 import { archivalYear } from './archival-year'
-import { askHours, computeHours, hoursTotals, type HoursItem } from './analysis'
+import { askHours, computeHours, hoursTotals, type HoursItem, type HoursRow } from './analysis'
 import { download, keyOf, parseRegister, targetsOf, type Register, type Values } from './register'
 import { useReplacements } from './useReplacements'
 import { PlanApproval } from './PlanApproval'
@@ -45,6 +45,7 @@ import internalStyles from './internal.css?inline'
 
 type Props = Pick<WorkspaceProps,'connection'|'member'|'date'|'revision'|'onNavigationLockChange'> & {
   weekFirst?:boolean
+  headerAI?:boolean
   memory?:MutableRefObject<StudioMemory|null>
   onOpenExchange:(date?:string,proposal?:import('../operations-contracts').ExchangeInput)=>void
   onOpenInboxItem?:(mode:'exchange'|'interventions',date:string,requestId?:string)=>void
@@ -60,7 +61,7 @@ type Loaded = Props & {register:Register; shared?:SharedState; onShare:(next:Sha
   staff?:StaffPreview; setStaff:(value?:StaffPreview)=>void}
 const number = (n:number)=>n.toLocaleString('ko-KR')
 const short = (d:string)=>d.slice(5).replace('-','.')
-const pages = [['school','전교 주간표'],['week','주간 시간표'],['summary','교과별 시수'],['year','연간표'],['compare','나이스 대조'],['makeup','보강 추천']] as const
+const pages = [['school','전교 주간표'],['week','주간 시간표'],['summary','교과별 시수'],['year','연간표'],['compare','기본표 비교'],['makeup','보강 추천']] as const
 const tools = {
   annual:'M4 19h16M6 15v-4m6 4V6m6 9V9',
   week:'M3 6h18v15H3zM8 3v5m8-5v5M3 11h18M9 11v10m6-10v10',
@@ -247,7 +248,9 @@ function HoursBoard(props:Loaded) {
   useEffect(()=>{
     if(collaborating)return
     if(props.agentRequested&&!locked&&!props.advisorRequested){
-      startWith(undefined);showAgent(true);props.onAgentOpened?.()
+      if(props.current)openAgent()
+      else {startWith(undefined);showAgent(true)}
+      props.onAgentOpened?.()
     }
     if(props.advisorRequested&&!locked){
       showAgent(false);setDesk(undefined)
@@ -265,6 +268,8 @@ function HoursBoard(props:Loaded) {
   lock.current=props.onNavigationLockChange
   useEffect(()=>{lock.current?.(locked);return ()=>{if(locked)lock.current?.(false)}},[locked])
   const [group,pickGroup]=useState(prev?.group??groups[0])
+  const [schoolCell,selectCell]=useState<HoursRow>()
+  const selected=schoolCell&&schoolCell[0]===day&&schoolCell[2]===group&&effective.rows.includes(schoolCell)?schoolCell:undefined
   const inboxVisible=canEdit&&!!inboxDate&&!covered&&!editing&&!!props.onOpenInboxItem
   useEffect(()=>{
     if(covered||editing)setInboxDate(undefined)
@@ -390,7 +395,8 @@ function HoursBoard(props:Loaded) {
         if(text)setAiDraft(current=>current.text.trim()&&!current.automatic&&current.text!==text?current:{text,automatic:false})
         openAI()
       }}/>}
-    {working&&desk&&<ControlDesk connection={props.connection} report={report} staff={staff} onAgent={()=>openAgent()}
+    {working&&desk&&<ControlDesk connection={props.connection} report={report} staff={staff} onAgent={props.headerAI?undefined:()=>openAgent()}
+      schoolDay={page==='school'?day:undefined} schoolCell={page==='school'&&allowPlan?selected:undefined}
       onOpenExchange={onOpenExchange} hoursStatus={!allowPlan?'pending':custom?'custom':'school'} initial={desk} register={register} member={member} server={props.server} date={date}
       current={props.current} school={props.connection.info().schools.find(s=>s.id===member.schoolId)?.name||'현재 학교'}
       onBack={()=>setDesk(undefined)} onRefresh={()=>props.onRefresh()} onLock={setDeskBusy} onAccessLost={props.onAccessLost}/>}
@@ -408,7 +414,7 @@ function HoursBoard(props:Loaded) {
     <div ref={node=>{node?.toggleAttribute('inert',locked||covered)}} className="ha-body" data-week-layout={props.weekFirst || undefined} style={covered?{display:'none'}:undefined}>
     <section className="hr-launch" aria-label="시간표 바로가기">
       <div className="hr-controls hr-main-actions">
-        <button type="button" className={props.weekFirst?'hr-ask':'hr-primary'} disabled={!props.current||locked} onClick={()=>openAgent()}><span aria-hidden="true">✦ </span>시간표 AI</button>
+        {!props.headerAI&&<button type="button" className={props.weekFirst?'hr-ask':'hr-primary'} disabled={!props.current||locked} onClick={()=>openAgent()}><span aria-hidden="true">✦ </span>시간표 AI</button>}
         {canEdit&&<>
           {!props.weekFirst&&annualAdjustment()}
           <button type="button" className={props.weekFirst?'hr-primary':undefined} disabled={!props.current||locked} onClick={()=>review({tab:'week',group,date:day})}><ToolIcon name="week"/>주간 편집기</button>
@@ -418,7 +424,7 @@ function HoursBoard(props:Loaded) {
           aria-expanded={inboxVisible} disabled={!props.current||locked}
           onClick={()=>inboxVisible?closeInbox():setInboxDate(props.weekFirst?day:date)}><ToolIcon name="inbox"/>승인함</button>}
         {props.weekFirst&&canEdit&&<button type="button" className="hr-sync-link" disabled={!props.current||locked}
-          onClick={()=>review({tab:'sync'})}>나이스 차이 {number(register.desk?.pending??0)}건</button>}
+          onClick={()=>review({tab:'sync'})}>나이스 검토 {number(register.desk?.pending??0)}건</button>}
         {canEdit&&<div className="hr-release-area">
           {!!register.desk?.unpublished&&<small className="hr-attention">공개 후 변경 {number(register.desk.unpublished)}칸</small>}
           <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'publish'})}><ToolIcon name="publish"/>교사 공개</button>
@@ -433,14 +439,14 @@ function HoursBoard(props:Loaded) {
       {canEdit&&<div className="hr-year-launch">
         <button type="button" aria-pressed={page==='year'} disabled={locked} onClick={()=>show('year')}>{year}학년도 시간표</button>
         <small>{year}.03 ~ {syncThrough(year).replaceAll('-','.')}</small>
-        <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync',syncYear:true})}>나이스 연동</button>
-        <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync'})}>엑셀·API 차이
-          {!!register.desk?.pending&&<b>검토 {number(register.desk.pending)}</b>}</button>
+        <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync',syncYear:true})}>나이스 졸업식까지 조회</button>
+        {!props.weekFirst&&<button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync'})}>나이스 검토
+          {!!register.desk?.pending&&<b>{number(register.desk.pending)}건</b>}</button>}
       </div>}
       <div className="hr-controls hr-secondary" data-open={toolsOpen} role="group" aria-label="시간표 자료와 배정">
         {canEdit&&props.weekFirst&&annualAdjustment()}
         {canEdit&&<>
-          <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync',refresh:true})}>이번 주·다음 주 갱신</button>
+          <button type="button" disabled={!props.current||locked} onClick={()=>review({tab:'sync',refresh:true})}>나이스 이번 주·다음 주 조회</button>
         </>}
         {internal?.canConfirm&&<button type="button" disabled={!props.current||locked} onClick={()=>go('excel')}>내부 시간표<span aria-hidden="true"> · 엑셀</span></button>}
         {canEdit&&<>
@@ -449,7 +455,7 @@ function HoursBoard(props:Loaded) {
         {props.onAdminTool&&<button type="button" disabled={!props.current||locked} onClick={()=>go('assignment')}>교사 배정</button>}
         {canEdit&&shared&&<button type="button" disabled={!props.current||locked} onClick={()=>openPanel('targets')}>공동 자료</button>}
         {register.desk&&<details>
-          <summary>갱신·공개 기록</summary>
+          <summary>나이스 수신·교사 공개 기록</summary>
           <small>시간표 담당자가 요청할 때만 조회{register.desk.receivedAt?' · 최근 수신 '+localTime(register.desk.receivedAt):''}
             {register.desk.publishedAt?' · 최근 공개 '+localTime(register.desk.publishedAt):' · 학급표 미공개'}</small>
         </details>}
@@ -468,7 +474,11 @@ function HoursBoard(props:Loaded) {
     <nav ref={tabs} className="hr-controls hr-nav" aria-label="시수 보기">{pages.filter(([id])=>id!=='year'||canEdit).map(([id,label])=>
       <button type="button" key={id} aria-pressed={page===id&&!inboxVisible} onClick={()=>show(id)}>{id==='week'&&props.weekFirst?'학급 주간표':label}{id==='makeup'&&plan.length>0?' ('+plan.length+')':''}</button>)}</nav>
     {page==='school'&&!inboxVisible&&<SchoolWeek register={effective} day={day} classes={groups} today={date}
-      onDate={pickDay} onOpenClass={(c,d)=>week(d,c)} onCompare={compare}/>}
+      covered={covered} selected={selected} approved={report.approvedCourses}
+      onSelect={row=>{selectCell(row);pickDay(row[0]);pickGroup(row[2])}}
+      editBlocked={!allowPlan||locked}
+      onEdit={canEdit?row=>{if(allowPlan)review({tab:'week',group:row[2],date:row[0]})}:undefined}
+      onDate={d=>{selectCell(undefined);pickDay(d)}} onOpenClass={(c,d)=>week(d,c)} onCompare={compare}/>}
     {page==='week'&&<ClassWeek register={effective} day={day} group={group} classes={groups} onDate={pickDay}
       onGroup={pickGroup} onCompare={compare} onEdit={canEdit&&props.current?()=>review({tab:'week',group,date:day}):undefined} today={date} initialSubject={course} onInspect={inspect}/>}
     {canEdit&&!covered&&!inboxVisible&&<OperationStatus connection={props.connection} member={member} date={date}

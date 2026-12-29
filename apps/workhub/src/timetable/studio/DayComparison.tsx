@@ -97,6 +97,7 @@ function ComparisonPanel({register,day,onDate,server,member,connection,onOpenExc
   return <section className="hr-card hr-compare" aria-label="나이스와 확정 기본표 비교">
     <style>{styles}</style>
     <header className="hr-line"><div><h3>확정 기본표와 나이스</h3>
+      <small>비교 전용 · 시수표와 교사 공개본은 바뀌지 않습니다.</small>
       <small>{latest?'나이스 확인 '+new Date(latest.fetchedAt!).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'기준 자료로 비교'}
         {weekly&&' · '+short(from)+' ~ '+short(to)}</small></div>
       <div className="hr-controls">

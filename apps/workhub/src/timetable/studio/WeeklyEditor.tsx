@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { addDays, range } from '../../neis/contracts'
 import type { HoursRow } from './analysis'
 import { keyAt, validDate, type Correction, type Desk, type Edit, type Span } from './desk'
@@ -12,6 +12,7 @@ import style from './weekly-editor.css?inline'
 
 type Props={
   state:WeekState; groups:string[]; desk:Desk; periods:number; term:Span; register:Register
+  entryCell?:HoursRow
   context:EditContext; today:string; onChange:(w:WeekState)=>void; preview:(plan:Correction,steps:Edit[][])=>void
 }
 type Cell={id:string;day:string;p:number;row?:HoursRow;lock:string}
@@ -20,10 +21,10 @@ const caption=(cell:Cell)=>when(cell.day)+' '+cell.p+'교시 · '+(cell.row?.[4]
 const statuses={confirmed:'교환 가능',blocked:'교환 불가',reference:'참고 후보',unknown:'확인 필요'}
 const position=(row:HoursRow)=>when(row[0])+' '+row[3]+'교시'
 
-export function WeeklyEditor({state,groups,desk,periods,term,register,context,today,onChange,preview}:Props) {
+export function WeeklyEditor({state,groups,desk,periods,term,register,context,today,onChange,preview,entryCell}:Props) {
   const {group,day,cursor,history}=state
   const {report,staff,current,hoursStatus}=context
-  const [first,select]=useState(''), [second,target]=useState(''), [subject,pick]=useState('')
+  const [second,target]=useState(''), [subject,pick]=useState('')
   const [over,hover]=useState('')
   const dragging=useRef('')
   const grid=useRef<HTMLTableElement>(null)
@@ -45,6 +46,12 @@ export function WeeklyEditor({state,groups,desk,periods,term,register,context,to
     const lock=special.has(id)?'승인 '+special.get(id):row&&row[6]!=='수업·활동'?row[6]:!data.open(d)?'수업 없음':''
     return {id,day:d,p,row,lock}
   }))
+  // 전교표와 같은 원본 수업이 아직 편집 가능할 때만 강조한다. 수정 이력이나 교환 대상은 만들지 않는다.
+  const [first,select]=useState(()=>entryCell&&current&&hoursStatus!=='pending'&&entryCell[0]===day
+    ?cells.find(c=>c.row===entryCell&&!c.lock)?.id??'':'')
+  useLayoutEffect(()=>{
+    grid.current?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus()
+  },[])
   const source=cells.find(c=>c.id===first&&!c.lock)
   const destination=cells.find(c=>c.id===second&&!c.lock)
   const original=source?.row

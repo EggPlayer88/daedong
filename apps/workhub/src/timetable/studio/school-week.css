@@ -94,8 +94,9 @@
   padding: 1px 0;
   scroll-margin-inline-start: 5.5em;
   scroll-margin-block-start: 6.5em;
-  scroll-margin-block-end: 8px;
 }
+/* 하단 고정 메뉴가 있으면 업무실이 정한 스크롤 여백과 안전 영역을 우선한다. */
+:where(.hr-studio .hr-school-week table) button {scroll-margin-block-end: 8px}
 .hr-studio .hr-school-week th button {
   flex-direction: row;
   color: var(--dd-brand);
@@ -131,6 +132,13 @@
 }
 .hr-studio .hr-school-week table button[data-match=true] {color: var(--dd-on-brand); background: var(--dd-brand); font-weight: 740}
 .hr-studio .hr-school-week table button[data-match=true] small {color: inherit}
+.hr-studio .hr-school-week table button[aria-current=true] {
+  outline: 2px solid var(--dd-brand);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px var(--dd-paper);
+  scroll-margin-block-start: 6em;
+  scroll-margin-inline-start: 5em;
+}
 .hr-studio .hr-school-week table button:is(:hover:not(:disabled),:focus-visible) {
   background: var(--dd-sky);
   color: var(--dd-brand);
@@ -154,7 +162,7 @@
 .hr-school-week>dialog {width: 98vw}
 .hr-school-week>dialog .sw-board {padding: 14px}
 .hr-school-week>dialog .sw-scroll {max-height: calc(96dvh - 142px)}
-.hr-school-week .sw-details {width: min(390px, 92vw); display: grid; gap: 10px; padding: 18px; overflow-wrap: anywhere}
+.hr-school-week .sw-details {width: min(430px, 92vw); display: grid; gap: 10px; padding: 18px; overflow-wrap: anywhere}
 .hr-school-week .sw-details p {font-size: var(--dd-small); color: var(--dd-body)}
 .hr-studio .hr-school-week .sw-details h3 {font-size: var(--dd-section)}
 .hr-school-week .sw-details>div {margin-top: 6px}

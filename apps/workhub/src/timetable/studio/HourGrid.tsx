@@ -139,7 +139,7 @@ export function MonthSlots({month,rows,beforeApproval,onWeek,onCompare}:Pick<Pro
       return <div className="hr-line" key={key}>
         <span>{d.slice(5).replace('-','/')} · {p}교시 · {prior?subject+' (승인 · 변경 전 '+prior[4]+')':source}{kind==='고사'&&' (고사)'}</span>
         <div className="hr-controls"><button type="button" onClick={()=>onWeek(d,group,subject)}>주간표</button>
-          <button type="button" onClick={()=>onCompare(d,group,p)}>나이스 대조</button></div>
+          <button type="button" onClick={()=>onCompare(d,group,p)}>기본표 비교</button></div>
       </div>
     })}
   </div>
