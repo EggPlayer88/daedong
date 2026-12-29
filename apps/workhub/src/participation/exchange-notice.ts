@@ -10,7 +10,7 @@ import { createTimetableOperationsServer } from '../timetable/operations-server'
 import type { TimetableAccess } from './TimetableSession'
 
 type Choice = { requestId: string; date: string; expires: number }
-type Target = Choice & TimetableAccess
+type Target = Choice & TimetableAccess & { related?: Choice[] }
 
 // 원문·신청자·전체 시간표는 홈에 보관하지 않는다. 내 응답이 필요한 건 중 가장 먼저 닫히는 건을 연다.
 export function consentChoices(view: OperationsView, memberId: string) {
@@ -31,10 +31,13 @@ export function consentChoices(view: OperationsView, memberId: string) {
 export function consentNotice(choices: Choice[], access: TimetableAccess, now: number) {
   const waiting = choices.filter(row => row.expires > now)
   const first = waiting[0]
+  // 다른 수업일도 교환 화면에서 직접 찾을 수 있도록 날짜·기한·요청 번호만 넘긴다.
+  const related = waiting.some(row => row.date !== first.date)
+    ? waiting.slice(1).map(({ date, requestId, expires }) => ({ date, requestId, expires })) : []
   return {
     days: limits.listDays, count: waiting.length,
     deadline: first && exchangeDeadline(first.expires, now),
-    target: first && { ...access, ...first },
+    target: first && { ...access, ...first, ...(related.length ? { related } : {}) },
   }
 }
 
@@ -54,15 +57,31 @@ export async function loadConsentChoices(access: TimetableAccess, current: () =>
   return consentChoices(view, member.id)
 }
 
+function verifiedChoice(value: unknown, basisDate: string, now: number) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  const target = value as Partial<Choice>
+  if (typeof target.date !== 'string' || typeof target.expires !== 'number' || !Number.isFinite(target.expires) || target.expires <= now) return
+  try {
+    const date = timetableDateOffset(target.date, 0)
+    if (date < basisDate || date >= timetableDateOffset(basisDate, limits.listDays)) return
+    return { date, requestId: identifier(target.requestId), expires: target.expires }
+  } catch { return }
+}
+
 // 이동 정보는 권한이 아니다. 현재 소속과 기간이 같을 때만 넘기고 실제 요청은 열린 화면에서 다시 찾는다.
 export function consentDestination(value: unknown, member: Membership, basisDate: string, now = Date.now()) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return
   const target = value as Partial<Target>
-  if (target.userId !== member.userId || target.schoolId !== member.schoolId || target.memberId !== member.id ||
-    typeof target.date !== 'string' || typeof target.expires !== 'number' || !Number.isFinite(target.expires) || target.expires <= now) return
-  try {
-    const initialDate = timetableDateOffset(target.date, 0)
-    if (initialDate < basisDate || initialDate >= timetableDateOffset(basisDate, limits.listDays)) return
-    return { initialDate, initialRequestId: identifier(target.requestId) }
-  } catch { return }
+  if (target.userId !== member.userId || target.schoolId !== member.schoolId || target.memberId !== member.id) return
+  const first = verifiedChoice(target, basisDate, now)
+  if (!first) return
+  const choices = new Map([[first.requestId, first]])
+  if (Array.isArray(target.related) && target.related.length < limits.requests) {
+    for (const row of target.related) {
+      const choice = verifiedChoice(row, basisDate, now)
+      if (choice && !choices.has(choice.requestId)) choices.set(choice.requestId, choice)
+    }
+  }
+  return { initialDate: first.date, initialRequestId: first.requestId,
+    ...(choices.size > 1 ? { initialConsentChoices: [...choices.values()] } : {}) }
 }

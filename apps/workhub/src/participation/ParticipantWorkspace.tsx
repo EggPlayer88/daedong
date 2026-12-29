@@ -29,10 +29,9 @@ import recoveryStyle from './participant-recovery.css?inline'
 const Messages=lazy(()=>import('../messaging/MessagingWorkspace').then(m=>({default:m.MessagingWorkspace})))
 const Cooperation=lazy(()=>import('../cooperation/CooperationWorkspace').then(m=>({default:m.CooperationWorkspace})))
 const Transitions=lazy(()=>import('../administration/SchoolTransitions').then(m=>({default:m.SchoolTransitions})))
-const Timetable=lazy(()=>import('../timetable/TimetableOperationsWorkspace').then(m=>({default:m.TimetableOperationsWorkspace})))
+const Timetable=lazy(()=>import('./ParticipantTimetable').then(m=>({default:m.ParticipantTimetable})))
 const Teaching=lazy(()=>import('../teaching/TeachingWorkspace').then(m=>({default:m.TeachingWorkspace})))
 const Collections=lazy(()=>import('../collections/CollectionServerPanel').then(m=>({default:m.CollectionServerPanel})))
-const PublishedRoster=lazy(()=>import('../teacher-roster/PublishedRoster').then(m=>({default:m.PublishedRoster})))
 const PersonalRosterAgenda=lazy(()=>import('../teacher-roster/PersonalRosterAgenda').then(m=>({default:m.PersonalRosterAgenda})))
 const TimetableAgenda=lazy(()=>import('../timetable/TimetableAgendaPanel').then(m=>({default:m.TimetableAgendaWorkspace})))
 export type { ParticipantAccess } from './participant-recovery'
@@ -62,7 +61,6 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
  const displayModules=pages.flatMap(scope=>enabledModules('connected').filter(module=>module.id===participantPage(scope.id)).map(module=>({...module,title:scope.label})))
  const navigation=useWorkspaceNavigation({allowedPages:pages.map(s=>participantPage(s.id)),defaultPage:participantPage(pages[0]?.id??'messages'),scopeKey:accessKey,locked:locked||(!context&&(draftCount>0||pendingCount>0)),exitLocked:awaitingRestore||draftCount>0||pendingCount>0})
  const page=navigation.page as PageId
- const [basicTimetable,setBasicTimetable]=useState(false)
  const [opened,setOpened]=useState<{page:PageId;id:string;key:string;lessonDate?:string;messageId?:string}>()
  const basisDate=useRef<string>();basisDate.current=context?.date
  const host=useRef<HTMLDivElement>(null),[root,setRoot]=useState<ShadowRoot>()
@@ -70,7 +68,7 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
  const collectionServer=useMemo(()=>createSupabaseCollectionServer(connection),[connection]),collectionOperations=useMemo(()=>createCollectionOperations(connection),[connection])
  useEffect(()=>{if(host.current)setRoot(host.current.shadowRoot??host.current.attachShadow({mode:'open'}))},[])
  useEffect(()=>watchSchoolDay(window,()=>setAttempt(n=>n+1),()=>basisDate.current),[])
- useEffect(()=>{setOpened(undefined);setBasicTimetable(false);setLocked(false)},[accessKey])
+ useEffect(()=>{setOpened(undefined);setLocked(false)},[accessKey])
  useEffect(()=>{
   let alive=true,invalidated=false
   setContext(undefined);setError('')
@@ -95,8 +93,6 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
  },[connection,drafts,pending,accessKey,attempt])
  function open(next:PageId,id?:string,lessonDate?:string,messageId?:string){
   if(!pages.some(s=>participantPage(s.id)===next)||!navigation.requestNavigate(next))return false
-  // 전체 보기는 특정 수업 번호 없이 선택한 날짜만 전달한다.
-  if(next==='timetable'&&(id||lessonDate))setBasicTimetable(false)
   setOpened(id||lessonDate?{page:next,id:id??'',key:crypto.randomUUID(),lessonDate,messageId}:undefined)
   return true
  }
@@ -150,7 +146,8 @@ export function ParticipantWorkspace({access,connection:provided}:{access:Partic
  renderLessonAgenda={access.scopes.includes('timetable')?date=><ModuleBoundary moduleName="내 수업" resetKey={`${context.member.id}:${date}`}><Suspense fallback={<p role="status">내 수업을 확인하고 있습니다…</p>}><TimetableAgenda connection={connection} member={context.member} date={date} revision={attempt} onOpen={(id,day)=>{open('timetable',id,day)}}/><PersonalRosterAgenda connection={connection} member={context.member} date={date} revision={attempt}/></Suspense></ModuleBoundary>:undefined}/>:null}
  {page==='cooperation'?<Cooperation {...props} onOpenTask={id=>open('tasks',id)} openRequest={opened?.page===page?{key:opened.key,id:opened.id}:undefined}/>:null}
  {page==='schoolAdmin'?<Transitions {...props} openRequest={opened?.page===page?{key:opened.key,id:opened.id}:undefined}/>:null}
- {page==='timetable'?<><div role="group" aria-label="시간표 기준" className="participant-timetable-mode"><button type="button" disabled={locked||pendingCount>0||draftCount>0} aria-pressed={!basicTimetable} onClick={()=>setBasicTimetable(false)}>날짜별 시간표</button><button type="button" disabled={locked||pendingCount>0||draftCount>0} aria-pressed={basicTimetable} onClick={()=>setBasicTimetable(true)}>기본 주간표</button></div>{basicTimetable?<PublishedRoster connection={connection} member={context.member} date={opened?.page===page&&opened.lessonDate||context.date}/>:<Timetable embeddedHeader {...props} aiEnabled={false} initialOperationTab={opened?.page===page&&opened.lessonDate?'shared':undefined} initialNotificationId={opened?.page===page&&!opened.lessonDate?opened.id:undefined} initialLessonId={opened?.page===page&&opened.lessonDate&&opened.id?opened.id:undefined} initialDate={opened?.page===page?opened.lessonDate:undefined}/>}</>:null}
+ {page==='timetable'&&<Timetable {...props} locked={locked||pendingCount>0||draftCount>0}
+   source={opened?.page===page?opened:undefined}/>}
  {page==='students'?<Teaching {...props}/>:null}
  {page==='collections'?<Collections {...messageWork.collectionProps} server={collectionServer} operations={collectionOperations} member={context.member} members={context.members} date={context.date} onNavigationLockChange={setLocked} openRequest={opened?.page===page?{key:opened.key,id:opened.id}:undefined}/>:null}
  </FollowupContext.Provider></Suspense></ModuleBoundary>:<p role="status">학교 소속을 확인하고 있습니다…</p>}

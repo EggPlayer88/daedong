@@ -333,6 +333,46 @@ await check('정상 전송 대기와 응답 유실 안내를 구별하고 같은
  assert.equal(calls.length,2);assert.equal(calls[0].args.p_request_key,calls[1].args.p_request_key);assert.equal(calls[1].args.p_recover_only,true);
  assert.equal(await page.evaluate(()=>window.actualWrites),1);assert.equal(await page.evaluate(()=>window.pending.count()),0);
 });
+await check('같은 날 같은 반의 연속 수업은 학교 시각으로 구별하고 상대·이동·미리보기까지 같은 수업을 유지한다',async()=>{
+  await page.setViewportSize({width:320,height:740})
+  const date=await page.evaluate(()=>{
+    const [mine,peer]=window.view.lessons
+    const times=['00','01','02','03','04'].map(hour=>({startsAt:window.future+'T'+hour+':00:00.000Z',endsAt:window.future+'T'+hour+':45:00.000Z'}))
+    window.view.lessons=[mine,mine,peer,peer].map((row,i)=>({...structuredClone(row),id:crypto.randomUUID(),label:i<2?'수학':'과학',time:times[i],allowedTargets:times}))
+    window.refresh()
+    return window.future
+  })
+  const own=field('변경할 내 수업'),other=field('교환할 상대 수업')
+  await own.locator('option').filter({hasText:'수학'}).nth(1).waitFor({state:'attached'})
+  const options=await own.locator('option').allTextContents()
+  assert.match(options[1],/09:00–09:45 · 수학 · 1학년 1반/)
+  assert.match(options[2],/10:00–10:45 · 수학 · 1학년 1반/)
+  assert.doesNotMatch(options.join(' '),/수학 \(\d+\)|\d+교시|[0-9a-f]{8}-[0-9a-f]{4}/)
+  await own.selectOption({index:2})
+  await page.locator('.tt-exchange-compose .ttops-lesson').filter({hasText:date+' 10:00–10:45'}).waitFor()
+  const peers=await other.locator('option').filter({hasText:'과학'}).allTextContents()
+  assert.match(peers[0],/11:00–11:45 · 과학 · 1학년 1반/)
+  assert.match(peers[1],/12:00–12:45 · 과학 · 1학년 1반/)
+  await other.selectOption({label:peers[1]})
+  const route=page.getByRole('list',{name:'수업별 변경 전후'}).getByRole('listitem')
+  assert.match(await route.first().innerText(),/10:00–10:45[\s\S]*12:00–12:45/)
+  assert.match(await route.last().innerText(),/12:00–12:45[\s\S]*10:00–10:45/)
+  await field('변경 요청 사유').fill('연속 수업 중 뒤 수업 교환')
+  await preview()
+  const previewList=page.getByRole('region',{name:'수업 변경 미리보기'}).locator('.ttops-changes > li')
+  assert.match(await previewList.first().innerText(),/10:00–10:45[\s\S]*12:00–12:45/)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+  await field('요청할 변경 종류').selectOption('move')
+  await own.selectOption({index:2})
+  const move=field('이동할 공식 시간')
+  const last=await move.locator('option').last().textContent()
+  assert.match(last,/13:00–13:45/)
+  await move.selectOption({label:last})
+  assert.match(await route.first().innerText(),/10:00–10:45[\s\S]*13:00–13:45/)
+  await preview()
+  assert.match(await previewList.first().innerText(),/10:00–10:45[\s\S]*13:00–13:45/)
+  assert.equal(await page.evaluate(()=>window.actualWrites),0)
+})
 await check('재조회가 늦어져도 최신 내 수업과 상호 허용되는 미래 교환 후보만 선택한다',async()=>{
   await page.evaluate(()=>{
     const copy=structuredClone(window.view.lessons[1]);copy.id='wrong';copy.label='시간이 맞지 않는 수업';copy.allowedTargets=[];window.view.lessons.push(copy)

@@ -3,6 +3,10 @@
 .timetable-exchanges .timetable-exchange-inbox-summary button { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; padding:12px; text-align:left; background:var(--surface,#fff); color:var(--text,#242a33); border:1px solid var(--border,#e2e6ed); }
 .timetable-exchanges .timetable-exchange-inbox-summary button[aria-pressed="true"] { border-color:var(--accent,#315ed3); box-shadow:inset 0 0 0 1px var(--accent,#315ed3); }
 .timetable-exchange-inbox-summary strong { font-size:1.3rem; font-variant-numeric:tabular-nums; }
+.timetable-exchanges .tt-exchange-window { margin:6px 0; font-variant-numeric:tabular-nums; }
+.timetable-exchanges .tt-exchange-other-dates { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; padding:12px; border-radius:8px; background:var(--accent-soft,#eef4ff); }
+.timetable-exchanges .tt-exchange-other-dates p { width:100%; margin:0; font-size:.9rem; line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; }
+.timetable-exchanges .tt-exchange-other-dates button { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .timetable-exchange-inbox-controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; }
 .timetable-exchange-inbox-controls label { margin:0; }
 .timetable-exchange-inbox-results { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:12px 0; }

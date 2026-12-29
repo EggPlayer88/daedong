@@ -19,9 +19,18 @@ const user=identity.userId;
 const access={userId:user,schoolId:primary.schoolId,memberId:primary.id,scopes:mode.scopes??['messages','calendar','tasks','teaching','timetable','collections'],expiresAt:'2099-12-31T00:00:00Z',revision:mode.revision??1};
 connection.subscribeInvalidation=fn=>{w.cross.invalidate=()=>fn(new ContractError('FORBIDDEN'));return()=>{}};
 const rpc=connection.rpcVerified;
-connection.rpcVerified=async(name,args)=>name==='workhub_teacher_roster_published'
- ?envelope(primary,'teacher-roster.v1',{date:args.p_date,timeZone:'Asia/Seoul',available:false,plans:[],myTeacherIds:[]})
- :rpc(name,args);
+connection.rpcVerified=async(name,args)=>{
+ if(name==='workhub_teacher_roster_published'){
+   w.cross.rosterReads=(w.cross.rosterReads||0)+1
+   return envelope(primary,'teacher-roster.v1',{date:args.p_date,timeZone:'Asia/Seoul',available:false,plans:[],myTeacherIds:[]})
+ }
+ const result=await rpc(name,args)
+ if(name==='workhub_timetable_operations_references'){
+   if(mode.referenceFailure)throw new ContractError('QUERY_FAILED')
+   if(mode.sameName)result.data.lessons.forEach((row,i)=>{if(i%7===1)row.groups[0].id='other-group'})
+ }
+ return result
+};
 connection.loadContext=async()=>{
  if(mode.hold)await new Promise<void>(resolve=>w.release=resolve);
  return {...copy(ctx),schools:ctx.schools.filter(s=>s.id===primary.schoolId),
@@ -87,6 +96,67 @@ async function test(name, run) {
   }
 }
 try {
+  await test('참여 교사의 주간표와 동명 학급을 한 번에 전환하고 기존 조회 주간·교환 입력을 유지한다', async () => {
+    await page.clock.setFixedTime(new Date('2026-12-14T00:00:00Z'))
+    await load('timetable', {sameName:true})
+    const week = page.getByRole('region', {name:'주간 시간표',exact:true})
+    const cells = week.getByRole('button', {name:/원본 수업/})
+    await cells.first().waitFor()
+    assert.equal(await button('주간표').getAttribute('aria-pressed'),'true')
+    assert.equal(await button('교사별').getAttribute('aria-pressed'),'true')
+    assert.equal(await cells.count(),7)
+    const before = await page.evaluate(() => window.cross.calls.length)
+    await button('학급별').click()
+    const groups = input('학급으로 보기')
+    await groups.waitFor()
+    assert.equal(await groups.locator('option').count(),2)
+    assert.equal(await cells.count(),6)
+    await groups.selectOption('other-group')
+    assert.equal(await cells.count(),1)
+    assert.match(await cells.first().innerText(),/2026-12-15/)
+    await button('교사별').click()
+    assert.equal(await cells.count(),7)
+    await button('학급별').click()
+    assert.equal(await groups.inputValue(),'other-group')
+    assert.equal(await page.evaluate(() => window.cross.calls.length),before)
+    assert.equal(await page.evaluate(() => window.cross.rosterReads ?? 0),0)
+    await button('다음 주').click()
+    await button('기본 주간표').click()
+    assert.equal(await input('적용 기준일').inputValue(),'2026-12-21')
+    await button('날짜별 시간표').click()
+    await cells.first().waitFor()
+    assert.match(await cells.first().innerText(),/2026-12-22/)
+    await button('교사별').click()
+    await cells.first().click()
+    await button('이 수업 변경 요청').click()
+    await input('변경 요청 사유').fill('시험 교환 입력')
+    assert(await button('기본 주간표').isDisabled())
+    await button('선택 수업으로 돌아가기').click()
+    await week.waitFor()
+    await page.getByRole('button',{name:/교환·변경 요청.*작성 중/}).click()
+    assert.equal(await input('변경 요청 사유').inputValue(),'시험 교환 입력')
+    assert.equal(await button('시간표 확정').count(),0)
+    await button('보내지 않은 요청 입력 비우기').click()
+  })
+  await test('학급 연결 실패 시 교사만 표시하고 다시 조회하면 허용된 학급을 좁은 화면에서도 읽는다', async () => {
+    await page.setViewportSize({width:320,height:720})
+    await load('timetable',{referenceFailure:true})
+    await page.getByText('학급 연결 상태',{exact:true}).waitFor()
+    assert(await button('학급별').isDisabled())
+    assert.equal(await button('교사별').getAttribute('aria-pressed'),'true')
+    await page.evaluate(() => {window.caseInfo.referenceFailure=false})
+    await button('최신 시간표 확인').click()
+    await button('학급별').click()
+    await input('학급으로 보기').waitFor()
+    assert.equal(await button('학급별').getAttribute('aria-pressed'),'true')
+    assert(await page.locator('.participant-workspace').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    assert.equal(await page.evaluate(() => window.cross.rosterReads ?? 0),0)
+    await button('교사별').click()
+    await page.getByText('교사·학급·날짜 선택',{exact:true}).click()
+    await input('학급으로 보기').selectOption({index:1})
+    assert.equal(await page.locator('.ttboard-filters').getAttribute('open'),null)
+    await page.setViewportSize({width:1340,height:1000})
+  })
   await test('일정에서 전체 보기로 이동하면 지난 기본표 탭 대신 선택한 주와 날짜를 연다', async () => {
     await load('timetable')
     await button('기본 주간표').click()
