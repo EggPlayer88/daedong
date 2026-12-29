@@ -44,11 +44,43 @@
   .timetable-operations[data-teacher-home] .ttops-navigation {gap:2px;justify-content:space-between}
 }
 
+/* 관리실에서 학기 설정과 AI 도움은 요청할 때만 펼친다. */
+.tt-studio-header .tt-studio-title button.tt-settings {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;min-height:44px;
+  font-size:var(--ui-small-size,.875rem);font-weight:650;background:var(--surface,#fff);color:var(--text);
+  border:1px solid var(--border,#d8deea);border-radius:12px;cursor:pointer
+}
+.tt-studio-header .tt-studio-title button.tt-settings[aria-expanded=true] {background:var(--accent-soft);color:var(--accent)}
+.tt-studio-header .tt-studio-helpers {display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tt-studio-header .tt-studio-helpers button {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 8px;min-height:44px;font-size:var(--ui-small-size,.875rem);
+  background:var(--surface,#fff);color:var(--text);border:1px solid var(--border,#d8deea);border-radius:12px;padding:8px 12px;cursor:pointer}
+.tt-studio-header button:is(.tt-settings,.tt-hours-ai):focus-visible,
+.tt-studio-header .tt-studio-helpers button:focus-visible {outline:3px solid var(--ui-focus,var(--accent));outline-offset:2px}
+.tt-studio-header .tt-studio-helpers button:hover:enabled,
+.tt-studio-header button.tt-settings:hover:enabled {border-color:var(--accent)}
+.tt-studio-header .tt-studio-helpers strong {color:var(--accent)}
 @media(max-width:760px) {
   .tt-studio-header .tt-studio-sections {
-    display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:3px;max-width:100%
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr));gap:4px;padding:4px;max-width:100%
   }
-  .tt-studio-header .tt-studio-sections>button {
-    flex:0 0 auto;min-height:44px;white-space:nowrap;padding-inline:10px
+  .tt-studio-header .tt-studio-sections>button {min-height:44px;word-break:keep-all;overflow-wrap:anywhere;padding:4px}
+  .tt-studio-header .tt-studio-helpers button {width:100%}
+  .tt-studio-header .tt-studio-title button:is(.tt-core,.tt-settings,.tt-hours-ai) {
+    min-height:44px;min-width:44px;gap:3px;padding:5px;font-size:var(--ui-label-size,.8125rem)
   }
+  .tt-studio-header .tt-studio-title h1 {font-size:1.125rem}
+}
+@media(max-width:760px) {
+  .tt-studio-header {margin-bottom:2px;gap:6px}
+}
+@media(max-width:375px) {
+  .tt-studio-header .tt-studio-title {gap:3px}
+  .tt-studio-header .tt-studio-title h1 {font-size:1.04rem}
+  .tt-studio-header .tt-studio-title button.tt-settings {padding-inline:3px}
+  .tt-studio-header .tt-settings .tt-settings-suffix {display:none}
+}
+
+@media(max-width:415px) {
+  .tt-studio-title .tt-hours-ai span {display:none}
+  .tt-studio-header .tt-studio-title button.tt-settings {letter-spacing:-.025em}
 }

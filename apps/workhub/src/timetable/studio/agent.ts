@@ -11,7 +11,7 @@ export type AgentSource = {
   date:string; report:HoursReport; register:Register; current:boolean; canConfirm:boolean
 }
 const labels = {
-  summary:'교과별 시수', week:'주간 시간표', compare:'나이스 대조', makeup:'보강 추천', excel:'내부 시간표',
+  summary:'교과별 시수', week:'주간 시간표', compare:'기본표 비교', makeup:'보강 추천', excel:'내부 시간표',
   exchange:'교환 요청·승인', editor:'편성 관리', roster:'기본 주간표', import:'시간표 가져오기',
   operations:'확정·학사 변경', pilot:'운영 연습', setup:'학기 준비', assignment:'교사 배정',
 }
@@ -110,7 +110,7 @@ function spanPrompt(source:AgentSource,slots:Slots,q:string,publish:boolean,refr
     else if(q.includes('까지'))date=term.from
   }
   if(!publish&&refresh&&slots.dates.length<=2&&date===term.from&&to===term.to)
-    return {title:source.report.year+'학년도 전체',text:'나이스 대조에서 ‘나이스 학년도 전체 갱신’을 눌러 시작하세요.',
+    return {title:source.report.year+'학년도 전체',text:'나이스 검토에서 ‘나이스 학년도 전체 갱신’을 눌러 시작하세요.',
       links:[preview('학년도 갱신 준비',{tab:'sync'})]}
   if(slots.dates.length>2 || date&&!validSpan({from:date,to},term,refresh?14:366))
     return {text:refresh?'나이스 최신 조회는 시작일부터 최대 14일까지 가능해요.':'공개할 기간의 시작일과 종료일을 확인해 주세요.'}

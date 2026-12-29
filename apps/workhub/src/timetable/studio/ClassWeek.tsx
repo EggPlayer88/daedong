@@ -93,13 +93,13 @@ export function ClassWeek({register,day,group,classes,onDate,onGroup,onCompare,o
           </button>:'—'}</td>
       })}</tr>)}</tbody></table>
     </div>:<div className="hr-line"><p role="status">이 주의 나이스 시간표 자료가 없습니다.</p>
-      <button type="button" onClick={()=>onCompare(day,group)}>나이스 대조</button></div>}
+      <button type="button" onClick={()=>onCompare(day,group)}>기본표 비교</button></div>}
     {detail&&<aside id={panelId} className="hr-line hr-week-detail" aria-live="polite" aria-label="선택한 교시">
       <div><strong>{label(detail[0])} · {group}반 {detail[3]}교시 · {detail[5]||detail[6]}</strong>
         <small>{before(detail)?'학급표 '+before(detail)![4]+' → 승인 '+detail[5]:'나이스 원문 '+detail[4]} · {detail[5]?category(detail[0],detail[5],detail[6],register.cutoff):'집계 제외'}</small></div>
       <div className="hr-controls">
         {detail[5]&&onInspect&&<button type="button" onClick={()=>onInspect(group,detail[5])}>시수 분석</button>}
-        <button type="button" className="hr-primary" onClick={()=>onCompare(detail[0],group,detail[3])}>나이스 대조</button>
+        <button type="button" className="hr-primary" onClick={()=>onCompare(detail[0],group,detail[3])}>기본표 비교</button>
         <button type="button" onClick={close} aria-label="교시 상세 닫기">닫기</button>
       </div>
     </aside>}
