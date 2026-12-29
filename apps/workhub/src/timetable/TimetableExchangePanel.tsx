@@ -48,10 +48,12 @@ const actionText: Record<RequestAction, string> = { accept: '변경안에 동의
 const dirtyDraft = (draft: ExchangeDraft) => Boolean(draft.lessonId || draft.targetKey || draft.otherLessonId || draft.reason.trim())
 const failureText = (error: unknown) => error instanceof ServiceError ? error.message : '처리 결과를 확인하지 못했습니다. 입력과 기존 요청은 유지됩니다.'
 // 공식 교시가 별도 필드로 제공되지 않는다. 수업명에 있는 교시는 보존하고 시간 순번을 붙이지 않는다.
-function formatTime(time: OperationTime, timeZone: string) {
+function formatTime(time: OperationTime, timeZone: string, compact = false) {
   const first = operationDate(time.startsAt, timeZone), last = operationDate(time.endsAt, timeZone)
   const weekday = new Intl.DateTimeFormat('ko-KR', { timeZone, weekday: 'short' }).format(new Date(time.startsAt))
-  return `${first}(${weekday}) ${operationClock(time.startsAt, timeZone)}–${last !== first ? last + ' ' : ''}${operationClock(time.endsAt, timeZone)}`
+  // 좁은 선택칸 앞부분에는 월·일과 수업 시각을 놓고 변경 전후에는 연도까지 펼친다.
+  const day = compact && first === last ? Number(first.slice(5, 7)) + '/' + Number(first.slice(8)) : first
+  return `${day}(${weekday}) ${operationClock(time.startsAt, timeZone)}–${last !== first ? last + ' ' : ''}${operationClock(time.endsAt, timeZone)}`
 }
 // 허용 목록에서 빠진 이전 시각도 학교 시간대로 읽을 수 있게 남긴다.
 function previousTimeLabel(key: string, timeZone: string) {
@@ -323,7 +325,7 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
     // 같은 시각의 여러 학급과 응답 기한 타이머가 포맷 계산을 반복하지 않도록 한다.
     const labels = new Map<string, string>()
     if (view) for (const { time } of view.lessons) {
-      if (!labels.has(timeKey(time))) labels.set(timeKey(time), formatTime(time, view.timeZone))
+      if (!labels.has(timeKey(time))) labels.set(timeKey(time), formatTime(time, view.timeZone, true))
     }
     return labels
   }, [view?.lessons, view?.timeZone])
@@ -444,9 +446,9 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
         {/* 기간·수업 상태가 달라져도 보내지 않은 입력과 정리 버튼은 보존한다. 전송 가능 여부는 최신 입력 검사로 판단한다. */}
         {!view.canRequest ? <p>새 변경 요청 권한이 없습니다.</p> : myLessons.length > 0 || dirtyDraft(draft) ? <>
           <fieldset disabled={editingDisabled}><legend>바꿀 수업과 목적지 선택</legend>
-            <p className="timetable-muted">학교 시각 기준 · {view.timeZone}</p>
+            <p className="timetable-muted">{view.from} ~ {timetableDateOffset(view.until, -1)} · 학교 시각 기준 ({view.timeZone})</p>
             <div className="ttops-review-search"><label>내 수업 찾기<input type="search" aria-label="내 수업 찾기" value={sourceQuery} placeholder="수업·학급·날짜" onChange={event => setSourceQuery(event.target.value)} /></label>{draft.kind === 'swap' && <label>교환 상대 찾기<input type="search" aria-label="교환 상대 찾기" value={candidateQuery} placeholder="교사·학급·수업·날짜" disabled={!source} onChange={event => setCandidateQuery(event.target.value)} /></label>}</div>
-            <div className="timetable-grid">
+            <div className="timetable-grid tt-exchange-choices">
               <label>요청할 변경 종류<select aria-label="요청할 변경 종류" value={draft.kind} onChange={event => update({ kind: event.target.value as ExchangeDraft['kind'], targetKey: '', otherLessonId: '', chainIds: emptyChain() })}><option value="swap">다른 수업과 교환</option><option value="chain">연쇄 교환 ({CHAIN_MIN}~{CHAIN_MAX}개 수업)</option><option value="move">빈 시간으로 이동</option></select></label>
               <label>변경할 내 수업<select aria-label="변경할 내 수업" value={draft.lessonId} onChange={event => update({ lessonId: event.target.value, targetKey: '', otherLessonId: '', chainIds: draft.chainIds.map(() => '') })}><option value="">내 수업을 선택해 주세요</option>{draft.lessonId && !myLessons.some(lesson => lesson.id === draft.lessonId) && <option value={draft.lessonId}>이전 선택 · 현재 수업 재확인 필요{draft.kind !== 'chain' && timetableCode(draft.lessonId)}</option>}{sourceOptions.rows.map(lesson => <option key={lesson.id} value={lesson.id}>{lessonOption(lesson)}</option>)}</select></label>
               {draft.kind === 'swap' && <label>교환할 상대 수업<select aria-label="교환할 상대 수업" value={draft.otherLessonId} onChange={event => update({ otherLessonId: event.target.value })}><option value="">상대 수업을 선택해 주세요</option>{draft.otherLessonId && !selectedCandidate && <option value={draft.otherLessonId}>이전 상대 · 현재 교환 가능 여부 재확인{timetableCode(draft.otherLessonId)}</option>}{candidateOptions.rows.map(lesson => <option key={lesson.id} value={lesson.id}>{lessonOption(lesson)}</option>)}</select></label>}

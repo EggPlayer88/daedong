@@ -345,6 +345,8 @@ await check('같은 날 같은 반의 연속 수업은 학교 시각으로 구�
   const own=field('변경할 내 수업'),other=field('교환할 상대 수업')
   await own.locator('option').filter({hasText:'수학'}).nth(1).waitFor({state:'attached'})
   const options=await own.locator('option').allTextContents()
+  const shortDate=date.slice(5).split('-').map(Number).join('/')
+  assert.ok(options[1].startsWith(shortDate+'('))
   assert.match(options[1],/09:00–09:45 · 수학 · 1학년 1반/)
   assert.match(options[2],/10:00–10:45 · 수학 · 1학년 1반/)
   assert.doesNotMatch(options.join(' '),/수학 \(\d+\)|\d+교시|[0-9a-f]{8}-[0-9a-f]{4}/)
