@@ -35,5 +35,5 @@
   .ws-participant .ttboard .participant-target button {padding:5px 7px}
   .ws-participant .ttboard .ttboard-shortcuts:has(.ttboard-home) .participant-target button {padding-inline:4px}
   .ws-participant .ttboard .ttboard-shortcuts:has(.participant-target) label.tt-quick-teacher {flex:1 1 7em}
-  .ws-participant .ttboard .participant-target + .tt-quick-teacher select {width:100%; padding-inline:4px}
+  .ws-participant .ttboard .participant-target + .tt-quick-teacher select {width:100%; padding-inline:2px; font-size:var(--ui-small-size,.875rem)}
 }
