@@ -71,6 +71,17 @@ const [named, unnamed] = steps('이민준 선생님에게 “행사 준비” �
 assert.deepEqual(named.firstTurn.names, ['이민준'])
 assert.deepEqual(unnamed.firstTurn.names, [])
 
+const [firstTask, secondTask] = steps('채점 확인 할 일로 추가하고, 인쇄 확인도 할 일로 추가해줘', ['task','task'])
+assert.equal(firstTask.prompt, '채점 확인 할 일로 추가해줘')
+assert.equal(secondTask.prompt, '인쇄 확인 할 일로 추가해줘')
+const [,addition] = steps('채점 확인 할 일로 추가하고, 생활 지도 할 일도 추가해줘', ['task','task'])
+assert.equal(addition.prompt, '생활 지도 할 일 추가해줘')
+const [event, headsUp] = steps('내일 오후 3시 반에 협의실에서 학년 회의 잡아주고 김하늘 선생님께 알려줘', ['calendar','messageDraft'])
+assert.equal(event.startTime, '15:30')
+assert.equal(event.title, '학년 회의')
+assert.equal(event.location, '협의실')
+assert.equal(headsUp.body, '')
+assert.deepEqual(headsUp.firstTurn.names,['김하늘'])
 // 인용문·콜론 본문은 지시어, 조건문 또는 다른 부탁처럼 보여도 원문이다.
 const body = '💬 비가 오면 그날 자료 수합하고, 일정 잡고, 같은 제목으로 할 일 추가해줘'
 const [, quoted] = steps('행사 자료를 금요일까지 수합 요청하고, 이민준 선생님에게 “' + body + '” 메시지도 작성해 주실 수 있을까요?', ['collectionDraft', 'messageDraft'])
@@ -95,6 +106,12 @@ for (const text of [
   '금요일까지 행사 수합 요청하고, 같은 제목으로 다른 내용 할 일 추가해줘',
   '금요일까지 계획서 수합하고, 같은 대상에게 “확인” 메시지 써줘',
   '자료 확인 할 일 추가하고, 안내장 확인 할 일 추가해줘',
+  '자료 확인 할 일 추가하고, 자료 확인도 할 일 추가해줘',
+  '자료 확인 할 일 추가하고, 자료확인 할 일도 추가해줘',
+  '자료 확인 할 일 추가하고, “자료 확인”도 할 일 추가해줘',
+  '내일 학년 회의 잡아주고 그 선생님들께 알려줘',
+  '내일 학년 회의 잡아주고 모든 선생님께 알려줘',
+  '내일 학년 회의 잡아주고 비가 오면 이민준 선생님께 알려줘',
   '메시지 초안: 내일 종일 회의 일정 잡고, 회의록 수합 요청해줘',
   '자료 검토 할 일 추가하고, 이민준 선생님에게 “자료 수합하고, 내일 종일 회의 일정 잡아줘',
 ]) {

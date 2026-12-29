@@ -26,15 +26,17 @@ export function WorkspacePlanCard({ model, sequence, hasInput, onOpenResult }: {
     <ol>{saved.plan.steps.map((step, index) => {
       const outcome = saved.outcomes?.[step.id]
       const result = results[index]
+      const afterSave = step.scheduleNotice && saved.outcomes?.[saved.plan.steps[index - 1]?.id]?.kind !== 'confirmed'
       const direct = goal && !outcome && !model.stale
       const unavailable = direct && !sequence?.canStartGoal(step.id)
       const name = step.command.kind === 'search' ? '학교 자료 찾기' :
         step.command.kind === 'task' ? '할 일 검토' : step.command.kind === 'messageDraft' ? '안내 메시지 준비' : '수합 초안 준비'
       return <li key={step.id} data-current={saved.selectedId === step.id && !outcome}>
-      <button type="button" disabled={!model.selectable || hasWorkspacePlanResult(outcome) || Boolean(unavailable)}
+      <button type="button" disabled={!model.selectable || hasWorkspacePlanResult(outcome) || Boolean(unavailable || afterSave)}
         onClick={() => direct ? sequence?.startGoal(step.id) : model.choose(step.id)}
         aria-label={`${index + 1}단계 선택 · ${direct ? name : step.label}`}>
         <span className="assistant-plan-number">{index + 1}</span><span><strong>{direct ? name : step.label}</strong><span>{unavailable ? '현재 사용 불가' :
+          afterSave && step.command.kind === 'messageDraft' ? step.command.firstTurn?.names[0] + ' 선생님 · 일정 등록 후 안내 작성' :
           goal ? step.prompt.replace(/^(?:학교 자료 검색|할 일 추가|수합 초안: 제목): /, '') : step.prompt}</span></span>
         {saved.selectedId === step.id && <small>{sequence?.active && !outcome ? '진행 중' : '최근 선택'}</small>}
       </button>

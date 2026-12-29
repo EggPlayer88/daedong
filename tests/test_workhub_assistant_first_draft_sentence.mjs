@@ -4,6 +4,20 @@ const { parseWorkspaceCommand: parse } = await loadBrowserModule("export { parse
 const basis = '2026-11-04'
 function test(name, run) { run(); console.log('  ✓ ' + name) }
 
+test('걷기·취합 요청은 초안으로만 연결하고 제출물의 기한·대상만 읽는다', () => {
+  for (const ending of ['걷어줘','취합해 주세요','걷어 줄래요?']) {
+    const prompt = '김하늘 선생님한테 이번 주 금요일까지 계획서 ' + ending
+    assert.deepEqual(parse(prompt,basis), {kind:'collectionDraft',prompt,title:'계획서',instructions:'',
+      firstTurn:{names:['김하늘'],dueDate:'2026-11-06'}})
+  }
+  assert.deepEqual(parse('현장체험학습 동의서 걷어줘',basis).firstTurn,{names:[]})
+  for (const prompt of ['교실에서 옷 걷어줘','김하늘 선생님께 회비 걷어줘','금요일까지 계획서 안 걷어줘',
+    '비가 오면 동의서 걷어줘','계획서 걷어주고 바로 공개해줘'])
+    assert.notEqual(parse(prompt,basis)?.kind,'collectionDraft',prompt)
+  for (const prompt of ['그 선생님들께 알려줘','그 선생님들 그대로 기한만 내일로','그 선생님께 “회의” 메시지 초안 만들어줘',
+    '내일 종일 연수 일정 잡아줘. 참석자는 김하늘 선생님과 그 선생님들이야'])
+    assert.equal(parse(prompt,basis)?.kind,'clarify',prompt)
+})
 test('수신자·인용 본문은 분리하고 본문 안의 날짜·이름·줄바꿈은 문자 그대로 남긴다', () => {
   const body = '금요일까지 이한결에게 확인해 주세요.\n둘째 줄입니다.'
   const prompt = '이민준 선생님에게 “' + body + '”라는 메시지 초안 만들어줘'

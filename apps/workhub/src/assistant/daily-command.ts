@@ -46,7 +46,8 @@ const statusEnd = '(?:이|가|은|는)?어떻게(?:돼요?|되나요|되지|될�
 const statusDate = '^(?:(' + draftDateWords.source + ')(?:의|은|는)?)?'
 const mealStatus = new RegExp(statusDate + '(?:급식(?:메뉴|식단)?|점심(?:메뉴|급식))' + statusEnd, 'u')
 const lessonStatus = new RegExp(statusDate + '(내|나의)?(?:수업시간표|시간표|수업)' + statusEnd, 'u')
-const overviewStatus = new RegExp('^오늘(?:의|은)?(?:내|나의)?(?:업무|할일|일정과할일)' + statusEnd)
+const overviewStatus = new RegExp('^오늘(?:의|은)?(?:내|나의)?(?:업무|할일|일정과할일|일정)' + statusEnd)
+const todaySchedule = new RegExp('^(?:내\\s+)?오늘(?:의|은)?\\s*(?:(?:내|나의)\\s*)?일정(?:(?:을|이|은)?\\s*(?:' + end + '|' + what + '|' + whatsOn + '))?$')
 const collectionStatus = new RegExp(reportStart + '수합(?:진행상황|진행률|제출률)?(?:이|은|는)?어떻게(?:돼요?|되나요|됐어요?|됐나요|되고있(?:어요?|나요))$')
 export function parseStatusQuestion(text: string, basisDate: string): DailyCommand | Clarification | null {
   const compact = text.replace(/[ \t]/g, '')
@@ -80,11 +81,12 @@ export function parseDailyCommand(text: string, basisDate: string): DailyCommand
   if (followupReport.test(text.replace(/[ \t]/g, ''))) return { kind: 'daily', view: 'followups', date: basisDate }
   const overview = new RegExp(`^(?:오늘(?:의)?\\s*)?(?:내(?:가)?\\s*)?(?:(?:해야\\s*)?할\\s*일(?:과\\s*일정)?|일정과\\s*할\\s*일|업무|확인할\\s*일|홈)(?:\\s*(?:요약|현황))?\\s*(?:을|를)?\\s*${end}$`)
   const briefing = new RegExp('^(?:오늘(?:의|은)?|아침)?(?:내|개인)?(?:업무|일정|할일)?(?:브리핑|업무우선순위)(?:을|를|부터)?(?:좀)?(?:(?:해|정리해|보여|알려|시작해)' + assistantRequestEnding + '|부탁해요?)?$')
-  if (briefing.test(text.replace(/[ \t]/g, ''))) return { kind: 'daily', view: 'overview', date: basisDate }
+  const compact = text.replace(/[ \t]/g, '')
+  if (briefing.test(compact) || todaySchedule.test(text)) return { kind: 'daily', view: 'overview', date: basisDate }
   const notification = new RegExp(`^(?:내\\s*)?(?:업무\\s*)?알림(?:\\s*(?:목록|현황))?\\s*(?:을|를)?\\s*${end}$`)
   if (notification.test(text)) return { kind: 'daily', view: 'notifications', date: basisDate }
   // '할 일 보여줘'는 기존 전체 할 일 메뉴로 남기고 '오늘/요약/현황'이 있을 때 요약으로 구별한다.
-  if (dayQuestion.test(text) || firstToday.test(text.replace(/[ \t]/g, '')) || (overview.test(text) && /오늘|요약|현황|확인할/.test(text))) return { kind: 'daily', view: 'overview', date: basisDate }
+  if (dayQuestion.test(text) || firstToday.test(compact) || (overview.test(text) && /오늘|요약|현황|확인할/.test(text))) return { kind: 'daily', view: 'overview', date: basisDate }
   const lessons = text.match(datedLessons)
     ?? text.match(new RegExp(`^(.*?)\\s*(?:내|나의)\\s*(?:수업\\s*)?시간표(?:은|는|을|를)?\\s*${end}$`))
     ?? text.match(new RegExp(`^(.*?)\\s*(?:내|나의)\\s*수업(?:\\s*(?:일정|목록))?(?:은|는|을|를)?\\s*${end}$`))

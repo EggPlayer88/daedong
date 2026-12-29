@@ -2,7 +2,7 @@ import { draftDateWords, resolveDraftDate } from './draft-date'
 import { calendarDuration, endAfter } from './calendar-duration'
 import {
   addEnd, ambiguousWritingRequest, assistantRequestEnding, calendarTarget, favorEnding, hasMultipleAssistantRequests,
-  makeEnd, meetingEnd, outsideLiterals, requestSoftener, requestText, taskTarget,
+  makeEnd, meetingEnd, outsideLiterals, previousPeople, requestSoftener, requestText, taskTarget,
 } from './request-expression'
 import type { EvaluationTarget } from './evaluation-workspace'
 import { parseDraftCommand, type DirectDraftCommand } from './draft-commands'
@@ -57,6 +57,10 @@ const esc = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').repl
 const askEnd = assistantRequestEnding
 const moveEnd = `${requestSoftener}(?:열어|보여|이동해|가|띄워)\\s*${askEnd}`
 const findEnd = `${requestSoftener}(?:(?:찾아(?:봐)?|검색해|조회해)\\s*${askEnd}|(?:검색|조회)\\s*${favorEnding})`
+// 명시한 자료원 하나를 뒤에 붙인 경우도 같은 검색으로 보낸다. '자료'처럼 검색어 일부일 수 있는 말은 제외한다.
+const namedSources = searchScopes.filter(([label, kinds]) => kinds.length === 1 && label !== '문서')
+  .sort(([a], [b]) => b.length - a.length)
+const trailingScope = new RegExp('^(.+?)\\s+(' + namedSources.map(([label]) => esc(label)).join('|') + ')에서\\s*' + findEnd + '$')
 // 학교 규정·편람은 학교 자료 검색으로만 연다. 해당 문서가 존재한다거나 규정의 내용이 맞다고 판단하지 않는다.
 const schoolSearch = new RegExp('^(?:(?:우리\\s*)?학교\\s*(?:규정|[메매]뉴얼|업무\\s*편람|지침)|우리\\s*학교\\s*자료(?:실)?)' +
   '\\s*에서\\s*(.*?)\\s*(?:' + findEnd + '|' + requestSoftener + '보여\\s*' + askEnd + ')$')
@@ -96,6 +100,10 @@ function queryCommand(raw: string, kinds: SearchKind[], natural = false): Worksp
   }
   return { kind: 'search', query, kinds: [...kinds] }
 }
+
+const spaceName = '(?:(?:본관|신관|별관)\\s+)?(?:\\d+층\\s+)?(?:교무실|교장실|교감실|행정실|보건실|회의실|협의실|교실|연구실|상담실|방송실|과학실|컴퓨터실|음악실|미술실|가사실|기술실|어학실|도서실|자료실|체육관|도서관|운동장|강당|급식실|식당|시청각실|다목적실|\\d{1,4}호(?:실)?)'
+const calendarSpace = new RegExp('^' + spaceName + '$')
+export const isCalendarSpace = (value: string) => calendarSpace.test(value)
 
 export function parseCalendarFields(prompt: string, raw: string, basisDate: string): Extract<WorkspaceCommand, { kind: 'calendar' | 'clarify' }> {
   if (!validDate(basisDate)) return clarification('학교 기준 날짜를 다시 확인한 뒤 일정 초안을 만들어 주세요.')
@@ -171,8 +179,7 @@ export function parseCalendarFields(prompt: string, raw: string, basisDate: stri
   text = text.replace(/(?:부터|까지|에)(?=\s|$)|[~～]/g, ' ').replace(/\s+/g, ' ').trim()
   // '2층 협의실에서'처럼 장소가 명시된 부분만 분리한다. 남은 제목은 요약하지 않는다.
   // '현실·진실·관점' 같은 일반 명사를 임의의 공간으로 분리하지 않는다.
-  const spaceName = '(?:교무실|교장실|교감실|행정실|보건실|회의실|협의실|교실|연구실|상담실|방송실|과학실|컴퓨터실|음악실|미술실|가사실|기술실|어학실|도서실|자료실|체육관|도서관|운동장|강당|급식실|식당|시청각실|다목적실|\\d{1,4}호(?:실)?)'
-  const places = [...text.matchAll(new RegExp('(?:^|\\s)((?:(?:본관|신관|별관)\\s+)?(?:\\d+층\\s+)?' + spaceName + ')에서(?=\\s|$)', 'g'))]
+  const places = [...text.matchAll(new RegExp('(?:^|\\s)(' + spaceName + ')에서(?=\\s|$)', 'g'))]
   if (places.length > 1) return clarification('일정 장소를 하나만 적어 주세요. 여러 장소는 일정 화면에서 확인해 주세요.')
   const place = places[0]
   const location = place?.[1]
@@ -183,8 +190,9 @@ export function parseCalendarFields(prompt: string, raw: string, basisDate: stri
 
 export function parseCalendarAudience(raw: string): string[] | null {
   const value = raw.trim().replace(/(?:입니다|이에요|예요|이야|야)$/, '').trim()
-  const names = value.split(/\s*[,，]\s*|\s+(?:및|그리고)\s+|(?:과|와)\s+/)
-    .map(name => name.trim().replace(/\s*(?:선생님|교사|부장님)$/, '').trim())
+  const parts = value.split(/\s*[,，]\s*|\s+(?:및|그리고)\s+|(?:과|와)\s+/)
+  if (parts.some(part => previousPeople.test(part.trim()))) return null
+  const names = parts.map(name => name.trim().replace(/\s*(?:선생님|교사|부장님)$/, '').trim())
   return names.length && names.every(name => name && [...name].length <= SEARCH_LIMITS.queryChars &&
     /^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u.test(name) &&
     !/(?:모두|전체|전원|모든|전교사|누구나|아무나|말고|제외|보내|해줘|해주|공개|취소)/.test(name)) ? names : null
@@ -235,6 +243,8 @@ function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | 
   }
   // 인용·가정·부정·설명 요청을 실행 의사로 취급하지 않는다.
   const outside = outsideLiterals(text)
+  if (previousPeople.test(outside) && /그대로|기한|알려|보내|메시지|수합|전송|(?:선생님|교사|대상|분들)(?:들)?$/.test(outside))
+    return clarification('어떤 교사인지 확인해 주세요. 이름을 적고 후보에서 직접 선택할 수 있습니다.')
   if (/^(?:["'“‘`]|예시\s*[:：]|예를\s*들어)/.test(outside) || /(?:라고|라는|말하면|입력하면|명령어|사용법|어떻게|가능한지|않(?!은\s)|지\s*마(?!감)|지\s*말|아니라)/.test(outside))
     return null
   if (hasMultipleAssistantRequests(text))
@@ -263,6 +273,15 @@ function classifyCommand(prompt: string, basisDate: string): WorkspaceCommand | 
     const raw = schoolQuery[1].replace(/\s+(?:관련\s*(?:자료|내용|문서)(?:가|이)?\s*있는지|관련\s*자료(?:를)?)$/, '')
     if (!raw || raw === '좀') return clarification('학교 자료에서 찾을 업무명을 적어 주세요.')
     return queryCommand(raw.replace(/(?<=["'”’])(?:을|를)$/, ''), ['knowledge'], true)
+  }
+  const trailing = text.includes('에서') && trailingScope.exec(text)
+  if (trailing && !/(?:검색|찾기)\s*[:：]/.test(text)) {
+    const kinds = namedSources.find(([label]) => label.replace(/ /g, '') === trailing[2].replace(/\s/g, ''))?.[1]
+    if (!kinds || ambiguousWritingRequest(text) || sensitiveSchoolQuery.test(trailing[1]) ||
+        /에서|아니고|말고|대신|그리고|보내|전송|공개해/.test(outsideLiterals(trailing[1])))
+      return clarification('개인 정보 없이 검색어와 찾을 곳 한 곳만 적어 주세요.')
+    const raw = trailing[1].replace(/(?<=["'”’])(?:을|를)$|(?<=자료|문서|파일|명단|지침|규정|연수|계획서|보고서|신청서)[을를]$/, '')
+    return queryCommand(raw, kinds, true)
   }
   for (const [label, kinds] of searchScopes) {
     const pattern = esc(label)

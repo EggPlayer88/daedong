@@ -1,7 +1,8 @@
-import { validWorkspaceText } from './workspace-commands'
+import { isCalendarSpace, validWorkspaceText } from './workspace-commands'
 import { appendGoalDraft, parseWorkspacePlan, type WorkspacePlan } from './workspace-plan'
 import type { WorkspaceOperationReceipt } from './workspace-operations'
 import type { WorkflowResult } from '../app/workflow-results'
+import type { LinkedFields, NoticeTime } from './linked-requests'
 
 export type WorkspacePlanControl =
   | { kind: 'next' }
@@ -11,7 +12,7 @@ export type WorkspacePlanControl =
   | { kind: 'choose'; number: number }
 export type WorkspacePlanOutcome =
   | { kind: 'opened' }
-  | { kind: 'confirmed'; sourceDate?: string; receipt: Pick<WorkspaceOperationReceipt, 'kind' | 'key' | 'id' | 'title' | 'version'> | { kind: 'taskCreate'; key: string; id: string; title: string; version: number } }
+  | { kind: 'confirmed'; sourceDate?: string; noticeTime?: NoticeTime; receipt: Pick<WorkspaceOperationReceipt, 'kind' | 'key' | 'id' | 'title' | 'version'> | { kind: 'taskCreate'; key: string; id: string; title: string; version: number } }
   | { kind: 'recorded'; results: WorkflowResult[] }
 export interface SavedWorkspacePlan {
   instanceId?: string
@@ -23,10 +24,10 @@ export interface SavedWorkspacePlan {
 
 // 날짜·제목을 고친 뒤에는 전달된 최종 값으로 명시적인 연결 표현만 다시 해석한다.
 export function replayWorkspacePlan(saved: SavedWorkspacePlan) {
-  const confirmed = new Map<string, { title: string; date?: string }>()
+  const confirmed = new Map<string, LinkedFields>()
   for (const [id, outcome] of Object.entries(saved.outcomes ?? {})) {
     if (outcome?.kind === 'confirmed')
-      confirmed.set(id, { title: outcome.receipt.title, date: outcome.sourceDate })
+      confirmed.set(id, { title: outcome.receipt.title, date: outcome.sourceDate, noticeTime: outcome.noticeTime })
   }
   let plan = parseWorkspacePlan(saved.plan.prompt, saved.plan.basisDate, confirmed)
   if (plan?.kind !== 'plan' || !plan.goal) return plan
@@ -84,10 +85,16 @@ export function recordWorkspacePlanOutcome(saved: SavedWorkspacePlan | undefined
       typeof receipt.key !== 'string' || !receipt.key.trim() || typeof receipt.id !== 'string' || !receipt.id.trim() ||
       typeof receipt.title !== 'string' || !receipt.title.trim() || !Number.isSafeInteger(receipt.version) || receipt.version < 1) return saved
     const { kind: receiptKind, key, id, title, version } = receipt
-    const linked = saved.plan.steps[saved.plan.steps.indexOf(step) + 1]?.fromPrevious
-    const sourceDate = !linked ? undefined : receipt.kind === 'calendarCreate' ? receipt.result?.startDate
+    const next = saved.plan.steps[saved.plan.steps.indexOf(step) + 1]
+    const sourceDate = !next?.fromPrevious ? undefined : receipt.kind === 'calendarCreate' ? receipt.result?.startDate
       : receipt.kind === 'taskCreate' ? receipt.result?.dueDate : undefined
-    outcome = { kind, receipt: { kind: receiptKind, key, id, title, version }, ...(sourceDate ? { sourceDate } : {}) }
+    // 요청한 회의 안내에만 확정 시각과 정해진 장소를 전달한다. 일정의 설명·공개 범위·참석자는 제외한다.
+    const event = next?.scheduleNotice && receipt.kind === 'calendarCreate' ? receipt.result : undefined
+    const noticeTime = event && sourceDate && sourceDate === event.endDate &&
+      (!event.location || isCalendarSpace(event.location)) && event.title === title && event.status !== 'cancelled'
+      ? { allDay: event.allDay, startTime: event.startTime, endTime: event.endTime, location: event.location } : undefined
+    outcome = { kind, receipt: { kind: receiptKind, key, id, title, version },
+      ...(sourceDate ? { sourceDate } : {}), ...(noticeTime ? { noticeTime } : {}) }
   }
   const updated = { ...saved, outcomes: { ...saved.outcomes, [step.id]: outcome } }
   if (kind === 'confirmed' && saved.plan.steps.some(row => row.fromPrevious)) {
