@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WorkHints } from './WorkHints'
 import { WorkProgress } from './WorkProgress'
 import { EventChecklist } from './EventChecklist'
@@ -33,6 +33,50 @@ import { parseWorkspaceCommand } from './workspace-commands'
 import { assistantEntryActions } from './entry-actions'
 const goalExample = '현장체험학습 서류 확인하고 받을 자료 정리해줘'
 const completeExample = '현장체험학습 규정에서 준비물과 제출 서류 찾아서 안내 메시지와 수합 초안 만들어줘'
+
+const exampleGroups = [
+  { name: '오늘', prompts: [
+    '오늘 업무 요약해줘', '미리 준비할 일 보여줘', '미제출·지연 업무 보여줘',
+    '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '시간표 열어줘',
+  ] },
+  { name: '할 일·일정', prompts: [
+    '내 할 일 열어줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘',
+    '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '내일 회의 일정 잡아줘',
+  ] },
+  { name: '수합·메시지', prompts: [
+    '수합 진행률 보여줘', '마감 임박한 수합 확인해줘', '지난 업무 다시 준비해줘',
+    '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘',
+    '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘',
+  ] },
+  { name: '학교 자료', prompts: ['학교 자료에서 출장 찾아줘', goalExample, completeExample] },
+]
+
+function CommandExamples({ supported, blocked, choose }: {
+  supported: (text: string) => boolean
+  blocked: boolean
+  choose: (text: string) => void
+}) {
+  const [selected, setSelected] = useState('')
+  // 처음부터 권한에 맞는 예시만 두고, 글자를 입력할 때는 같은 명령을 다시 분석하지 않는다.
+  const groups = useMemo(() => exampleGroups.map(({ name, prompts }) =>
+    ({ name, prompts: prompts.filter(supported) })).filter(group => group.prompts.length), [supported])
+  const group = groups.find(item => item.name === selected) ?? groups[0]
+  return <details className="assistant-command-help">
+    <summary title="사용 예시"><span><span className="assistant-tool-extra">사용 </span>예시</span><Glyph name="down" /></summary>
+    {groups.length > 1 && <div className="assistant-example-groups" role="group" aria-label="예시 분류">
+      {groups.map(item => <button type="button" key={item.name} aria-pressed={item === group}
+        onClick={() => setSelected(item.name)}>{item.name}</button>)}
+    </div>}
+    {groups.map(item => <div key={item.name} hidden={item !== group}>
+      <div className="assistant-command-examples">
+        {item.prompts.map(text => <button type="button" key={text} disabled={blocked}
+          onClick={() => choose(text)}>{text}</button>)}
+      </div>
+    </div>)}
+    {!group && <p className="assistant-hint">현재 사용 가능한 예시가 없습니다.</p>}
+    <p className="assistant-hint">업무 조회·초안 검토는 Ctrl 또는 ⌘ + Enter, 줄바꿈은 Enter</p>
+  </details>
+}
 
 export function AssistantView({ model }: { model: ReturnType<typeof useAssistantWorkspace> }) {
   const {
@@ -146,6 +190,13 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
     if (action.select || latest.current.draftDialogue) input.focus()
   }
   const starterBlocked = composing || Boolean(session.prompt)
+  function fillExample(prompt: string) {
+    const input = promptInput.current
+    if (!input || input.disabled || starterBlocked || !workspaceEditable || latest.current !== session || input.value) return
+    update({ ...latest.current, prompt })
+    input.focus()
+    input.scrollIntoView({ block: 'nearest' })
+  }
   const continuing = Boolean(calendarFollowup || draftFollowup)
   const plan = model.workspacePlan.saved
   const stage = plan?.plan.steps.findIndex(step => step.id === plan.selectedId) ?? -1
@@ -159,7 +210,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
     ? draftFollowup.command.body ? '예: 김민지 선생님 · 본문: 변경할 내용' : '예: 회의 자료를 확인해 주세요.'
     : draftFollowup?.command.title ? '예: 다음 주 금요일, 김민지 선생님 · 기한만 내일로' : '예: 현장체험학습 계획서'
   const pages = workspaceActions?.availablePages, kinds = workspaceActions?.availableSearchKinds
-  const supportedPrompt = (prompt: string) => {
+  const supportedPrompt = useCallback((prompt: string) => {
     if ((pages != null && !Array.isArray(pages)) || (kinds != null && !Array.isArray(kinds))) return false
     if (prompt === goalExample || prompt === completeExample) {
       if (prompt === completeExample && (!Array.isArray(pages) || !pages.includes('messages'))) return false
@@ -168,7 +219,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         Boolean(workspaceActions?.search && workspaceActions.prepareDraft && workspaceActions.operations?.prepareTaskCreate && model.enabled)
     }
     return !unavailableWorkspaceCommand(parseWorkspaceCommand(prompt, date), workspaceActions)
-  }
+  }, [pages, kinds, workspaceActions, model.enabled, date])
   const visibleProfiles = CONVERSATION_PROFILES.filter(profile => !pages ||
     !['administration', 'documents'].includes(profile.id) ||
     (Array.isArray(pages) && pages.includes(profile.id === 'administration' ? 'home' : 'documents')))
@@ -909,20 +960,10 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             disabled={busy || loading || memoryLocked} onClick={() => setRefresh((value) => value + 1)}>
             <Glyph name="refresh" />{(readError || ready && !ready.available) && '연결 다시 확인'}
           </button>
-          {workspaceActions && !continuing && !session.contextId && !session.references.length && !session.studentContext && (
-            <details className="assistant-command-help">
-              <summary>사용 예시<Glyph name="down" /></summary>
-              <p className="assistant-hint">업무 조회나 초안 검토는 Ctrl 또는 ⌘ + Enter로 시작하세요. Enter는 줄바꿈입니다.</p>
-              <div className="assistant-command-examples">
-              {['오늘 업무 요약해줘', goalExample, completeExample, '미리 준비할 일 보여줘', '수합 진행률 보여줘', '마감 임박한 수합 확인해줘', '지난 업무 다시 준비해줘', '미제출·지연 업무 보여줘', '내일 급식 알려줘', '내일 내 시간표 알려줘', '업무 알림 보여줘', '내 할 일 열어줘', '할 일 제출 자료 확인 제목을 자료 점검으로 바꿔줘', '할 일 자료 점검 다시 시작해줘', '시간표 열어줘', '학교 자료에서 출장 찾아줘', '제출 자료 확인을 할 일로 추가해줘', '제출 자료 확인을 금요일까지로 바꿔줘', '내일 회의 일정 잡아줘', '김민지 선생님에게 “내일 회의 자료를 확인해 주세요”라는 메시지 초안 만들어줘', '금요일까지 김민지 선생님에게 현장체험학습 계획서 수합 초안 만들어줘'].filter(supportedPrompt).map((text) => (
-                <button type="button" key={text} disabled={!workspaceEditable || starterBlocked}
-                  onClick={() => update({ ...latest.current, prompt: text })}>{text}</button>
-              ))}
-              </div>
-            </details>
-          )}
+          {workspaceActions && !continuing && !session.contextId && !session.references.length && !session.studentContext &&
+            <CommandExamples supported={supportedPrompt} blocked={!workspaceEditable || starterBlocked} choose={fillExample} />}
           <details className="assistant-budget-disclosure">
-            <summary>학교 AI 예산<Glyph name="down" /></summary>
+            <summary title="학교 AI 예산"><span><span className="assistant-tool-extra">학교 AI </span>예산</span><Glyph name="down" /></summary>
             {schoolStatus ? (
               <SchoolAiBudget status={schoolStatus} />
             ) : (
@@ -934,7 +975,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             </p>
           </details>
           <details className="assistant-history">
-            <summary>이전 대화 {threads.length}개<Glyph name="down" /></summary>
+            <summary title="이전 대화"><span>이전 대화<span className="assistant-tool-extra"> {threads.length}개</span></span><Glyph name="down" /></summary>
             {!loading && !readError && ready?.available && !threads.length && (
               <p className="assistant-hint">
                 아직 저장된 대화가 없습니다. 첫 답변을 받은 뒤 여기서 다시 열 수 있습니다.

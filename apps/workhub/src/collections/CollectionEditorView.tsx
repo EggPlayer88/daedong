@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ComposeAid } from './ComposeAid'
 import { RequestLabel, CorrectionInfo, UnchangedFiles } from './CollectionContext'
+import { HomeCollectionList, useManagerProgress } from './CollectionListInsights'
 import { FileHelp, IntakeChecks } from './IntakeChecks'
 import { IntakeStart, CollectionFollowup } from './IntakeStart'
 import { FormRows, FormSetup } from './FormSetup'
@@ -149,6 +150,9 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
     uploadFile,
   } = model
   useComposerViewport(panelRef)
+  const [showAll, setShowAll] = useState(false)
+  const filtered = model.homeFilter && !showAll
+  const progress = useManagerProgress(model, !assistant && !filtered)
   useEffect(() => {
     // 대화에서 명시적으로 이어 온 초안만 연다. 저장·공개는 하지 않으며 작성 중 입력은 덮지 않는다.
     if (!offeredCompose || (!assistant && offeredCompose.origin !== 'message') || !canStartEditor || openedCompose.current === offeredCompose.id) return
@@ -1124,7 +1128,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                   type="button"
                   disabled={locked}
                   onClick={() => {
-                    focusNext('list-item', detail.request.id)
+                    if (filtered) focusNext('filtered-list')
+                    else focusNext('list-item', detail.request.id)
                     resetEditing()
                     setDetail(undefined)
                   }}
@@ -1976,9 +1981,22 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
               )}
             </form>
           )}
-          {!session.editor && !selectedId && list && (
+          {!session.editor && !selectedId && list && filtered && !loading &&
+            <HomeCollectionList key={JSON.stringify([model.homeFilter?.kind, revision, reload])} model={model}
+              clear={() => {
+                if (list.items.length) focusNext('list-item')
+                setShowAll(true)
+              }}
+              open={id => {
+                focusNext('detail')
+                setSession({ selectedId: id })
+                setError('')
+                setNotice('')
+              }} />}
+          {!session.editor && !selectedId && list && !filtered && (
             <>
               {!hasOwnSubmission && intakeStart}
+              {progress.control}
               <div className="cs-list" aria-label="수합 목록">
                 {!assistant && list.items.length > 0 && <div className="cs-list-head" aria-hidden="true">
                   <span>수합 제목</span><span>제출 기한</span><span>진행 상태</span>
@@ -2006,7 +2024,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                           setNotice('')
                         }}
                       >
-                        <RequestLabel request={request} memberId={member.id}/>
+                        <RequestLabel request={request} memberId={member.id} progress={progress.values.get(request.id)}/>
                         <span className="cs-list-meta">
                           <time dateTime={request.dueDate}>{request.dueDate}까지</time>{' '}
                           {assistant ? <span>{state}</span> : <StatusTag tone={listTones[state]}>{state}</StatusTag>}

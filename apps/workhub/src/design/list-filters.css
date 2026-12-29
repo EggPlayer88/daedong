@@ -1,0 +1,70 @@
+/* 입력과 실행은 같은 줄에, 좁을 때만 선택 조건을 다음 줄에 둔다. */
+.dd-list-filters {
+  container: filters / inline-size; min-width: 0; width: 100%; margin-bottom: 4px;
+  --lf-height: max(46px,calc(2.85 * var(--ui-body-size,1rem)));
+}
+.dd-list-filters .lf-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.dd-list-filters .lf-bar label {
+  display: block; flex: 1 1 8em; min-width: 0; color: var(--ui-muted,#50665d);
+  font-size: var(--ui-small-size,.86rem); line-height: 1.5; font-weight: 600;
+}
+.dd-list-filters .lf-bar .lf-query { flex: 2 1 13em; }
+.dd-list-filters .lf-input { display: block; position: relative; }
+.dd-list-filters .lf-input svg {
+  position: absolute; top: 50%; left: 12px; transform: translateY(-50%);
+  width: 18px; height: 18px; pointer-events: none;
+}
+.dd-list-filters .lf-bar :is(input[type=search],select) {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%;
+  height: var(--lf-height); min-height: 44px; margin-top: 5px; padding: 6px 10px;
+  color: var(--ui-text,#153d39); font-size: var(--ui-body-size,1rem);
+  line-height: 1.5; font-weight: 500; white-space: nowrap;
+}
+.dd-list-filters .lf-bar .lf-input input[type=search] { padding-inline-start: 37px; }
+.dd-list-filters .lf-bar button { height: var(--lf-height); min-width: 44px; padding-block: 6px; }
+.dd-list-filters .lf-bar .lf-toggle {
+  display: none; border-radius: var(--ui-control-radius,10px); background: var(--ui-surface,#fff);
+  border: 1px solid var(--ui-line,#cad8ce); color: var(--ui-text,#153d39); font-weight: 600;
+  padding-inline: 10px; align-items: center; justify-content: center; gap: 6px;
+  font-size: var(--ui-small-size,.86rem);
+}
+.dd-list-filters .lf-toggle svg { width: 18px; height: 18px; }
+.dd-list-filters .lf-bar .lf-toggle:is([aria-expanded=true],[data-applied]) {
+  background: var(--ui-accent-soft,#e7f3ed); color: var(--ui-accent,#147c72); border-color: currentColor;
+}
+.dd-list-filters .lf-options { display: contents; }
+.dd-list-filters .lf-applied { display: none; }
+@container filters (max-width: 43rem) {
+  .dd-list-filters .lf-bar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  .dd-list-filters[data-action] .lf-bar { grid-template-columns: minmax(0,1fr) auto auto; }
+  .dd-list-filters .lf-bar .lf-toggle { display: inline-flex; }
+  .dd-list-filters .lf-query > span:first-child {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .dd-list-filters .lf-bar .lf-input input[type=search] { margin-top: 0; }
+  .dd-list-filters .lf-bar .lf-options {
+    display: flex; grid-column: 1 / -1; grid-row: 2; gap: 8px; flex-wrap: wrap;
+    background: var(--ui-surface,#fff); border: 1px solid var(--ui-line,#cad8ce);
+    border-radius: var(--ui-radius,12px); padding: 10px;
+  }
+  .dd-list-filters .lf-bar .lf-options label { flex-basis: 120px; }
+  .dd-list-filters .lf-bar .lf-toggle[aria-expanded=false] + .lf-options { display: none; }
+  .dd-list-filters .lf-applied {
+    display: block; color: var(--ui-accent,#147c72); font-size: var(--ui-small-size,.86rem);
+    line-height: 1.5; margin-top: 8px; font-weight: 600;
+  }
+}
+@container filters (max-width: 370px) {
+  .dd-list-filters[data-action] .lf-bar button { padding-inline: 7px; }
+  .dd-list-filters .lf-bar .lf-options select { padding-inline: 7px; }
+}
+@container filters (max-width: 345px) {
+  .dd-list-filters[data-action] .lf-toggle span,
+  .dd-list-filters[data-action] .lf-input svg { display: none; }
+  .dd-list-filters[data-action] .lf-bar .lf-input input[type=search] { padding-inline: 8px; }
+}
+@container filters (max-width: 277px) {
+  .dd-list-filters[data-action] .lf-bar { grid-template-columns: minmax(0,1fr) auto; }
+  .dd-list-filters[data-action] .lf-bar > button:last-child { grid-column: 1 / -1; }
+  .dd-list-filters[data-action] .lf-toggle span { display: inline; }
+}

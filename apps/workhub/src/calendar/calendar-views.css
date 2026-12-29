@@ -21,23 +21,10 @@
 /* 비서 옆자리·큰 글자에서도 실제로 남은 폭에 따라 필터를 나눈다. */
 .cv-controls { container: calendar-controls / inline-size; min-width: 0; width: 100% }
 .cv-controls .cv-toolbar { gap: 10px 14px; margin-bottom: 12px }
-.cv-controls .cv-filters {
-  display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end;
-  padding: 14px; margin-bottom: 6px;
-}
-.cv-controls .cv-filters label {
-  flex: 1 1 10.5em; min-width: 0; font-size: var(--ui-small-size, .86rem);
-  color: var(--ui-muted, #50665d); font-weight: 600;
-}
-.cv-controls .cv-filters label.search-field { flex: 2 1 14em }
-.cv-controls .cv-filters :is(select,input) {
-  margin-top: 6px; width: 100%; min-width: 0; max-width: 100%;
-  min-height: 44px; font-size: var(--ui-body-size, 1rem); color: var(--ui-text,#153d39);
-}
-.cv-controls .cv-filter-summary { margin-bottom: 10px; min-height: 30px }
 .cv-controls .cv-filter-summary p { font-size: var(--ui-small-size,.86rem); font-weight: 600 }
 .cv-controls :is(.cv-period-buttons,.cv-switch) button { min-width: 44px; min-height: 44px }
 .cv-results .cv-month { margin-top: 0 }
+.cv-dates { margin-bottom: 12px }
 .cv-results .cv-day-top strong { font-size: var(--ui-body-size,.94rem) }
 .cv-results .cv-day-sample { font-size: var(--ui-small-size,.8rem); line-height: 1.4 }
 .cv-results .cv-day-count { font-size: var(--ui-small-size,.8rem); font-weight: 650 }
@@ -54,21 +41,11 @@
   .cv-controls .cv-period h2 { width: auto; overflow-wrap: anywhere }
   .cv-controls .cv-period-buttons { gap: 4px }
   .cv-controls .cv-period-buttons button { padding-inline: 9px }
-  .cv-controls .cv-filters { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); padding: 10px }
-  .cv-controls .cv-filters label.search-field:nth-last-child(odd) { grid-column: 1 / -1 }
-  .main-content .cv-controls .cv-filters :is(input,select) { padding-inline: 8px }
   .cv-controls .cv-switch { width: 100% }
   .cv-controls .cv-switch button { flex: 1; padding-inline: 6px }
 }
-@container calendar-controls (max-width: 17rem) {
-  .cv-controls .cv-filters { display: flex }
-  .cv-controls .cv-filters label { flex-basis: 100% }
-}
-
-.cv-controls .cv-filters :is(input,select) { height: max(46px,2.85em); padding-block: 6px }
-.cv-controls .cv-filters label { line-height: 1.5 }
-.cv-controls .cv-filters select { white-space: nowrap }
-.cv-controls .cv-filter-summary { margin: 0 0 4px; min-height: 44px }
+.cv-controls .cv-filter-summary { margin: 0 0 4px; min-height: 32px }
+.cv-controls .cv-filter-summary button { min-height: 44px; }
 .cv-controls .cv-period-buttons .dd-icon, .cv-controls .cv-jump .dd-icon, .cv-day-heading .dd-icon { width: 18px; height: 18px }
 .cv-controls .cv-jump, .cv-day-heading button { display: inline-flex; align-items: center; min-height: 44px; gap: 6px }
 .cv-day-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px }
@@ -83,7 +60,7 @@
   .cv-results .cv-month { padding: 4px }
   .cv-results :is(.cv-month-grid,.cv-weekdays) { gap: 2px }
   .cv-results .cv-month-day {
-    min-height: 70px; padding: 4px 0; gap: 3px; align-items: center;
+    min-height: 54px; padding: 4px 0; gap: 3px; align-items: center;
     font-size: var(--ui-body-size,1rem); line-height: 1.2;
   }
   .cv-results .cv-month-day[aria-pressed=true] { padding: 3px 0 }
@@ -102,12 +79,22 @@
   .ws-shell .main-content > .cv-results .cv-month { margin-inline: clamp(-10px, 50cqi - 154px, 0px) }
   .cv-results :is(.cv-month-grid,.cv-weekdays) { gap: 0 }
 }
-@media(max-width: 420px) {
+@media(max-width: 720px) {
+  .ws-shell.dd-ui .main-content:has(> .cv-controls) > .page-header {
+    flex-flow: row wrap; align-items: center; gap: 8px;
+  }
+  .ws-shell .main-content:has(> .cv-controls) > .page-header h1 { margin: 0 }
+  .ws-shell .main-content:has(> .cv-controls) > .page-header .eyebrow:not(:has(.home-basis-label)) {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%);
+  }
   .cv-controls .cv-filter-summary { align-items: center }
   .main-content:has(> .cv-controls) > .page-header .button-row {
-    width: 100%; flex-direction: row; flex-wrap: wrap; gap: 8px;
+    width: auto; max-width: 100%; flex-direction: row; flex-wrap: wrap; gap: 8px;
   }
   .main-content:has(> .cv-controls) > .page-header .button-row button {
     flex: 1 1 auto; width: auto; padding-inline: 6px;
   }
+}
+@media(max-width: 359px) {
+  .main-content:has(> .cv-controls) > .page-header .button-row { width: 100% }
 }

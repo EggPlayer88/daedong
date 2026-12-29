@@ -15,6 +15,7 @@ import { useEditDraft } from '../app/edit-drafts'
 import { TaskEditor } from './TaskEditor'
 import { TaskCard } from './TaskCard'
 import { Glyph } from '../design/Symbol'
+import { ListFilters } from '../design/ListFilters'
 import { changedTaskMessage, reviewAssistantTaskChange, verifyTaskChangeReceipt, type AssistantTaskChangeRequest, type TaskChangeReview } from './assistant-change'
 import { TaskChangeConfirmation } from './TaskChangeConfirmation'
 
@@ -88,7 +89,7 @@ function TaskPanelScope({
   const handledCompose = useRef<string>()
   const [input, setInput] = useState<TaskInput>(() => recovered && !recovered.fromAssistant && recovered.command.kind !== 'status' ? structuredClone(recovered.command.input) : savedDraft ? structuredClone(savedDraft.input) : blank())
   const [filter, setFilter] = useState<'open' | 'all' | TaskStatus>('open')
-  const [dueFilter, setDueFilter] = useState('all')
+  const [dueFilter, setDueFilter] = useState<'all' | TaskDueFilter>('all')
   const [search, setSearch] = useState('')
   const [listPage, setListPage] = useState(0)
   const [busy, setBusy] = useState<'saving' | 'opening' | ''>('')
@@ -506,22 +507,23 @@ function TaskPanelScope({
         onNotesChange={value => { setInput({ ...input, notes: value }); setError('') }}
         onSubmit={submit}
         onCancel={cancelEdit} />}
-      {!compact && <div className="task-filters">
-        <label htmlFor={`${id}-search`}>업무 검색
-          <input ref={searchInput} id={`${id}-search`} aria-label="업무 검색" type="search" value={search} onChange={event => { setSearch(event.target.value); setListPage(0) }} placeholder="제목·메모" />
-        </label>
+      {!compact && <ListFilters subject="업무" search={search} searchRef={searchInput} placeholder="제목·메모" action={register}
+        onSearch={value => { setSearch(value); setListPage(0) }}
+        applied={[
+          filter === 'open' ? '' : filter === 'all' ? '모든 상태' : labels[filter],
+          dueFilter === 'all' ? '' : taskDueLabels[dueFilter],
+        ].filter(Boolean)}>
         <label htmlFor={`${id}-status`}>상태
           <select id={`${id}-status`} aria-label="상태" value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setListPage(0) }}>
             <option value="open">진행할 업무</option><option value="all">모든 상태</option>{TASK_STATUSES.map(status => <option key={status} value={status}>{labels[status]}</option>)}
           </select>
         </label>
         <label htmlFor={`${id}-filter-due`}>기한 분류
-          <select id={`${id}-filter-due`} aria-label="기한 분류" value={dueFilter} onChange={event => { setDueFilter(event.target.value); setListPage(0) }}>
-            <option value="all">모든 기한</option><option value="overdue">기한 지남</option><option value="today">오늘까지</option><option value="upcoming">앞으로</option><option value="none">기한 없음</option>
+          <select id={`${id}-filter-due`} aria-label="기한 분류" value={dueFilter} onChange={event => { setDueFilter(event.target.value as typeof dueFilter); setListPage(0) }}>
+            <option value="all">모든 기한</option>{TASK_DUE_FILTERS.map(value => <option key={value} value={value}>{taskDueLabels[value]}</option>)}
           </select>
         </label>
-        {register}
-      </div>}
+      </ListFilters>}
       {!compact && <><style>{followupStyles}</style>{listActions}</>}
       {initialLoading ? <p className="task-loading" role="status">내 업무를 불러오는 중…</p> : loadError ? <div className="task-error" role="alert"><p>{loadError}</p><button type="button" className="task-secondary" onClick={() => setReload(value => value + 1)}>다시 불러오기</button></div> : <div className="task-list">{shown.length ? shown.map(task => <TaskCard key={task.id} id={id} task={task} date={date} compact={compact}
         highlighted={selectedTask?.id === task.id} locked={locked || loading} editing={!!editor}

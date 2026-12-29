@@ -27,6 +27,23 @@ console.log('  ✓ 짧은 날짜 정정을 수신자 검색으로 보내지 않�
 
 const teacher = {memberId:'two',displayName:'강하늘'}
 const pending = { ...request, pendingNames:['차한별'] }
+const people = Object.freeze([...chosen, teacher])
+const selected = { ...request, selected: people }
+for (const [reply, dueDate] of [['그 선생님들 그대로 기한만 내일로','2026-11-17'],
+  ['아까 그 선생님들은 그대로 두고, 제출 기한만 다음 주 금요일로 바꿔줘','2026-11-27']]) {
+  const result = reviseDraftFollowup(selected, reply)
+  assert.deepEqual(result, {kind:'revised', draft:{...selected, dueDate}}, reply)
+  assert.equal(result.draft.selected, people)
+  assert.equal(result.draft.command, selected.command)
+  for (const draft of [pending, {...request,selected:[]}, {...selected,replaceSelection:true}, message])
+    assert.equal(reviseDraftFollowup(draft,reply).kind, 'clarify')
+}
+assert.equal(reviseDraftFollowup(selected, '그 선생님들').draft, selected)
+assert.equal(reviseDraftFollowup(selected, '그 선생님들 그대로 기한만 내일로 바꾸고 공개해줘').kind,'clarify')
+assert.equal(reviseDraftFollowup(selected, '그 선생님들 그대로 기한은 내일, 대상은 강하늘').kind,'clarify')
+assert.equal(parseDraftReply(request, '대상은 그 선생님').kind, 'clarify')
+assert.match(reviseDraftFollowup(request,'기한만 다음 주로').message, /무슨 요일/)
+console.log('  ✓ 그 선생님들은 현재 직접 선택한 명단으로 한정하고 요일이 빠지면 확인한다')
 for (const [draft, text] of [[message,'수신자에 강하늘 선생님도 추가'],[request,'제출 대상에 강하늘 선생님도 추가해 주실 수 있을까요?'],
   [request,'강하늘 쌤도 추가해 주세요'],[message,'받는 사람은 강하늘 선생님도'],[request,'대상에 강하늘 부장님 포함해줘']]) {
   const result = reviseDraftFollowup(draft,text)

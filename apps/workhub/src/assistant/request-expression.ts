@@ -12,6 +12,8 @@ export const assistantRequestEnding = '(?:줘요?|주세요|주십시오|주시�
 export const requestSoftener = '(?:(?<!\\S)좀\\s+)?'
 export const favorEnding = '부탁\\s*(?:해요?|합니다|드립니다|드려요|드릴게요)'
 export const messageNoun = '(?:메시지|메세지|쪽지)'
+// 수신자를 가리킬 때 직함만 제거하고 '그', '같은' 등을 이름으로 검색하지 않는다.
+export const previousPeople = /^(?:(?:아까|방금)\s*)?(?:그|같은|이전|해당)\s*(?:선생님|교사|사람|분|대상|수신자)(?:들)?/
 // 별칭은 요청 구분자에서만 인식한다. 본문에 등장하는 단어를 일괄 치환하지 않는다.
 export const draftNoun = `(?:${messageNoun}|(?:자료\\s*)?수합)`
 export const draftLabel = new RegExp(String.raw`^(${draftNoun})\s*초안\s*[:：]([\s\S]*)$`)
@@ -32,9 +34,9 @@ export const draftEnd = '(?:\\s*초안)?(?:을|를|으로)?\\s*' + one +
   '|(?:만들고|작성하고|준비하고)\\s*싶(?:어|어요|습니다))'
 export const messageChannel = '(?:' + messageNoun + '(?:을|를|로)?|메신저로)'
 export const sendEnd = requestSoftener + '(?:보내|전해|전달해|전송해)\\s*' + assistantRequestEnding
-export const collectEnding = '수합(?:을)?\\s*' + requestSoftener + '(?:(?:해|요청해|받아)\\s*' + assistantRequestEnding +
+export const collectEnding = '(?:수합|취합)(?:을)?\\s*' + requestSoftener + '(?:(?:해|요청해|받아)\\s*' + assistantRequestEnding +
   '|(?:요청\\s*)?' + favorEnding + ')'
-export const gatherEnding = requestSoftener + '(제출\\s*받아|모아|받아)\\s*' + assistantRequestEnding
+export const gatherEnding = requestSoftener + '(제출\\s*받아|모아|받아|걷어)\\s*' + assistantRequestEnding
 
 export function outsideLiterals(text: string): string {
   return text.replace(/\[[^\]\r\n]*\]|“[^”]*”|‘[^’]*’|"[^"]*"|'[^']*'/g, ' ')
@@ -42,7 +44,7 @@ export function outsideLiterals(text: string): string {
 
 // ‘비가 오면’ 같은 전제와 별도 실행 지시를 제목·이름으로 넘기지 않는다.
 // 인용한 본문·명시한 필드는 해석 대상에서 뺀다.
-const chained = new RegExp('(?:열어|찾아|보여|바꿔|승인해|삭제해|공개해|보내|발송해|전송해|전해|전달해|완료해|교환해|교체해|수합해|추가해|등록해|잡아|모아|받아)\\s*' +
+const chained = new RegExp('(?:열어|찾아|보여|바꿔|승인해|삭제해|공개해|보내|발송해|전송해|전해|전달해|완료해|교환해|교체해|수합해|취합해|추가해|등록해|잡아|모아|받아|걷어)\\s*' +
   '(?:주고|주시고|' + assistantRequestEnding + '[.!?。！？,，]+)\\s*[^\\s.!?。！？,，]')
 export const draftSupplement = /[.!。！]\s*(?=(?:대상(?:자)?|제출\s*대상|수신자|받는\s*사람|제출\s*기한|기한|마감(?:일)?)\s*(?:은|는|[:：]))/
 export function ambiguousWritingRequest(text: string): boolean {
@@ -52,7 +54,7 @@ export function ambiguousWritingRequest(text: string): boolean {
   // 질문 뒤의 ‘기한은 …’ 등은 초안 파서에서 중복·유효성을 따로 확인한다.
   return chained.test(outside.split(draftSupplement, 1)[0].split(/[.!。！]\s*(?=(?:참석자|참여자)(?:은|는|[:：]))/, 1)[0]) ||
     /(?:취소|철회|삭제|승인)(?:하고|한\s*뒤|해\s*주고)(?=[\s,，])/.test(outside) ||
-    /(?:지는?|진)\s*(?:않고|않은\s*채|말고|마세요)|(?:^|\s)안\s*(?:보내|전하|전달하|만들|받|잡|넣|등록하|추가하|수합하)/.test(outside) ||
+    /(?:지는?|진)\s*(?:않고|않은\s*채|말고|마세요)|(?:^|\s)안\s*(?:보내|전하|전달하|만들|받|걷|잡|넣|등록하|추가하|수합하|취합하)/.test(outside) ||
     /만약|(?:[가-힣]면(?<!서면|화면|도면|대면|장면)|[일한된될할날는]\s*경우|(?:취소|승인|확정|변경|우천|불참|완료|필요)\s*시|또는|혹은)(?=$|[\s,，.。!?！？;；:：])/.test(outside)
 }
 

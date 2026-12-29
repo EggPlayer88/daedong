@@ -56,6 +56,10 @@ export interface CollectionServerPanelProps {
   presentation?: 'page' | 'assistant'
   server: CollectionServer
   operations?: CollectionOperationsServer
+  homeFilter?: {
+    kind: 'collection' | 'supplement'
+    service: ReturnType<typeof import('../home/overview').createHomeService>
+  }
   reminder?: import('./missing-reminder').ReminderBridge
   composeRequest?: CollectionComposeRequest
   onComposeRequestConsumed?: (id: string) => void

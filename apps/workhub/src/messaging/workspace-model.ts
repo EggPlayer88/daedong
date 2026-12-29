@@ -19,6 +19,7 @@ export interface MessagingWorkspaceProps {
   /** 대화 안에서도 같은 작성·첨부·확인·복구 흐름을 사용한다. */
   presentation?: 'page' | 'assistant'
   initialTab?: 'messages' | 'inbox'
+  initialUnreadOnly?: boolean
   showThreadList?: boolean
   openRequest?: { key: string; id: string; fromInbox?: boolean; messageId?: string }
   workDestinations?: readonly MessageWorkDestination[]

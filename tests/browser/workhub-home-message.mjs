@@ -27,6 +27,36 @@ const env=(value,ok=true)=>({contractVersion:1,schoolId:school,memberId:member,u
 const connection={async getIdentity(){return structuredClone(identity)},async loadContext(){return structuredClone(ctx)},info(){return structuredClone(ctx)},subscribeIdentity(f){identityChanged=f;return()=>{}},subscribeInvalidation(f){invalidated=f;return()=>{}},async checkReadiness(){return{stage:'ready',code:'READY',checkedAt:now,readySchoolCount:2}},async rpcVerified(name,args){window.state.calls.push({name,args:structuredClone(args)});
 if(name==='workhub_calendar_list')return calendar.list(args.p_member_id);
 if(name==='workhub_task_list')return tasks.listTasks(args.p_member_id);
+if(window.withCollections){
+ const simple=data=>({contractVersion:1,schoolId:school,memberId:member,data})
+ const scoped=(contract,data)=>({contract,schoolId:school,memberId:member,data})
+ const requests=['설문 결과','활동 보고서','연수 자료'].map((title,i)=>({
+   title,id:'survey-'+i,schoolId:school,managerMemberId:i===2?member:recipient.memberId,dueDate:'2026-11-20',
+   status:'published',publishedAt:now,version:2,instructions:'학년별로 제출합니다.',reviewMode:'none',reviewerMemberId:'',
+   textLabel:'내용',textRequired:true,numberLabel:'',numberRequired:false,
+   units:[{label:'교무부',responsibleMemberId:member,contributorMemberIds:[recipient.memberId]},
+     {label:'연구부',responsibleMemberId:recipient.memberId,contributorMemberIds:[]}]
+ }))
+ if(name==='workhub_home_overview')return scoped('home.v1',{asOf:now,items:[
+   {id:'home-message',kind:'message',title:'확인할 원본 메시지',dueDate:null,sourceId:'home-thread',priority:'normal',label:'안 읽은 메시지 1개'},
+   {id:'missing',kind:'collection',title:'설문 결과',dueDate:'2026-11-20',sourceId:'survey-0',priority:'normal',label:'미제출'},
+   {id:'fix',kind:'supplement',title:'활동 보고서',dueDate:'2026-11-25',sourceId:'survey-1',priority:'normal',label:'보완 요청'}
+ ],counts:{collection:window.state.partial?2:1,supplement:1,message:1,student_followup:0,cooperation:0},unavailable:[]})
+ if(name==='workhub_collection_document_readiness')return simple({available:true,reason:'ready',policy:{extensions:['hwpx'],maxFiles:3,maxFileBytes:1048576}})
+ if(name==='workhub_collection_list')return simple({items:requests,nextCursor:null})
+ if(name==='workhub_collection_presentation')return scoped('collection.presentation.v1',{today:'2026-10-19',items:args.p_input.ids.map(requestId=>({requestId,version:2,status:'published',phase:requestId==='survey-1'?'closed':'open',dueDate:'2026-11-20'}))})
+ if(name==='workhub_collection_get')return simple({request:requests.find(r=>r.id===args.p_request_id),submissions:[],reviews:[],withdrawals:[],supplements:[],units:[
+   {id:'office-a',schoolId:school,requestId:args.p_request_id,label:'교무부',responsibleMemberId:member,members:[{id:member,userId:identity.userId,name:'한소연'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''}
+ ]})
+ if(name==='workhub_collection_operations_get'){
+   const manage=args.p_request_id==='survey-2'&&!window.state.loseManagement
+   return scoped('collection-operations.v1',{requestId:args.p_request_id,version:1,phase:'open',dueDate:'2026-11-20',canManage:manage,
+    totals:{total:2,missing:1,submitted:1,accepted:0,changesRequested:0},units:!manage?[]:[
+      {id:'office-a',label:'교무부',responsibleMemberId:member,version:1,state:'missing'},
+      {id:'office-b',label:'연구부',responsibleMemberId:recipient.memberId,version:2,state:'submitted'}
+    ]})
+ }
+}
 if(name==='workhub_home_overview')return{contract:'home.v1',schoolId:school,memberId:member,data:{asOf:now,items:[{id:'home-message',kind:'message',title:'확인할 원본 메시지',dueDate:null,sourceId:'home-thread',priority:'normal',label:'안 읽은 메시지 1개'}],counts:{collection:0,supplement:0,message:1,student_followup:0,cooperation:0},unavailable:[]}};
 if(name==='workhub_messaging_readiness')return env({available:true,reason:'ready',limits:{bodyCharacters:2000,titleCharacters:100,recipients:50},attachments:'not_configured'});
 if(name==='workhub_message_threads'){if(window.state.listFail)throw new ContractError('QUERY_FAILED');return env({items:[thread('other-thread')],nextCursor:null})}
@@ -42,7 +72,7 @@ const fontCss=readFileSync(new URL('../../apps/workhub/src/typography.css',impor
 page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message))
 await context.route('**/*',route=>{const url=route.request().url();if(!url.startsWith('http://127.0.0.1:5187/')){external.push(url);return route.abort()}if(url.endsWith('/assets/fonts/PretendardVariable.woff2'))return route.fulfill({contentType:'font/woff2',body:fontBytes});return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><div id="root"></div></body></html>'})})
 const sourceButton=()=>page.getByRole('button',{name:'확인할 원본 메시지 안 읽은 메시지 1개',exact:true}),detail=()=>page.getByRole('region',{name:'선택한 대화',exact:true})
-async function boot(){await page.setViewportSize({width:1280,height:1000});await page.goto('http://127.0.0.1:5187/home');await page.addStyleTag({content:fontCss});await page.addScriptTag({content:bundle.outputFiles[0].text});await sourceButton().waitFor()}
+async function boot(withCollections=false){await page.setViewportSize({width:1280,height:1000});await page.goto('http://127.0.0.1:5187/home');await page.evaluate(flag=>window.withCollections=flag,withCollections);await page.addStyleTag({content:fontCss});await page.addScriptTag({content:bundle.outputFiles[0].text});await sourceButton().waitFor()}
 async function test(name,run){await boot();try{await run()}catch(error){console.error(await page.locator('body').innerText());console.error(await page.evaluate(()=>window.state.calls));throw error}passed.push(name);console.log('  ✓ '+name)}
 async function go(name){await clickWorkspaceMenu(page,name)}
 async function open(){await sourceButton().click();await detail().getByText('정확한 홈 원본 내용입니다.',{exact:true}).waitFor()}
@@ -59,6 +89,11 @@ await test('홈 카드는 목록에 없는 정확한 대화를 조회하고 초�
 await test('홈 전체 대화 건수는 목록을 열고 읽음·발송 없이 홈 요약으로 돌아온다',async()=>{
  const count=page.getByRole('button',{name:'안 읽은 대화 1개 · 메시지 목록 열기',exact:true})
  await count.click();await page.getByRole('region',{name:'대화 목록',exact:true}).getByText('목록의 다른 대화',{exact:true}).waitFor()
+ assert.equal(await page.getByLabel('읽지 않은 항목만',{exact:true}).isChecked(),true)
+ assert.equal(await page.evaluate(()=>window.state.calls.filter(c=>c.name==='workhub_message_threads').every(c=>c.args.p_unread_only)),true)
+ await page.getByRole('region',{name:'대화 목록'}).getByText(/^이민준 · /).waitFor()
+ await page.getByLabel('읽지 않은 항목만',{exact:true}).uncheck()
+ await page.waitForFunction(()=>window.state.calls.some(c=>c.name==='workhub_message_threads'&&!c.args.p_unread_only))
  assert.equal(await page.evaluate(()=>window.state.calls.filter(x=>x.name==='workhub_message_get').length),0)
  const back=page.getByRole('button',{name:'홈 업무 요약으로 돌아가기',exact:true});await back.waitFor()
  await page.getByRole('button',{name:'새 메시지',exact:true}).click();await page.getByLabel('메시지',{exact:true}).fill('홈 목록 이동 뒤 입력')
@@ -67,6 +102,46 @@ await test('홈 전체 대화 건수는 목록을 열고 읽음·발송 없이 �
  assert.equal(await back.isDisabled(),true)
  await page.getByRole('button',{name:'입력 접고 목록 보기',exact:true}).click();await back.and(page.locator(':enabled')).waitFor({state:'attached'});await page.setViewportSize({width:320,height:760});await back.focus();await page.keyboard.press('Enter');await sourceButton().waitFor()
  assert.equal(await page.evaluate(()=>window.state.writes.length),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+})
+await test('홈 수합 건수는 미제출·보완을 구별하고 담당자 현황은 필요할 때 제출 단위로 표시한다',async()=>{
+ await boot(true)
+ const click=name=>page.getByRole('button',{name,exact:true}).click()
+ const list=page.locator('.cs-list-item')
+ await click('보완할 수합 1건 · 자료 수합 목록 열기')
+ await list.filter({hasText:'활동 보고서'}).waitFor()
+ assert.equal(await list.count(),1)
+ assert.match(await list.innerText(),/2026-11-25/)
+ await click('홈 업무 요약으로 돌아가기')
+ await sourceButton().waitFor()
+ await page.evaluate(()=>window.state.partial=true)
+ await click('미제출 수합 1건 · 자료 수합 목록 열기')
+ await list.filter({hasText:'설문 결과'}).waitFor()
+ assert.equal(await list.count(),1)
+ assert.equal(await page.evaluate(()=>window.state.calls.some(c=>c.name==='workhub_collection_get')),false)
+ await click('나머지 수합 확인')
+ await list.filter({hasText:'연수 자료'}).waitFor()
+ assert.equal(await list.count(),2)
+ if(output){mkdirSync(output,{recursive:true});await page.screenshot({path:join(output,'home-missing-only.png')})}
+ assert.deepEqual(await page.evaluate(()=>window.state.calls.filter(c=>c.name==='workhub_collection_get').map(c=>c.args.p_request_id)),['survey-2'])
+ await click('전체 수합 보기')
+ await list.filter({hasText:'활동 보고서'}).waitFor()
+ assert.equal(await list.count(),3)
+ assert.equal(await page.evaluate(()=>window.state.calls.some(c=>c.name==='workhub_collection_operations_get')),false)
+ await click('담당 수합 제출 현황')
+ await list.filter({hasText:'연수 자료'}).getByText('제출 1/2부',{exact:true}).waitFor()
+ assert.equal(await page.getByText('미제출 1부',{exact:true}).count(),1)
+ assert.deepEqual(await page.evaluate(()=>window.state.calls.filter(c=>c.name==='workhub_collection_operations_get').map(c=>c.args.p_request_id)),['survey-2'])
+ await page.setViewportSize({width:320,height:760})
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+ if(output){
+   await page.getByText('제출 1/2부',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+   await page.screenshot({path:join(output,'home-manager-counts.png')})
+ }
+ await page.evaluate(()=>window.state.loseManagement=true)
+ await click('현황 다시 확인')
+ await list.filter({hasText:'연수 자료'}).getByText('현황 확인 필요',{exact:true}).waitFor()
+ assert.equal(await page.getByText('제출 1/2부',{exact:true}).count(),0)
+ assert.equal(await page.evaluate(()=>window.state.writes.length),0)
 })
 await test('홈 선택 재렌더가 다른 대화 선택을 되돌리지 않고 목록으로 돌아갈 수 있다',async()=>{
  await open();await page.getByRole('button',{name:/목록의 다른 대화/}).click();await detail().getByText('다른 대화 내용입니다.',{exact:true}).waitFor();await page.evaluate(()=>window.state.refresh());await detail().getByText('다른 대화 내용입니다.',{exact:true}).waitFor()

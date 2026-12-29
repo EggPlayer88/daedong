@@ -73,6 +73,23 @@
 .dd-ui [data-cs-page] .cs-list-item:hover:enabled strong { color: var(--dd-brand) }
 .dd-ui [data-cs-page] .cs-list-item .dd-icon { margin: 0; color: var(--dd-muted) }
 .dd-ui [data-cs-page] .cs-list-meta { display: contents }
+.dd-ui [data-cs-page] .cs-progress-actions {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: flex-end;
+  color: var(--dd-muted); font-size: var(--dd-small);
+}
+.dd-ui [data-cs-page] .cs-progress-actions button,
+.dd-ui [data-cs-page] .cs-home-selection .cs-heading button {
+  color: var(--dd-brand); border-color: transparent; background: var(--dd-sky);
+}
+.dd-ui [data-cs-page] .cs-home-selection { display: grid; gap: 12px; min-width: 0 }
+.dd-ui [data-cs-page] .cs-home-selection h3 { margin: 0; color: var(--dd-ink); font-size: var(--dd-section) }
+.dd-ui [data-cs-page] .cs-home-selection h3 span { color: var(--dd-brand) }
+.dd-ui [data-cs-page] .cs-home-selection .cs-list-item:first-child { border-top: 0; border-start-start-radius: inherit; border-start-end-radius: inherit }
+.dd-ui [data-cs-page] .cs-row-progress {
+  display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--dd-warning); font-size: var(--dd-small);
+  font-weight: 620; font-variant-numeric: tabular-nums;
+}
+.dd-ui [data-cs-page] .cs-row-progress span:first-child { color: var(--dd-brand) }
 .dd-ui [data-cs-page] .cs-list-item :is(small,time) {
   color: var(--dd-muted); font-size: var(--dd-small); font-weight: 500; letter-spacing: -.015em;
 }

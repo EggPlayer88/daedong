@@ -4,7 +4,7 @@ import type { DraftFirstTurn, DraftResult } from './draft-commands'
 import { draftDateWords, resolveDraftDate } from './draft-date'
 import {
   ambiguousWritingRequest, collectEnding, draftEnd, draftLabel, draftNoun, draftSupplement, embeddedDraftLabel,
-  gatherEnding, hasMultipleAssistantRequests, messageChannel, requestSoftener, sendEnd,
+  gatherEnding, hasMultipleAssistantRequests, messageChannel, previousPeople, requestSoftener, sendEnd,
 } from './request-expression'
 
 type Kind = 'messageDraft' | 'collectionDraft'
@@ -24,7 +24,8 @@ const quotes = /“([^”]*)”|‘([^’]*)’|"([^"]*)"|'([^']*)'/g
 function namesFrom(raw: string): string[] | null {
   const parts = raw.trim().split(/\s*[,，、]\s*|\s+(?:및|그리고)\s+|(?:과|와|하고|랑)\s+/)
   // '전 교사'에서 직함만 빼면 '전'이라는 다른 교사를 찾게 된다.
-  if (parts.some(part => /(?:^전\s*(?:교사|선생님)|교직원|학부모|학생|담임들?$|에서\s|(?:메일|문자|카톡)(?:로|으로)\s)/.test(part) ||
+  if (parts.some(part => previousPeople.test(part.trim()) ||
+      /(?:^전\s*(?:교사|선생님)|교직원|학부모|학생|담임들?$|에서\s|(?:메일|문자|카톡)(?:로|으로)\s)/.test(part) ||
       /(?:^|\s)(?:오늘|내일|모레|오전|오후|예약|[월화수목금토일]요일|\d+시)(?:에)?\s/.test(part))) return null
   const names = parts.map(part => part.trim().replace(/\s*(?:선생님|교사|부장님|쌤)$/, '').trim())
   if (names.some(name => !name || Array.from(name).length > SEARCH_LIMITS.queryChars ||
@@ -128,7 +129,7 @@ export function parseFirstDraftSentence(text: string, prompt: string, basisDate:
   // '파일 보내 줘', '전화 받아 줘'처럼 전달 수단이나 수합 의도가 불분명한 부탁은 가로채지 않는다.
   if (sendRequest && !sendRequest[1] && !sendRequest[3] &&
       (!/(?:에게|한테|께)/.test(sendRequest[2]) || !/["“‘']/.test(sendRequest[2]))) return null
-  if (short?.[2] && !short[2].startsWith('제출') &&
+  if (short?.[2] && short[2] !== '걷어' && !short[2].startsWith('제출') &&
       !/(?:에게서|에게|한테서|한테|께|로부터|대상으로|까지)/.test(short[1])) return null
   if (hasMultipleAssistantRequests(text)) return hint(singleRequest)
   // 조건절을 교사 이름으로 먼저 검사하면 조건을 놓치고 이름만 다시 묻게 된다.
@@ -184,11 +185,11 @@ export function parseFirstDraftSentence(text: string, prompt: string, basisDate:
       return hint('받는 선생님 이름과 보낼 내용을 따옴표로 구분해 주세요. 초안을 확인한 뒤 직접 전송할 수 있어요.')
     rest = rest.replace(/[을를]$/, '')
   }
-  // '모아 줘'와 '받아 줘'는 학교 제출물과 대상 또는 기한이 함께 있는 경우로 한정한다.
+  // '걷어 줘'는 학교 제출물이 분명할 때 기한·대상만 이어서 묻는다. 장소나 모호한 목적어는 추측하지 않는다.
   if (short?.[2] && !short[2].startsWith('제출')) {
     const title = restore(rest)
-    const submission = /(?:계획서|보고서|동의서|신청서|조사서|결과표?|명단|집계표|조사표|희망서|회신|참석\s*여부|신청\s*인원)[을를]?$/.test(title)
-    if (!person && (fields.deadline === undefined || !submission || /에서\s/.test(rest))) return null
+    const submission = /(?:계획서|보고서|동의서|신청서|조사서|결과표?|명단|집계표|조사표|희망서|회신|참석\s*여부|신청\s*인원|참가서|가정통신문|확인서|제출물|신청\s*현황)[을를]?$/.test(title)
+    if (!person && ((fields.deadline === undefined && short[2] !== '걷어') || !submission || /에서\s/.test(rest))) return null
     if (!submission && !/(?:자료|서류)[을를]?$/.test(title)) return null
   }
   // 명시한 필드가 없는 기존 문체·일반 AI 글쓰기 요청은 원래 분류기로 보낸다.

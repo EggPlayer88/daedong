@@ -2,7 +2,8 @@ import { parseWorkspaceCommand, validWorkspaceText, type WorkspaceCommand } from
 import { specialistWorkflow } from './specialist-workflows'
 import { workhubModules } from '../modules'
 import { draftNoun } from './request-expression'
-import { linkedRequests, outsideRequestLiterals, resolveLinkedRequest } from './linked-requests'
+import { linkedRequests, outsideRequestLiterals, resolveLinkedRequest, type LinkedFields } from './linked-requests'
+import { sequenceTaskInput } from './plan-task-input'
 import { goalPlanCandidate } from './goal-plan'
 
 // UI에서 한 번에 검토하는 업무 수다. 서버 일괄 실행이나 유료 호출 한도가 아니다.
@@ -15,6 +16,7 @@ export interface WorkspacePlanStep {
   label: string
   command: PlannedWorkspaceCommand
   fromPrevious?: true
+  scheduleNotice?: true
   addedDraft?: true
 }
 export interface WorkspacePlan {
@@ -107,7 +109,7 @@ function numberedRequests(text: string): { parts: string[]; valid: boolean } | n
  * null이면 단일 요청/일반 대화 경로로 넘긴다. clarify이면 어느 단계도 실행하지 않는다.
  */
 export function parseWorkspacePlan(prompt: string, basisDate: string,
-  confirmed?: ReadonlyMap<string, { title: string; date?: string }>): WorkspacePlanResult {
+  confirmed?: ReadonlyMap<string, LinkedFields>): WorkspacePlanResult {
   if (typeof prompt !== 'string' || !validWorkspaceText(prompt))
     return badRequest('요청 길이와 문자를 확인해 주세요.')
   const text = prompt.trim().replace(/^(?:비서야|AI야|부탁인데)\s*[,，]?\s*/, '')
@@ -123,19 +125,26 @@ export function parseWorkspacePlan(prompt: string, basisDate: string,
     if (single && single.kind !== 'clarify') return null
   }
   const linked = numbered || goal ? null : linkedRequests(text)
-  const parts = numbered?.parts ?? goal?.parts ?? linked ?? splitExplicitRequests(text)
+  const parts = numbered?.parts ?? goal?.parts ?? linked?.parts ?? splitExplicitRequests(text)
   if (!parts || parts.length < 2) return null
   const linkedSteps = new Set<number>()
+  const notices = new Set<number>()
   const commands: (WorkspaceCommand | null)[] = []
   for (const [index, part] of parts.entries()) {
     const resolved = index === 0 ? { prompt: part, command: parseWorkspaceCommand(part, basisDate) }
       : resolveLinkedRequest(part, commands[index - 1], basisDate, confirmed?.get(`step-${index}`))
+    if ('scheduleNotice' in resolved && resolved.scheduleNotice) notices.add(index)
     if (resolved.prompt !== part) linkedSteps.add(index)
     parts[index] = resolved.prompt
     commands.push(resolved.command)
   }
   // 같은 업무를 반복하는 경우 자연어 접속부만 보고 중복 등록 후보를 만들지 않는다.
-  if (linked && new Set(commands.map(command => command?.kind)).size !== parts.length) return badRequest(oneByOne)
+  if (linked && new Set(commands.map(command => command?.kind)).size !== parts.length) {
+    if (!linked.distinctTasks || !commands.every(command => command?.kind === 'task')) return badRequest(oneByOne)
+    const names = parts.map(part => sequenceTaskInput(part, basisDate)?.title.normalize('NFC')
+      .replace(/[\s"'“”‘’]+/g, '').toLowerCase())
+    if (names.some(name => !name) || names[0] === names[1]) return badRequest(oneByOne)
+  }
   // 번호 목록은 질문을 정리하는 데도 쓰인다. 모두 일반 대화이면 업무 계획으로 가로채지 않는다.
   // 실행 가능한 명령이 없는 대화이며, 지원 업무나 입력 오류가 섞인 목록만 전체 보류한다.
   if (numbered && commands.every(command => command === null) && parts.every(Boolean)) return null
@@ -155,6 +164,7 @@ export function parseWorkspacePlan(prompt: string, basisDate: string,
       id: `step-${index + 1}`, prompt: parts[index], label: stepLabel(command as PlannedWorkspaceCommand),
       command: command as PlannedWorkspaceCommand,
       ...(linkedSteps.has(index) ? { fromPrevious: true as const } : {}),
+      ...(notices.has(index) ? { scheduleNotice: true as const } : {}),
     })),
   }
 }

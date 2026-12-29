@@ -17,6 +17,20 @@ const tick = () => new Promise(resolve => setTimeout(resolve,0))
 const parse = text => parseWorkspaceCommand(text,'2026-12-14')
 const result = { items: [item(), item({id:'source-two', version:1, locator:'6쪽'})], hasMore:false, coverage:[] }
 const follow = (prompt, prior = result) => continueSearch(prompt, prior, 'knowledge')
+await test('검색어를 먼저 말해도 범위를 지키고 한 건으로 좁힌 결과만 다시 연다', () => {
+  assert.deepEqual(parse('교사 연수 자료 문서함에서 좀 찾아줄래?'), {kind:'search',query:'교사 연수 자료',kinds:['document']})
+  assert.deepEqual(parse('출장 규정을 학교 자료에서 찾아 주세요'), {kind:'search',query:'출장 규정',kinds:['knowledge']})
+  assert.equal(parse('출장 규정을 학교 자료에서 말고 문서함에서 찾아줘').kind, 'clarify')
+  assert.equal(parse('교사 연수 자료를 공개해 주고 문서함에서 찾아줘').kind, 'clarify')
+  assert.equal(parse('비가 오면 연수 계획서 문서함에서 찾아줘').kind, 'clarify')
+  const one = { ...result, items: [result.items[0]] }
+  for (const prompt of ['아까 그거 다시 열어줘','방금 찾은 결과 중 그거 다시 보여줘']) {
+    assert.equal(follow(prompt, one).item, one.items[0], prompt)
+    assert.equal(follow(prompt).kind, 'clarify', prompt)
+    assert.equal(follow(prompt,{...one,hasMore:true}).kind, 'clarify', prompt)
+    assert.equal(continueSearch(prompt, undefined, 'knowledge').kind, 'clarify', prompt)
+  }
+})
 await test('표시 순서의 번호로만 열고 같은 제목의 다른 원문·판·위치를 섞지 않는다', () => {
   for (const prompt of ['2번 열어줘','그중 두 번째 보여 줄래요?', '검색 결과 중 2번째 자료를 열어 주세요.']) {
     const selection = follow(prompt)

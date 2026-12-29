@@ -32,6 +32,26 @@ async function test(name, run) {
 async function screenshot(name) { const output = process.env.WORKHUB_QA_OUTPUT; if (output) { mkdirSync(output, { recursive: true }); await page.screenshot({ path: join(output, name), fullPage: true }) } }
 async function inbox() { await openAssistant(); await command('업무 알림 보여줘'); await page.getByRole('region', { name: '내 업무 알림', exact: true }).getByRole('heading', { name: '2학년 업무 확인', exact: true }).waitFor(); await single('.messaging-workspace') }
 try {
+  await test('작은 화면에서 업무 예시를 분류별로 살펴보고 실행 없이 입력란으로 가져온다', async () => {
+    await page.setViewportSize({width:390,height:844})
+    await button('AI 비서 열기').click()
+    await input().and(page.locator(':enabled')).waitFor()
+    const tools = page.locator('.assistant-tools')
+    const help = tools.locator('.assistant-command-help')
+    const bounds = await tools.locator('summary, .assistant-memory-toggle').evaluateAll(nodes =>
+      nodes.filter(node=>node.clientHeight).map(node=>node.getBoundingClientRect()))
+    assert(bounds.length >= 3 && bounds.every(box=>box.height>=44 && box.width>=44 && Math.abs(box.top-bounds[0].top)<2))
+    await help.locator('summary').click()
+    const groups = help.getByRole('group',{name:'예시 분류'})
+    await groups.getByRole('button',{name:'할 일·일정'}).click()
+    assert.equal(await help.getByRole('button',{name:'오늘 업무 요약해줘'}).count(),0)
+    await screenshot('assistant-examples-mobile.png')
+    await help.getByRole('button',{name:'내일 회의 일정 잡아줘'}).click()
+    assert.equal(await input().inputValue(),'내일 회의 일정 잡아줘')
+    assert(await input().evaluate(el=>el.getRootNode().activeElement===el))
+    await groups.getByRole('button',{name:'오늘',exact:true}).click()
+    assert(await help.getByRole('button',{name:'오늘 업무 요약해줘'}).isDisabled())
+  })
   await test('오늘 업무 요약 대화가 실제 연결 패널과 기존 원본 할 일로 이어지고 일반 메뉴는 유지', async () => {
     await openAssistant(); await screenshot('assistant-connected-start.png')
     await page.setViewportSize({width:390,height:844});await screenshot('assistant-connected-start-mobile.png');await page.setViewportSize({width:1280,height:950})

@@ -1,4 +1,19 @@
 /* 공통 글꼴·스킨을 상속하며 조회 상태와 복구 행동을 숨기지 않는다. */
+.ws-shell .ws-search-return {
+  display: flex; align-items: center; gap: 8px; margin: 6px clamp(16px,3vw,36px) 0;
+}
+.ws-shell .ws-search-return button {
+  min-width: 0; min-height: 44px; border: none; border-radius: 10px; padding: 4px 8px;
+  background: transparent; color: var(--dd-brand); font-size: var(--dd-small);
+  display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; font-weight: 650;
+  line-height: 1.5; text-align: left; overflow-wrap: anywhere;
+}
+.ws-shell .ws-search-return button:last-child {
+  margin-inline-start: auto; min-width: 44px; justify-content: center; color: var(--dd-muted); font-size: 20px;
+}
+.ws-shell .ws-search-return button:hover { background: var(--dd-sky) }
+.ws-shell .ws-search-return span { font-size: 22px }
+.ws-shell .ws-search-return small { font-size: inherit; font-weight: 500; color: var(--dd-muted) }
 .ws-search{min-width:0;color:var(--ui-text,#20252e);font-family:inherit}
 .ws-search *{box-sizing:border-box}
 .ws-search :is(button,input,select){font:inherit;min-width:0;max-width:100%}
