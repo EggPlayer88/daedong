@@ -6,12 +6,14 @@ import { filterSearchItems } from './presentation'
 import searchStyles from './search.css?inline'
 import { WorkspaceIcon } from '../app/WorkspaceIcon'
 import { PanelHeading } from '../design/PanelHeading'
+import { sameSearchRow, type SearchPosition, type SearchReturn } from './useSearchReturn'
 
 export interface WorkspaceSearchProps {
   sources: readonly SearchSource[]
   scopeKey: string
   locked?: boolean
   onOpen: (item: SearchItem) => boolean
+  searchReturn?: SearchReturn
 }
 export interface SearchSourceState {
   kind: SearchKind
@@ -110,9 +112,11 @@ export function createWorkspaceSearchLoader(publish: (states: SearchSourceState[
 
 const excerpt = (value: string, limit: number) => { const chars = Array.from(value.replace(/\s+/gu, ' ').trim()); return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : chars.join('') }
 type OpenIssue = { item: SearchItem; text: string }
-export function SearchResultsView({ states, query, kind, locked = false, moreDisabled = false, onRetry, onMore, onOpen, issue }: {
+export function SearchResultsView({ states, query, kind, locked = false, moreDisabled = false, onRetry, onMore, onOpen, issue, position, finishRestore }: {
   states: readonly SearchSourceState[]; query: string; kind?: SearchKind; locked?: boolean
-  onRetry: (kind: SearchKind) => void; onOpen: (item: SearchItem) => void
+  onRetry: (kind: SearchKind) => void; onOpen: (item: SearchItem, offset: number) => void
+  position?: SearchPosition
+  finishRestore?: () => void
   onMore?: (kind: SearchKind) => void
   moreDisabled?: boolean
   issue?: OpenIssue
@@ -139,6 +143,29 @@ export function SearchResultsView({ states, query, kind, locked = false, moreDis
   const limited = relevant.some(source=>Boolean(source.nextCursor || source.coverage || source.moreFailed))
   const matches = filterSearchItems(relevant.flatMap(source => source.status === 'ready' ? source.items : []), query, kind)
   const partial = loading || failed || unavailable || limited
+  // 복귀 시 현재 권한으로 다시 읽은 같은 항목에만 초점을 준다. 정렬 순서가 달라져도 다른 원문을 선택하지 않는다.
+  useBrowserLayoutEffect(() => {
+    if (!position || !states.length || locked) return
+    const source = relevant.find(row => row.kind === position.kind)
+    if (source?.status === 'loading' || source?.moreLoading) return
+    if (source?.status === 'ready' && source.nextCursor && !source.moreFailed &&
+        (source.pages ?? 0) < position.pages && !source.items.some(item => sameSearchRow(item, position))) {
+      onMore?.(source.kind)
+      return
+    }
+    if (loading) return
+    const index = matches.findIndex(item => sameSearchRow(item, position))
+    if (index >= visible) { setVisible(50 * Math.ceil((index + 1) / 50)); return }
+    const row = list.current?.children[index]?.querySelector('button')
+    const dialog = row?.closest('dialog')
+    if (row && dialog) {
+      row.focus({ preventScroll: true })
+      const top = dialog.querySelector('.ws-panel-bar')?.getBoundingClientRect().bottom ?? dialog.getBoundingClientRect().top
+      const available = dialog.getBoundingClientRect().bottom - top - row.offsetHeight - 6
+      dialog.scrollTop += row.getBoundingClientRect().top - top - Math.max(6, Math.min(position.offset, available))
+    }
+    finishRestore?.()
+  }, [states, position, locked, loading, visible, matches, onMore, finishRestore])
   return <div className="ws-search-results">
     <div className="ws-search-results-heading">
       <p className="ws-search-count" role="status" aria-live="polite" tabIndex={-1}>
@@ -159,7 +186,11 @@ export function SearchResultsView({ states, query, kind, locked = false, moreDis
     </p>}
     {matches.length > 0 && <ul ref={list} className="ws-search-list" aria-label="업무 검색 결과">
       {matches.slice(0, visible).map(item => <li data-kind={item.kind} key={`${item.kind}:${item.id}:${item.unitId ?? ''}`}>
-        <button className="ws-search-result" type="button" disabled={locked} onClick={() => onOpen(item)}>
+        <button className="ws-search-result" type="button" disabled={locked} onClick={event => {
+          const button = event.currentTarget
+          const top = button.closest('dialog')?.querySelector('.ws-panel-bar')?.getBoundingClientRect().bottom
+          onOpen(item, top === undefined ? 0 : button.getBoundingClientRect().top - top)
+        }}>
           <span className="ws-search-result-heading"><span className="ws-search-kind">{kindLabels[item.kind]}</span><strong>{item.title}</strong></span>
           {item.meta && <span className="ws-search-meta">{excerpt(item.meta, 150)}</span>}
           {item.description && <span className="ws-search-excerpt">{excerpt(item.description, 150)}</span>}
@@ -183,7 +214,7 @@ export function WorkspaceSearch(props: WorkspaceSearchProps) {
   // 같은 컴포넌트를 유지해도 범위 변경은 검색어와 결과를 즉시 새 상태로 교체한다.
   return <SearchWorkspace key={props.scopeKey} {...props} />
 }
-function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchProps) {
+function SearchWorkspace({ sources, locked = false, onOpen, searchReturn }: WorkspaceSearchProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -197,6 +228,19 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
   const [scrolled, setScrolled] = useState(false)
   const [states, setStates] = useState<SearchSourceState[]>([])
   const [loader] = useState(() => createWorkspaceSearchLoader(setStates))
+  const [position, setPosition] = useState<SearchPosition>()
+  const stopRestore = () => setPosition(undefined)
+  useBrowserLayoutEffect(() => {
+    const saved = searchReturn?.resume
+    if (!saved) return
+    searchReturn.clear()
+    if (locked || !sources.some(source => source.kind === saved.kind)) return
+    setQuery(saved.query)
+    setKind(saved.filter)
+    setSubmitted({ query: saved.submitted, version: 1 })
+    setPosition(saved)
+    setOpen(true)
+  }, [searchReturn, locked, sources])
   useEffect(() => {
     if (open || locked) return
     function shortcut(event: KeyboardEvent) {
@@ -216,14 +260,14 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
     if (!open) return
     if (!dialog.current?.open) {
       dialog.current?.showModal()
-      input.current?.focus()
+      if (!position) input.current?.focus()
     }
     loader.start(sources,submitted.query)
     return () => loader.stop()
   }, [open, sources, loader, submitted])
   // 키보드를 열어둔 채 결과가 화면 밖으로 밀리지 않게 한다. 목록 갱신 때는 초점을 옮기지 않는다.
   useBrowserLayoutEffect(() => {
-    if (!submitted.version || !window.matchMedia('(max-width: 720px), (max-height: 540px)').matches) return
+    if (!submitted.version || (!position && !window.matchMedia('(max-width: 720px), (max-height: 540px)').matches)) return
     const status = dialog.current?.querySelector<HTMLElement>('.ws-search-count')
     status?.focus({preventScroll:true})
     status?.scrollIntoView({block:'start'})
@@ -234,6 +278,8 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
   }
   useEffect(() => () => { loader.stop(); dialog.current?.close() }, [loader])
   function close(restoreFocus = true) {
+    stopRestore()
+    if (restoreFocus) searchReturn?.clear()
     loader.stop()
     if (dialog.current?.open) {
       // close 이벤트는 나중에 도착한다. 새 원본의 포커스를 옛 닫기 이벤트로 덮지 않는다.
@@ -248,10 +294,18 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
     // 외부에서 닫힌 경우만 정리한다. 이전 닫기 이벤트가 재개방한 창을 닫지 않는다.
     if (dialog.current?.isConnected && !dialog.current.open) close()
   }
-  function choose(item: SearchItem) {
+  function choose(item: SearchItem, offset: number) {
     if (locked) return
     try {
-      if (onOpen(item)) close(false)
+      if (onOpen(item)) {
+        if (item.kind === 'menu') searchReturn?.clear()
+        else searchReturn?.remember({
+          query, submitted: submitted.query, filter: kind,
+          kind: item.kind, id: item.id, unitId: item.unitId, version: item.version,
+          pages: states.find(source => source.kind === item.kind)?.pages ?? 1, offset,
+        })
+        close(false)
+      }
       else setIssue({item, text:'지금은 열 수 없어요. 작성 중인 내용과 이용 권한을 확인해 주세요.'})
     } catch {
       setIssue({item, text:'열지 못했어요. 같은 항목을 다시 눌러 주세요.'})
@@ -261,6 +315,7 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
     <style>{searchStyles}</style>
     <button ref={trigger} type="button" className="ws-search-trigger" aria-label="업무 찾기" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" disabled={locked} onClick={() => { if (!locked) setOpen(true) }}><WorkspaceIcon name="search" /><kbd aria-hidden="true">Ctrl K</kbd>업무 찾기</button>
     <dialog ref={dialog} className="ws-search-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
+      onPointerDownCapture={stopRestore} onKeyDownCapture={stopRestore} onWheelCapture={stopRestore}
       onScroll={event => {
         const box = event.currentTarget
         const top = box.querySelector('.ws-panel-bar')?.getBoundingClientRect().bottom ?? 0
@@ -270,7 +325,7 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
       {open && <><PanelHeading className="ws-search-header" id={`${id}-title`} title="업무 찾기" onClose={() => close()}
         action={scrolled && <button className="ws-search-edit" type="button" onClick={editQuery}>검색어 수정</button>} />
       <div className="ws-search-body">
-        <p id={`${id}-help`} className="ws-search-caption">열람 가능한 자료만 검색합니다. 닫으면 검색 내용이 지워집니다.</p>
+        <p id={`${id}-help`} className="ws-search-caption">열람 가능한 자료만 검색합니다. 원본에서 결과로 돌아올 수 있습니다. 닫으면 검색 내용이 지워집니다.</p>
         <form onSubmit={event => {
           event.preventDefault()
           setIssue(undefined)
@@ -297,7 +352,7 @@ function SearchWorkspace({ sources, locked = false, onOpen }: WorkspaceSearchPro
         </form>
         {query.trim()!==submitted.query && <p className="ws-search-hint" role="status">본문까지 찾으려면 ‘자료 검색’을 누르세요.</p>}
         {locked && <p className="ws-search-notice" role="status">작성한 내용을 저장하거나 편집을 마친 뒤 항목을 열어 주세요.</p>}
-        <SearchResultsView states={states} query={query} kind={kind} locked={locked} issue={issue} onRetry={sourceKind => loader.retry(sourceKind)}
+        <SearchResultsView states={states} query={query} kind={kind} locked={locked} issue={issue} position={position} finishRestore={stopRestore} onRetry={sourceKind => loader.retry(sourceKind)}
           moreDisabled={query.trim() !== submitted.query} onMore={sourceKind => loader.more(sourceKind)} onOpen={choose} />
       </div></>}
     </dialog>

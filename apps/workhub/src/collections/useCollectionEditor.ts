@@ -51,6 +51,7 @@ import {
 } from './collection-editor-model'
 export function useCollectionEditor({
   ai,
+  homeFilter,
   server,
   operations,
   reminder,
@@ -1284,6 +1285,7 @@ export function useCollectionEditor({
 
   return {
     ai,
+    homeFilter,
     reuseCollection,
     answerClosed,
     answerSubmitClosed,
