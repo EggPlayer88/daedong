@@ -110,13 +110,23 @@ try {
   await page.locator('.task-panel').evaluate(node => { node.style.setProperty('--ui-body-size','17px') })
   const taskSearch = page.getByLabel('업무 검색',{exact:true})
   const reset = page.getByRole('button',{name:'검색·필터 지우기',exact:true})
+  const filtersButton = page.getByRole('button',{name:'업무 필터',exact:true})
   assert.equal(await reset.count(),0)
-  assert(await page.locator('.task-filters').evaluate(bar=>{
+  assert.equal(await filtersButton.getAttribute('aria-expanded'),'false')
+  assert.equal(await page.getByLabel('상태',{exact:true}).isVisible(),false)
+  assert.equal(await taskSearch.isVisible(),true)
+  const topBefore=(await card('t1').boundingBox()).y
+  await snapshot('tasks-mobile-compact')
+  await filtersButton.press('Enter')
+  assert.equal(await filtersButton.getAttribute('aria-expanded'),'true')
+  assert((await card('t1').boundingBox()).y >= topBefore+44)
+  assert(await page.locator('.dd-list-filters').evaluate(bar=>{
     const search=bar.querySelector('input').getBoundingClientRect()
-    const add=bar.querySelector('button').getBoundingClientRect()
+    const toggle=bar.querySelector('.lf-toggle').getBoundingClientRect()
+    const add=bar.querySelector('.task-primary').getBoundingClientRect()
     const filters=[...bar.querySelectorAll('select')].map(el=>el.getBoundingClientRect())
-    return search.left < add.left && Math.abs(search.bottom-add.bottom)<1 && filters.length===2 &&
-      filters[0].top===filters[1].top && [search,add,...filters].every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth)
+    return search.right<=toggle.left && toggle.right<=add.left && Math.abs(search.bottom-add.bottom)<1 && filters.length===2 &&
+      filters[0].top===filters[1].top && [search,toggle,add,...filters].every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth)
   }),'320px에서도 검색과 등록, 상태와 기한이 각각 한 줄')
   await page.getByRole('button',{name:'할 일 등록',exact:true}).click()
   await title().fill('편집 중인 합성 할 일')
@@ -124,6 +134,10 @@ try {
   await page.getByLabel('상태',{exact:true}).selectOption('done')
   await page.getByLabel('기한 분류',{exact:true}).selectOption('today')
   assert.equal(await page.locator('.task-card').count(),0)
+  await filtersButton.click()
+  assert.equal(await filtersButton.getAttribute('aria-expanded'),'false')
+  assert.equal(await page.locator('.lf-applied').innerText(),'완료 · 오늘까지')
+  assert.equal(await page.getByLabel('상태',{exact:true}).isVisible(),false)
   await reset.click()
   assert.equal(await taskSearch.evaluate(node=>node===document.activeElement),true)
   assert.equal(await taskSearch.inputValue(),'')

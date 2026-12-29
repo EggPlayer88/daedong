@@ -223,6 +223,10 @@
   .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent,.task-panel,.cv-controls)) > .page-header .eyebrow {
     font-size: var(--dd-small); line-height: 1.45;
   }
+  /* 휴대폰 상단에 표시된 학교명과 제목을 반복하지 않는다. 읽기 도구에는 기준일을 유지한다. */
+  .ws-shell.dd-ui .main-content:has(> :is(.messaging-workspace,.collection-coherent,.task-panel)) > .page-header .eyebrow {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
   .ws-shell.dd-ui .ws-navigation > .ws-primary-menus > .ws-menu-button {
     font-size: var(--dd-label); padding-inline: 0; gap: 3px; font-weight: 590; border-radius: 14px;
   }
