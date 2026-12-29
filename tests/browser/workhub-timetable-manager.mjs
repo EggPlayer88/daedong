@@ -147,6 +147,24 @@ try{
     }
     if(output)await page.screenshot({path:join(output,'manager-'+size.width+'.png')})
   }
+  for(const size of [{width:390,height:844},{width:320,height:680}]){
+    await page.setViewportSize(size)
+    // 모바일 하단 메뉴가 있는 실제 셸에서 편집기 복귀와 같은 방식으로 선택 칸에 맞춘다.
+    const cell=school.locator('[data-cell="30-7"]')
+    await cell.click()
+    await button('상세 닫기').click()
+    await page.getByRole('dialog',{name:'선택 교시 상세'}).waitFor({state:'hidden'})
+    assert.equal(await cell.getAttribute('aria-current'),'true')
+    const visible=await cell.evaluate(async el=>{
+      window.scrollTo(0,0)
+      el.scrollIntoView({block:'nearest',inline:'nearest'})
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      const rect=el.getBoundingClientRect()
+      const hit=el.getRootNode().elementFromPoint(rect.x+rect.width/2,rect.bottom-2)
+      return el.contains(hit)
+    })
+    assert.ok(visible,'선택 교시가 하단 고정 메뉴 위에 온전히 보여야 한다')
+  }
   await button('편성·학기 설정').click()
   await button('시간표 가져오기').waitFor()
   assert.equal(await page.locator('.tt-studio-header').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
