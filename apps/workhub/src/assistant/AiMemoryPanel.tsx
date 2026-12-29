@@ -97,7 +97,7 @@ function MemoryScope(props:AiMemoryPanelProps){
  }
  return <section className="assistant-memory" aria-label="나의 AI 기억">
   <button type="button" className="assistant-memory-toggle" aria-expanded={open} aria-controls={uid+'-content'} disabled={unavailable||busy||Boolean(pending)||Boolean(editor)||Boolean(deleting)} onClick={()=>setOpen(value=>!value)}>
-    나의 AI 기억{listing?' · '+listing.items.length+'개':''}<Glyph name="down" />
+    <span><span className="assistant-tool-extra">나의 AI </span>기억<span className="assistant-tool-extra">{listing?' · '+listing.items.length+'개':''}</span></span><Glyph name="down" />
   </button>
   {open&&<div className="assistant-memory-content" id={uid+'-content'}>
    <p className="assistant-hint">현재 학교에서 나만 사용하는 선호·반복 업무 메모입니다. 직접 확인해 저장하며 대화에서 자동 수집하지 않습니다.</p>
