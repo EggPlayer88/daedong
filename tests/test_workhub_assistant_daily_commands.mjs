@@ -6,6 +6,8 @@ const day = '2026-11-11'
 let failed = 0
 function test(name, run) { try { run(); console.log('  ✓ ' + name) } catch (error) { failed++; console.error('  ✗ ' + name, error) } }
 test('오늘 요약과 일반 할 일 목록을 구별한다', () => {
+  for (const text of ['오늘 일정','오늘 일정 알려줘','오늘 내 일정 보여줘','오늘 일정 뭐가 있어?'])
+    assert.deepEqual(parse(text,day), {kind:'daily',view:'overview',date:day}, text)
   for (const text of ['오늘 업무 요약해줘','오늘 내 할 일 보여줘','내 업무 현황 알려줘','오늘 일정과 할 일 보여줘']) assert.deepEqual(parse(text,day),{kind:'daily',view:'overview',date:day},text)
   assert.deepEqual(parse('내 할 일 보여줘',day),{kind:'navigate',page:'tasks'})
 })

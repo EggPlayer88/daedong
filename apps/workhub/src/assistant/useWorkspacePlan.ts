@@ -33,6 +33,9 @@ export function useWorkspacePlan({ session, latest, scope, date, active, editabl
     if (!current || current.scope !== scope || current.plan.basisDate !== date) return
     const step = current.plan.steps.find(item => item.id === id)
     if (!step) return
+    if (step.scheduleNotice && current.outcomes?.[current.plan.steps[current.plan.steps.indexOf(step) - 1]?.id]?.kind !== 'confirmed') {
+      feedback('먼저 일정을 확인하고 등록해 주세요. 등록된 일정으로 안내를 준비합니다.'); return
+    }
     if (hasWorkspacePlanResult(current.outcomes?.[id])) {
       const resultNotice = current.outcomes?.[id]?.kind === 'recorded' ? '이미 처리 내역을 확인한 단계입니다.' : '이미 서버 처리를 확인한 단계입니다.'
       feedback(resultNotice + ' 처리 결과를 확인하고, 같은 업무가 다시 필요하면 새 요청으로 작성해 주세요.'); return

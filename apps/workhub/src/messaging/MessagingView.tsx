@@ -28,6 +28,13 @@ function threadTitle(thread: ThreadSummary, memberId: string) {
     .map(person => person.name).join(', ')
 }
 
+// 대화 목록에 이미 제공된 참여자만 쓴다. 상대를 마지막 발신자로 추정하지 않는다.
+function threadContext(thread: ThreadSummary, memberId: string) {
+  if (thread.kind === 'group') return `단체 대화 · ${thread.participants.length}명`
+  const other = thread.participants.find(person => person.memberId !== memberId)
+  return thread.title && other?.name && !thread.title.includes(other.name) ? other.name : '1:1 대화'
+}
+
 export function MessagingView({ model }: { model: ReturnType<typeof useMessagingWorkspace> }) {
   const {
     showThreadList,
@@ -623,8 +630,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         </span>}
                         <strong>{title}</strong>
                         <small>
-                          {timeLabel(thread.updatedAt)} ·{' '}
-                          {thread.kind === 'group' ? '단체 대화' : '1:1 대화'}
+                          {threadContext(thread, member.id)} · {timeLabel(thread.updatedAt)}
                         </small>
                         {thread.unreadCount > 0 && (
                           <span className="messaging-badge" title={`읽지 않은 메시지 ${thread.unreadCount}개`}>

@@ -8,9 +8,9 @@ type SearchTurn = Extract<WorkspaceCommand, { kind: 'search' | 'clarify' }> |
   { kind: 'openResult'; number: number; item: SearchItem }
 
 const ordinals = ['첫', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열']
-const open = new RegExp('^(?:(?:검색\\s*)?결과(?:\\s*중(?:에서)?)?|그\\s*중(?:에서)?|이\\s*중(?:에서)?)?\\s*' +
+const open = new RegExp('^(?:(?:아까|방금)\\s*(?:찾은\\s*)?)?(?:(?:검색\\s*)?결과(?:\\s*중(?:에서)?)?|그\\s*중(?:에서)?|이\\s*중(?:에서)?)?\\s*' +
   '(?:(\\d+)\\s*번(?:째)?|(' + ordinals.join('|') + ')\\s*번째|그거|그것|이거|이것)' +
-  '\\s*(?:자료|결과|항목|거|것)?(?:을|를)?\\s*(?:좀\\s*)?(?:열어|보여)\\s*' + assistantRequestEnding + '$')
+  '\\s*(?:자료|결과|항목|거|것)?(?:을|를)?\\s*(?:다시\\s*)?(?:좀\\s*)?(?:열어|보여)\\s*' + assistantRequestEnding + '$')
 const change = new RegExp('^검색어(?:만|를|는)?\\s*(\\S.*?)\\s*(?:으로|로)\\s*(?:바꿔|변경해)\\s*' + assistantRequestEnding + '$')
 const again = new RegExp('^(?:검색어(?:만|를|는)?\\s*)?(\\S.*?)\\s*(?:으로|로)\\s*다시\\s*(?:찾아(?:봐)?|검색해)\\s*' + assistantRequestEnding + '$')
 const clarify = (message: string): SearchTurn => ({ kind: 'clarify', message })

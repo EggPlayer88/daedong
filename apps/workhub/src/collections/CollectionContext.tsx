@@ -1,9 +1,10 @@
 import type { CollectionRequest } from '../workflows/types'
 import { readPlan } from './quick-form'
 import type { CollectionDetail } from './contracts'
+import { SubmissionProgress, type Progress } from './CollectionListInsights'
 
-// 목록에서 확인할 수 있는 역할과 제출 방식만 표시한다. 실제 접수 여부는 상세에서 판정한다.
-export function RequestLabel({request, memberId}: {request: CollectionRequest; memberId: string}) {
+// 운영 서버가 해당 담당자의 전체 제출 단위를 확인한 경우만 목록에 집계한다.
+export function RequestLabel({request, memberId, progress}: {request: CollectionRequest; memberId: string; progress?: Progress | null}) {
   const units = Array.isArray(request.units) ? request.units : []
   const roles = [
     request.managerMemberId === memberId && '내가 담당',
@@ -17,6 +18,7 @@ export function RequestLabel({request, memberId}: {request: CollectionRequest; m
   return <span className="ca-request">
     <strong>{request.title}</strong>
     {(roles.length > 0 || mode) && <small>{[...roles,mode].filter(Boolean).join(' · ')}</small>}
+    {request.managerMemberId === memberId && progress !== undefined && <SubmissionProgress value={progress} />}
   </span>
 }
 

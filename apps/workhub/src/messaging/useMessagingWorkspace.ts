@@ -48,6 +48,7 @@ const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLa
 export function useMessagingWorkspace({
   presentation = 'page',
   initialTab = 'messages',
+  initialUnreadOnly = false,
   showThreadList = false,
   openRequest,
   workDestinations,
@@ -122,7 +123,7 @@ export function useMessagingWorkspace({
   const [busy, setBusy] = useState(false),
     [query, setQuery] = useState(''),
     [search, setSearch] = useState(''),
-    [unreadOnly, setUnreadOnly] = useState(false)
+    [unreadOnly, setUnreadOnly] = useState(initialUnreadOnly)
   const [threads, setThreads] = useState<Page<ThreadSummary>>({ items: [], nextCursor: null }),
     [loadingThreads, setLoadingThreads] = useState(false),
     [threadError, setThreadError] = useState('')

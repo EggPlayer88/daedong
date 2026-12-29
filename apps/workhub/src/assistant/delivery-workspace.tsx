@@ -24,6 +24,7 @@ export interface DeliveryWorkspace {
   basisDate?: string
   inbox?: boolean
   list?: boolean
+  homeKind?: 'collection' | 'supplement' | 'message'
   evaluation?: EvaluationTarget
   onResult?: WorkflowResultListener
 }

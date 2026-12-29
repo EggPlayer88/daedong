@@ -41,6 +41,23 @@ assert.equal(sequenceState(cursor, selected, scope, date), 'wait')
 const opened = recordWorkspacePlanOutcome(selected, first.step.prompt, 'opened', scope, date)
 assert.equal(sequenceState(cursor, opened, scope, date), 'wait')
 const receipt = { kind: 'calendarCreate', key: 'key1', id: 'event', title: '교무회의', version: 1 }
+const meeting = {...record('내일 오후 3시 반에 협의실에서 학년 회의 잡아주고 김하늘 선생님께 알려줘'),selectedId:'step-1'}
+const eventInput = meeting.plan.steps[0].prompt
+const meetingOpened = recordWorkspacePlanOutcome(meeting,eventInput,'opened',scope,date)
+assert.equal(prepareSequenceStep(meetingOpened,scope,date,actions), undefined)
+const confirmedEvent = {title:'학년 회의',startDate:'2026-12-24',endDate:'2026-12-24',location:'교무실',startTime:'16:00',
+  endTime:'17:30',allDay:false,description:'일정 설명',attendees:['미공개 참석자']}
+function messageAfterEdit(changes = {}) {
+  const result = {...confirmedEvent,...changes}
+  const accepted = recordWorkspacePlanOutcome(meeting,eventInput,'confirmed',scope,date,{...receipt,title:result.title,result})
+  assert.doesNotMatch(JSON.stringify(accepted.outcomes), /일정 설명|미공개 참석자/)
+  return prepareSequenceStep(accepted,scope,date,actions).step.command
+}
+assert.equal(messageAfterEdit().body, '학년 회의 일정을 안내드립니다. 2026-12-24 · 16:00–17:30 · 교무실')
+assert.deepEqual(messageAfterEdit().firstTurn.names,['김하늘'])
+for (const field of [{location:'다른 주소'}, {title:'학생 상담 회의'}, {endTime:'15:30'}, {status:'cancelled'}, {endDate:'2026-12-25'}])
+  assert.equal(messageAfterEdit(field).body, '')
+console.log('  ✓ 안내 초안에는 수정한 최종 회의 정보만 사용하고 모호한 일정이나 세부 내역은 자동 전달하지 않는다')
 const complete = recordWorkspacePlanOutcome(selected, first.step.prompt, 'confirmed', scope, date, receipt)
 assert.equal(sequenceState(cursor, complete, scope, date), 'continue')
 for (const stale of [undefined, saved, { ...complete, selectedId: 'step-2' }, { ...complete, instanceId: 'new' }])

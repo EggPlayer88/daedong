@@ -20,7 +20,7 @@ import { HomeOverviewPanel } from '../home/HomeOverviewPanel'
 import { CurrentWork, useCurrentWork, type CurrentAction } from './current-work'
 import { useWorkHints } from './useWorkHints'
 import { homeCountLabels } from '../home/counts'
-import type { HomeKind } from '../home/overview'
+import { createHomeService, type HomeKind } from '../home/overview'
 import type { NotificationSource } from '../messaging/contracts'
 import { dailyAllowed, type DayView } from '../assistant/daily-continuation'
 import { dailyLinks, returnLabel } from '../assistant/daily-links'
@@ -51,6 +51,7 @@ import { ModuleBoundary } from './ModuleBoundary'
 import { timetableStudioPage, useWorkspaceNavigation } from './navigation'
 import { enabledModules, type PageId } from '../modules'
 import { WorkspaceSearch } from '../search/WorkspaceSearch'
+import { useSearchReturn } from '../search/useSearchReturn'
 import { WorkspaceHelp } from '../support/WorkspaceHelp'
 import { createConnectedSearchSources } from '../search/connected-sources'
 import type { SearchItem } from '../search/contracts'
@@ -115,6 +116,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   const [reminderMessaging] = useState(() => createSupabaseMessagingServer(connection))
   const [collectionServer] = useState(() => createSupabaseCollectionServer(connection))
   const [collectionOperations] = useState(() => createCollectionOperations(connection))
+  const homeService = useMemo(() => createHomeService(connection), [connection])
   const tabCheckpoint = useMemo(() => createTabCheckpoint(expectedUserId), [connection, expectedUserId])
   const checkpointStatus = useSyncExternalStore(tabCheckpoint.subscribe, tabCheckpoint.status, tabCheckpoint.status)
   const pendingRequests = useMemo(() => createPendingRequests(tabCheckpoint), [tabCheckpoint])
@@ -370,10 +372,12 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     const sources = member && context ? createConnectedSearchSources(connection,member,context.basisDate,{calendarAdapter:adapter,taskAdapter,collectionServer}) : []
     return teacherPilot ? teacherPilotSearchSources(sources) : sources
   }, [connection,adapter,taskAdapter,collectionServer,member,context,pilotKey])
+  const searchScope = JSON.stringify([expectedUserId, resetKey, currentScope, context?.basisDate, pilotKey, connectionUnavailable])
+  const searchHistory = useSearchReturn(searchScope, page, navigationLocked)
   const requested = resource.current
   const deliverySwitchBlocked = (kind: DeliveryKind) => Boolean(activeDelivery && activeDelivery.kind !== kind &&
     hasDeliveryDraft(activeDelivery.kind, editDrafts.dirtySlots(currentScope)))
-  function startDelivery(kind: DeliveryKind, request?: DeliveryWorkspace['request'], resume = false, task?: SpecialistTask, options?: { daily?: DayView; inbox?: boolean; list?: boolean; evaluation?: EvaluationTarget; onResult?: WorkflowResultListener; timetableHint?: DeliveryWorkspace['timetableHint'] }) {
+  function startDelivery(kind: DeliveryKind, request?: DeliveryWorkspace['request'], resume = false, task?: SpecialistTask, options?: { daily?: DayView; inbox?: boolean; list?: boolean; homeKind?: DeliveryWorkspace['homeKind']; evaluation?: EvaluationTarget; onResult?: WorkflowResultListener; timetableHint?: DeliveryWorkspace['timetableHint'] }) {
     if (!member || !context || connectionUnavailable || navigationLocked || pendingRequests.count() ||
         !activeAt(member, context.basisDate) || !connectedPages.includes(kind === 'daily' ? options?.daily?.view === 'lessons' ? 'timetable' :
           options?.daily?.view === 'followups' ? 'collections' :
@@ -757,6 +761,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
     if (!member || !context) return null
     const inbox = inDelivery ? activeDelivery?.inbox : inboxScope === resetKey
     return <>{messageWork.issue}<MessagingWorkspace {...messageWork.messageProps} onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'} initialTab={inbox ? 'inbox' : 'messages'} showThreadList={inDelivery && activeDelivery?.list}
+      initialUnreadOnly={inDelivery ? activeDelivery?.homeKind === 'message' : homeListOpen?.scope === currentScope && homeListOpen.kind === 'message'}
       onUpdated={() => setRefreshEpoch(value => value + 1)}
       openRequest={inDelivery ? activeDelivery?.request : requested?.kind === 'message' && requested.id ? {key:requested.key,id:requested.id,fromInbox:requested.fromInbox,messageId:requested.messageId} : undefined}
       onReturnToSource={!inDelivery && requested?.kind === 'message' && !requested.messageId ? () => resource.navigate('home') : undefined}
@@ -782,7 +787,10 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
   }
   function renderCollections(inDelivery: boolean) {
     if (!member || !context) return null
-    return <CollectionServerPanel reminder={reminder} ai={teacherPilot ? undefined : collectionAI} onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'} key={resetKey} composeRequest={collectionDraft?.scope === currentScope ? collectionDraft.draft : undefined} onComposeRequestConsumed={id => setCollectionDraft(current => current?.draft.id === id ? undefined : current)} {...(!inDelivery ? messageWork.collectionProps : {})} server={collectionServer} operations={collectionOperations} incomingFile={generatedFile?.scope === currentScope ? generatedFile.value : undefined} onIncomingFileConsumed={() => setGeneratedFile(undefined)} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={inDelivery ? setDeliveryLocked : setCollectionNavigationLocked} openRequest={inDelivery ? activeDelivery?.request : requested?.kind === 'collection' && requested.id ? { key: requested.key, id: requested.id } : undefined} />
+    const filter = inDelivery ? activeDelivery?.homeKind : homeListOpen?.scope === currentScope ? homeListOpen.kind : undefined
+    return <CollectionServerPanel
+      homeFilter={filter === 'collection' || filter === 'supplement' ? { kind: filter, service: homeService } : undefined}
+      reminder={reminder} ai={teacherPilot ? undefined : collectionAI} onWorkflowResult={inDelivery ? activeDelivery?.onResult : undefined} presentation={inDelivery ? 'assistant' : 'page'} key={resetKey} composeRequest={collectionDraft?.scope === currentScope ? collectionDraft.draft : undefined} onComposeRequestConsumed={id => setCollectionDraft(current => current?.draft.id === id ? undefined : current)} {...(!inDelivery ? messageWork.collectionProps : {})} server={collectionServer} operations={collectionOperations} incomingFile={generatedFile?.scope === currentScope ? generatedFile.value : undefined} onIncomingFileConsumed={() => setGeneratedFile(undefined)} member={member} members={context.memberships} date={context.basisDate} revision={refreshEpoch} onNavigationLockChange={inDelivery ? setDeliveryLocked : setCollectionNavigationLocked} openRequest={inDelivery ? activeDelivery?.request : requested?.kind === 'collection' && requested.id ? { key: requested.key, id: requested.id } : undefined} />
   }
   function renderSchoolAdmin(inDelivery: boolean) {
     if (!member || !context) return null
@@ -930,7 +938,11 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
           if (openSource('students')) setTeachingOpen({scope:currentScope,courseId:item.sourceId,token:crypto.randomUUID(),source:'home'})
         } else openSource(item.kind === 'message' ? 'messages' : item.kind === 'cooperation' ? 'cooperation' : 'collections',{key:crypto.randomUUID(),id:item.sourceId})
       }}
-      onOpenList={kind => {const target=homeCountLabels[kind].page;if(isDeliveryKind(target))openSource(target, undefined, false, undefined, target === 'messages' ? {list:true} : undefined)}}
+      onOpenList={kind => {
+        const target = homeCountLabels[kind].page
+        if (isDeliveryKind(target)) openSource(target, undefined, false, undefined,
+          kind === 'message' ? { list: true, homeKind: kind } : kind === 'collection' || kind === 'supplement' ? { homeKind: kind } : undefined)
+      }}
       onOpenLesson={(lessonId,date) => {if(openSource('timetable',undefined,false,'timetableView'))setTimetableOpen({scope:currentScope,lessonId:lessonId||undefined,date,key:crypto.randomUUID(),fromPage:'home'})}}
       onOpenCalendar={item => openSource('calendar',{key:crypto.randomUUID(),id:item.id,version:item.version})}
       onOpenTask={item => openSource('tasks',{key:crypto.randomUUID(),id:item.id,version:item.version})}
@@ -1004,13 +1016,14 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
         onOpenInbox={() => { if (!navigationLocked && navigate('messages')) setInboxScope(resetKey) }}
         serviceTools={!teacherPilot && <details className="connected-diagnostics"><summary>운영 연결 진단</summary><ConnectionReadinessPanel key={`${expectedUserId}:${diagnosticEpoch}`} expectedUserId={expectedUserId} runCheck={checkReadiness} /></details>}
         storageLabel={page === 'timetable' ? '학교 서버에서 확인' : page === 'collections' ? '학교 계정으로 연결' : '현재 학교 서버에 저장'} locked={navigationLocked} notice={navigation.announcement}
-        quickActions={<><WorkspaceSearch key={`${expectedUserId}:${resetKey}:${page}`} scopeKey={`${expectedUserId}:${resetKey}`} sources={searchSources} locked={navigationLocked} onOpen={openSearchItem} />{!teacherPilot && <WorkspaceHelp key={resetKey} connection={connection} memberId={member.id} scopeKey={`${expectedUserId}:${resetKey}:${currentScope}`} locked={navigationLocked} onNavigate={navigate}/>}</>}
+        quickActions={<><WorkspaceSearch key={`${expectedUserId}:${resetKey}:${page}`} scopeKey={searchScope} sources={searchSources} locked={navigationLocked} onOpen={openSearchItem} searchReturn={searchHistory.searchReturn} />{!teacherPilot && <WorkspaceHelp key={resetKey} connection={connection} memberId={member.id} scopeKey={`${expectedUserId}:${resetKey}:${currentScope}`} locked={navigationLocked} onNavigate={navigate}/>}</>}
         contextControlsInline={context.memberships.filter(item => item.userId === expectedUserId && activeAt(item, context.basisDate)).length > 1}
         contextControls={!teacherPilot && <label>사용할 학교<select disabled={navigationLocked || exitLocked} value={memberId} onChange={event => { const value = event.target.value; navigation.requestAction(() => { resource.clear(); clearHandoffs(); const nextMember = context.memberships.find(item => item.id === value); if (nextMember) { scopeFingerprint.current = recoveryScope(nextMember); editDrafts.activate(scopeFingerprint.current) } else editDrafts.clear(); lastVerifiedMemberId.current = value; setMemberId(value) }) }}>{context.memberships.filter(item => item.userId === expectedUserId && activeAt(item, context.basisDate)).map(item => <option key={item.id} value={item.id}>{context.schools.find(value => value.id === item.schoolId)?.name ?? '학교'} · {item.name}</option>)}</select></label>}>
         {checkpointStatus === 'unavailable' && <p role="status">이 브라우저에서는 새로고침 후 입력 복구를 사용할 수 없습니다. 작성 중에는 탭을 유지해 주세요.</p>}
         <ModuleBoundary moduleName={inTimetableStudio ? '시간표 관리실' : displayModules.find(item => item.id === page)?.title ?? '업무실'} resetKey={`${resetKey}:${navigation.page}`}>
           {assistantNavigationLocked && !assistantOpen && page !== 'assistant' && <p className="ws-ai-preserved" role="status">AI 입력 또는 확인할 요청이 보관되어 있습니다. <button type="button" onClick={openAssistant}>작성 중인 AI 대화 열기</button></p>}
           {handoffError && !assistantOpen && page !== 'assistant' && <p role="alert">{handoffError}</p>}
+          {searchHistory.trail}
           {messageWork.trail}
           {workReturn?.scope === currentScope && workReturn.page === page && <nav aria-label="작업 연결" className="timetable-source-navigation">
             <button type="button" className="text-button" disabled={navigationLocked} onClick={() => workReturn.fromPage === 'assistant' ? openAssistant() : navigate(workReturn.fromPage)}>{workReturn.fromPage === 'assistant' ? 'AI 비서로 돌아가기' : workReturn.fromPage === 'knowledge' ? '학교 자료로 돌아가기' : `${displayModules.find(item => item.id === workReturn.fromPage)?.title ?? '이전 작업'}으로 돌아가기`}</button>
@@ -1019,7 +1032,7 @@ export function ConnectedWorkspace({ expectedUserId, legacyHomeHref, legacyPlanH
           </nav>}
           {homeListOpen?.scope === currentScope && homeListOpen.page === page && <nav aria-label="홈 업무 목록 연결" className="timetable-source-navigation">
             <button type="button" className="text-button" disabled={navigationLocked} onClick={() => navigate('home')}>홈 업무 요약으로 돌아가기</button>
-            <span>{homeCountLabels[homeListOpen.kind].label}에서 이동했습니다. 이 목록에는 다른 상태의 항목도 표시됩니다.</span>
+            {homeListOpen.page !== 'messages' && homeListOpen.page !== 'collections' && <span>{homeCountLabels[homeListOpen.kind].label}에서 이동했습니다. 이 목록에는 다른 상태의 항목도 표시됩니다.</span>}
           </nav>}
           {page === 'timetable' && timetableOpen?.scope === currentScope && Boolean(timetableOpen.preparationStep) === inTimetableStudio && <nav aria-label="시간표 연결 동선" className="timetable-source-navigation">
             <button type="button" className="text-button" disabled={navigationLocked} onClick={() => navigate(timetableOpen.fromPage)}>{timetableOpen.fromPage === 'schoolAdmin' ? '학교 준비 안내로 돌아가기' : timetableOpen.fromPage === 'messages' ? '메시지·알림으로 돌아가기' : timetableOpen.fromPage === 'calendar' ? '학교 일정으로 돌아가기' : '홈으로 돌아가기'}</button>

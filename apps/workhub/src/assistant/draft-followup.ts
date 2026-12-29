@@ -4,7 +4,7 @@ import type { DirectDraftCommand } from './draft-commands'
 import { draftDateWords, resolveDraftDate } from './draft-date'
 import { validWorkspaceText } from './workspace-commands'
 import { parseDraftRevision, revisionDate } from './draft-revision'
-import { assistantRequestEnding, favorEnding } from './request-expression'
+import { assistantRequestEnding, favorEnding, previousPeople } from './request-expression'
 import { validCollectionComposeText } from '../collections/compose-text'
 
 export interface DraftPerson {
@@ -74,6 +74,7 @@ const deadlineEnd = new RegExp('^(?:까지)?(?:(?:으로|로)(?:\\s*(?:(?:바꿔
 const dateResidue = /[0-9][/.:-]|\d+\s*(?:일|월|년|시|분)|내일모레|글피|올해|내년|내후년|작년|이번\s*주|다음\s*주|(?:지난|다음|이번)\s*달|오전|오후|자정/
 const unsafeAction = /[?？;；“”‘’"`]|보내\s*줘|(?:전송|발송|공개|게시|저장|작성|취소|삭제|열어)\s*(?:해|하|줘)|하지\s*마|말고|아니라/
 const broadGroup = /(?:^|\s)(?:전원|모두|전체|모든\s*교사|전\s*교사|아무나|누구나)(?:$|\s|에게|한테|께)/
+const keepSelection = /^(?:은|는|을|를)?\s*그대로(?:\s*두고)?(?:\s*[,，]\s*|\s+|$)/
 
 // 제목 질문에는 원문을 우선한다. 기한으로 표시한 잘못된 날짜는 제목에 넣지 않고 다시 묻는다.
 export function isDeadlineReplyWhileNaming(reply: string, parsed: DraftReply): boolean {
@@ -107,7 +108,9 @@ export function parseDraftReply(draft: DraftFollowup, reply: string): DraftReply
   }
   if (dueLabel.test(remainder) || dateResidue.test(remainder)) return explain(dateHint)
   if (!remainder && dueDate) return { kind: 'fields', dueDate }
-  const query = remainder.replace(personLabel, '').trim().replace(/(?:입니다|이에요|예요|이야|야)$/, '').trim()
+  const who = remainder.replace(personLabel, '').trim()
+  if (previousPeople.test(who)) return explain(nameHint)
+  const query = who.replace(/(?:입니다|이에요|예요|이야|야)$/, '').trim()
     .replace(/\s*(?:추가해|찾아)\s*(?:줘|주세요)$/, '')
     .replace(/(?:에게|한테|께)(?:요)?$/, '')
     .replace(/\s*(?:선생님|교사)(?:도|으로|으로요|이요|요)?$/, '').trim()
@@ -150,8 +153,20 @@ export function reviseDraftFollowup(draft: DraftFollowup, reply: string):
   {kind: 'revised'; draft: DraftFollowup; query?: string} | {kind: 'clarify'; message: string} | null {
   if (typeof reply !== 'string' || !validWorkspaceText(reply)) return {kind: 'clarify', message: '입력한 글자와 길이를 확인해 주세요.'}
   reply = reply.trim()
+  // ‘그 선생님들’은 이 초안에서 직접 고른 명단으로만 한정한다. 보류 중인 후보를 대신 고르지 않는다.
+  const people = previousPeople.exec(reply)
+  if (people) {
+    if (!draft.selected.length || draft.pendingNames?.length || draft.replaceSelection)
+      return {kind: 'clarify', message: '이 초안에 넣을 교사를 먼저 선택해 주세요.'}
+    const rest = reply.slice(people[0].length).replace(/[.!。！]+$/, '').trim()
+    const keep = keepSelection.exec(rest)
+    if (!rest || keep?.[0] === rest) return {kind: 'revised', draft}
+    if (!keep || draft.command.kind !== 'collectionDraft' || !dueLabel.test(rest.slice(keep[0].length)))
+      return {kind: 'clarify', message: '선택한 교사는 그대로 두었습니다. 바꿀 항목만 적어 주세요.'}
+    reply = rest.slice(keep[0].length)
+  }
   // 기존의 “기한은 내일까지, 대상은 …” 답은 두 항목을 명시적으로 보완한다.
-  if (/^(?:제출\s*기한|기한|마감|수신자|받는\s*사람|제출\s*대상|대상)/.test(reply)) {
+  if (!people && /^(?:제출\s*기한|기한|마감|수신자|받는\s*사람|제출\s*대상|대상)/.test(reply)) {
     const combined = parseDraftReply(draft, reply)
     if (combined.kind === 'fields' && combined.query && combined.dueDate) return null
   }
@@ -163,6 +178,7 @@ export function reviseDraftFollowup(draft: DraftFollowup, reply: string):
     return {kind: 'revised', draft: {...draft, pendingNames}, query: pendingNames[0]}
   }
   const change = parseDraftRevision(reply, draft.command.kind === 'messageDraft' ? 'message' : 'collection')
+  if (people && (change.kind !== 'patch' || change.field !== 'dueDate')) return {kind: 'clarify', message: dateHint}
   if (change.kind === 'none') return null
   if (change.kind === 'clarify') return change
   const { field, value } = change, next = { ...draft }
@@ -173,6 +189,8 @@ export function reviseDraftFollowup(draft: DraftFollowup, reply: string):
     return {kind: 'revised', draft: {...draft, pendingNames: [candidate.query], replaceSelection: true}, query: candidate.query}
   }
   if (field === 'dueDate') {
+    if (/^다음\s*주(?:까지|로)?[.!?。！？]*$/.test(value))
+      return {kind: 'clarify', message: '다음 주 무슨 요일인가요? 예) 기한만 다음 주 금요일로'}
     const date = revisionDate(value, draft.basisDate)
     if (!date || date < draft.basisDate) return {kind: 'clarify', message: '제출 기한에는 오늘 이후의 날짜 하나를 적어 주세요. 기존 내용은 유지했습니다.'}
     next.dueDate = date

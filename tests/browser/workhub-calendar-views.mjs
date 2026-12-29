@@ -161,6 +161,24 @@ try {
     }
   }
   await screenshot('calendar-mobile-month')
+  assert((await page.locator('.cv-month').boundingBox()).y <
+    (await page.getByRole('region',{name:'합성 수업'}).boundingBox()).y,
+    '월 보기에서는 달력부터 확인하고 선택한 날의 수업으로 이동')
+  const toggle = page.getByRole('button',{name:'일정 필터',exact:true})
+  const relation = page.getByLabel('표시할 일정',{exact:true})
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false')
+  assert.equal(await relation.isVisible(),false)
+  assert.equal(await page.getByLabel('일정 검색',{exact:true}).isVisible(),true)
+  await toggle.click()
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true')
+  await relation.selectOption('related')
+  await toggle.press('Space')
+  assert.equal(await relation.isVisible(),false)
+  assert.equal(await page.locator('.lf-applied').innerText(),'나와 관련')
+  await page.getByRole('button',{name:'검색·관련 필터 지우기',exact:true}).click()
+  assert.equal(await page.getByLabel('일정 검색',{exact:true}).evaluate(node=>node===document.activeElement),true)
+  assert.equal(await relation.inputValue(),'all')
+  assert.equal(await page.locator('.lf-applied').count(),0)
   await page.setViewportSize({ width: 320, height: 710 })
   // 실제 업무실의 작은 창 여백과 큰 글자 크기를 사용한다.
   await page.locator('#root').evaluate(node => {

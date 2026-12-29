@@ -20,6 +20,7 @@ import { enabledModules, type PageId } from '../modules'
 import { TaskPanel } from '../tasks/TaskPanel'
 import { createPreviewTaskAdapter } from './task-adapter'
 import { WorkspaceSearch } from '../search/WorkspaceSearch'
+import { useSearchReturn } from '../search/useSearchReturn'
 import { calendarSearchSource, collectionSearchSource, taskSearchSource } from '../search/sources'
 import { useResourceNavigation } from '../app/resource-navigation'
 import './preview.css'
@@ -61,6 +62,7 @@ export function PreviewApp({ persistence = createDemoPersistence() }: { persiste
   const page = navigation.page as PageId
   const resource = useResourceNavigation(scopeKey, page, navigation.requestNavigate)
   const requested = resource.current
+  const searchHistory = useSearchReturn(scopeKey, page, locked)
   const searchSources = useMemo(() => [calendarSearchSource(stores.calendar, member, info.basisDate), taskSearchSource(taskAdapter, member, info.basisDate), collectionSearchSource(stores.workflows, member, info.basisDate)], [stores, taskAdapter, member, info.basisDate])
   const storageLabel = persistence.persistent ? '합성 자료 · 일정·업무·글·숫자 수합은 이 브라우저에 저장 · 학생·활동 기록은 새로고침 시 초기화' : '합성 자료 · 임시 메모리 저장 (새로고침 시 초기화)'
   const pageStorageLabel = page === 'collections' ? '합성 자료 · 파일형 수합과 파일은 현재 창에서만 보관 (새로고침 시 초기화)' : page === 'students' ? '합성 자료 · 학생·활동 기록은 현재 창에서만 임시 보관 (새로고침 시 초기화)' : storageLabel
@@ -93,8 +95,9 @@ export function PreviewApp({ persistence = createDemoPersistence() }: { persiste
   </div><p className="hint">실제 회원과 운영 DB는 이 도구로 변경되지 않습니다. 학생·활동 기록은 브라우저에 영구 저장하지 않고 이전 버전에서 저장한 학생 자료도 자동으로 열지 않습니다. 일정·업무·수합의 영속 저장이 가능한 환경은 한 창에서만 편집합니다.</p></details>
   return <PendingRequestsProvider store={pendingRequests}><WorkspaceShell mode="preview" page={page} onNavigate={navigate} schoolName={school.name} memberName={member.name} storageLabel={pageStorageLabel}
     locked={locked} notice={navigation.announcement} tools={tools}
-    quickActions={<WorkspaceSearch key={`${scopeKey}:${page}`} scopeKey={scopeKey} sources={searchSources} locked={locked} onOpen={resource.openSearchItem} />}
+    quickActions={<WorkspaceSearch key={`${scopeKey}:${page}`} scopeKey={scopeKey} sources={searchSources} locked={locked} onOpen={resource.openSearchItem} searchReturn={searchHistory.searchReturn} />}
     contextControls={<label>학교 선택<select disabled={locked} value={member.schoolId} onChange={event => { const next = info.memberships.find(item => item.schoolId === event.target.value && item.userId === member.userId) ?? info.memberships.find(item => item.schoolId === event.target.value)!; selectMember(next.id) }}>{info.schools.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}>
+    {searchHistory.trail}
     {error && <div className="error-box preview-error" role="alert">{error}</div>}
     <EditSession key={scopeKey} onLockChange={setDraftLocked}>
       <ModuleBoundary moduleName={enabledModules('preview').find(module => module.id === page)?.title ?? '업무 화면'} resetKey={`${scopeKey}:${page}`}>
