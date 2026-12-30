@@ -4,6 +4,7 @@ import styles from './draft-followup.css?inline'
 
 interface Props {
   inConversation?: boolean
+  scheduleNotice?: boolean
   draft: DraftFollowup
   result?: DraftPeople & { additional?: boolean }
   disabled: boolean
@@ -34,7 +35,7 @@ function PersonIdentity({ person }: { person: DraftPerson }) {
 }
 
 export function DraftFollowupCard({
-  inConversation = false, onEdit, promptInput,
+  inConversation = false, scheduleNotice, onEdit, promptInput,
   draft, result, disabled, searching, pendingInput, onSelect, onRemove, onDismiss, onRetry, canRetry, onDueDate, onOpen, onCancel,
 }: Props) {
   const { command, dueDate } = draft
@@ -58,13 +59,14 @@ export function DraftFollowupCard({
   const role = message ? '받는 사람' : '제출 대상'
   const heading = message ? '작성 중인 메시지' : '작성 중인 수합'
   const missingContent = command.kind === 'messageDraft' ? !command.body : !command.title
+  const manualNotice = scheduleNotice && message && missingContent
   const pendingName = draft.pendingNames?.[0]
   function pick(person: DraftPerson) {
     onSelect(person)
     if (missingContent && !draft.pendingNames?.[1]) promptInput.current?.focus()
   }
   const nextQuestion = picking || searching ? '' : pendingName ? `확인할 교사 이름은 “${pendingName}”입니다.` :
-    missingContent ? (message ? '메시지 본문을 적어 주세요.' : '수합 제목을 적어 주세요.') :
+    missingContent ? (manualNotice ? '' : message ? '메시지 본문을 적어 주세요.' : '수합 제목을 적어 주세요.') :
     !message && !dueDate ? '제출 기한은 언제인가요?' :
     selected.length ? '' :
     message ? '누구에게 보낼까요? 교사 이름을 적어 주세요.' : '누가 제출하나요? 교사 이름을 적어 주세요.'
@@ -83,7 +85,7 @@ export function DraftFollowupCard({
   return <section className="assistant-workspace-result assistant-draft-followup" aria-label={heading}>
     <style>{styles}</style>
     <div className="assistant-workspace-result-heading"><h3>{heading}</h3><span>미저장</span></div>
-    {command.kind === 'messageDraft'
+    {manualNotice ? <p role="status">일정 정보를 자동으로 옮길 수 없어 안내 본문을 직접 입력해 주세요.</p> : command.kind === 'messageDraft'
       ? <p className="assistant-text">{command.body}</p>
       : <><strong>{command.title}</strong>{command.instructions && <p className="assistant-text">{command.instructions}</p>}
           <p>제출 기한 · {dueDate ? <time dateTime={dueDate}>{dueDate}</time> : '미입력'}</p></>}

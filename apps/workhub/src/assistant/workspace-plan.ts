@@ -158,6 +158,19 @@ export function parseWorkspacePlan(prompt: string, basisDate: string,
   if (parts.length > WORKSPACE_PLAN_MAX_STEPS)
     return badRequest(`한 번에 ${WORKSPACE_PLAN_MAX_STEPS}개 업무까지 검토할 수 있어요. 나머지는 다음 요청으로 나눠 주세요.`)
   if (commands.some(command => !command || command.kind === 'clarify')) return badRequest(oneByOne)
+  // 번호나 ‘그리고’로 이은 요청도 실제 등록될 제목·기한이 같으면 두 번 검토시키지 않는다.
+  // 날짜를 달리한 반복 업무는 유지하고, 조용히 한 건을 버리는 대신 입력에서 고치도록 한다.
+  if (!linked && commands.filter(command => command?.kind === 'task').length > 1) {
+    const tasks = new Set<string>()
+    for (const command of commands) {
+      if (command?.kind !== 'task') continue
+      const task = sequenceTaskInput(command.prompt, basisDate)
+      if (!task) continue
+      const key = JSON.stringify([task.title.normalize('NFC'), task.dueDate])
+      if (tasks.has(key)) return badRequest('제목과 기한이 같은 할 일이 있어요. 중복된 줄을 지우거나 제목·기한을 바꿔 주세요.')
+      tasks.add(key)
+    }
+  }
   return {
     kind: 'plan', prompt, basisDate, ...(goal && { goal: goal.goal }),
     steps: commands.map((command, index) => ({

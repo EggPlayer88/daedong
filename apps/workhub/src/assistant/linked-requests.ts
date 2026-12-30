@@ -87,11 +87,13 @@ function fields(command: WorkspaceCommand | null, basisDate: string) {
 export interface NoticeTime { allDay: boolean; startTime: string; endTime: string; location: string }
 export interface LinkedFields { title: string; date?: string; noticeTime?: NoticeTime }
 
-// 회의 요청 바로 뒤에서 이름과 직함을 직접 말했을 때만 같은 대화의 안내 초안을 만든다.
+// 일정 요청 바로 뒤에서 명시적으로 요청한 안내만 초안으로 만든다.
 // 참석자·원문·이전 수신자는 복사하지 않고 기존 교사 검색·선택과 전송 검토를 그대로 거친다.
 const notify = new RegExp('^([가-힣]{2,5})\\s*(?:선생님|부장님|교사|쌤)(?:에게|께|한테)(?:도)?\\s+' +
-  '(?:(?:그\\s*)?(?:회의\\s*)?일정(?:을)?\\s+)?(?:메시지로\\s+)?(?:좀\\s+)?(?:알려|안내해|전해)\\s*' +
+  '(?:(?:그\\s*)?(?:(?:회의\\s*)?일정(?:을|도)?|회의(?:를|도)?)\\s+)?(?:메시지로\\s+)?(?:좀\\s+)?(?:알려|안내해|전해)\\s*' +
   assistantRequestEnding + '[.!?。！？]*$')
+const noticeDraft = new RegExp('^(?:(?:회의\\s*)?일정\\s*|회의\\s*)?안내\\s*' + messageNoun +
+  '\\s*초안(?:을)?\\s*(?:만들어|작성해|써|준비해)\\s*' + assistantRequestEnding + '[.!?。！？]*$')
 const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 function meetingNotice(source: LinkedFields, basisDate: string): string | undefined {
   const { title, date, noticeTime: time } = source
@@ -114,14 +116,14 @@ export function resolveLinkedRequest(part: string, previous: WorkspaceCommand | 
   const invalid = { prompt: part, command: null }
   if (unsupportedRef.test(outside)) return invalid
   const to = notify.exec(outside)
-  if (to && previous?.kind === 'calendar') {
-    const name = to[1]
-    if (/담임|모든|전체|전원|해당|같은|모두|다른|모임|참석|관련|우리|그분|아까|교직원/.test(name)) return invalid
+  if (previous?.kind === 'calendar' && (to || noticeDraft.test(outside))) {
+    const name = to?.[1]
+    if (name && /담임|모든|전체|전원|해당|같은|모두|다른|모임|참석|관련|우리|그분|아까|교직원/.test(name)) return invalid
     // 최종 접수 전에는 수신자 후보만 보인다. 수정된 정보가 불분명하면 예전 시각을 쓰지 않는다.
     const body = confirmed && meetingNotice(confirmed, basisDate)
-    const next = parse(name + ' 선생님께 ' + (body ? '“' + body + '” ' : '') + '메시지 초안 작성해줘')
+    const next = parse((name ? name + ' 선생님께 ' : '') + (body ? '“' + body + '” ' : '') + '메시지 초안 작성해줘')
     if (next.command?.kind !== 'messageDraft' || next.command.body !== (body ?? '') ||
-        next.command.firstTurn?.names.length !== 1 || next.command.firstTurn.names[0] !== name) return invalid
+        next.command.firstTurn?.names.length !== (name ? 1 : 0) || next.command.firstTurn.names[0] !== name) return invalid
     return { ...next, scheduleNotice: true }
   }
   const day = dateRef.exec(outside), title = titleRef.exec(outside)
