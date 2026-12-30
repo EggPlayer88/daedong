@@ -3,7 +3,7 @@ import { StatusTag } from '../design/Primitives'
 import { Glyph } from '../design/Symbol'
 import { homeCountLabels } from '../home/counts'
 import type { useCollectionEditor } from './useCollectionEditor'
-import { homeRows, managerProgress, moreHomeRows, type HomeRows } from './list-insights'
+import { canRetryListRead, homeRows, managerProgress, moreHomeRows, type HomeRows } from './list-insights'
 
 type Model = ReturnType<typeof useCollectionEditor>
 export type Progress = { total: number; received: number; changesRequested: number }
@@ -66,17 +66,17 @@ export function HomeCollectionList({ model, clear, open }: {
   const label = homeCountLabels[kind].label
   const [rows, setRows] = useState<HomeRows>()
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'list' | 'more'>()
   const scope = useRef<object>()
   useEffect(() => {
     if (!list) return
     const token = scope.current = {}
     setRows(undefined)
-    setFailed(false)
+    setFailed(undefined)
     setBusy(false)
     void service.load(member.id).then(data => {
       if (scope.current === token) setRows(homeRows(kind, data, list, member.id))
-    }).catch(() => { if (scope.current === token) setFailed(true) })
+    }).catch(() => { if (scope.current === token) setFailed('list') })
     return () => { scope.current = undefined }
   }, [kind, service, member.id, list])
 
@@ -87,21 +87,28 @@ export function HomeCollectionList({ model, clear, open }: {
     setBusy(true)
     try {
       const next = await moreHomeRows(server, member, rows, live)
-      if (next && live()) setRows(next)
-    } catch {
-      if (live()) { setRows(undefined); setFailed(true) }
+      if (next && live()) {
+        setRows(next)
+        setFailed(undefined)
+      }
+    } catch (error) {
+      if (!live()) return
+      if (canRetryListRead(error)) setFailed('more')
+      else { setRows(undefined); setFailed('list') }
     } finally {
       if (live()) setBusy(false)
     }
   }
 
   const partial = rows && rows.items.length < rows.total
+  const remaining = rows && (rows.pending.length > 0 || rows.next)
+  const retry = failed === 'more' || !remaining && Boolean(rows?.retry.length)
   return <section aria-label={label} className="cs-home-selection">
     <div className="cs-heading">
       <h3 data-cs-focus="filtered-list" tabIndex={-1}>{label} {rows && <span>{rows.total}건</span>}</h3>
       <button type="button" disabled={locked} onClick={clear}>전체 수합 보기</button>
     </div>
-    {failed && <div className="cs-actions"><span role="alert">현황을 확인하지 못했습니다.</span>
+    {failed === 'list' && <div className="cs-actions"><span role="alert">현황을 확인하지 못했습니다.</span>
       <button type="button" disabled={locked} onClick={() => model.setReload(n => n + 1)}>다시 확인</button>
     </div>}
     {!rows && !failed && <p role="status">현황 확인 중…</p>}
@@ -119,8 +126,9 @@ export function HomeCollectionList({ model, clear, open }: {
     </div>}
     {partial && <div className="cs-actions">
       <span role="status">{rows.total}건 중 {rows.items.length}건 표시{rows.failed > 0 && ' · 일부 확인 실패'}</span>
-      {server.statuses && (rows.pending.length > 0 || rows.next)
-        ? <button type="button" disabled={busy || locked} onClick={() => void more()}>{busy ? '확인 중…' : '나머지 수합 확인'}</button>
+      {(failed === 'more' || rows.retry.length > 0) && !busy && <span role="alert">일부 수합을 확인하지 못했습니다.</span>}
+      {server.statuses && (remaining || rows.retry.length > 0)
+        ? <button type="button" disabled={busy || locked} onClick={() => void more()}>{busy ? '확인 중…' : retry ? '나머지 수합 다시 확인' : '나머지 수합 확인'}</button>
         : <button type="button" disabled={locked} onClick={() => model.setReload(n => n + 1)}>최신 현황 확인</button>}
     </div>}
   </section>
