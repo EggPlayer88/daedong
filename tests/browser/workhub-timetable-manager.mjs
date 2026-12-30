@@ -74,6 +74,12 @@ await page.route('**/*',r=>{
         cutoff:'2026-12-18',coverageEnd:'2026-12-18',rows,
         internal:{version:1,canConfirm:true,confirmedAt:null,ranges:[]},desk:{pending:0,receivedAt:null,publishedAt:null}}}})
     }
+    if(url.pathname==='/api/neis/data'&&r.request().postDataJSON().kind==='desk'&&r.request().postDataJSON().action==='inspect'){
+      const {from,to}=r.request().postDataJSON().body
+      return r.fulfill({json:{data:{contract:'desk.v1',schoolId:'school',memberId:'member',year:2026,
+        from,to,version:1,token:'a'.repeat(64),refreshStatus:'none',fetchedAt:null,publishedAt:null,
+        approvedCount:0,published:[],changes:[],subjects}}})
+    }
     if(url.pathname==='/api/workhub-ai/chat'){
       const {action}=r.request().postDataJSON()
       if(action!=='hoursBudget')paid.push(action)
@@ -129,13 +135,21 @@ try{
   await school.waitFor()
   assert.equal(await school.locator('[data-cell]').count(),288)
   assert.equal(await school.locator('tbody tr').count(),9)
-  for(const size of [{width:1440,height:900},{width:390,height:844},{width:320,height:680}]){
+  const weekdays=page.getByRole('group',{name:'전교표 요일 바로가기'})
+  const date=page.getByLabel('전교표 날짜')
+  for(const size of [{width:1440,height:900},{width:1280,height:720},{width:390,height:844},{width:320,height:680}]){
     await page.setViewportSize(size)
     await page.evaluate(()=>window.scrollTo(0,0))
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
-    const box=await school.boundingBox()
-    if(size.width===1440)assert.ok(box.y+box.height<=size.height,'PC에서 전교표 9개 행을 한 번에 확인')
-    else {
+    await page.evaluate(()=>document.fonts.ready)
+    if(size.width>=1280){
+      await weekdays.waitFor({state:'hidden'})
+      const box=await school.boundingBox()
+      assert.ok(box.y+box.height<=size.height,'PC에서 전교표 9개 행을 한 번에 확인')
+      assert.ok(await school.evaluate(t=>t.parentElement.scrollWidth<=t.parentElement.clientWidth+1))
+    }else {
+      await weekdays.getByText('좌우로 밀기').waitFor()
+      const box=await school.boundingBox()
       assert.ok(box.y+120<size.height,'모바일에서 첫 학급 노출')
       const selectedVisible=await school.evaluate(async table=>{
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
@@ -149,6 +163,20 @@ try{
   }
   for(const size of [{width:390,height:844},{width:320,height:680}]){
     await page.setViewportSize(size)
+    assert.equal(await button('전교표 이전 주').innerText(),'이전 주')
+    assert.equal(await button('전교표 다음 주').innerText(),'다음 주')
+    await button('12/14 월요일로 이동').click()
+    assert.equal(await date.inputValue(),'2026-12-14')
+    assert.equal(await school.evaluate(t=>t.parentElement.scrollLeft),0)
+    await school.evaluate(t=>{t.parentElement.scrollLeft=t.parentElement.scrollWidth})
+    await button('12/14 월요일로 이동').click()
+    assert.equal(await school.evaluate(t=>t.parentElement.scrollLeft),0,'같은 요일도 처음부터 다시 보기')
+    await button('넓게 보기').click()
+    await button('12/18 금요일로 이동').click()
+    assert.equal(await date.inputValue(),'2026-12-18')
+    assert.equal(await button('12/18 금요일로 이동').getAttribute('aria-pressed'),'true')
+    await button('넓게 보기 닫기').click()
+    assert.equal(await date.inputValue(),'2026-12-18')
     // 모바일 하단 메뉴가 있는 실제 셸에서 편집기 복귀와 같은 방식으로 선택 칸에 맞춘다.
     const cell=school.locator('[data-cell="30-7"]')
     await cell.click()
@@ -164,7 +192,37 @@ try{
       return el.contains(hit)
     })
     assert.ok(visible,'선택 교시가 하단 고정 메뉴 위에 온전히 보여야 한다')
+    await cell.click()
+    await button('이 교시 편집').click()
+    const editor=page.getByRole('table',{name:'3-2반 편집 시간표'})
+    const subject=page.getByLabel('새 과목',{exact:true})
+    const inView=el=>{
+      const box=el.getBoundingClientRect()
+      return [box.y+2,box.bottom-2].every(y=>el.contains(el.getRootNode().elementFromPoint(box.x+box.width/2,y)))
+    }
+    await subject.waitFor()
+    assert.ok(await subject.evaluate(inView),'전교표에서 편집을 시작하면 선택 과목 설정이 보인다')
+    if(output)await page.screenshot({path:join(output,'manager-detail-'+size.width+'.png')})
+    await button('선택한 칸으로').click()
+    const selected=editor.locator('[data-x="4"][data-y="5"]')
+    const focused=el=>el===el.getRootNode().activeElement
+    assert.ok(await selected.evaluate(focused))
+    assert.ok(await selected.evaluate(inView))
+    const otherCell=editor.locator('[data-x="3"][data-y="5"]')
+    await otherCell.click()
+    assert.ok(await otherCell.evaluate(focused),'교환 대상을 고르는 동안 표에서 벗어나지 않는다')
+    await button('두 칸 비교').click()
+    assert.ok(await button('다른 교시 선택').evaluate(inView))
+    await button('다른 교시 선택').click()
+    await button('과목 변경').click()
+    assert.ok(await subject.evaluate(inView))
+    assert.equal(await button('↶ 되돌리기').isDisabled(),true)
+    await button('전교 주간표로 돌아가기').click()
+    await cell.waitFor()
+    assert.ok(await cell.evaluate(focused))
+    assert.ok(await cell.evaluate(inView))
   }
+  console.log('  ✓ 전교표 9학급·288칸, 요일 이동·넓게 보기, 선택 교시 편집·비교와 원래 칸 복귀')
   await button('편성·학기 설정').click()
   await button('시간표 가져오기').waitFor()
   assert.equal(await page.locator('.tt-studio-header').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)

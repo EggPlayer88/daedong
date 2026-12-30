@@ -3,6 +3,8 @@
 .hr-studio .we :is(.we-grid,.we-detail,.we-pair,.we-history,.we-suggestions){display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px}
 .hr-studio .we-detail{padding:16px;background:var(--wash);border-radius:16px}
 .hr-studio .we-detail h3{font-size:16px}
+.hr-studio .we-detail h3:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.hr-studio .we .we-jump{display:none}
 .hr-studio .we-detail button:not(.hr-primary){padding:6px 9px;min-height:34px}
 .hr-studio .we .we-scroll{overflow:auto;padding:3px;margin:-3px}
 .hr-studio .we .we-scroll table{table-layout:fixed;min-width:460px;width:100%;border-spacing:5px;border-collapse:separate;background:transparent}
@@ -26,6 +28,10 @@
 .hr-studio .we .we-history button.hr-primary{position:sticky;bottom:0}
 .hr-studio .we-history .hr-primary:disabled{background:var(--hair);color:var(--soft);border-color:transparent;opacity:1}
 @container desk (max-width:820px){
+  .hr-studio .we .we-jump{display:inline-block}
+  .hr-studio .we :is(.we-dates,.we-steps,.we-detail .hr-controls) :is(button,input,select){min-height:44px}
+  .hr-studio .we .we-steps{flex-basis:100%}
+  .hr-studio .we .we-steps .we-jump{width:auto;margin-left:auto}
   .hr-studio .we-layout{grid-template-columns:minmax(0,1fr);gap:12px}
   .hr-studio .we-detail{padding:12px}
   .hr-studio .we .we-suggestions{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -40,6 +46,12 @@
 @container desk (max-width:420px){
   .hr-studio .we .hr-controls :is(button,select){padding:7px;font-size:13px}
   .hr-studio .we .hr-controls{gap:4px}
+  .hr-studio .we .we-dates{width:100%;display:grid;grid-template-columns:minmax(98px,1fr) repeat(2,minmax(0,1fr))}
+  .hr-studio .we .we-dates select{padding-inline:2px}
+  .hr-studio .we .we-dates input{grid-column:2/4;grid-row:1;width:100%}
+  .hr-studio .we .we-dates button:last-child{grid-column:2;grid-row:2}
+  .hr-studio .we .we-steps button{padding-inline:4px}
+  .hr-studio .we .we-steps .we-jump{flex:1 0 5em}
   .hr-studio .we .we-scroll td button{font-size:12px;word-break:normal}
   .hr-studio .we .we-scroll td small{font-size:11px}
   .hr-studio .we .we-scroll table th:first-child{width:24px}
