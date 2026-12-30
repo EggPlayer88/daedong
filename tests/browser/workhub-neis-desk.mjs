@@ -136,7 +136,10 @@ const bundle=await build({stdin:{loader:'tsx',resolveDir:root,contents:`
       ]):[['2026-03-12','3-1',7,'역사','수학'],[date,'1-1',1,'미술','수학'],
         [date,'1-1',4,'도덕',''],[date,'2-1',1,'','사회']],
       ...(window.scenario==='single'?{sourceComparison:oneSource}:{}),
-      subjects:['국어','수학','영어','사회','과학','역사'],changes:window.scenario==='single'?[]:[
+      subjects:['국어','수학','영어','사회','과학','역사'],changes:window.scenario==='single'?[]:
+        window.scenario==='pages'?Array.from({length:42},(_,i)=>[
+          '2026-12-'+(14+Math.floor(i/7)),'3-2',1+i%7,'수학','역사','excel',true,
+        ]):[
         ['2026-03-12','3-1',7,'수학',window.scenario==='retry-impact'?'캠프':'사회','excel',true],
         [date,'1-1',1,'수학','국어','manual',true],
         [date,'1-1',2,'영어','사회','exam',false],[tomorrow,'1-1',3,'과학',window.scenario==='impact'?'캠프':'','manual',true],
@@ -392,6 +395,62 @@ try{
   await page.goto('http://127.0.0.1:5188/')
   await page.setContent('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:14px;background:#f6f8fb;font-family:Pretendard,Malgun Gothic,sans-serif;color:#142235}#root{max-width:1120px;margin:auto}</style><div id="root"></div></html>')
   await page.addScriptTag({content:bundle.outputFiles[0].text})
+  for(const tab of ['sync','publish']){
+    await start({tab,date:'2027-02-22',to:'2027-02-28'})
+    for(const width of [320,360,375,390]){
+      await page.setViewportSize({width,height:840})
+      await page.locator('.hr-desk').evaluate((el,size)=>el.style.setProperty('--ui-body-size',size),width===375?'18px':'16px')
+      const dates=page.locator('.hd-dates input')
+      const [from,to]=await dates.evaluateAll(inputs=>inputs.map(input=>{
+        const box=input.getBoundingClientRect()
+        return {value:input.value,top:box.top,bottom:box.bottom,width:box.width,right:box.right,font:parseFloat(getComputedStyle(input).fontSize)}
+      }))
+      assert.deepEqual([from.value,to.value],['2027-02-22','2027-02-28'])
+      assert.ok(from.bottom<=to.top)
+      for(const d of [from,to])assert.ok(d.width>=d.font*10&&d.right<=width)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+      if(width===375)await shot(tab+'-dates-large')
+    }
+    assert.deepEqual((await calls()).map(c=>c.action),['inspect'])
+  }
+  console.log('  ✓ 320~390px·큰 글씨에서 나이스 조회와 공개 날짜를 각각 한 줄로 표시')
+  await page.setViewportSize({width:1120,height:850})
+  await start({tab:'sync',date:'2027-02-22',to:'2027-02-28'},'pages')
+  const rangeFilter=page.getByLabel('나이스 비교 범위')
+  const groupFilter=page.getByLabel('나이스 비교 학급')
+  await page.getByText('선택 기간 안 0칸 · 기간 밖 42칸').waitFor()
+  const firstChoice=by('2026-12-14 3-2반 1교시 나이스 반영')
+  assert.ok(await firstChoice.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.offsetWidth>e.offsetHeight))
+  await firstChoice.click()
+  await groupFilter.selectOption('3-2')
+  await rangeFilter.selectOption('excel')
+  await by('다음').click()
+  await by('2026-12-19 3-2반 7교시 현재 유지').click()
+  await page.getByText(/선택 기간 밖 2칸 포함/).waitFor()
+  await page.getByText('이 페이지에 보이지 않는 선택 1칸도 검토합니다.').waitFor()
+  await by('선택한 교시 검토').click()
+  assert.equal(await by('학급표 확정').isDisabled(),true)
+  assert.equal(await page.getByLabel('반영할 교시').locator('tbody tr').count(),2)
+  await page.getByText('선택 기간(2027-02-22 ~ 2027-02-28) 밖의 교시 2칸도 포함합니다.').waitFor()
+  assert.equal(await page.getByLabel('반영할 교시').getByText(/기간 밖/).count(),2)
+  await by('다시 편집').click()
+  assert.equal(await groupFilter.inputValue(),'3-2')
+  assert.equal(await rangeFilter.inputValue(),'excel')
+  assert.equal(await by('2026-12-19 3-2반 7교시 현재 유지').getAttribute('aria-pressed'),'true')
+  await page.getByText('2 / 2').waitFor()
+  await page.setViewportSize({width:360,height:800})
+  await rangeFilter.selectOption('range')
+  await page.getByText('차이 0칸',{exact:true}).waitFor()
+  await page.getByText('이 페이지에 보이지 않는 선택 2칸도 검토합니다.').waitFor()
+  await shot('outside-period')
+  await by('선택한 교시만 보기').click()
+  assert.equal(await rangeFilter.inputValue(),'selected')
+  assert.equal(await groupFilter.inputValue(),'')
+  assert.equal(await firstChoice.getAttribute('aria-pressed'),'true')
+  assert.equal(await page.getByLabel('나이스 차이').locator('tbody tr').count(),2)
+  assert.deepEqual((await calls()).map(c=>c.action),['inspect'])
+  console.log('  ✓ 기간·필터·페이지 밖 선택 안내, 선택 교시만 보기와 최종 검토 복귀 시 필터·페이지 보존')
+  await page.setViewportSize({width:1120,height:850})
   await start({tab:'sync'},'partial-refresh')
   assert.deepEqual((await calls()).map(c=>c.action),['inspect'])
   assert.equal(await page.getByText(/기간을 변경했습니다/).count(),0)
@@ -505,7 +564,10 @@ try{
   assert.equal(await by('2026-12-17 1-1반 2교시 나이스 반영').isDisabled(),true)
   await page.getByLabel('나이스 비교 범위').selectOption('all')
   await page.getByLabel('나이스 비교 학급').selectOption('1-1')
+  await page.getByText('이 페이지에 보이지 않는 선택 1칸도 검토합니다.').waitFor()
   await by('선택한 교시 검토').click()
+  assert.equal(await page.getByLabel('반영할 교시').getByText(/기간 밖/).count(),1)
+  await shot('final-period')
   await by('다시 편집').click()
   await by('선택한 교시 검토').click()
   await final()
@@ -516,13 +578,15 @@ try{
   console.log('  ✓ 나이스 14일 단일 조회, 학년도 전체 차이, 보호 칸과 필터 밖 선택 유지, 모바일, 명시적 반영')
   await start({tab:'sync',refresh:true},'impact')
   const impact=page.getByRole('region',{name:'나이스 반영 시수 영향'})
-  await impact.getByText('대기 전체 · API 반영 3칸').waitFor()
+  await impact.getByText(/아직 미반영/).waitFor()
+  await impact.getByText('학년도 대기 전체 · 나이스 3칸 반영 시').waitFor()
+  await page.getByText('선택 기간 안 3칸 · 기간 밖 1칸').waitFor()
   await impact.getByText('학교 전체 부족 0 → 2시간').waitFor()
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await shot('impact-mobile')
   await page.setViewportSize({width:1120,height:850})
   await by('2026-12-17 1-1반 1교시 나이스 반영').click()
-  await impact.getByText('선택안 · API 반영 1칸').waitFor()
+  await impact.getByText('선택안 · 나이스 1칸 반영 시').waitFor()
   const projected=impact.getByRole('table',{name:'학급별 시수 변화'})
   await projected.getByRole('row').filter({hasText:'1-1 · 수학'}).getByText('2 → 1').waitFor()
   await projected.getByRole('row').filter({hasText:'1-1 · 국어'}).getByText('1 → 2').waitFor()
@@ -530,7 +594,7 @@ try{
   await by('2026-03-12 3-1반 7교시 현재 유지').click()
   await shot('impact')
   await by('선택한 교시 검토').click()
-  await impact.getByText('선택안 · API 반영 1칸').waitFor()
+  await impact.getByText('선택안 · 나이스 1칸 반영 시').waitFor()
   assert.equal(await impact.getByText(/대기 전체/).count(),0)
   assert.deepEqual((await calls()).map(r=>r.action||r.name||r.kind),['refresh','class_hours','workhub_timetable_course_hours'])
   console.log('  ✓ 최신 판 재집계, 고사 보호, 대기 전체와 필터 밖 선택안 구분, 시수 확인만으로 저장·공개 없음')
@@ -624,7 +688,7 @@ try{
   await retryCell.waitFor({state:'detached'})
   await by('2026-03-12 3-1반 7교시 나이스 반영').click()
   await by('2026-12-17 1-1반 1교시 나이스 반영').click()
-  await impact.getByText('선택안 · API 반영 2칸').waitFor()
+  await impact.getByText('선택안 · 나이스 2칸 반영 시').waitFor()
   assert.deepEqual(await projected.locator('tbody tr').evaluateAll(rows=>
     rows.map(row=>[row.cells[0].textContent,row.cells[3].textContent])),[['1-1 · 국어','+1'],['1-1 · 수학','-1'],['3-1 · 수학','-1']])
   assert.ok((await calls()).every(c=>c.action==='inspect'||c.kind==='class_hours'||c.name==='workhub_timetable_course_hours'))

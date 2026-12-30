@@ -117,13 +117,14 @@ console.log('  ✓ 미결·유지·복수 선택의 캠프는 행사로 제외�
 const context={register,report,current:true,hoursStatus:'school'}
 const desk={changes,version:3}
 const text=render(context,desk)
-assert.match(text,/대기 전체 · API 반영 5칸/)
+assert.match(text,/시수 영향 미리보기 .*· 아직 미반영/)
+assert.match(text,/학년도 대기 전체 · 나이스 5칸 반영 시/)
 assert.match(text,/학교 전체 부족 1 → 0시간/)
 assert.match(text,/2-1 · 수학/)
 assert.doesNotMatch(text,/선택안/)
 assert.match(render(context,desk,choices),/학교 전체 부족 1 → 2시간/)
 const review=render({...context,hoursStatus:'custom'},desk,choices,true)
-assert.match(review,/선택안 · API 반영 1칸/)
+assert.match(review,/선택안 · 나이스 1칸 반영 시/)
 assert.match(review,/개인 목표/)
 assert.doesNotMatch(review,/대기 전체|2-1 · 수학/)
 assert.equal(render({...context,current:false},desk),'')
