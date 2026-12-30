@@ -104,6 +104,7 @@ export function useMessagingWorkspace({
     }
   })
   const [draft, setDraft] = useState<MessageDraft>(restored?.draft ?? blankMessageDraft())
+  const choosingOne = !draft.thread && !draft.reminder && draft.mode === 'direct' && draft.recipients.length > 1
   const [composing, setComposing] = useState(restored?.composing ?? false)
   const [pending, setPending] = useState<MessageAttempt | null>(restoredPending)
   const [folded, setFolded] = useState(Boolean(restoredPending || restored?.draft.thread) || restored?.folded === true)
@@ -755,7 +756,7 @@ export function useMessagingWorkspace({
   }
   function prepare(event: FormEvent) {
     event.preventDefault()
-    if (locked || replyBlocked) return
+    if (locked || replyBlocked || choosingOne) return
     showPreview(draft)
   }
   function showPreview(value: MessageDraft) {
@@ -973,6 +974,8 @@ export function useMessagingWorkspace({
   }
   function chooseRecipient(recipient: Recipient) {
     setDraft((current) => {
+      // 여러 명에서 1:1로 전환한 직후에는 첫 사람을 임의 지정하지 않고, 직접 고른 한 명으로 확정한다.
+      if (current.mode === 'direct' && current.recipients.length > 1) return { ...current, recipients: [recipient] }
       const already = current.recipients.some((item) => item.memberId === recipient.memberId)
       return {
         ...current,
@@ -1094,6 +1097,7 @@ export function useMessagingWorkspace({
     earlierUnread,
     checking,
     chooseRecipient,
+    choosingOne,
     closeComposer,
     closeThread,
     canUseAiDraft,
