@@ -793,6 +793,7 @@ export function useCollectionEditor({
     operation.current = true
     setBusy('파일을 확인 중…')
     setError('')
+    setNotice('')
     let job = initial
     const keep = (next: Upload) => {
       job = next
@@ -948,6 +949,7 @@ export function useCollectionEditor({
       (blocked && !stagedId) ||
       (parent.kind === 'draft' && !canWriteSubmission(parent.unitId))
     ) return
+    setNotice('')
     let checkedPolicy: FilePolicy | undefined
     try {
       checkedPolicy = collectionUploadPolicy(collectionDocumentPolicy(filePolicy, readiness?.policy), file.name)
