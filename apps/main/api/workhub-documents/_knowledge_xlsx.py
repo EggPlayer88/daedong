@@ -2,7 +2,6 @@
 import hashlib
 import io
 import json
-import os
 import posixpath
 import re
 import subprocess
@@ -14,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'collections'))
 from _xlsx_parser import inspect_xlsx
+from _xlsx_runtime import xlsx_parser_env
 from _inspection.inspection import _xml
 
 LIMITS = json.loads((Path(__file__).parent / '_assets/knowledge-xlsx-limits.json').read_text('utf-8'))
@@ -225,12 +225,9 @@ def extract_xlsx(raw):
 
 
 def extract_isolated(raw):
-    allowed = {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'TZ', 'PYTHONUTF8', 'PYTHONIOENCODING'}
-    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
-    env['PYTHONDONTWRITEBYTECODE'] = '1'
     try:
         result = subprocess.run([sys.executable, str(Path(__file__))], input=raw, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=LIMITS['timeoutSeconds'], env=env, check=False,
+                                stderr=subprocess.DEVNULL, timeout=LIMITS['timeoutSeconds'], env=xlsx_parser_env(), check=False,
                                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
         if result.returncode or len(result.stdout) > LIMITS['maxResponseBytes']:
             raise ValueError()

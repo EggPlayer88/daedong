@@ -13,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'apps/main/api/workhub-documents'))
 from _knowledge_xlsx import extract_xlsx, extract_isolated, ExtractionError, LIMITS, numeric_text
 from _knowledge_import import run, basic
-from test_workhub_xlsx_structure_server import parts, package, NS, REL, OFFICE_RELS
+from test_workhub_xlsx_structure_server import parts, package, NS, REL, OFFICE_RELS, isolated_without_site
 
 
 def sample(body=None, **changes):
@@ -115,6 +115,11 @@ class Tests(unittest.TestCase):
 
     def test_real_isolated_process(self):
         raw=sample(); self.assertEqual(extract_xlsx(raw),extract_isolated(raw))
+
+    def test_extract_without_automatic_site_packages(self):
+        raw = sample()
+        with isolated_without_site(self):
+            self.assertEqual(extract_isolated(raw), extract_xlsx(raw))
 
     def test_server_round_trip(self):
         client=Client(sample()); value=run(dict(memberId='member',fileId='file',requestKey='request-one'),'Bearer '+'a'*30,client)

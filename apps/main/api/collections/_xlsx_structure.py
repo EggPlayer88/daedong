@@ -1,7 +1,6 @@
 """XLSX 전용 원본 확인. 기존 HWPX 확인 계약과 검사 결과를 섞지 않는다."""
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -10,6 +9,7 @@ from pathlib import Path
 from uuid import UUID
 
 import _hwpx_basic as basic
+from _xlsx_runtime import xlsx_parser_env
 
 LIMITS = json.loads((Path(__file__).parent / '_assets/xlsx-structure.json').read_text(encoding='utf-8-sig'))
 PROFILE = LIMITS['profile']
@@ -27,12 +27,9 @@ class XlsxClient(basic.SupabaseClient):
 
 def inspect_isolated(raw):
     # DB 키를 전달하지 않으며 별도 프로세스의 시간·입력·출력을 제한한다.
-    allowed = {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'TZ', 'PYTHONUTF8', 'PYTHONIOENCODING'}
-    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    env['PYTHONDONTWRITEBYTECODE'] = '1'
     try:
         result = subprocess.run([sys.executable, str(Path(__file__).with_name('_xlsx_parser.py'))], input=raw,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20, env=xlsx_parser_env(),
                                 check=False, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
         if result.returncode != 0 or len(result.stdout) > 4096:
             raise ValueError()
