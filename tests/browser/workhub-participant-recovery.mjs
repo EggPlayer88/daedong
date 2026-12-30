@@ -152,9 +152,46 @@ try {
     assert(await page.locator('.participant-workspace').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     assert.equal(await page.evaluate(() => window.cross.rosterReads ?? 0),0)
     await button('교사별').click()
-    await page.getByText('교사·학급·날짜 선택',{exact:true}).click()
+    await page.locator('.ttboard-filters > summary').click()
     await input('학급으로 보기').selectOption({index:1})
     assert.equal(await page.locator('.ttboard-filters').getAttribute('open'),null)
+    await page.setViewportSize({width:1340,height:1000})
+  })
+  await test('날짜별·기본표·교환을 오갈 때 세 가지 테마에서 선택한 탭과 다른 탭의 대비가 유지된다', async () => {
+    await load('timetable')
+    // 운영 페이지에서 업무실 밖의 기본 강조색이 상속되는 경우까지 검사한다.
+    await page.addStyleTag({content:readFileSync(new URL('../../apps/main/src/styles.css',import.meta.url),'utf8')})
+    const tabs = page.getByRole('navigation', { name:'시간표 기준' })
+    const luminance = color => {
+      const [r,g,b] = color.match(/[\d.]+/g).slice(0,3).map(value => {
+        const n = Number(value) / 255
+        return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4
+      })
+      return r * .2126 + g * .7152 + b * .0722
+    }
+    await tabs.waitFor()
+    for (const [theme,width] of [['light',1340],['warm',320],['dark',390]]) {
+      await page.setViewportSize({width,height:840})
+      await page.locator('.ws-shell').evaluate((el,theme) => { el.dataset.theme=theme },theme)
+      for (const name of ['기본 주간표','교환·변경 요청','날짜별 시간표']) {
+        await tabs.getByRole('button',{name,exact:true}).click()
+        await tabs.locator('button[aria-pressed=true]').filter({hasText:name}).waitFor()
+        const colors = await tabs.getByRole('button').evaluateAll(buttons => buttons.map(el => {
+          let background = 'transparent'
+          for (let node = el; node; node = node.parentElement) {
+            background = getComputedStyle(node).backgroundColor
+            if (!['rgba(0, 0, 0, 0)','transparent'].includes(background)) break
+          }
+          return {label:el.textContent,color:getComputedStyle(el).color,background}
+        }))
+        assert.equal(colors.length,3)
+        for (const {label,color,background} of colors) {
+          const a=luminance(color), b=luminance(background)
+          const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+          assert.ok(ratio >= 4.5, theme+' '+name+' 전환 후 '+label+' 대비 '+ratio.toFixed(2))
+        }
+      }
+    }
     await page.setViewportSize({width:1340,height:1000})
   })
   await test('일정에서 전체 보기로 이동하면 지난 기본표 탭 대신 선택한 주와 날짜를 연다', async () => {

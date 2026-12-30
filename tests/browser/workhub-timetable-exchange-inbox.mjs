@@ -34,8 +34,13 @@ try {
     const range = await page.evaluate(() => { const call = window.calls.filter(row => row.name.endsWith('_get')).at(-1).args; return { from: call.p_from, last: new Date(Date.parse(call.p_until) - 86400000).toISOString().slice(0, 10) } })
     assert.match(await inbox().innerText(), new RegExp(`${range.from} ~ ${range.last}`))
     await page.getByLabel('변경 요청 사유', { exact: true }).fill('작성 중인 입력')
-    for (const [label, reason] of [['내 동의 1건 보기', '교내 연수 A'], ['내 승인 1건 보기', '출장 B'], ['내 요청 1건 보기', '내 요청 C']]) {
+    const consent=overview().getByRole('button',{name:'동의 필요 1건 보기',exact:true})
+    assert.match(await consent.innerText(), /동의 필요\s*1건/)
+    assert.equal(await consent.getAttribute('data-attention'),'true')
+    assert.equal(await consent.getAttribute('aria-pressed'),'false')
+    for (const [label, reason] of [['동의 필요 1건 보기', '교내 연수 A'], ['내 승인 1건 보기', '출장 B'], ['내 요청 1건 보기', '내 요청 C']]) {
       await overview().getByRole('button', { name: label, exact: true }).click(); assert.equal(await cards().count(), 1); assert.match(await cards().innerText(), new RegExp(reason))
+      assert.equal(await overview().getByRole('button',{name:label,exact:true}).getAttribute('aria-pressed'),'true')
     }
     assert.equal(await page.getByLabel('변경 요청 사유', { exact: true }).inputValue(), '작성 중인 입력'); assert.equal(await page.evaluate(() => window.actualWrites), 0)
   })
@@ -45,7 +50,7 @@ try {
     await inbox().getByRole('button', { name: '검색·필터 초기화', exact: true }).click(); assert.equal(await cards().count(), 5)
     await page.evaluate(() => { window.view.requests = []; window.refresh() }); await inbox().getByText('이 기간에 변경 요청이 없습니다.', { exact: true }).waitFor()
     assert.equal(await inbox().getByLabel('변경 요청 검색', { exact: true }).count(), 0)
-    await page.getByRole('button', { name: '내 동의 0건 보기' }).click()
+    await page.getByRole('button', { name: '동의 필요 0건 보기' }).click()
     await inbox().getByRole('button', { name: '검색·필터 초기화' }).click()
     assert.equal(await inbox().getByLabel('요청 상태로 보기', { exact: true }).count(), 0)
   })
@@ -70,8 +75,9 @@ try {
     assert.equal(await cards().count(), 1); assert.match(await cards().innerText(), /완료 D/); assert.equal(await page.evaluate(() => window.actualWrites), 0)
   })
   await check('시간이 지나면 할 일 건수를 줄이고 확인 중인 만료 요청은 비활성으로 보존한다', async () => {
-    await overview().getByRole('button', { name: '내 동의 1건 보기', exact: true }).click(); await inbox().getByRole('button', { name: '변경안에 동의', exact: true }).click(); await confirm().getByRole('checkbox').check()
-    await page.evaluate(() => { const later = Date.now() + 600001; Date.now = () => later }); await overview().getByRole('button', { name: '내 동의 0건 보기', exact: true }).waitFor(); await overview().getByRole('button', { name: '내 승인 0건 보기', exact: true }).waitFor()
+    await overview().getByRole('button', { name: '동의 필요 1건 보기', exact: true }).click(); await inbox().getByRole('button', { name: '변경안에 동의', exact: true }).click(); await confirm().getByRole('checkbox').check()
+    await page.evaluate(() => { const later = Date.now() + 600001; Date.now = () => later }); await overview().getByRole('button', { name: '동의 필요 0건 보기', exact: true }).waitFor(); await overview().getByRole('button', { name: '내 승인 0건 보기', exact: true }).waitFor()
+    assert.equal(await overview().locator('button[data-attention=true]').count(),0)
     assert.equal(await confirm().getByRole('button', { name: /^(승인하고 시간표에 반영|확인한 변경에 동의|확인한 요청 철회|확인한 요청 반려)$/ }).isDisabled(), true); await inbox().getByText('응답 기한이 지났습니다. 요청 상태를 새로 확인해 주세요.', { exact: true }).waitFor(); assert.equal(await page.evaluate(() => window.actualWrites), 0)
   })
   await check('다음 페이지에서 고른 요청도 검색을 지운 뒤 숨기지 않는다', async () => {

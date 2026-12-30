@@ -376,7 +376,16 @@ function ExchangePanelSession({ presentation = 'page', server, member, view, loa
         <div className="tt-workflow-title"><strong>내 요청 현황</strong><nav className="tt-workflow-jumps" aria-label="교환 요청 화면 이동">{onBrowse && myLessons.length > 0 && <button type="button" className="secondary" disabled={editingDisabled} onClick={onBrowse}>시간표에서 고르기</button>}<button type="button" disabled={!view.canRequest || unavailable} onClick={() => jumpTo('compose')}>새 요청 작성</button><button type="button" className="secondary" onClick={() => showRequests('all')}>동의·승인 확인</button></nav></div>
         <p className="timetable-muted tt-exchange-window">현재 조회 {(Date.parse(view.until) - Date.parse(view.from)) / 86400000}일 · {view.from} ~ {timetableDateOffset(view.until, -1)}</p>
         <div className="timetable-exchange-inbox-summary" role="group" aria-label="내가 확인할 변경 요청">
-          {([{ filter: 'consent', title: '내 동의', count: attentionCounts.consent }, { filter: 'approval', title: '내 승인', count: attentionCounts.approval }, { filter: 'requested', title: '내 요청', count: attentionCounts.requested }] as const).map(item => <button key={item.filter} type="button" className="secondary" aria-pressed={requestFilter === item.filter && !requestQuery} aria-label={`${item.title} ${item.count}건 보기`} onClick={() => showRequests(item.filter)}><span>{item.title}</span><strong>{item.count}</strong></button>)}
+          {([
+            { filter: 'consent', title: '동의 필요', count: attentionCounts.consent },
+            { filter: 'approval', title: '내 승인', count: attentionCounts.approval },
+            { filter: 'requested', title: '내 요청', count: attentionCounts.requested },
+          ] as const).map(item => <button key={item.filter} type="button" className="secondary"
+            data-attention={item.filter === 'consent' && item.count > 0 || undefined}
+            aria-pressed={requestFilter === item.filter && !requestQuery} aria-label={`${item.title} ${item.count}건 보기`}
+            onClick={() => showRequests(item.filter)}>
+            <span>{item.title}</span><strong>{item.count}<small>건</small></strong>
+          </button>)}
         </div>
         {otherConsents.size > 0 && <div className="tt-exchange-other-dates" role="group" aria-label="다른 기간 동의 요청">
           <p>홈에서 확인한 {apiLimits.listDays}일 중 다른 기간에 동의 요청이 있습니다. 수업일을 눌러 최신 상태를 확인하세요.</p>
