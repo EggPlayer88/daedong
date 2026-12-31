@@ -857,6 +857,10 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       <textarea
                         aria-label="안내 내용"
                         rows={2}
+                        onFocus={(event) => {
+                          // 브라우저가 첫 줄의 커서만 노출해도 고정 메뉴 위에 안내란 전체가 보이도록 한다.
+                          event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                        }}
                         placeholder="작성 방법이나 꼭 알려야 할 내용을 적어 주세요."
                         value={instructionsOf(session.editor!.input)}
                         onChange={(event) =>
