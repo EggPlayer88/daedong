@@ -17,3 +17,12 @@ export function stageTemplates(current: StagedTemplate[], files: File[], policy:
   }
   return [...current, ...files.map(file => ({ id: makeId(), file }))]
 }
+
+// 아직 초안에 저장하지 않은 양식 한 개만 제자리에서 바꾼다. 검사에 실패하면 이전 선택을 그대로 둔다.
+export function replaceStagedTemplate(current: StagedTemplate[], id: string, files: File[], policy: FilePolicy, attached: number): StagedTemplate[] {
+  const index = current.findIndex(item => item.id === id)
+  if (index < 0 || files.length !== 1) throw new Error('바꿀 양식 한 개를 다시 선택해 주세요.')
+  // 나머지 파일은 이전에 검사했다. 새 ID로 원본 분석·공유 확인 결과를 다시 받는다.
+  const [replacement] = stageTemplates([], files, policy, attached + current.length - 1)
+  return current.map((item, i) => i === index ? replacement : item)
+}

@@ -3,6 +3,7 @@ import { ComposeAid } from './ComposeAid'
 import { RequestLabel, CorrectionInfo, UnchangedFiles } from './CollectionContext'
 import { HomeCollectionList, useManagerProgress } from './CollectionListInsights'
 import { FileHelp, IntakeChecks } from './IntakeChecks'
+import { StagedTemplates } from './StagedTemplates'
 import { IntakeStart, CollectionFollowup } from './IntakeStart'
 import { FormRows, FormSetup } from './FormSetup'
 import { FormAnswers } from './FormAnswers'
@@ -32,6 +33,7 @@ import styles from './collection-server.css?inline'
 import composerStyles from '../app/composer-layout.css?inline'
 import coherentStyles from './collection-coherent.css?inline'
 import pageStyles from './collection-page.css?inline'
+import editorStyles from './collection-editor.css?inline'
 import { ComposerOptions } from '../app/ComposerOptions'
 import { useComposerViewport } from '../app/useComposerViewport'
 import { inputOf, same } from './collection-editor-model'
@@ -333,7 +335,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
   const publishCurrent = Boolean(publishReview && detail && same(publishReview, detail.request))
   return (
     <section ref={panelRef} className="collection-server collection-coherent" aria-label="서버 문서 수합" data-cs-page={assistant ? undefined : ''}>
-      <style>{styles + composerStyles + coherentStyles + formStyles + (assistant ? '' : pageStyles)}</style>
+      <style>{styles + composerStyles + coherentStyles + formStyles + (assistant ? '' : pageStyles) + editorStyles}</style>
       <header className="cs-heading ws-page-intro">
         <div>
           <h2>{assistant ? '수합 작업' : '문서 수합'}</h2>
@@ -728,73 +730,26 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <legend className="cs-sr-only">수합 내용</legend>
                 <div className="qf-start">
                   <section className="cs-compose-section">
-                    <h4>
-                      {editingPlan?.format==='form'?'화면에서 답변 받기':<>나눠 줄 양식 <small>선택</small></>}
-                    </h4>
-                    <p className="cs-muted cs-template-note">
-                      {quickEdit ? '파일 없이 화면에서 답변합니다.' : session.editor!.staged !== undefined
-                        ? '파일 한 개에서 입력 항목을 찾습니다. 저장할 때 파일을 검사합니다.'
-                        : '양식 검사 후 변경 내용을 저장하세요.'}
-                    </p>
-                    {quickEdit ? <p>{session.editor!.staged?.map(item=>item.file.name).join(', ')}</p> : session.editor!.staged !== undefined ? (
-                      <>
-                        <label className="cs-file-picker cs-template-picker"
-                          onDragOver={event=>event.preventDefault()}
-                          onDrop={event=>{event.preventDefault();if(!inputBlocked)selectTemplates(Array.from(event.dataTransfer.files))}}>
-                          <span className="cs-template-prompt"><Glyph name="file" />양식 파일 선택 <small>또는 여기에 끌어 놓기</small></span>
-                          <input
-                            className="cs-sr-only"
-                            type="file"
-                            aria-label="양식 파일 선택"
-                            aria-describedby={`${pickerId}-staged-rule`}
-                            accept={collectionFileAccept(collectionDocumentPolicy(session.editor!.input.fileCollection!.policy, readiness?.policy))}
-                            multiple
-                            onChange={(event) => {
-                              const files = Array.from(event.target.files ?? [])
-                              event.target.value = ''
-                              selectTemplates(files)
-                            }}
-                          />
-                          <small id={`${pickerId}-staged-rule`}>
-                            {collectionFileLabel(collectionDocumentPolicy(session.editor!.input.fileCollection!.policy, readiness?.policy))} · 파일당{' '}
-                            {formatFileBytes(
-                              session.editor!.input.fileCollection!.policy.maxFileBytes,
-                            )}{' '}
-                            · 최대 {session.editor!.input.fileCollection!.policy.maxFiles}개
-                            {session.editor!.input.fileCollection!.policy.extensions.includes('xlsx') && session.editor!.input.fileCollection!.policy.maxFileBytes > COLLECTION_XLSX_MAX_BYTES && ` · Excel은 ${formatFileBytes(COLLECTION_XLSX_MAX_BYTES)}까지`}
-                          </small>
-                        </label>
-                        <ul className="cs-files" aria-label="선택한 양식">
-                          {session.editor!.staged.map((item) => (
-                            <li key={item.id}>
-                              <span>
-                                {item.file.name}
-                                <small> · {formatFileBytes(item.file.size)} · 저장 대기</small>
-                              </span>
-                              <button
-                                type="button"
-                                aria-label={`${item.file.name} 선택 취소`}
-                                onClick={() =>
-                                  setSession({
-                                    ...session,
-                                    editor: {
-                                      ...session.editor!,
-                                      staged: session.editor!.staged!.filter(
-                                        (value) => value.id !== item.id,
-                                      ),
-                                    },
-                                  })
-                                }
-                              >
-                                선택 취소
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    ) : (
-                      session.editor!.original &&
-                      picker(
+                    {quickEdit ? <>
+                      <h4>{editingPlan?.format === 'form' ? '화면에서 답변 받기' : '나눠 줄 양식'}</h4>
+                      {editingPlan?.format === 'form' && <p className="cs-muted cs-template-note">파일 없이 화면에서 답변합니다.</p>}
+                      {Boolean(session.editor!.staged?.length) && <p>{session.editor!.staged?.map(item => item.file.name).join(', ')}</p>}
+                    </> : session.editor!.staged !== undefined ? (
+                      <StagedTemplates staged={session.editor!.staged} disabled={inputBlocked}
+                        policy={collectionDocumentPolicy(session.editor!.input.fileCollection!.policy, readiness?.policy)}
+                        onSelect={selectTemplates}
+                        onRemove={id => setSession({
+                          ...session,
+                          editor: {
+                            ...session.editor!,
+                            staged: session.editor!.staged!.filter(item => item.id !== id),
+                          },
+                        })}
+                      />
+                    ) : session.editor!.original && <>
+                      <h4>나눠 줄 양식 <small>선택</small></h4>
+                      <p className="cs-muted cs-template-note">양식 검사 후 변경 내용을 저장하세요.</p>
+                      {picker(
                         '양식 파일 선택',
                         {
                           kind: 'template',
@@ -802,8 +757,8 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                           version: session.editor!.original.version,
                         },
                         session.editor!.input.fileCollection?.templates ?? [],
-                      )
-                    )}
+                      )}
+                    </>}
                     {filesView(
                       session.editor!.input.fileCollection?.templates ?? [],
                       session.editor!.original
@@ -832,7 +787,7 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       session.editor!.original?.fileCollection?.templates.map((file) => file.id) ??
                         [],
                     )}
-                    {!quickEdit && (session.editor!.input.title || session.editor!.staged?.length || session.editor!.original
+                    {!quickEdit && !session.editor!.staged?.length && (session.editor!.input.title || session.editor!.original
                       ? <FileHelp />
                       : <small className="ci-format">PDF·사진 불가 · HWP·XLS 변환 필요</small>)}
                   </section>
@@ -842,66 +797,44 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 </div>
                 <div className="cs-compose-columns">
                   <section className="cs-compose-section cs-compose-basics">
-                  <h4>수합 내용</h4>
-                  <div className="cs-basics">
-                    <label>
-                      수합 제목
-                      <input
-                        placeholder="예: 1학기 학급 운영계획"
-                        required
-                        value={session.editor!.input.title}
-                        onChange={(event) =>
-                          setSession({
-                            ...session,
-                            editor: {
-                              ...session.editor!,
-                              input: { ...session.editor!.input, title: event.target.value },
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                    <label>
-                      제출 기한
-                      <input
-                        type="date"
-                        required
-                        value={session.editor!.input.dueDate}
-                        onChange={(event) =>
-                          setSession({
-                            ...session,
-                            editor: {
-                              ...session.editor!,
-                              input: { ...session.editor!.input, dueDate: event.target.value },
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                  </div>
-                  <label>
-                    안내 내용
-                    <textarea
-                      aria-label="안내 내용"
-                      rows={2}
-                      placeholder="작성 방법이나 꼭 알려야 할 내용을 적어 주세요."
-                      value={instructionsOf(session.editor!.input)}
-                      onChange={(event) =>
-                        setSession({
-                          ...session,
-                          editor: {
-                            ...session.editor!,
-                            input: editingPlan ? withPlan(session.editor!.input,editingPlan,event.target.value) : { ...session.editor!.input, instructions: event.target.value },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  {model.ai && !pendingFile && !session.editor!.saving && <ComposeAid
-                    server={model.ai} memberId={member.id} members={allowedMembers}
-                    input={session.editor!.input} staged={Boolean(session.editor!.staged?.length)}
-                    disabled={inputBlocked} change={input=>setSession({...session,editor:{...session.editor!,input}})}/>}
-                </section>
+                    <h4>수합 내용</h4>
+                    <div className="cs-basics">
+                      <label>
+                        수합 제목
+                        <input
+                          placeholder="예: 1학기 학급 운영계획"
+                          required
+                          value={session.editor!.input.title}
+                          onChange={(event) =>
+                            setSession({
+                              ...session,
+                              editor: {
+                                ...session.editor!,
+                                input: { ...session.editor!.input, title: event.target.value },
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        제출 기한
+                        <input
+                          type="date"
+                          required
+                          value={session.editor!.input.dueDate}
+                          onChange={(event) =>
+                            setSession({
+                              ...session,
+                              editor: {
+                                ...session.editor!,
+                                input: { ...session.editor!.input, dueDate: event.target.value },
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                  </section>
                   <CollectionTargetPicker
                     validation={unitValidation}
                     units={session.editor!.input.units}
@@ -918,6 +851,30 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                       })
                     }
                   />
+                  <div className="cs-compose-section cs-compose-instructions">
+                    <label>
+                      안내 내용
+                      <textarea
+                        aria-label="안내 내용"
+                        rows={2}
+                        placeholder="작성 방법이나 꼭 알려야 할 내용을 적어 주세요."
+                        value={instructionsOf(session.editor!.input)}
+                        onChange={(event) =>
+                          setSession({
+                            ...session,
+                            editor: {
+                              ...session.editor!,
+                              input: editingPlan ? withPlan(session.editor!.input,editingPlan,event.target.value) : { ...session.editor!.input, instructions: event.target.value },
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                    {model.ai && !pendingFile && !session.editor!.saving && <ComposeAid
+                      server={model.ai} memberId={member.id} members={allowedMembers}
+                      input={session.editor!.input} staged={Boolean(session.editor!.staged?.length)}
+                      disabled={inputBlocked} change={input=>setSession({...session,editor:{...session.editor!,input}})}/>}
+                  </div>
                 </div>
                 {quickEdit&&<FormRows members={allowedMembers} input={session.editor!.input} source={rowSource}
                   change={input=>setSession({...session,editor:{...session.editor!,input}})}/>}

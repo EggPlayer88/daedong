@@ -129,6 +129,37 @@ try {
     assert.equal((await writes()).includes('publish'), false)
     await page.setViewportSize({ width: 1080, height: 850 })
   }, { presentation: 'page' })
+  await test('390px에서 선택한 파일과 제목·기한·대상이 함께 보이고 큰 글씨·어두운 화면에서도 파일 변경이 가능하다', async () => {
+    await page.addStyleTag({ content: readFileSync(join(root, 'apps/workhub/src/design/foundation.css'), 'utf8') })
+    await page.locator('#root').evaluate(root => root.classList.add('dd-ui'))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await input()
+    const picker = page.getByLabel('양식 파일 선택', { exact: true })
+    await picker.setInputFiles(hwpx('수업 공개 계획.hwpx'))
+    await page.locator('.qf-file-status strong').waitFor()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    for (const selector of ['.cs-staged-files', '.cs-basics', '.cs-target-summary']) {
+      assert(await page.locator(selector).evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= innerHeight
+      }), selector)
+    }
+    if (output) await page.screenshot({ path: join(output, 'collection-staged-mobile.png'), fullPage: true })
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.locator('#root').evaluate(root => { root.dataset.theme = 'dark'; root.dataset.textSize = 'large' })
+    await page.getByLabel('수업 공개 계획.hwpx 변경', { exact: true }).setInputFiles(hwpx('수업연구회_2학기_학년별공개수업준비사항과참여교사제출용양식.hwpx'))
+    await page.locator('.qf-file-status strong').waitFor()
+    const targets = page.locator('.cs-staged-action, .cs-staged-remove')
+    assert.equal(await targets.count(), 3)
+    assert(await targets.evaluateAll(items => items.every(el => {
+      const rect = el.getBoundingClientRect()
+      return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth
+    })))
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+    if (output) await page.screenshot({ path: join(output, 'collection-staged-dark.png'), fullPage: true })
+    assert.deepEqual(await writes(), [])
+    await page.setViewportSize({ width: 1080, height: 850 })
+  }, { presentation: 'page' })
   await test('AI 선택 초안을 중복 진입 없이 열고 대상 요약·필드·미저장 상태를 보존한다', async () => {
     await page.getByLabel('수합 제목', { exact: true }).waitFor()
     assert.equal(await page.getByLabel('수합 제목', { exact: true }).inputValue(), 'AI로 준비한 수합')

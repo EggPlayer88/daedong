@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
-const { stageTemplates, render } = await loadBrowserModule(`
-  export {stageTemplates} from '../apps/workhub/src/collections/template-staging'
+const { stageTemplates, replaceStagedTemplate, render } = await loadBrowserModule(`
+  export {stageTemplates,replaceStagedTemplate} from '../apps/workhub/src/collections/template-staging'
   import {renderToStaticMarkup} from 'react-dom/server'
   import {CollectionServerPanel} from '../apps/workhub/src/collections/CollectionServerPanel'
   import {EditDraftsProvider,createEditDrafts} from '../apps/workhub/src/app/edit-drafts'
@@ -33,6 +33,21 @@ for (const [name, invalid] of [['다른 형식', file('양식.pdf')], ['빈 파�
 test('선택 취소는 기존 파일 선택 배열을 변경하지 않는다', () => {
   const current = [{ id: '1', file: file() }]
   assert.deepEqual(stageTemplates(current, [], policy, 0), current)
+})
+test('대기 양식 변경은 한도 안에서 그 자리만 새로 검사하고 다른 파일과 순서를 지킨다', () => {
+  const current = [{ id: 'first', file: file('첫.hwpx') }, { id: 'last', file: file('끝.hwpx') }]
+  const replacement = file('바꿈.hwpx')
+  const changed = replaceStagedTemplate(current, 'first', [replacement], policy, 1)
+  assert.equal(changed.length, 2)
+  assert.notEqual(changed[0].id, 'first')
+  assert.equal(changed[0].file, replacement)
+  assert.equal(changed[1], current[1])
+  for (const invalid of [[file('가짜.pdf')], [file('큰.hwpx', 101)], [file(), file()]]) {
+    assert.throws(() => replaceStagedTemplate(current, 'first', invalid, policy, 1))
+  }
+  assert.throws(() => replaceStagedTemplate(current, 'removed', [replacement], policy, 1))
+  assert.throws(() => replaceStagedTemplate(current, 'first', [replacement], policy, 2), /최대 3개/)
+  assert.equal(current[0].file.name, '첫.hwpx')
 })
 test('화면은 처음부터 양식 선택과 비공개 안내를 보여주고 추가 설정은 접는다', () => {
   const html = render().replace(/<style>[\s\S]*?<\/style>/g, '')
