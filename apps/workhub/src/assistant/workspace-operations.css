@@ -1,7 +1,12 @@
 .workspace-operation{border:1px solid var(--ui-line,#e3e7ed);border-radius:16px;background:var(--ui-surface,#fff);padding:20px;min-width:0;color:var(--ui-text,#20252e);font-size:var(--ui-body-size,15px)}
-.workspace-operation-header p{margin:0 0 6px;font-size:var(--ui-small-size,13px);font-weight:700;color:var(--ui-muted,#626d7c)}
-.workspace-operation-header h3{margin:0;font-size:calc(var(--ui-body-size,15px) + 2px);line-height:1.5;outline-offset:5px}
-.workspace-operation-target{margin:16px 0 12px;overflow-wrap:anywhere}
+.workspace-operation-header{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:4px 8px}
+.workspace-operation-header .assistant-quiet{display:inline-flex;align-items:center;min-height:44px;gap:3px;padding-inline:4px;font-size:var(--ui-small-size,14px)}
+.workspace-operation-header .dd-icon{width:1em;height:1em}
+.workspace-operation-step{display:inline-block;border-radius:8px;background:var(--ui-accent-soft,#edf4ff);color:var(--ui-accent,#195ad6);margin-inline-end:8px;padding:3px 8px;font-size:var(--ui-small-size,14px);font-variant-numeric:tabular-nums;vertical-align:middle}
+.workspace-operation-header h3{margin:0;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance;font-size:calc(var(--ui-body-size,15px) + 2px);line-height:1.5;outline-offset:5px}
+.workspace-operation-target{margin:10px 0 14px;overflow-wrap:anywhere;font-size:calc(var(--ui-body-size,15px) + 3px);line-height:1.5}
+.workspace-operation[data-operation-status=review] .workspace-operation-header h3{font-size:var(--ui-body-size,15px);color:var(--ui-accent,#195ad6)}
+.workspace-operation[data-operation-status=review] .workspace-operation-context{border-top:1px solid var(--ui-line,#e3e7ed);padding-top:12px}
 .workspace-operation-context,.workspace-operation-details{display:grid;gap:8px;margin:0;font-size:var(--ui-small-size,13px);line-height:1.7}
 .workspace-operation-context>div,.workspace-operation-details>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px}
 .workspace-operation dt{color:var(--ui-muted,#626d7c)}
@@ -19,4 +24,7 @@
 .workspace-operation .workspace-operation-primary,.workspace-operation .workspace-operation-primary:hover:not(:disabled){background:var(--ui-accent,#3264c8);border:1px solid var(--ui-accent,#3264c8);color:var(--ui-on-accent,#fff)}
 .workspace-operation .workspace-operation-secondary{background:var(--ui-surface,#fff);border:1px solid var(--ui-line,#e3e7ed);color:var(--ui-text,#20252e)}
 .workspace-operation-actions button:focus-visible{outline:3px solid var(--ui-focus,#3264c8);outline-offset:3px}
-@media(max-width:440px){.workspace-operation{padding:15px}.workspace-operation-comparison{grid-template-columns:1fr}.workspace-operation-actions{flex-direction:column}.workspace-operation-actions button{width:100%}.workspace-operation-context>div,.workspace-operation-details>div{grid-template-columns:66px minmax(0,1fr)}}
+@media(max-width:440px){.workspace-operation{padding:15px}.workspace-operation-comparison{grid-template-columns:1fr}.workspace-operation-actions button{flex:1 1 100%}.workspace-operation-context>div,.workspace-operation-details>div{grid-template-columns:max(66px,4.65em) minmax(0,1fr)}}
+
+/* 짧은 두 버튼은 같은 줄에, 큰 글씨로 폭이 부족하면 다음 줄로 보낸다. */
+.workspace-operation[data-operation-kind=taskCreate][data-operation-status=review] .workspace-operation-actions button{flex:1 0 auto;max-width:100%;overflow-wrap:anywhere}

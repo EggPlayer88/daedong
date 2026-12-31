@@ -95,7 +95,7 @@ try {
     await noWrites()
     await button('확인한 내용 보내기').click()
     await page.getByText(/메시지를 보냈습니다/).waitFor()
-    await button('작업 마치기').click()
+    await button('업무 창 닫기').click()
     await hints().getByRole('button', { name: /보낸 대화 확인/ }).click()
     await messageDetail().getByText('검토 후 한 번 보낸 AI 초안', { exact: true }).waitFor()
     assert.deepEqual(await page.evaluate(() => [window.cross.writes.length, window.cross.appliedMessages, window.cross.aiCalls.length]), [1, 1, 0])

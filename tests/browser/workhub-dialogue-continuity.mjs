@@ -65,7 +65,7 @@ try {
     assert.equal(await query.inputValue(),'행사')
     await button('문구 사용').click()
     await page.getByLabel('제목',{exact:true}).fill('입력 보존')
-    assert.equal(await button('작업 마치기').isDisabled(),true)
+    assert.equal(await button('업무 창 닫기').isDisabled(),true)
     assert.equal(await button('대화 보기').isDisabled(),true)
     await button('편집 취소').click()
     await query.fill('')

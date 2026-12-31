@@ -36,7 +36,7 @@ try{
   await page.getByLabel('이민준 · 교무부',{exact:true}).check();await page.getByRole('button',{name:'받는 사람과 내용 확인',exact:true}).click();await noWrites()
   await page.getByRole('button',{name:'확인한 내용 보내기',exact:true}).waitFor();await page.screenshot({path:join(output,'assistant-message-delivery.png'),fullPage:true})
   await page.evaluate(()=>window.cross.unknownMessage=true);await page.getByRole('button',{name:'확인한 내용 보내기',exact:true}).click();await page.getByRole('button',{name:'이전 요청 그대로 다시 확인',exact:true}).waitFor()
-  assert.equal(await talk().isDisabled(),true);assert.equal(await page.getByRole('button',{name:'작업 마치기',exact:true}).isDisabled(),true)
+  assert.equal(await talk().isDisabled(),true);assert.equal(await page.getByRole('button',{name:'업무 창 닫기',exact:true}).isDisabled(),true)
   await page.getByRole('button',{name:'이전 요청 그대로 다시 확인',exact:true}).click();await page.getByText(/메시지를 보냈습니다/).waitFor()
   const writes=await page.evaluate(()=>window.cross.writes);assert.equal(writes.length,2);assert.equal(writes[0].args.p_replay_only,false);assert.deepEqual(writes[1],{...writes[0],args:{...writes[0].args,p_replay_only:true}});assert.equal(writes[0].args.p_command.body,'검토 후 한 번 보낸 AI 초안');assert.equal(await page.evaluate(()=>window.cross.appliedMessages),1)
   await talk().click();await page.getByRole('button',{name:'작성하던 업무 보기',exact:true}).click();await page.getByText(/메시지를 보냈습니다/).waitFor()

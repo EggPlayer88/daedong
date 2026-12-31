@@ -75,6 +75,11 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
   }, [talking])
   const workflow = specialistWorkflow(workspace?.task)
   const hint = workspace?.kind === 'timetable' ? workspace.timetableHint : undefined
+  const briefing = workspace?.daily?.view === 'overview'
+  // 지난 업무 활용은 조회 뒤 문구를 편집할 수 있으므로 작업 창으로 구분한다.
+  const report = workspace?.kind === 'daily' && workspace.daily?.view !== 'repeat'
+  const resumeLabel = briefing ? '브리핑 보기' : report ? '조회 결과 보기' : '작성하던 업무 보기'
+  const closeLabel = briefing ? '브리핑 닫기' : report ? '조회 닫기' : '업무 창 닫기'
   useEffect(() => { if (workspace && !talking) heading.current?.focus() }, [workspace?.key, talking])
   return <div className="assistant-delivery"><style>{styles}</style>
     {workspace && <header className="assistant-delivery-header" data-links={!talking ? reportLinks.length : 0}>
@@ -87,9 +92,9 @@ export function AssistantDeliveryFrame({ workspace, talking, locked, finishDisab
           : handoverView && workspace.kind === 'schoolAdmin' ? '업무 인계' : workflow?.title ?? deliveryLabels[workspace.kind]}</h2>
       </div>
       <div className="assistant-delivery-controls">
-        {talking ? <button type="button" disabled={locked} onClick={onResume}>작성하던 업무 보기</button>
+        {talking ? <button type="button" disabled={locked} onClick={onResume}>{resumeLabel}</button>
           : <button type="button" disabled={locked} onClick={() => { requestedFocus.current = true; onTalk() }}><Glyph name="chat" />대화 보기</button>}
-        <button type="button" disabled={locked || finishDisabled} onClick={onClose}>작업 마치기</button>
+        <button type="button" disabled={locked || finishDisabled} onClick={onClose}>{closeLabel}</button>
       </div>
       {!talking && reportLinks.length > 0 && onReport && <div className="delivery-links" role="group" aria-label="조회 이어가기">
         {reportLinks.map(({ command, label }) => <button key={label} type="button" disabled={locked || finishDisabled}

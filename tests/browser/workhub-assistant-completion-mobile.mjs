@@ -55,11 +55,11 @@ try{
   await test('미저장 할 일과 결과 미상 작업은 완료 화면처럼 자동 접지 않는다',async()=>{
     await page.evaluate(()=>window.qa.qaTasks.seed());await command('내 할 일 보여줘','바로 이동');const tasks=page.locator('.assistant-delivery-work .task-panel')
     await tasks.getByRole('button',{name:'할 일 등록',exact:true}).click();await tasks.getByLabel('해야 할 일',{exact:true}).fill('미저장 입력 보존')
-    assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('작업 마치기').isDisabled(),true)
+    assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('업무 창 닫기').isDisabled(),true)
     await page.setViewportSize({width:320,height:420});assert.equal(await tasks.getByLabel('해야 할 일',{exact:true}).inputValue(),'미저장 입력 보존');await noWrite()
     await tasks.getByRole('button',{name:'편집 취소',exact:true}).click();await page.evaluate(()=>window.qa.qaTasks.loseNextReply());await tasks.getByRole('button',{name:'완료',exact:true}).first().click()
     await tasks.getByRole('region',{name:'저장 결과 확인 필요',exact:true}).waitFor();const first=await mutations();assert.equal(first.length,1)
-    await tasks.getByRole('button',{name:'입력창 접고 목록 보기',exact:true}).click();assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('작업 마치기').isDisabled(),true)
+    await tasks.getByRole('button',{name:'입력창 접고 목록 보기',exact:true}).click();assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('업무 창 닫기').isDisabled(),true)
     await tasks.getByRole('button',{name:'이전 요청 그대로 다시 확인',exact:true}).click();await tasks.getByRole('button',{name:'저장한 업무 보기',exact:true}).waitFor()
     assert.deepEqual(await mutations(),[first[0],first[0]]);assert.equal(await page.evaluate(()=>window.qa.qaTasks.snapshot().writes),1)
   })
@@ -96,7 +96,7 @@ try{
   })
   await test('320px CSV 입력은 파일·대상 확인 전 잠금을 유지하고 취소 뒤 대화로 돌아온다',async()=>{
     await page.setViewportSize({width:320,height:720});await command('활동 자료 가져오기 시작해줘');await page.getByLabel('수업 선택',{exact:true}).selectOption('course-one');await page.getByLabel('CSV 파일',{exact:true}).waitFor();await fits()
-    assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('작업 마치기').isDisabled(),true);assert.equal(await button('확인한 자료 저장').isDisabled(),true)
+    assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('업무 창 닫기').isDisabled(),true);assert.equal(await button('확인한 자료 저장').isDisabled(),true)
     await button('가져오기 취소').click();await button('대화 보기').click();await input().waitFor();await noWrite();await screenshot('mobile-import-cancel')
   })
   await test('모바일 결과 미확정 할 일은 화면 크기를 바꿔도 같은 번호로만 복구한다',async()=>{

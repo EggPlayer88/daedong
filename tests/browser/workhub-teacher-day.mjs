@@ -59,7 +59,7 @@ try {
     assert.ok(savedId)
     assert.ok((await selected.innerText()).includes(due))
     assert.doesNotMatch(await selected.innerText(), /같은 제목의 다른 기존 업무/)
-    await button('작업 마치기').click()
+    await button('업무 창 닫기').click()
     await button('AI 비서 닫기').click()
     await shortcuts.getByRole('button', { name: '미리 준비할 일' }).click()
     const list = region('미리 준비할 일')
@@ -106,7 +106,7 @@ try {
     assert.ok(text.includes(await day(2)))
     const edited = text + '\n변경 사항은 개별 회신 부탁드립니다.'
     await message.fill(edited)
-    assert.ok(await button('작업 마치기').isDisabled())
+    assert.ok(await button('업무 창 닫기').isDisabled())
     await button('입력 보관하고 접기').click()
     await button('대화 보기').click()
     const draft = '회의 자료는 별도로 받을까요?'

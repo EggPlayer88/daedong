@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceOperationReceipt, WorkspaceOperationReview, WorkspaceOperationStatus } from './workspace-operations'
 import operationStyles from './workspace-operations.css?inline'
 import { taskChangeConfirmLabel } from '../tasks/assistant-change'
@@ -10,6 +10,7 @@ export interface WorkspaceOperationCardProps {
   error?: string
   correcting?: boolean
   hasCorrection?: boolean
+  sequenceStep?: { number: number; total: number; action: ReactNode }
   onConfirm: () => void
   onCancel: () => void
   onRetry: () => void
@@ -39,7 +40,7 @@ export function WorkspaceOperationCard(props: WorkspaceOperationCardProps) {
   return <WorkspaceOperationCardContent {...props} />
 }
 
-function WorkspaceOperationCardContent({ review, status, correcting, hasCorrection, receipt, error, onConfirm, onCancel, onRetry, onOpenResult, onOpenEditor, onResumeCalendar, onReviseCalendar }: WorkspaceOperationCardProps) {
+function WorkspaceOperationCardContent({ review, status, correcting, hasCorrection, sequenceStep, receipt, error, onConfirm, onCancel, onRetry, onOpenResult, onOpenEditor, onResumeCalendar, onReviseCalendar }: WorkspaceOperationCardProps) {
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const [blockedKey, setBlockedKey] = useState<string>()
@@ -56,7 +57,15 @@ function WorkspaceOperationCardContent({ review, status, correcting, hasCorrecti
   const headingText = saved ? '저장을 확인했습니다' : status === 'pending' ? '저장 결과 확인이 필요합니다' : task ? '할 일 변경을 검토해 주세요' : newTask ? '새 할 일을 검토해 주세요' : '새 일정을 검토해 주세요'
   return <section className="workspace-operation" aria-labelledby={`${id}-title`} data-operation-kind={review.kind} data-operation-status={status}>
     <style>{operationStyles}</style>
-    <header className="workspace-operation-header"><p>{task ? '내 할 일 · 변경 1건' : newTask ? '내 할 일 · 신규 1건' : '내 일정 · 신규 1건'}</p><h3 id={`${id}-title`} ref={heading} tabIndex={-1}>{headingText}</h3></header>
+    <header className="workspace-operation-header">
+      <h3 id={`${id}-title`} ref={heading} tabIndex={-1}>
+        {sequenceStep && status === 'review' ? <>
+          <span className="workspace-operation-step">{sequenceStep.number}/{sequenceStep.total}</span>
+          {newTask ? '할 일 등록' : draft ? '일정 등록' : '할 일 변경'}
+        </> : headingText}
+      </h3>
+      {sequenceStep?.action}
+    </header>
     <p className="workspace-operation-target"><strong>{review.title}</strong></p>
     <dl className="workspace-operation-context">
       <div><dt>{draft ? '작성자' : '소유자'}</dt><dd>{review.authorName} · 나</dd></div>
@@ -64,12 +73,12 @@ function WorkspaceOperationCardContent({ review, status, correcting, hasCorrecti
       {newTask ? <>
         <div><dt>기한</dt><dd>{newTask.dueDate || '기한 없음'}</dd></div>
         {newTask.notes && <div><dt>메모</dt><dd>{newTask.notes}</dd></div>}
-      </> : <div><dt>대상</dt><dd>{task ? `선택한 개인 할 일 1건 · 원본 v${task.original.version}` : '내 일정 1건 새로 등록'}</dd></div>}
+      </> : task ? <div><dt>대상</dt><dd>{`선택한 개인 할 일 1건 · 원본 v${task.original.version}`}</dd></div>
+        : !sequenceStep && <div><dt>대상</dt><dd>내 일정 1건 새로 등록</dd></div>}
     </dl>
     {task && <div className="workspace-operation-comparison"><div><h4>변경 전 · {task.field}</h4><p>{task.before || '없음'}</p></div><div><h4>변경 후 · {task.field}</h4><p>{task.after || '없음'}</p></div></div>}
     {draft && <dl className="workspace-operation-details"><div><dt>날짜</dt><dd>{draft.startDate}</dd></div><div><dt>시간</dt><dd>{draft.allDay ? '종일' : `${draft.startTime}–${draft.endTime}`}</dd></div>{draft.location && <div><dt>장소</dt><dd>{draft.location}</dd></div>}{draft.description && <div><dt>안내</dt><dd>{draft.description}</dd></div>}</dl>}
     {error && <p className="workspace-operation-error" role="alert">{error}</p>}
-    {status === 'review' && task && <p className="workspace-operation-note">선택한 할 일 한 건에만 반영됩니다.</p>}
     {status === 'review' && hasCorrection && <p className="workspace-operation-note" role="status">수정 요청을 반영하거나 입력을 비워 주세요.</p>}
     {status === 'saving' && <p className="workspace-operation-note" role="status">검토한 내용을 저장하고 있습니다…</p>}
     {status === 'pending' && <p className="workspace-operation-note" role="status">저장이 처리된 뒤 응답만 끊겼을 수 있습니다. 같은 내용과 요청 번호로 결과를 확인합니다. 확인 전에는 새 작업을 저장하지 않습니다.</p>}

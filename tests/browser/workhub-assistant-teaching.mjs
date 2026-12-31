@@ -136,7 +136,7 @@ try{
   await page.evaluate(()=>window.failOnce=true);await page.getByRole('button',{name:'기록 저장',exact:true}).click()
   await page.getByRole('button',{name:'같은 요청으로 결과 다시 확인',exact:true}).waitFor()
   assert.equal(await page.getByRole('button',{name:'대화 보기',exact:true}).isDisabled(),true)
-  assert.equal(await page.getByRole('button',{name:'작업 마치기',exact:true}).isDisabled(),true)
+  assert.equal(await page.getByRole('button',{name:'업무 창 닫기',exact:true}).isDisabled(),true)
   assert.equal(await page.getByLabel('관찰한 사실',{exact:true}).inputValue(),'한 번만 저장할 관찰')
   await page.evaluate(()=>window.holdMutation=true);await page.getByRole('button',{name:'같은 요청으로 결과 다시 확인',exact:true}).click()
   await page.getByRole('status',{name:'기록 처리 중',exact:true}).waitFor()
