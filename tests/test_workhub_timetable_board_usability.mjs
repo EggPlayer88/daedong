@@ -31,4 +31,39 @@ check('다른 교사 수업의 직접 연결 상세는 필터 밖임을 밝히�
 check('배정된 수업이 없는 본인은 사라진 다른 교사로 잘못 분류하지 않는다', () => { const fixture = publishedFixture(); fixture.view.lessons = fixture.view.lessons.filter(row => row.teachers[0].id !== 'teacher-a'); fixture.references.lessons = fixture.references.lessons.filter(row => row.lessonId === 'second'); const html = render({}, fixture); assert.doesNotMatch(html, /선택한 교사는 현재 불러온 수업에서 확인되지/); assert.match(html, /이 주에 확인할 수 있는 수업이 없습니다/) })
 check('변경 비교는 초와 학교 시차를 보존하고 하루 목록과 상세에는 날짜만 표시한다', () => { assert.equal(m.operationClock('2026-10-19T00:00:00.000Z', 'Asia/Seoul'), '09:00'); assert.equal(m.operationClock('2026-10-19T00:00:30.000Z', 'Asia/Seoul'), '09:00:30'); assert.equal(m.operationClock('2026-10-19T15:00:05.000Z', 'Asia/Seoul'), '00:00:05'); const html = render({ initialLessonId: 'first', initialMode: 'day' }); assert.match(html, /dateTime="2026-10-19">2026-10-19/); assert.doesNotMatch(html, /09:00|09:45|00:00:30|00:45:30/) })
 check('교시를 추정하지 않고 초까지 구별한 시각 순서로 행을 정렬한다', () => { const fixture = publishedFixture(), original = fixture.view.lessons[0]; fixture.view.lessons = [original, { ...structuredClone(original), id: 'exact-minute', label: '정각 수업', time: { startsAt: '2026-10-20T00:00:00.000Z', endsAt: '2026-10-20T00:45:00.000Z' } }, { ...structuredClone(original), id: 'same-start', label: '같은 시작 수업', time: { startsAt: '2026-10-21T00:00:00.000Z', endsAt: '2026-10-21T00:45:30.000Z' } }]; const html = render({}, fixture), intervals = [...html.matchAll(/<th scope="row"[^>]*>(.*?)<\/th>/g)].map(match => match[1].replace(/<[^>]+>/g, "")); assert.deepEqual(intervals, ['1', '2', '3']); assert.match(html, /정각 수업.*같은 시작 수업.*HYPERLINK/s); assert.doesNotMatch(html, /09:00|09:45|[123]교시/) })
+check('단축수업이 섞인 교사 주간표는 같은 시작 시각을 한 줄로 표시하고 종료 시각·공강·다른 교사의 수업을 보존한다', () => {
+  const fixture = publishedFixture()
+  const make = (id, day, start, end, teacher = 'teacher-a') => ({
+    ...fixture.view.lessons[0], id, label: id, teachers: [{ id: teacher, name: teacher }], groupNames: ['3학년 1반'],
+    time: { startsAt: '2026-10-' + day + 'T' + start + 'Z', endsAt: '2026-10-' + day + 'T' + end + 'Z' }
+  })
+  fixture.view.lessons = [
+    make('월요일 영어', 19, '00:00:00', '00:45:00'),
+    make('화요일 단축', 20, '00:00:00', '00:40:00'),
+    make('화요일 과학', 20, '00:50:00', '01:30:00'),
+    make('화요일 합반', 20, '00:00:00', '00:42:10', 'teacher-b'),
+  ]
+  const snapshot = JSON.stringify(fixture)
+  const html = render({ participantBoard: true, initialLessonId: '화요일 단축' }, fixture)
+  const body = html.split('<tbody>')[1].split('</tbody>')[0].split('</tr>')
+  assert.equal(body.length - 1, 2)
+  assert.match(body[0], /09:00.*월요일 영어.*09:45 종료.*화요일 단축.*09:40 종료/s)
+  assert.match(body[1], /09:50.*<td[^>]*><\/td>.*화요일 과학/s)
+  assert.doesNotMatch(html, /화요일 합반|[0-9]교시/)
+  assert.match(html, /09:00<\/time>–<time[^>]+>09:40/)
+  assert.match(html, /3학년 1반.*ttboard-class-short">3-1/s)
+  const all = render({ participantBoard: true, initialFilter: { teacher: '', group: '' } }, fixture)
+  assert.match(all, /화요일 합반.*09:42:10 종료/s)
+  assert.equal((all.match(/class="ttboard-lesson /g) ?? []).length, 4)
+  assert.equal(JSON.stringify(fixture), snapshot)
+})
+check('교사 표는 평소 시각을 숨기고 합반과 자유 학급명을 축약하지 않는다', () => {
+  const fixture = publishedFixture()
+  fixture.view.lessons[0].groupNames = ['1학년 2반', '3학년 1반']
+  fixture.view.lessons[2].groupNames = ['1학년 2반 방과후']
+  const html = render({ participantBoard: true, initialLessonId: 'first' }, fixture)
+  assert.match(html, /1학년 2반 · 3학년 1반/)
+  assert.match(html, /1학년 2반 방과후/)
+  assert.doesNotMatch(html, /09:00|09:45|class="ttboard-class-short"|시작 시각으로 정렬/)
+})
 console.log(`시간표 조회 사용성 검사: ${count}개 통과`)

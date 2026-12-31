@@ -1,3 +1,11 @@
+/* 기본표에서는 날짜별 시간표의 테마가 사라지므로 탭 자체에 업무실 색을 연결한다. */
+.ws-participant .participant-timetable .timetable-entry-navigation {
+  --accent:var(--ui-accent);
+  --on-accent:var(--ui-on-accent);
+  --text-muted:var(--ui-muted);
+  --surface:var(--ui-surface);
+  --border:var(--ui-line);
+}
 .ws-participant .participant-target {
   display:flex; align-items:stretch; border-radius:12px; gap:2px; background:var(--surface-soft);
 }
