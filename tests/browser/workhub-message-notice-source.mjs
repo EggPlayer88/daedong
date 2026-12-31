@@ -92,6 +92,10 @@ async function test(mode,label,run){try{await boot(mode);await run();await noWri
 async function open(title='새 메시지 도착'){await notice(title).getByRole('button',{name:'메시지 원본 열기',exact:true}).click()}
 async function returnInbox(mode){
   assert.equal(await button('홈으로 돌아가기').count(),0,'알림 출처를 홈 출처로 잘못 표시하지 않아야 합니다')
+  if(mode==='assistant'){
+    assert.equal(await button('발송 결과로 돌아가기').count(),0,'AI 알림에서 연 대화를 닫아 빈 작성 화면으로 보내지 않아야 합니다')
+    assert.equal(await page.getByRole('heading',{name:'대화 확인',exact:true}).count(),1)
+  }
   const back=button('업무 알림으로 돌아가기');assert.equal(await back.count(),1,'같은 복귀 버튼을 중복 표시하지 않아야 합니다');await back.click();await notice('새 메시지 도착').waitFor()
   assert.equal(await page.getByText('알림에서 연 정확한 메시지입니다.',{exact:true}).count(),0)
   assert.equal(await button('홈으로 돌아가기').count(),0)

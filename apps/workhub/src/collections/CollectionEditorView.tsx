@@ -637,15 +637,13 @@ export function CollectionEditorView({ model, presentation = 'page' }: { model: 
                 <p role="status">연결과 파일 제출 준비를 확인하고 있습니다.</p>
               ) : !readiness?.available || readError ? (
                 <p>선택한 파일을 보관 중입니다. 위에서 연결 상태를 다시 확인해 주세요.</p>
-              ) : (
-                <p>
-                  {session.upload.phase === 'confirm'
-                    ? '같은 이름의 파일이 이미 첨부되어 있습니다. 새 파일로 교체할까요?'
-                    : session.upload.replaceId
-                      ? '교체할 파일을 확인하고 있습니다.'
-                      : '파일을 확인하고 있습니다. 완료되면 이어서 저장합니다.'}
-                </p>
-              )}
+              ) : session.upload.phase === 'confirm' ? (
+                <p>같은 이름의 파일이 이미 첨부되어 있습니다. 새 파일로 교체할까요?</p>
+              ) : !busy && error ? (
+                <p>{session.upload.phase === 'upload' ? '같은 파일을 다시 전송해 주세요.' : '파일을 다시 선택하지 말고 아래에서 상태를 확인해 주세요.'}</p>
+              ) : session.upload.stagedId && session.editor?.saving ? (
+                <p>양식 검사가 끝나면 수합 초안을 이어서 저장합니다.</p>
+              ) : null}
               {session.upload.replaceId && <p>검사를 통과하기 전에는 기존 첨부가 유지됩니다. 이미 제출한 파일은 바뀌지 않습니다.</p>}
               {session.upload.rejected ? (
                 <button

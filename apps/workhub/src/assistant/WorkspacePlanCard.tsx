@@ -36,7 +36,8 @@ export function WorkspacePlanCard({ model, sequence, hasInput, onOpenResult }: {
         onClick={() => direct ? sequence?.startGoal(step.id) : model.choose(step.id)}
         aria-label={`${index + 1}단계 선택 · ${direct ? name : step.label}`}>
         <span className="assistant-plan-number">{index + 1}</span><span><strong>{direct ? name : step.label}</strong><span>{unavailable ? '현재 사용 불가' :
-          afterSave && step.command.kind === 'messageDraft' ? step.command.firstTurn?.names[0] + ' 선생님 · 일정 등록 후 안내 작성' :
+          afterSave && step.command.kind === 'messageDraft' ?
+            (step.command.firstTurn?.names[0] ? step.command.firstTurn.names[0] + ' 선생님 · ' : '') + '일정 등록 후 안내 작성' :
           goal ? step.prompt.replace(/^(?:학교 자료 검색|할 일 추가|수합 초안: 제목): /, '') : step.prompt}</span></span>
         {saved.selectedId === step.id && <small>{sequence?.active && !outcome ? '진행 중' : '최근 선택'}</small>}
       </button>

@@ -37,13 +37,17 @@ if(window.withCollections){
    units:[{label:'교무부',responsibleMemberId:member,contributorMemberIds:[recipient.memberId]},
      {label:'연구부',responsibleMemberId:recipient.memberId,contributorMemberIds:[]}]
  }))
+ if(window.state.paged)requests.push({...requests[0],id:'survey-3',title:'학년 행사 계획'})
  if(name==='workhub_home_overview')return scoped('home.v1',{asOf:now,items:[
    {id:'home-message',kind:'message',title:'확인할 원본 메시지',dueDate:null,sourceId:'home-thread',priority:'normal',label:'안 읽은 메시지 1개'},
    {id:'missing',kind:'collection',title:'설문 결과',dueDate:'2026-11-20',sourceId:'survey-0',priority:'normal',label:'미제출'},
    {id:'fix',kind:'supplement',title:'활동 보고서',dueDate:'2026-11-25',sourceId:'survey-1',priority:'normal',label:'보완 요청'}
- ],counts:{collection:window.state.partial?2:1,supplement:1,message:1,student_followup:0,cooperation:0},unavailable:[]})
+ ],counts:{collection:window.state.paged?3:window.state.partial?2:1,supplement:1,message:1,student_followup:0,cooperation:0},unavailable:[]})
  if(name==='workhub_collection_document_readiness')return simple({available:true,reason:'ready',policy:{extensions:['hwpx'],maxFiles:3,maxFileBytes:1048576}})
- if(name==='workhub_collection_list')return simple({items:requests,nextCursor:null})
+ if(name==='workhub_collection_list')return simple(args.p_cursor?{items:requests.slice(3),nextCursor:null}:{items:requests.slice(0,3),nextCursor:window.state.paged?'second':null})
+ if(name==='workhub_collection_presentation' && args.p_input.ids.length<3 && window.state.moreFail==='status')throw new ContractError('QUERY_FAILED')
+ if(name==='workhub_collection_get' && args.p_request_id==='survey-2' && window.state.moreFail==='detail')throw new ContractError('QUERY_FAILED')
+ if(name==='workhub_collection_get' && window.state.moreFail==='access')throw new ContractError('FORBIDDEN')
  if(name==='workhub_collection_presentation')return scoped('collection.presentation.v1',{today:'2026-10-19',items:args.p_input.ids.map(requestId=>({requestId,version:2,status:'published',phase:requestId==='survey-1'?'closed':'open',dueDate:'2026-11-20'}))})
  if(name==='workhub_collection_get')return simple({request:requests.find(r=>r.id===args.p_request_id),submissions:[],reviews:[],withdrawals:[],supplements:[],units:[
    {id:'office-a',schoolId:school,requestId:args.p_request_id,label:'교무부',responsibleMemberId:member,members:[{id:member,userId:identity.userId,name:'한소연'}],version:1,currentSubmissionId:null,effectiveSubmissionId:null,withdrawnSubmissionIds:[],correctionUntil:'',correctionReason:''}
@@ -141,6 +145,41 @@ await test('홈 수합 건수는 미제출·보완을 구별하고 담당자 현
  await click('현황 다시 확인')
  await list.filter({hasText:'연수 자료'}).getByText('현황 확인 필요',{exact:true}).waitFor()
  assert.equal(await page.getByText('제출 1/2부',{exact:true}).count(),0)
+ assert.equal(await page.evaluate(()=>window.state.writes.length),0)
+})
+await test('미제출 수합 추가 조회는 통신 오류 때 기존 결과를 남기고 실패한 건만 다시 확인한다',async()=>{
+ await boot(true)
+ const click=name=>page.getByRole('button',{name,exact:true}).click()
+ const list=page.locator('.cs-list-item')
+ await page.evaluate(()=>{window.state.paged=true; window.state.moreFail='status'})
+ await click('미제출 수합 1건 · 자료 수합 목록 열기')
+ await list.filter({hasText:'설문 결과'}).waitFor()
+ await click('나머지 수합 확인')
+ await page.getByRole('alert').filter({hasText:/확인하지 못했습니다/}).waitFor()
+ assert.equal(await list.filter({hasText:'설문 결과'}).count(),1)
+ await page.evaluate(()=>window.state.moreFail='detail')
+ await click('나머지 수합 다시 확인')
+ await page.getByRole('button',{name:'나머지 수합 확인',exact:true}).waitFor()
+ assert.equal(await list.count(),1)
+ await click('나머지 수합 확인')
+ await list.filter({hasText:'학년 행사 계획'}).waitFor()
+ assert.equal(await list.count(),2)
+ await page.evaluate(()=>window.state.moreFail=null)
+ await click('나머지 수합 다시 확인')
+ await list.filter({hasText:'연수 자료'}).waitFor()
+ assert.equal(await list.count(),3)
+ assert.deepEqual(await page.evaluate(()=>window.state.calls.filter(c=>c.name==='workhub_collection_get').map(c=>c.args.p_request_id)),['survey-2','survey-3','survey-2'])
+ assert.deepEqual(await page.evaluate(()=>window.state.calls.filter(c=>c.name==='workhub_collection_presentation').map(c=>c.args.p_input.ids).slice(-1)),[['survey-2']])
+ assert.equal(await page.evaluate(()=>window.state.writes.length),0)
+})
+await test('미제출 수합 상세 조회에서 권한 오류가 나면 이전 결과와 추가 조회 단추를 닫는다',async()=>{
+ await boot(true)
+ await page.evaluate(()=>{window.state.partial=true;window.state.moreFail='access'})
+ await page.getByRole('button',{name:'미제출 수합 1건 · 자료 수합 목록 열기',exact:true}).click()
+ await page.getByRole('button',{name:'나머지 수합 확인',exact:true}).click()
+ await page.getByRole('alert').filter({hasText:'현황을 확인하지 못했습니다.'}).waitFor()
+ assert.equal(await page.locator('.cs-list-item').count(),0)
+ assert.equal(await page.getByRole('button',{name:/나머지 수합/}).count(),0)
  assert.equal(await page.evaluate(()=>window.state.writes.length),0)
 })
 await test('홈 선택 재렌더가 다른 대화 선택을 되돌리지 않고 목록으로 돌아갈 수 있다',async()=>{

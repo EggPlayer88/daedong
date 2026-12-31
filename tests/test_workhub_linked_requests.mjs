@@ -82,6 +82,26 @@ assert.equal(event.title, '학년 회의')
 assert.equal(event.location, '협의실')
 assert.equal(headsUp.body, '')
 assert.deepEqual(headsUp.firstTurn.names,['김하늘'])
+for (const phrase of ['회의 안내해줘', '그 회의 일정도 메시지로 알려줘', '일정도 전해 주세요']) {
+  const [,next] = steps('내일 오후 3시 교무회의 잡고 이민준 선생님께 ' + phrase, ['calendar','messageDraft'])
+  assert.equal(next.body, '')
+  assert.deepEqual(next.firstTurn.names, ['이민준'])
+}
+for (const request of [
+  '1. 내일까지 회의 자료 확인을 할 일로 추가해줘\n2. 내일까지 회의 자료 확인 할 일로 추가해줘',
+  '채점 확인 할 일로 추가해줘 그리고 채점 확인 할 일로 등록해줘',
+  '1. 내일까지 회의 자료 확인 할 일로 추가해줘\n2. 자료실 열어줘\n3. 할 일 추가: 2026-11-12까지 회의 자료 확인',
+]) {
+  const answer = parseWorkspacePlan(request, day)
+  assert.equal(answer?.kind, 'clarify', request)
+  assert.match(answer.message, /제목과 기한이 같은 할 일/)
+  console.log('  ✓ 같은 제목과 기한의 할 일 두 번 등록 보류')
+  checked++
+}
+steps('1. 내일까지 회의 자료 확인 할 일로 추가해줘\n2. 모레까지 회의 자료 확인 할 일로 추가해줘', ['task','task'])
+const [,noName] = steps('내일 오후 3시 학년 회의 잡고 안내 메시지 초안 만들어줘', ['calendar','messageDraft'])
+assert.equal(noName.body, '')
+assert.deepEqual(noName.firstTurn.names, [])
 // 인용문·콜론 본문은 지시어, 조건문 또는 다른 부탁처럼 보여도 원문이다.
 const body = '💬 비가 오면 그날 자료 수합하고, 일정 잡고, 같은 제목으로 할 일 추가해줘'
 const [, quoted] = steps('행사 자료를 금요일까지 수합 요청하고, 이민준 선생님에게 “' + body + '” 메시지도 작성해 주실 수 있을까요?', ['collectionDraft', 'messageDraft'])
@@ -111,6 +131,11 @@ for (const text of [
   '자료 확인 할 일 추가하고, “자료 확인”도 할 일 추가해줘',
   '내일 학년 회의 잡아주고 그 선생님들께 알려줘',
   '내일 학년 회의 잡아주고 모든 선생님께 알려줘',
+  '내일 학년 회의 잡아주고 이민준 선생님께 회의 일정도 알려주지 말아줘',
+  '내일 학년 회의 잡아주고 이민준 선생님께 회의 일정도 바로 전송해줘',
+  '내일 학년 회의 잡아주고 이민준 선생님께 회의 내용을 안내해줘',
+  '내일 학년 회의 잡아주고 전체에게 안내 메시지 초안 만들어줘',
+  '내일 학년 회의 잡아주고 안내 메시지 초안 만들어서 바로 보내줘',
   '내일 학년 회의 잡아주고 비가 오면 이민준 선생님께 알려줘',
   '메시지 초안: 내일 종일 회의 일정 잡고, 회의록 수합 요청해줘',
   '자료 검토 할 일 추가하고, 이민준 선생님에게 “자료 수합하고, 내일 종일 회의 일정 잡아줘',

@@ -200,6 +200,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
   const continuing = Boolean(calendarFollowup || draftFollowup)
   const plan = model.workspacePlan.saved
   const stage = plan?.plan.steps.findIndex(step => step.id === plan.selectedId) ?? -1
+  const selectedStep = plan?.plan.steps[stage]
   const planHeading = plan && (model.sequence.active && stage >= 0
     ? `${stage + 1}단계 · ${plan.plan.steps[stage].label}` : '함께 요청한 업무')
   const planCard = enabled && <WorkspacePlanCard model={model.workspacePlan} sequence={model.sequence} hasInput={Boolean(session.prompt.trim())} onOpenResult={model.openPlanResult} />
@@ -644,6 +645,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           {calendarFollowup && <CalendarFollowupCard command={calendarFollowup} date={date}
             disabled={!canSubmit} pendingInput={Boolean(session.prompt)} onAnswer={ask} onCancel={cancelCalendar} />}
           {draftFollowup && <DraftFollowupCard inConversation={workspaceActions?.deliveryInConversation} draft={draftFollowup} result={draftPeople}
+            scheduleNotice={selectedStep?.scheduleNotice && selectedStep.prompt === draftFollowup.command.prompt}
             disabled={!workspaceEditable || draftSearching} searching={draftSearching}
             onEdit={model.startDraftEdit} promptInput={promptInput}
             pendingInput={composing || Boolean(session.prompt)} onDueDate={model.chooseDueDate} onSelect={selectDraftPerson}

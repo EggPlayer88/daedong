@@ -13,6 +13,7 @@ import sys
 import threading
 import unittest
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import HTTPServer
 from unittest.mock import patch
@@ -57,6 +58,25 @@ def package(entries=None):
 RAW = package()
 DIGEST = hashlib.sha256(RAW).hexdigest()
 REF = {'id': FILE, 'name': '시험 수합.xlsx', 'extension': 'xlsx', 'bytes': len(RAW), 'sha256': DIGEST}
+
+
+@contextmanager
+def isolated_without_site(test):
+    # 배포 환경처럼 자식이 site-packages를 자동으로 찾지 못하게 한다.
+    real_run = subprocess.run
+    root = Path(importlib.util.find_spec('lxml').origin).resolve().parent.parent
+    parent = {'PYTHONPATH': 'unrelated-parent-path', 'SUPABASE_SERVICE_ROLE_KEY': 'private', 'ANTHROPIC_API_KEY': 'private'}
+
+    def run_child(command, **kwargs):
+        env = kwargs['env']
+        test.assertEqual(env.get('PYTHONPATH'), str(root))
+        test.assertNotIn('SUPABASE_SERVICE_ROLE_KEY', env)
+        test.assertNotIn('ANTHROPIC_API_KEY', env)
+        return real_run([command[0], '-S', *command[1:]], **kwargs)
+
+    with patch.dict(os.environ, parent), patch.object(subprocess, 'run', side_effect=run_child) as run:
+        yield
+        run.assert_called_once()
 
 
 def envelope(data):
@@ -158,6 +178,12 @@ class StructureTests(unittest.TestCase):
 class ServerTests(unittest.TestCase):
     def run_check(self, client):
         return xlsx.check_file(PAYLOAD, TOKEN, client, inspector=inspect_xlsx)
+    def test_ready_without_automatic_site_packages(self):
+        client = Client()
+        with isolated_without_site(self):
+            response = xlsx.check_file(PAYLOAD, TOKEN, client)
+        self.assertEqual(response, envelope({'fileId': FILE, 'state': 'ready', 'file': REF}))
+        self.assertEqual([name for name, _ in client.calls], [xlsx.CLAIM, xlsx.FINISH])
     def test_01_ready_preserves_original_hash_and_contract(self):
         client = Client(); response = self.run_check(client)
         self.assertEqual(response, envelope({'fileId': FILE, 'state': 'ready', 'file': REF}))
