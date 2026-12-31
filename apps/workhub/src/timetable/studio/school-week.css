@@ -29,12 +29,36 @@
 }
 .hr-school-week .sw-tools select {max-width: 13em}
 .hr-studio .hr-school-week .sw-date input {width: 10.4em}
+.hr-studio .hr-school-week .sw-days {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.hr-studio .hr-school-week .sw-days button {
+  flex: 1 0 var(--dd-hit);
+  max-width: 5em;
+  padding: 4px;
+  transition: none;
+}
+.hr-studio .hr-school-week .sw-days button[aria-pressed=true] {
+  background: var(--dd-brand);
+  color: var(--dd-on-brand);
+}
+.hr-school-week .sw-days span {
+  flex: 0 1 5.6em;
+  color: var(--dd-muted);
+  font-size: var(--dd-label);
+  word-break: keep-all;
+  line-height: 1.26;
+  text-align: center;
+}
 .hr-school-week .sw-scroll {
   max-height: min(70vh, 48em);
   position: relative;
   isolation: isolate;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--dd-line);
   border-radius: var(--dd-control);
   scrollbar-width: thin;
@@ -168,6 +192,8 @@
 .hr-school-week .sw-details>div {margin-top: 6px}
 .hr-school-week .sw-details>div button {flex: 1 1 auto}
 @container school-week (max-width: 630px) {
+  .hr-school-week .sw-board {gap: 5px}
+  .hr-school-week .sw-scroll {--sw-head: 2.15em}
   .hr-school-week .sw-tools {flex: 1 0 100%}
   .hr-school-week .sw-tools select {flex: 1; max-width: 100%}
   .hr-studio .hr-school-week .sw-date {gap: 4px}
@@ -180,9 +206,20 @@
 @container school-week (max-width: 385px) {
   .hr-studio .hr-school-week .sw-toolbar {gap: 5px}
   .hr-studio .hr-school-week :is(.sw-date, .sw-tools) {display: contents}
-  .hr-studio .hr-school-week .sw-date input {flex: 1 1 calc(100% - 100px)}
+  .hr-studio .hr-school-week .sw-date button:not([data-icon]) {padding-inline: 5px; white-space: nowrap}
+  .hr-studio .hr-school-week .sw-date input {flex: 1 1 calc(100% - 134px)}
+  .hr-studio .hr-school-week .sw-days span {flex-basis: 3.4em}
   .hr-studio .hr-school-week .sw-tools select {flex: 1 1 4em; padding-inline: 3px}
   .hr-studio .hr-school-week .sw-expand {padding-inline: 6px; gap: 4px}
+  .hr-studio .hr-school-week>dialog .sw-expand .dd-icon {display: none}
+}
+/* 짧은 휴대폰 화면에서도 버튼 누름 영역은 유지하고 제목 줄의 여백만 줄인다. */
+@media (max-height: 740px) {
+  @container school-week (max-width: 630px) {
+    .hr-studio .hr-school-week :is(.sw-board, .sw-toolbar) {gap: 2px}
+    .hr-school-week .sw-scroll {--sw-head: 22px}
+    .hr-studio .hr-school-week table thead tr+tr th {height: var(--sw-head)}
+  }
 }
 @media (pointer: coarse) {
   .hr-school-week {--sw-cell-width: calc(var(--dd-hit) + 1px)}

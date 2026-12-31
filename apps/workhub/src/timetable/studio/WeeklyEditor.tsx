@@ -28,6 +28,9 @@ export function WeeklyEditor({state,groups,desk,periods,term,register,context,to
   const [over,hover]=useState('')
   const dragging=useRef('')
   const grid=useRef<HTMLTableElement>(null)
+  const sourceButton=useRef<HTMLButtonElement>(null)
+  const shortcut=useRef<HTMLButtonElement>(null)
+  const detail=useRef<HTMLHeadingElement>(null)
   const start=range('timetable',day).from
   const data=useMemo(()=>editedWeek(register.rows,state),[register.rows,state])
   const {now,plan,steps,changed}=data
@@ -49,12 +52,19 @@ export function WeeklyEditor({state,groups,desk,periods,term,register,context,to
   // 전교표와 같은 원본 수업이 아직 편집 가능할 때만 강조한다. 수정 이력이나 교환 대상은 만들지 않는다.
   const [first,select]=useState(()=>entryCell&&current&&hoursStatus!=='pending'&&entryCell[0]===day
     ?cells.find(c=>c.row===entryCell&&!c.lock)?.id??'':'')
-  useLayoutEffect(()=>{
-    grid.current?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus()
-  },[])
   const source=cells.find(c=>c.id===first&&!c.lock)
   const destination=cells.find(c=>c.id===second&&!c.lock)
   const original=source?.row
+  function jumpTo(node:HTMLElement|null){
+    node?.focus({preventScroll:true})
+    node?.scrollIntoView({block:'center',inline:'nearest'})
+  }
+  // 전교표에서 편집을 열면 좁은 화면에서도 과목 선택을 바로 보여 준다.
+  // 표 안에서 교환 상대를 고를 때는 사용자가 버튼을 누를 때만 이동한다.
+  useLayoutEffect(()=>{
+    if(shortcut.current?.getClientRects().length)jumpTo(detail.current)
+    else sourceButton.current?.focus()
+  },[])
   function pair(c:Cell):SwapCheck|undefined {
     if(!original||c.lock||c.id===first)return
     const stop=(reason:string):SwapCheck=>({status:'blocked',reason,sides:[]})
@@ -109,7 +119,8 @@ export function WeeklyEditor({state,groups,desk,periods,term,register,context,to
     const option=options.get(id)
     const selected=id===first||id===second
     const note=lock||(first===id?'선택':option?(row?statuses[option.status]:option.status==='blocked'?'이동 불가':'이동'):changed.has(id)?'수정':name)
-    return <button type="button" aria-label={caption(c)+(note?' · '+note:'')} aria-pressed={selected} disabled={!!lock}
+    return <button type="button" ref={source?.id===id?sourceButton:undefined}
+      aria-label={caption(c)+(note?' · '+note:'')} aria-pressed={selected} disabled={!!lock}
       data-x={x} data-y={p} data-over={id===over} data-edited={changed.has(id)} data-check={option?.status}
       draggable={!!row&&!lock&&current} title={option?.reason||note||caption(c)}
       onDragStart={e=>{
@@ -136,18 +147,21 @@ export function WeeklyEditor({state,groups,desk,periods,term,register,context,to
   return <section className="we" aria-label="주간 편집" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();clear()}}}>
     <style>{style}</style>
     <div className="hr-line">
-      <div className="hr-controls">
+      <div className="hr-controls we-dates">
         <select aria-label="편집할 학급" value={group} disabled={cursor>0} onChange={e=>change({group:e.target.value,history:[]})}>
           {groups.map(c=><option key={c} value={c}>{c}반</option>)}
         </select>
-        <button type="button" aria-label="편집 이전 주" disabled={start<=term.from} onClick={()=>move(addDays(day,-7))}>‹</button>
+        <button type="button" aria-label="편집 이전 주" disabled={start<=term.from} onClick={()=>move(addDays(day,-7))}>이전 주</button>
         <input aria-label="편집 기준일" type="date" min={term.from} max={term.to} value={day} onChange={e=>move(e.target.value)}/>
-        <button type="button" aria-label="편집 다음 주" disabled={addDays(start,7)>term.to} onClick={()=>move(addDays(day,7))}>›</button>
+        <button type="button" aria-label="편집 다음 주" disabled={addDays(start,7)>term.to} onClick={()=>move(addDays(day,7))}>다음 주</button>
         {validDate(today,term)&&<button type="button" onClick={()=>move(today)}>오늘</button>}
       </div>
-      <div className="hr-controls">
+      <div className="hr-controls we-steps">
         <button type="button" disabled={!cursor} onClick={()=>change({cursor:cursor-1})}>↶ 되돌리기</button>
         <button type="button" disabled={cursor===history.length} onClick={()=>change({cursor:cursor+1})}>↷ 다시 실행</button>
+        {source&&<button type="button" ref={shortcut} className="we-jump hr-primary" onClick={()=>jumpTo(detail.current)}>
+          {destination?'두 칸 비교':original?'과목 변경':'과목 배정'} <span aria-hidden="true">↓</span>
+        </button>}
       </div>
     </div>
     <div className="we-layout">
@@ -166,8 +180,11 @@ export function WeeklyEditor({state,groups,desk,periods,term,register,context,to
         </div>:<p className="hr-muted">이번 주에 편집할 정규 수업이 없습니다.</p>}
       </div>
       <aside className="we-detail" aria-label="교시 비교">
-        <div className="hr-line"><h3>{source?caption(source):'교시 선택'}</h3>
-          {source&&<button type="button" onClick={clear}>선택 해제</button>}</div>
+        <div className="hr-line"><h3 ref={detail} tabIndex={-1}>{source?caption(source):'교시 선택'}</h3>
+          {source&&<div className="hr-controls">
+            <button type="button" className="we-jump" onClick={()=>jumpTo(sourceButton.current)}>선택한 칸으로 <span aria-hidden="true">↑</span></button>
+            <button type="button" onClick={clear}>선택 해제</button>
+          </div>}</div>
         {!source&&<p className="hr-muted">수업 두 칸을 골라 교환하거나 빈칸으로 옮기세요.</p>}
         {source&&!destination&&<>
           <select aria-label="새 과목" value={subject} onChange={e=>pick(e.target.value)}>

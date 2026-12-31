@@ -81,7 +81,8 @@ export function ControlDesk(props:Props) {
   // 최신 조회 직후에는 서버가 돌려준 차이를 바로 결정할 수 있다. 편집·공개에는 같은 판의 학급표가 필요하다.
   const obsolete=!!desk&&stale&&(tab!=='sync'||desk.version<(internal?.version??0))
   const groups=useMemo(()=>[...new Set([...rows.map(r=>r[2]),...(desk?.restorable??[]).map(r=>r[1])])].sort(sorted),[rows,desk])
-  const [group,pick]=useState(initial.group??'')
+  // 최종 확인을 열 때 목록이 사라져도 다시 편집할 때 같은 조건과 페이지로 돌아간다.
+  const [syncList,setSyncList]=useState({group:initial.group??'',filter:'all',page:0})
   const [week,setWeek]=useState<WeekState>(()=>({
     group:initial.group&&groups.includes(initial.group)?initial.group:groups[0],day:base,history:[],cursor:0,
   }))
@@ -318,6 +319,7 @@ export function ControlDesk(props:Props) {
     :<fieldset disabled={!allowed||!!busy} className="hd-stack">
       {obsolete&&review?reload:review?<FinalReview review={review} register={register} desk={desk} school={school} checked={checked} blocked={invalidReview&&!busy}
         context={props} impact={tab==='sync'?syncImpact.summary:impact}
+        syncRange={tab==='sync'&&validSpan(sync,term,refreshDays)?sync:undefined}
         check={check} correct={correct} onBack={()=>{check(false);show(undefined);warn('')}} approve={approve}/>
       :<>
         <div className="hr-line hd-tools">
@@ -327,7 +329,7 @@ export function ControlDesk(props:Props) {
               {key==='sync'&&<> <span className="hd-count">{num(desk.changes.length)}</span></>}</button>)}
           </nav>
         </div>
-        {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} cutoff={register.cutoff} queried={queried} group={group} pick={pick} choices={choices} select={select} impact={syncImpact}
+        {obsolete?reload:tab==='sync'?<SyncPanel desk={desk} cutoff={register.cutoff} queried={queried} list={syncList} setList={setSyncList} choices={choices} select={select} impact={syncImpact}
           operations={props.connection&&desk.apiSlots&&queried?.from===sync.from&&queried.to===sync.to?
             <SyncOperations connection={props.connection} member={member} register={register} server={server}
               onAccessLost={onAccessLost} desk={desk} span={sync} disabled={!allowed||locked}/>:null}
@@ -348,27 +350,31 @@ export function ControlDesk(props:Props) {
 }
 
 function Dates({span,term,setSpan}:{span:Span;term:Span;setSpan:(value:Span)=>void}){
-  return <div className="hr-controls">
-    <input type="date" aria-label="시작일" value={span.from} min={term.from} max={term.to}
-      onChange={e=>setSpan({...span,from:e.target.value})}/>
+  return <div className="hr-controls hd-dates">
+    <label><span>시작일</span><input type="date" aria-label="시작일" value={span.from} min={term.from} max={term.to}
+      onChange={e=>setSpan({...span,from:e.target.value})}/></label>
     <span aria-hidden="true">~</span>
-    <input type="date" aria-label="종료일" value={span.to} min={term.from} max={term.to}
-      onChange={e=>setSpan({...span,to:e.target.value})}/>
+    <label><span>종료일</span><input type="date" aria-label="종료일" value={span.to} min={term.from} max={term.to}
+      onChange={e=>setSpan({...span,to:e.target.value})}/></label>
   </div>
 }
 
 const pageSize=40
+type SyncList={group:string;filter:string;page:number}
 type SyncProps={
   cutoff:string
   impact:ReturnType<typeof useSyncImpact>
   operations:ReactNode
   queried?:Span
   year:number;annual?:AnnualReport;through?:string;refreshYear:(retry:boolean)=>void
-  desk:Desk;group:string;pick:(v:string)=>void;choices:Map<string,Choice>;select:(v:Map<string,Choice>)=>void
+  desk:Desk;list:SyncList;setList:(v:SyncList)=>void;choices:Map<string,Choice>;select:(v:Map<string,Choice>)=>void
   term:Span;span:Span;setSpan:(v:Span)=>void;refresh:()=>void;preview:()=>void
 }
-function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear,impact,operations}:SyncProps){
-  const [page,move]=useState(0), [filter,choose]=useState('all')
+function SyncPanel({desk,cutoff,queried,list,setList,choices,select,term,span,setSpan,refresh,preview,year,annual,through,refreshYear,impact,operations}:SyncProps){
+  const {page,filter,group}=list
+  const heading=useRef<HTMLHeadingElement>(null)
+  const returning=useRef(choices.size>0)
+  useEffect(()=>{if(returning.current)heading.current?.focus()},[])
   const [detail,show]=useState<{id:string;trigger:HTMLButtonElement}>()
   const inspect=(id:string,trigger:HTMLButtonElement)=>show({id,trigger})
   const {changes,refreshStatus:status}=desk
@@ -382,12 +388,17 @@ function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setS
   const held=dayEntries.filter(([,state])=>state==='kept'||state==='failed')
   const emptyDays=dayEntries.filter(([,state])=>state==='empty')
   const classes=[...new Set(changes.map(r=>r[1]))].sort(sorted)
-  const filtered=changes.filter(row=>(!group||row[1]===group)&&
+  // 수신 기간과 별개로 학년도 전체의 차이가 내려온다. 필터는 이미 고른 결정을 지우지 않는다.
+  const valid=validSpan(span,term,refreshDays)
+  const inRange=valid?changes.filter(row=>contains(span,row[0])):[]
+  const filtered=(filter==='range'?inRange:changes).filter(row=>(!group||row[1]===group)&&
     (filter==='all'||filter===row[5]||filter==='selected'&&choices.has(keyAt(row))||
-      filter==='unselected'&&!choices.has(keyAt(row))||filter==='range'&&contains(span,row[0])))
+      filter==='unselected'&&!choices.has(keyAt(row))||filter==='range'))
   const last=Math.max(0,Math.ceil(filtered.length/pageSize)-1), index=Math.min(page,last)
   const visible=filtered.slice(index*pageSize,(index+1)*pageSize)
-  const count=choices.size, valid=validSpan(span,term,refreshDays)
+  const count=choices.size
+  const hidden=count-visible.filter(row=>choices.has(keyAt(row))).length
+  const outside=valid&&count?count-inRange.filter(row=>choices.has(keyAt(row))).length:0
   const apiCount=[...choices.values()].filter(value=>value==='api').length
   const canAdd=count<maxChoices
   const chooseAll=new Map(choices)
@@ -410,7 +421,7 @@ function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setS
           <small>{desk.fetchedAt?'마지막 정상 수신 '+localTime(desk.fetchedAt):'조회 기록 없음'}</small>
         </div>
         <div className="hr-controls">
-          <Dates span={span} term={term} setSpan={setSpan}/>
+          <Dates span={span} term={term} setSpan={value=>{setSpan(value);if(filter==='range')setList({...list,page:0})}}/>
           <button type="button" disabled={!valid||!!count} onClick={refresh}>선택 기간 조회</button>
         </div>
         <small>시수 누계 기준일은 {cutoff}입니다. {through&&<>일괄 조회는 {through}까지입니다. </>}기간 조회는 직접 선택한 수업 날짜를 기준으로 합니다.</small>
@@ -449,29 +460,33 @@ function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setS
       <summary>이전 조회에서 누락·실패 {retry}일 · 자료 없음 {prior.length-retry}일</summary>
       <p>기존 수업을 유지합니다. 날짜를 선택하고 최신 자료를 조회하면 정상 수신 후 다시 검토할 수 있습니다.</p>
       <div className="hr-controls">{prior.slice(0,priorLimit).map(([day,state])=>
-        <button key={day} type="button" disabled={!!count} onClick={()=>{setSpan({from:day,to:day});choose('range');move(0)}}>
+        <button key={day} type="button" disabled={!!count} onClick={()=>{setSpan({from:day,to:day});setList({...list,filter:'range',page:0})}}>
           {when(day)} {state==='failed'?'조회 실패':state==='kept'?'일부 누락':'자료 없음'}
         </button>)}
         {prior.length>priorLimit&&<button type="button" onClick={()=>moreDays(n=>n+refreshDays)}>이전 조회 날짜 더 보기</button>}
       </div>
     </details>}
     {operations}
+    {!!changes.length&&<div className="hr-line" role="status">
+      <strong>학년도 전체 차이 {num(changes.length)}칸</strong>
+      {valid&&<span>선택 기간 안 {num(inRange.length)}칸 · 기간 밖 {num(changes.length-inRange.length)}칸</span>}
+    </div>}
     {impact.summary}
     {desk.sourceComparison&&<SourceDifferences key={desk.version} year={year} data={desk.sourceComparison} heldDays={desk.heldDays} inspect={inspect}/>}
     {detail&&<SourceDetail desk={desk} id={detail.id} impact={impact} back={()=>{
       detail.trigger.focus({preventScroll:true})
       show(undefined)
     }}/>}
-    <h3>반영할 차이 검토 <small>· 선택한 교시만 관리실에 반영</small></h3>
+    <h3 ref={heading} tabIndex={-1}>반영할 차이 검토 <small>· 선택한 교시만 관리실에 반영</small></h3>
     <small>‘현재 유지’는 기존 수업을 보존하고 ‘나이스 반영’은 수신한 값을 고릅니다. 아래에서 선택한 교시를 검토한 뒤 확정하세요.</small>
     <div className="hr-line hd-filters">
       <div className="hr-controls">
-        <select aria-label="나이스 비교 범위" value={filter} onChange={e=>{choose(e.target.value);move(0)}}>
+        <select aria-label="나이스 비교 범위" value={filter} onChange={e=>setList({...list,filter:e.target.value,page:0})}>
           <option value="all">학년도 전체</option><option value="range">위 기간만</option>
           <option value="unselected">미선택 교시</option><option value="selected">선택한 교시</option>
           <option value="excel">엑셀</option><option value="manual">관리실·직접 편집</option><option value="exam">고사 보호</option>
         </select>
-        <select aria-label="나이스 비교 학급" value={group} onChange={e=>{pick(e.target.value);move(0)}}>
+        <select aria-label="나이스 비교 학급" value={group} onChange={e=>setList({...list,group:e.target.value,page:0})}>
           <option value="">전체 학급</option>
           {[...new Set([...classes,...(group?[group]:[])])].map(c=><option key={c} value={c}>{c}반</option>)}
         </select>
@@ -512,14 +527,21 @@ function SyncPanel({desk,cutoff,queried,group,pick,choices,select,term,span,setS
       held.length||retry||status==='empty'?'확인된 변경이 없습니다. 미수신 날짜는 다시 조회하세요.':'판단이 필요한 차이가 없습니다.'}</p>}
     {!!changes.length&&<div className="hr-line hd-actions">
       {last>0&&<div className="hr-controls">
-        <button type="button" disabled={!index} onClick={()=>move(index-1)}>이전</button>
+        <button type="button" disabled={!index} onClick={()=>setList({...list,page:index-1})}>이전</button>
         <small>{index+1} / {last+1}</small>
-        <button type="button" disabled={index===last} onClick={()=>move(index+1)}>다음</button>
+        <button type="button" disabled={index===last} onClick={()=>setList({...list,page:index+1})}>다음</button>
       </div>}
       <div aria-live="polite"><strong>총 {num(count)}칸 선택</strong>
+        {!!outside&&<strong className="hr-attention"> · 선택 기간 밖 {num(outside)}칸 포함</strong>}
         <small>{canAdd?'':'한 번에 최대 '+num(maxChoices)+'칸 · '}
           현재 유지 {num(count-apiCount)} · 나이스 반영 {num(apiCount)} · 미선택 {num(changes.length-count)}
-        </small></div>
+        </small>
+        {!!hidden&&<small className="hr-attention">이 페이지에 보이지 않는 선택 {num(hidden)}칸도 검토합니다.</small>}
+      </div>
+      {!!hidden&&(filter!=='selected'||group)&&<button type="button" onClick={()=>{
+        setList({filter:'selected',group:'',page:0})
+        heading.current?.focus()
+      }}>선택한 교시만 보기</button>}
       <button type="button" className="hr-primary" disabled={!count} onClick={preview}>선택한 교시 검토</button>
     </div>}
   </>
@@ -797,8 +819,8 @@ function ScheduleCheck({result,correct}:{result:PublicationCheck;correct:(row:Pu
   </div>
 }
 
-function FinalReview({review,register,desk,school,checked,blocked,check,onBack,approve,impact,context,correct}:{
-  blocked:boolean
+function FinalReview({review,register,desk,school,checked,blocked,check,onBack,approve,impact,context,correct,syncRange}:{
+  blocked:boolean;syncRange?:Span
   correct:(row:PublicationConflict)=>void
   impact:ReactNode;context:EditContext
   review:Review;register:Register;desk:Desk;school:string;checked:boolean;check:(v:boolean)=>void;onBack:()=>void;approve:(exams:boolean,closures:boolean,shortened:boolean)=>void
@@ -813,15 +835,17 @@ function FinalReview({review,register,desk,school,checked,blocked,check,onBack,a
   const closed=publish&&holidayCorrection(register.rows,desk.published,review.span)
   const unresolved=closed&&review.result.unmatched>0
   const cleared=publish?0:review.plan.rows.filter(r=>r[3]&&!r[4]).length
+  const outside=syncRange&&!publish?review.plan.rows.filter(row=>!contains(syncRange,row[0])).length:0
   return <>
     {publish?<><ScheduleCheck result={review.result} correct={correct}/>
       <Impact desk={desk} register={register} span={review.span} context={context} reviewed/></>:<>
       <div className="hr-line"><h3>학급표 {num(review.plan.rows.length)}칸</h3>
         {!!cleared&&<strong className="hr-attention">{cleared}칸이 비워집니다.</strong>}</div>
+      {syncRange&&outside>0&&<p className="hr-attention">선택 기간({dateLabel(syncRange)}) 밖의 교시 {num(outside)}칸도 포함합니다.</p>}
       <div className="hr-scroll hd-table" tabIndex={0} aria-label="반영할 교시">
         <table><thead><tr><th>날짜 · 학급</th><th>현재</th><th>확정 후</th><th>처리</th></tr></thead>
           <tbody>{review.plan.rows.map(row=><tr key={keyAt(row)}>
-            <th scope="row">{when(row[0])} · {row[1]}반 {row[2]}교시</th>
+            <th scope="row">{when(row[0])} · {row[1]}반 {row[2]}교시{syncRange&&!contains(syncRange,row[0])&&<small className="hr-attention"> · 기간 밖</small>}</th>
             <td data-caption="현재">{row[3]||'빈칸'}</td>
             <td data-caption="확정 후"><strong>{row[4]||'빈칸'}</strong></td><td>{row[5]}</td>
           </tr>)}</tbody>

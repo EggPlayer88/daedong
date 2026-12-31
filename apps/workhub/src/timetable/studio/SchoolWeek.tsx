@@ -27,6 +27,12 @@ const dateLabel = (date: string) => date.slice(5).replace('-', '/') + ' ' + '일
 const keyOf = (date: string, group: string, period: number) => [date, group, period].join('/')
 const rowKey = (row: HoursRow) => keyOf(row[0], row[2], row[3])
 
+function alignDay(pane: HTMLDivElement) {
+  const header = pane.querySelector<HTMLElement>('th[scope=colgroup][data-selected=true]')
+  const left = pane.querySelector<HTMLElement>('th')
+  pane.scrollLeft = header && left ? header.offsetLeft - left.offsetWidth : 0
+}
+
 // 교과명 자체로 색을 정해 주를 옮기거나 학급 수가 달라져도 같은 과목을 따라갈 수 있다.
 function tone(subject: string) {
   let value = 0
@@ -48,6 +54,7 @@ function Modal({ name, close, children }: { name: string; close: () => void; chi
 
 export function SchoolWeek({ register, day, classes, today, covered, selected, approved, onSelect, onEdit, editBlocked, onDate, onOpenClass, onCompare }: Props) {
   const [wide, expand] = useState(false)
+  const [overflow, setOverflow] = useState(false)
   const [subject, select] = useState('')
   const [active, pick] = useState('')
   const [focus, remember] = useState('')
@@ -95,14 +102,11 @@ export function SchoolWeek({ register, day, classes, today, covered, selected, a
       cell.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
     restoreCell.current = false
-    const header = pane.querySelector<HTMLElement>('th[scope=colgroup][data-selected=true]')
     const left = pane.querySelector<HTMLElement>('th')
     // 넓은 화면에서 창을 줄이거나 휴대폰을 돌린 뒤에도 선택한 날짜를 놓치지 않는다.
     const alignDate = () => {
-      if (!cell) {
-        pane.scrollLeft = header && left ? header.offsetLeft - left.offsetWidth : 0
-        return
-      }
+      setOverflow(pane.scrollWidth > pane.clientWidth + 1)
+      if (!cell) return alignDay(pane)
       const bounds = pane.getBoundingClientRect()
       const target = cell.getBoundingClientRect()
       const limit = bounds.left + (left?.offsetWidth ?? 0)
@@ -112,8 +116,10 @@ export function SchoolWeek({ register, day, classes, today, covered, selected, a
     alignDate()
     const resize = new ResizeObserver(alignDate)
     resize.observe(pane)
+    const table = pane.querySelector('table')
+    if (table) resize.observe(table)
     return () => resize.disconnect()
-  }, [day, wide, covered, selectedKey, columns.length])
+  }, [day, wide, covered, selectedKey, columns.length, week.rows.length, overflow])
 
   function move(date: string) {
     if (!date) return
@@ -146,10 +152,10 @@ export function SchoolWeek({ register, day, classes, today, covered, selected, a
   const board = <div className="sw-board">
     <div className="sw-toolbar">
       <div className="sw-date">
-        <Action iconLabel="전교표 이전 주" disabled={monday <= term.from} onClick={() => move(addDays(day, -7))}><Glyph name="back" /></Action>
+        <Action aria-label="전교표 이전 주" disabled={monday <= term.from} onClick={() => move(addDays(day, -7))}>이전 주</Action>
         <input type="date" aria-label="전교표 날짜" value={day} min={term.from} max={term.to}
           onChange={e => { if (e.target.validity.valid) move(e.target.value) }} />
-        <Action iconLabel="전교표 다음 주" disabled={addDays(monday, 7) > term.to} onClick={() => move(addDays(day, 7))}><Glyph name="right" /></Action>
+        <Action aria-label="전교표 다음 주" disabled={addDays(monday, 7) > term.to} onClick={() => move(addDays(day, 7))}>다음 주</Action>
         {today >= term.from && today <= term.to && <Action kind="soft" onClick={() => move(today)}>이번 주</Action>}
       </div>
       <div className="sw-tools">
@@ -166,6 +172,15 @@ export function SchoolWeek({ register, day, classes, today, covered, selected, a
       </div>
     </div>
     {week.rows.length ? <>
+      {overflow && <div className="sw-days" role="group" aria-label="전교표 요일 바로가기">
+        {days.map(d => <Action key={d} aria-label={dateLabel(d) + '요일로 이동'} aria-pressed={d === day}
+          onClick={() => {
+            // 이미 선택한 날도 표를 옆으로 밀었으면 첫 교시부터 다시 보여 준다.
+            if (d === day && scroll.current) alignDay(scroll.current)
+            else move(d)
+          }}>{dateLabel(d).slice(-1)}</Action>)}
+        <span>좌우로 밀기</span>
+      </div>}
       <div key={monday} ref={scroll} className="sw-scroll" tabIndex={0} role="region" aria-label="학급별 교시">
         <table aria-label="전체 학급 주간 시간표" style={{ '--sw-cols': columns.length } as CSSProperties}>
           <colgroup><col style={{width:'4.6em'}} /></colgroup>

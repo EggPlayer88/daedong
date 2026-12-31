@@ -18,7 +18,7 @@ function Projection({result, label, secondary=false}:{
   const {count,kept,protectedCount,matched,changes,missing} = result
   return <>
     <div className="hr-line">
-      <strong>{label} · API 반영 {count}칸</strong>
+      <strong>{label} · 나이스 {count}칸 반영 시</strong>
       <small>{!!kept && '유지 '+kept+'칸 · '}{!!protectedCount && '보호 '+protectedCount+'칸 · '}
         {!!matched && '승인 반영됨 '+matched+'칸 · '}
         {!changes.length ? '시수 변동 없음' : new Set(changes.map(c=>c.group)).size+'개 반 · '+new Set(changes.map(c=>c.subject)).size+'개 과목'}</small>
@@ -55,14 +55,14 @@ export function SyncImpact({basis,changes,choices,custom,review}:{
   const selected = useMemo(()=>choices.size ? syncHourImpact(basis,changes,choices) : undefined,[basis,changes,choices])
   return <section className="hr-detail" aria-label="나이스 반영 시수 영향">
     <div className="hr-line">
-      <h3>시수 영향</h3>
+      <h3>시수 영향 미리보기 <small>· 아직 미반영</small></h3>
       <small>{custom?'개인 목표':'학교 기준'} · {basis.report.cutoff}까지 누계</small>
     </div>
     {selected && <Projection label="선택안" result={selected}/>}
     {all && (selected ? <details>
-      <summary>대기 전체를 반영하면?</summary>
-      <Projection label="대기 전체" result={all} secondary/>
-    </details> : <Projection label="대기 전체" result={all}/>)}
+      <summary>학년도 대기 전체를 반영하면?</summary>
+      <Projection label="학년도 대기 전체" result={all} secondary/>
+    </details> : <Projection label="학년도 대기 전체" result={all}/>)}
   </section>
 }
 
