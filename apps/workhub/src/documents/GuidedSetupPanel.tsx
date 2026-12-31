@@ -63,7 +63,7 @@ export function GuidedSetupPanel(props:Props){
    }else{
     const next=applyGuidedCandidates(inspection,props.questions,selectedRows)
     props.onApply(next);setChosen([]);setConfirmed('');setSendConfirmed('');setRows(defaults);setAiReason('')
-    setNotice('선택한 질문을 편집 화면에 추가했습니다. 내용을 확인한 뒤 질문·위치 매핑 저장을 눌러 주세요.')
+    setNotice('선택한 질문을 추가했습니다. 내용을 확인하고 저장하세요.')
    }
   }catch{if(turn===generation.current)setError(action==='ai'?'원본 확인 또는 AI 전달 준비에 실패했습니다. 선택 범위·글자 수·양식 판을 확인해 주세요. 입력은 유지했습니다.':'원본 판·질문 내용·답변 형식을 확인하지 못했습니다. 아무 질문도 반영하지 않았습니다.')}
   finally{running.current=false;if(turn===generation.current){setBusy(false);props.onBusyChange(false)}}

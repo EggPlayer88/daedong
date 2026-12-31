@@ -112,7 +112,10 @@ try{
  await test('수합에서 돌아오면 원래 양식을 다시 조회해 저장 답변·생성 파일을 열고 확인 체크는 다시 받는다',async()=>{
   await savedAndGenerated();await downloadGenerated();await handoff();assert.equal(await page.getByRole('button',{name:'문서함으로 돌아가기',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'작성 닫기',exact:true}).click();const before=(await matches()).calls.filter(c=>c.name==='workhub_template_get').length
   await page.evaluate(()=>window.flow.template.title='수합에서 돌아온 원래 양식');await page.getByRole('button',{name:'문서함으로 돌아가기',exact:true}).click();await page.getByRole('heading',{name:'수합에서 돌아온 원래 양식 · v2',exact:true}).waitFor()
+  await page.getByRole('region',{name:'생성한 HWPX 확인',exact:true}).waitFor()
+  await page.getByRole('button',{name:'답변 작성',exact:true}).click()
   for(const q of seed.mapping.questions)assert.equal(await page.getByLabel(q.label+' (필수)',{exact:true}).inputValue(),seed.documents[0].answers[q.id])
+  await page.getByRole('button',{name:'파일 확인',exact:true}).click()
   assert.equal(await page.getByRole('region',{name:'생성한 HWPX 확인',exact:true}).count(),1);assert.equal(await review().isDisabled(),true);assert.equal(await review().isChecked(),false);assert.equal((await matches()).uploads.length,0)
   const reads=(await matches()).calls.filter(c=>c.name==='workhub_template_get');assert.ok(reads.length>before);assert.equal(reads.at(-1).args.p_template_id,'guided-real-hwpx')
  })
@@ -122,7 +125,11 @@ try{
  })
  await test('복귀 원본 조회 실패는 저장 답변을 노출하지 않고 같은 양식 번호로 다시 확인한다',async()=>{
   await savedAndGenerated();await go('오늘');await page.evaluate(()=>window.flow.getError='QUERY_FAILED');await go('문서함');await page.getByRole('button',{name:'이전 양식 다시 확인',exact:true}).waitFor();assert.equal(await page.getByLabel('확인 내용 (필수)',{exact:true}).count(),0);assert.equal(await page.getByRole('region',{name:'생성한 HWPX 확인',exact:true}).count(),0)
-  await page.evaluate(()=>window.flow.getError='');await page.getByRole('button',{name:'이전 양식 다시 확인',exact:true}).click();await page.getByLabel('확인 내용 (필수)',{exact:true}).waitFor();assert.equal(await page.getByLabel('확인 내용 (필수)',{exact:true}).inputValue(),seed.documents[0].answers.note);assert.equal(await review().isDisabled(),true)
+  await page.evaluate(()=>window.flow.getError='');await page.getByRole('button',{name:'이전 양식 다시 확인',exact:true}).click()
+  await page.getByRole('button',{name:'답변 작성',exact:true}).click()
+  assert.equal(await page.getByLabel('확인 내용 (필수)',{exact:true}).inputValue(),seed.documents[0].answers.note)
+  await page.getByRole('button',{name:'파일 확인',exact:true}).click()
+  assert.equal(await review().isDisabled(),true)
   assert.ok((await matches()).calls.filter(c=>c.name==='workhub_template_get').every(c=>c.args.p_template_id==='guided-real-hwpx'))
  })
  await test('사라진 양식의 복귀 번호를 지워 다음 재진입에서 반복 조회하지 않는다',async()=>{

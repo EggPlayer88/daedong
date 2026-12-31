@@ -9,11 +9,9 @@ export function GuidedFileSection({
     | 'currentArtifact'
     | 'download'
     | 'downloaded'
-    | 'input'
     | 'locked'
     | 'reviewed'
-    | 'setReviewed'
-    | 'target'
+    | 'reviewFile'
     | 'template'
   >
 }) {
@@ -21,11 +19,9 @@ export function GuidedFileSection({
     currentArtifact,
     download,
     downloaded,
-    input,
     locked,
     reviewed,
-    setReviewed,
-    target,
+    reviewFile,
     template,
   } = model
   if (!template) return null
@@ -42,7 +38,7 @@ export function GuidedFileSection({
           <p>
             v{currentArtifact.templateVersion} 양식 · 응답 v{currentArtifact.responseVersion}
           </p>
-          <button type="button" disabled={locked} onClick={() => void download(currentArtifact)}>
+          <button type="button" className={downloaded ? undefined : 'documents-primary'} disabled={locked} onClick={() => void download(currentArtifact)}>
             생성 HWPX 내려받기
           </button>
           <label className="documents-check">
@@ -50,7 +46,7 @@ export function GuidedFileSection({
               type="checkbox"
               checked={reviewed}
               disabled={!downloaded || locked}
-              onChange={(e) => setReviewed(e.target.checked)}
+              onChange={(e) => reviewFile(e.target.checked)}
             />
             파일을 열어 내용과 칸 배치를 확인했습니다
           </label>

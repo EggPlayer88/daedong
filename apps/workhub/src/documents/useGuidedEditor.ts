@@ -73,6 +73,8 @@ export function useGuidedEditor({
     [aiBusy, setAiBusy] = useState(false),
     [dismissed, setDismissed] = useState(saved?.dismissed ?? '')
   const [publishConfirmed, setPublishConfirmed] = useState(false)
+  const [requestedStep, setRequestedStep] = useState<string | null>(null)
+  const [focusStep, setFocusStep] = useState<string | null>(null)
   const targetsFor = (id: string) =>
     service.publicationTargets ? service.publicationTargets(id) : service.targets(id)
   const [setupOrigin, setSetupOrigin] = useState<GuidedSetupAiOrigin | undefined>(
@@ -214,6 +216,7 @@ export function useGuidedEditor({
     }
   }, [service, revision, date])
   function useDetail(value: TemplateDetail) {
+    setRequestedStep(null)
     setPublishConfirmed(false)
     setSelected(value)
     setItems((previous) =>
@@ -391,6 +394,10 @@ export function useGuidedEditor({
         const value = await service.get(member.id, templateId)
         if (current()) {
           useDetail(value)
+          // 응답이 불명확하면 기존 입력을 계속 보여 준다. 새 판이 실제로 열린 뒤에만 다음 단계로 간다.
+          if (next.kind === 'command' && next.command.kind === 'save_mapping' && value.template.mapping)
+            setFocusStep('answers')
+          if (next.kind === 'render' && value.response?.artifact) setFocusStep('file')
           if (value.template.canManage)
             try {
               const choices = await targetsFor(member.id)
@@ -427,7 +434,7 @@ export function useGuidedEditor({
     void execute({ kind: 'command', command: value, key: `guided-${crypto.randomUUID()}` })
   function saveMapping() {
     try {
-      if (!template?.inspection) return
+      if (!template?.inspection || answerDirty || locked) return
       const mapped = questionMapping(template.inspection, questions)
       command({
         kind: 'save_mapping',
@@ -442,7 +449,7 @@ export function useGuidedEditor({
   }
   function saveAnswers() {
     try {
-      if (!template?.mapping) return
+      if (!template?.mapping || mapDirty || locked) return
       const checked = answers(template.mapping, input, false)
       command({
         kind: 'save_answers',
@@ -558,8 +565,10 @@ export function useGuidedEditor({
       setupAiSuggestion &&
       setupOrigin?.id === setupAiSuggestion.origin.id &&
       template?.id === setupOrigin.templateId
-    )
+    ) {
+      setRequestedStep('mapping')
       setFolded(false)
+    }
   }, [setupAiSuggestion?.requestId, setupOrigin?.id, template?.id])
   function requestHelp() {
     if (locked || loading || loadError || denied || !selected || !template?.mapping) return
@@ -595,51 +604,82 @@ export function useGuidedEditor({
     ),
     answerDirty = canonical(input) !== canonical(response?.answers ?? {}),
     currentArtifact = !mapDirty && !answerDirty ? response?.artifact : null
+  const missingAnswer = template?.mapping?.questions.find((q) => q.required && !input[q.id]?.trim())
+  const canConnect = Boolean(currentArtifact && (editable || template?.collectionRequestId))
   const steps = [
     ...(editable
-      ? [{ id: 'mapping', label: '질문 연결', available: Boolean(template?.inspection) }]
+      ? [{
+          id: 'mapping',
+          label: '질문 연결',
+          available: Boolean(template?.inspection),
+          summary: mapDirty ? '수정 중' : template?.mapping ? `질문 ${questions.length}개` : '',
+        }]
       : []),
-    { id: 'answers', label: '답변 작성', available: Boolean(template?.mapping) },
-    { id: 'file', label: '파일 확인', available: Boolean(currentArtifact) },
+    {
+      id: 'answers',
+      label: '답변 작성',
+      available: Boolean(template?.mapping) && !mapDirty,
+      summary: mapDirty ? '' : answerDirty ? '작성 중' : response ? '임시 저장됨' : '',
+    },
+    {
+      id: 'file',
+      label: '파일 확인',
+      available: Boolean(currentArtifact),
+      summary: currentArtifact ? reviewed ? '확인 완료' : '생성됨' : '',
+    },
     {
       id: 'connect',
       label: editable ? '수합에 게시' : '수합에 첨부',
-      available: Boolean(currentArtifact && (editable || template?.collectionRequestId)),
+      available: canConnect,
+      summary: '',
     },
   ]
-  const currentStep =
-    editable && (!template?.mapping || mapDirty)
-      ? 'mapping'
-      : !response || answerDirty || !currentArtifact
-        ? 'answers'
-        : !reviewed
-          ? 'file'
-          : 'connect'
-  const nextHint = pending
-    ? busy
-      ? '문서 요청을 처리하고 있습니다. 잠시 기다려 주세요.'
-      : '이전 요청의 결과를 먼저 확인해 주세요.'
-    : conflict
-      ? '보관한 입력과 최신 원본을 먼저 확인해 주세요.'
-      : currentStep === 'mapping'
-        ? '원본 위치와 질문을 연결하고 저장해 주세요.'
-        : currentStep === 'answers'
-          ? !response || answerDirty
-            ? '필요한 내용을 답하고 임시 저장해 주세요.'
-            : '저장한 답변으로 HWPX를 생성해 주세요.'
-          : !reviewed
-            ? '파일을 내려받아 내용과 칸 배치를 확인해 주세요.'
-            : editable
-              ? '수합 요청을 선택한 뒤 확인한 양식을 게시해 주세요.'
-              : '확인한 파일을 수합에 첨부하고, 수합 화면에서 최종 제출해 주세요.'
-  // 단계 이동은 초점을 옮길 뿐 입력·요청 번호·저장 상태를 바꾸지 않는다.
+  const nextStep = editable && (!template?.mapping || mapDirty)
+    ? 'mapping'
+    : !currentArtifact
+      ? 'answers'
+      : reviewed && canConnect ? 'connect' : 'file'
+  const currentStep = steps.find((step) => step.available && step.id === requestedStep)?.id ?? nextStep
+  function describeStep() {
+    if (pending) return busy ? '문서 요청을 처리하고 있습니다.' : '이전 요청의 결과를 먼저 확인해 주세요.'
+    if (conflict) return '보관한 입력과 최신 원본을 먼저 확인해 주세요.'
+    if (currentStep === 'mapping') {
+      if (answerDirty) return '작성 중인 답변을 먼저 저장하면 질문을 수정할 수 있습니다.'
+      if (mapDirty && response) return '질문을 저장하면 새 양식에 시험 답변을 다시 작성합니다.'
+      return '질문을 저장한 뒤 시험 답변을 작성하세요.'
+    }
+    if (currentStep === 'answers') {
+      if (currentArtifact) return '답변을 수정하면 파일을 다시 생성해야 합니다.'
+      if (!response || answerDirty) return '필요한 내용을 답하고 임시 저장해 주세요.'
+      if (missingAnswer) return '임시 저장했습니다. 파일을 만들려면 필수 답변을 채워 주세요.'
+      return '저장한 답변으로 HWPX를 생성해 주세요.'
+    }
+    if (!reviewed) return '파일을 내려받아 내용과 칸 배치를 확인해 주세요.'
+    if (currentStep === 'file') return '생성 파일 확인을 마쳤습니다.'
+    return editable
+      ? '수합 요청을 선택한 뒤 확인한 양식을 게시해 주세요.'
+      : '확인한 파일을 수합에 첨부하고, 수합 화면에서 최종 제출해 주세요.'
+  }
+  const nextHint = describeStep()
+  function reviewFile(checked: boolean) {
+    setRequestedStep(null)
+    setReviewed(checked)
+  }
+  // 단계 선택은 화면과 초점만 바꾼다. 질문·답변, 파일 확인, 원래 요청 번호는 그대로 둔다.
   function moveToStep(step: string) {
+    if (!steps.some((item) => item.id === step && item.available)) return
+    setRequestedStep(step)
+    setFocusStep(step)
+  }
+  useEffect(() => {
+    if (!focusStep) return
     const section = workflowRoot.current?.querySelector<HTMLElement>(
-      `[data-document-step="${step}"]`,
+      `[data-document-step="${focusStep}"]`,
     )
     section?.focus({ preventScroll: true })
-    section?.scrollIntoView({ block: 'start', behavior: 'auto' })
-  }
+    section?.scrollIntoView({ block: 'nearest', behavior: 'auto' })
+    setFocusStep(null)
+  }, [focusStep])
 
   return {
     addQuestion,
@@ -673,6 +713,7 @@ export function useGuidedEditor({
     locked,
     mapDirty,
     member,
+    missingAnswer,
     moveToStep,
     nextHint,
     notice,
@@ -694,6 +735,7 @@ export function useGuidedEditor({
     restoring,
     resumeError,
     resumeId,
+    reviewFile,
     reviewed,
     revision,
     saveAnswers,
