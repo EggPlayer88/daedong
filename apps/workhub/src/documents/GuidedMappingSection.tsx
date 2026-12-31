@@ -9,38 +9,47 @@ export function GuidedMappingSection({
   model: Pick<
     ReturnType<typeof useGuidedEditor>,
     | 'addQuestion'
+    | 'answerDirty'
     | 'changeQuestion'
     | 'editable'
     | 'id'
-    | 'input'
     | 'locked'
     | 'mapDirty'
+    | 'moveToStep'
     | 'questions'
     | 'saveMapping'
     | 'setQuestions'
     | 'setTitle'
-    | 'target'
     | 'template'
     | 'title'
   >
 }) {
   const {
     addQuestion,
+    answerDirty,
     changeQuestion,
     editable,
     id,
-    input,
-    locked,
     mapDirty,
+    moveToStep,
     questions,
     saveMapping,
     setQuestions,
     setTitle,
-    target,
     template,
     title,
   } = model
   if (!template) return null
+  // 새 판을 저장하면 시험 답변이 초기화되므로 미저장 답변이 있는 동안은 원본 위치만 확인한다.
+  const locked = model.locked || answerDirty
+  const firstBlank = questions.findIndex((q) => !q.label.trim())
+  const missing = !title.trim()
+    ? '양식 이름을 입력하세요.'
+    : !questions.length
+      ? '원본에서 질문을 연결할 위치를 선택하세요.'
+      : firstBlank >= 0
+        ? `질문 ${firstBlank + 1}의 내용을 입력하세요.`
+        : ''
   return (
     <>
       {editable && template.inspection && (
@@ -50,7 +59,12 @@ export function GuidedMappingSection({
           tabIndex={-1}
           aria-label="질문과 실제 칸 연결"
         >
-          <h4>질문과 실제 칸 연결</h4>
+          <div className="guided-mapping-heading">
+            <h4>질문과 실제 칸 연결 · {questions.length}개</h4>
+            {!mapDirty && template.mapping && (
+              <button type="button" onClick={() => moveToStep('answers')}>답변 작성으로 돌아가기</button>
+            )}
+          </div>
           <label htmlFor={`${id}-title`}>
             양식 이름
             <input
@@ -62,9 +76,8 @@ export function GuidedMappingSection({
             />
           </label>
           <p className="documents-muted">
-            칸의 원문과 위치를 확인한 뒤 질문을 추가합니다. 이미 있는 글은 답변으로 바뀝니다.
-            지원하지 않는 복합 문단 {template.inspection.unsupportedParagraphs}개는 원형을
-            유지합니다.
+            연결한 문단 전체가 답변으로 바뀝니다.
+            {template.inspection.unsupportedParagraphs > 0 && ` 복합 문단 ${template.inspection.unsupportedParagraphs}개는 그대로 둡니다.`}
           </p>
           <GuidedAnchorPicker
             key={`${template.id}:${template.version}`}
@@ -147,14 +160,19 @@ export function GuidedMappingSection({
               </button>
             </fieldset>
           ))}
-          <button
-            type="button"
-            className="documents-primary"
-            disabled={locked || !questions.length || !mapDirty}
-            onClick={saveMapping}
-          >
-            질문과 입력 위치 저장
-          </button>
+          {(mapDirty || !template.mapping) && (
+            <>
+              {missing && <p role="status" className="documents-muted">{missing}</p>}
+              <button
+                type="button"
+                className="documents-primary"
+                disabled={locked || !mapDirty || Boolean(missing)}
+                onClick={saveMapping}
+              >
+                질문 저장하고 시험하기
+              </button>
+            </>
+          )}
         </section>
       )}
     </>

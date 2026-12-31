@@ -266,6 +266,57 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
     const target = model.quickInput ? quickButton.current : submitButton.current
     if (target && !target.disabled) target.click()
   }
+  const connectionIssue = Boolean(readError || (ready && !ready.available))
+  const reconnect = (
+    <button type="button" className="assistant-quiet assistant-reconnect" aria-label="연결 다시 확인" title="연결 다시 확인"
+      disabled={busy || loading || memoryLocked} onClick={() => setRefresh((value) => value + 1)}>
+      <Glyph name="refresh" />{connectionIssue && '연결 다시 확인'}
+    </button>
+  )
+  const newConversation = (
+    <button type="button" className="assistant-quiet" disabled={locked || busy || starterBlocked} onClick={model.newConversation}>
+      <Glyph name="add" />새 대화
+    </button>
+  )
+  // 등록 전에만 현재 대상과 확정 동작을 먼저 보여 준다. 복구와 연결 오류는 앞에 유지한다.
+  const reviewing = enabled && !continuing && !connectionIssue && !recovery.request && model.workspaceOperation.state?.status === 'review'
+  const sequenceStep = reviewing && plan && model.sequence.active && selectedStep
+    ? { number: stage + 1, total: plan.plan.steps.length, action: newConversation } : undefined
+  const scopeBar = (
+    <div className="assistant-scope-bar">
+      <p className="assistant-scope-current" data-search={searchScope ? '' : undefined}>
+        {searchScope ? <><Glyph name="search" /><strong>{searchScope} 검색</strong><span>무료</span></> :
+          <><Glyph name="guide" /><span>답변 근거</span><strong>{answerScope}</strong></>}
+      </p>
+      <details className="assistant-scope-settings">
+        <summary>자료 범위 변경<Glyph name="down" /></summary>
+        {searchScope && <p className="assistant-hint">AI 답변에 쓸 자료만 바뀝니다. 검색 범위는 그대로입니다.</p>}
+        <div className="assistant-modes" role="group" aria-label="비서의 자료 범위">
+          <button
+            type="button"
+            aria-pressed={session.mode === 'school'}
+            disabled={locked}
+            onClick={() => changeMode('school')}
+          >
+            학교 업무 안내
+          </button>
+          <button
+            type="button"
+            aria-pressed={session.mode === 'personal'}
+            disabled={locked}
+            onClick={() => changeMode('personal')}
+          >
+            내 개인 비서
+          </button>
+        </div>
+        <p className="assistant-scope">
+          {session.mode === 'school'
+            ? '현재 학교에서 열람 가능한 공통 자료만 사용합니다.'
+            : '내가 볼 수 있는 학교 자료와 내 업무를 사용합니다. 상담 기록은 자동으로 가져오지 않습니다.'}
+        </p>
+      </details>
+    </div>
+  )
   return (
     <section className="assistant-workspace" aria-labelledby={`${uid}-title`}>
       <style>{styles}{coherentStyles}</style>
@@ -275,39 +326,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           <h2 id={`${uid}-title`}>AI 비서</h2>
         </div>
       </header>
-      <div className="assistant-scope-bar">
-        <p className="assistant-scope-current" data-search={searchScope ? '' : undefined}>
-          {searchScope ? <><Glyph name="search" /><strong>{searchScope} 검색</strong><span>무료</span></> :
-            <><Glyph name="guide" /><span>답변 근거</span><strong>{answerScope}</strong></>}
-        </p>
-        <details className="assistant-scope-settings">
-          <summary>자료 범위 변경<Glyph name="down" /></summary>
-          {searchScope && <p className="assistant-hint">AI 답변에 쓸 자료만 바뀝니다. 검색 범위는 그대로입니다.</p>}
-          <div className="assistant-modes" role="group" aria-label="비서의 자료 범위">
-            <button
-              type="button"
-              aria-pressed={session.mode === 'school'}
-              disabled={locked}
-              onClick={() => changeMode('school')}
-            >
-              학교 업무 안내
-            </button>
-            <button
-              type="button"
-              aria-pressed={session.mode === 'personal'}
-              disabled={locked}
-              onClick={() => changeMode('personal')}
-            >
-              내 개인 비서
-            </button>
-          </div>
-          <p className="assistant-scope">
-            {session.mode === 'school'
-              ? '현재 학교에서 열람 가능한 공통 자료만 사용합니다.'
-              : '내가 볼 수 있는 학교 자료와 내 업무를 사용합니다. 상담 기록은 자동으로 가져오지 않습니다.'}
-          </p>
-        </details>
-      </div>
+      {!reviewing && scopeBar}
       {loading && <p role="status">대화 연결을 확인하고 있습니다.</p>}
       {ready && !ready.available && (
         <div role="status" className="assistant-status">
@@ -321,6 +340,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         </div>
       )}
       {readError && <p role="alert">{readError}</p>}
+      {connectionIssue && <div className="assistant-connection-retry">{reconnect}</div>}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {contextRequest && contextRequest.id !== session.contextId && (
@@ -333,18 +353,11 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         </div>
       )}
       {enabled && <WorkProgress model={model} drafts={workspaceActions?.workDrafts} reveal={model.progressReveal} />}
-      {!hasWorkHeading && <div className="assistant-thread-heading">
+      {!hasWorkHeading && !sequenceStep && <div className="assistant-thread-heading">
         <h3 className={!readError && !session.thread ? 'assistant-greeting' : undefined}>
-          {readError ? '대화 연결을 다시 확인해 주세요' : (planHeading ?? session.thread?.title ?? greeting)}
+          {readError ? '질문 입력' : (planHeading ?? session.thread?.title ?? greeting)}
         </h3>
-        <button
-          type="button"
-          className="assistant-quiet"
-          disabled={locked || busy || starterBlocked}
-          onClick={model.newConversation}
-        >
-          <Glyph name="add" />새 대화
-        </button>
+        {newConversation}
       </div>}
       {model.sourceLabel && !session.prompt && (
         <div className="assistant-page-actions assistant-current-actions">
@@ -617,7 +630,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
           </div>
           {model.workspaceOperation.preparing && <p role="status">저장 전에 현재 내용을 확인하고 있습니다…</p>}
           {(model.workspaceOperation.error || model.workspaceOperation.unreadable) && <p role="alert">{model.workspaceOperation.error || '보관한 저장 요청을 읽지 못했습니다. 원래 요청을 유지하며 새 저장을 막았습니다.'}</p>}
-          {model.workspaceOperation.state && enabled && !(continuing && inPlan) && <WorkspaceOperationCard {...model.workspaceOperation.state}
+          {model.workspaceOperation.state && enabled && !(continuing && inPlan) && <WorkspaceOperationCard {...model.workspaceOperation.state} sequenceStep={sequenceStep}
             hasCorrection={model.canCorrect && Boolean(session.prompt.trim())}
             correcting={model.workspaceOperation.preparing || (model.canCorrect && (composing || Boolean(session.prompt.trim())))}
             onConfirm={model.workspaceOperation.confirm} onRetry={model.workspaceOperation.retry} onCancel={model.cancelWorkspaceOperation}
@@ -629,7 +642,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               return workspaceActions.open({ kind: receipt.kind === 'calendarCreate' ? 'calendar' : 'task', id: receipt.id,
                 title: receipt.title, description: '', meta: '', version: receipt.version })
             } : undefined} />}
-          {!continuing && planCard}
+          {!continuing && !reviewing && planCard}
           {!continuing && !model.workspaceOperation.locked && model.eventKit.batch &&
             <EventChecklist kit={model.eventKit} key={plan?.instanceId} />}
           {workspaceSearching && <p role="status" className="assistant-workspace-searching">열람 가능한 자료를 찾고 있습니다.</p>}
@@ -652,7 +665,9 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
             onRemove={removeDraftPerson} onDismiss={dismissDraftPeople} onRetry={retryDraftName} canRetry={!session.prompt.trim() || draftFollowup.pendingNames?.[0] === session.prompt} onCancel={cancelDraftFollowup}
             onOpen={openDraftForm} />}
           <form
-            className="assistant-compose"
+            className="assistant-compose" data-correction={model.canCorrect || undefined}
+            hidden={Boolean(sequenceStep && model.workspaceOperation.locked && !model.canCorrect && !session.prompt &&
+              !session.references.length && !session.studentContext && !session.contextId)}
             onSubmit={(event) => {
               event.preventDefault()
               if (!composing) ask()
@@ -705,7 +720,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               onKeyDown={onPromptKey}
               aria-keyshortcuts={shortcut ? 'Control+Enter Meta+Enter' : undefined}
               id={`${uid}-prompt`}
-              rows={3}
+              rows={model.canCorrect ? 2 : 3}
               aria-describedby={`${uid}-prompt-hint`}
               aria-invalid={Array.from(session.prompt).length > model.promptLimit}
               placeholder={model.canCorrect ? model.workspaceOperation.state?.review.kind === 'taskCreate'
@@ -833,7 +848,8 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
               ))}
             </div>
           ))}
-          {continuing && planCard}
+          {(continuing || reviewing) && planCard}
+          {reviewing && scopeBar}
           {!model.pageContext && !model.dailyContext && !model.canCorrect && !readError && !loading && !workspaceResult && !session.workspacePlan && !continuing && !session.thread?.exchanges.length && !session.thread?.nextCursor && !recovery.request && !draft && (
             <div className="assistant-welcome" hidden={starterBlocked}>
               <h3>이렇게 시작해 보세요</h3>
@@ -958,10 +974,7 @@ export function AssistantView({ model }: { model: ReturnType<typeof useAssistant
         </div>
         <aside className="assistant-tools" aria-label="AI 대화 도구">
           <h3>{model.memoryEnabled ? '대화와 기억' : '대화'}</h3>
-          <button type="button" className="assistant-quiet assistant-reconnect" aria-label="연결 다시 확인" title="연결 다시 확인"
-            disabled={busy || loading || memoryLocked} onClick={() => setRefresh((value) => value + 1)}>
-            <Glyph name="refresh" />{(readError || ready && !ready.available) && '연결 다시 확인'}
-          </button>
+          {!connectionIssue && reconnect}
           {workspaceActions && !continuing && !session.contextId && !session.references.length && !session.studentContext &&
             <CommandExamples supported={supportedPrompt} blocked={!workspaceEditable || starterBlocked} choose={fillExample} />}
           <details className="assistant-budget-disclosure">

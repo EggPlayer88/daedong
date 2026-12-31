@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 
 interface Checks {
   title: string
@@ -45,9 +45,9 @@ export function IntakeChecks({ title, dueDate, date, targetsValid, pendingFile, 
   </div>
 }
 
-export function FileHelp() {
+export function FileHelp({ summary }: { summary?: ReactNode }) {
   return <details className="ci-format">
-    <summary>PDF·사진이나 이전 형식이라면?</summary>
+    <summary>{summary ?? 'PDF·사진이나 이전 형식이라면?'}</summary>
     <p>PDF와 사진은 직접 첨부할 수 없습니다. 원본이 꼭 필요하면 담당자와 제출 방법을 확인하세요.
       HWP와 XLS는 한글이나 엑셀의 ‘다른 이름으로 저장’에서 위에 표시된 형식으로 저장하세요. 확장자만 바꾸면 파일이 열리지 않습니다.</p>
   </details>

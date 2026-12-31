@@ -287,12 +287,11 @@ export function FormSetup({
       )
     if (!source)
       return (
-        <div className="qf-callout" role="status">
+        <div className="qf-callout qf-file-status" role="status">
           {analysis?.key === key ? (
             <>
               <strong>작성한 파일로 받기</strong>
               <p>{analysis.message}</p>
-              <small>교사는 원본을 내려받아 작성하고 파일을 첨부합니다.</small>
             </>
           ) : (
             '입력칸을 찾고 있습니다…'

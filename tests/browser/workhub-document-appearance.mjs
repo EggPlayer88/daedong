@@ -43,7 +43,7 @@ async function start(mode,theme='light',failure=false) {
   await page.addScriptTag({content:bundle.outputFiles[0].text})
   if (failure) { await page.locator('.main-content [role="alert"]').first().waitFor(); return }
   if (mode==='documents') { await page.getByRole('button',{name:'새 문서 작성',exact:true}).click(); await page.getByLabel('문서 제목',{exact:true}).fill('입력은 스킨 변경 뒤에도 유지합니다'); await page.getByLabel('문서 본문',{exact:true}).fill('교사에게 필요한 내용과 제출 순서를 확인합니다.') }
-  else if (mode==='guided') { await page.getByRole('button',{name:/행사 참여 확인 양식/}).click(); await page.getByText(/원본의 입력 가능한 위치 보기/).click(); await page.getByLabel('질문 내용',{exact:true}).waitFor() }
+  else if (mode==='guided') { await page.getByRole('button',{name:/행사 참여 확인 양식/}).click(); await page.getByRole('button',{name:'질문 연결',exact:true}).click();await page.getByText(/원본의 입력 가능한 위치 보기/).click(); await page.getByLabel('질문 내용',{exact:true}).waitFor() }
   else { await page.getByLabel('읽어 올 HWPX 파일',{exact:true}).setInputFiles({name:'학교규정.hwpx',mimeType:'application/hwp+zip',buffer:Buffer.from([80,75,3,4,1,2,3])}); await page.getByLabel('확인·정리한 본문',{exact:true}).waitFor(); await page.getByText('추출한 원문과 위치 확인',{exact:true}).click() }
 }
 function luminance(rgb) { const c=rgb.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4}); return .2126*c[0]+.7152*c[1]+.0722*c[2] }
@@ -83,6 +83,7 @@ try {
     await page.addStyleTag({content:'.ws-shell{--ui-body-size:28px!important;--ui-small-size:24px!important}.main-content{font-size:28px!important}'})
     assert.ok(await page.locator('.documents-workspace').first().evaluate(n=>parseFloat(getComputedStyle(n).fontSize))>=28)
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+    if(mode==='guided')await page.getByRole('button',{name:'답변 작성',exact:true}).click()
     const action=mode==='documents'?page.getByRole('button',{name:'초안 저장',exact:true}):mode==='guided'?page.getByRole('button',{name:'답변 임시 저장',exact:true}):page.getByRole('button',{name:'확인한 내용으로 자료 초안 만들기',exact:true})
     const box=await action.boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=321)
     await shot('document-skin-'+mode+'-'+theme+'-320-text200')

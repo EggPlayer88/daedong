@@ -312,3 +312,23 @@
     flex: 1 1 auto; padding-inline: 4px; word-break: keep-all; overflow-wrap: anywhere;
   }
 }
+
+/* 연결 오류와 복구 동작은 같은 위치에서 찾을 수 있게 한다. */
+.assistant-workspace .assistant-connection-retry .assistant-reconnect {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:44px; padding:8px 12px; margin-bottom:12px;
+  background:var(--ui-accent-soft,#ebf3ff); color:var(--ui-accent,#195ad6); font-weight:650;
+}
+.assistant-connection-retry .dd-icon { width:1.15em; height:1.15em }
+.ws-shell .ws-ai-body .assistant-workspace .assistant-compose[data-correction] textarea { min-height:3.4em }
+
+/* 설정을 닫은 일반 질문은 한 줄의 작업 막대를 사용한다. 긴 버튼과 큰 글씨는 순서대로 줄을 바꾼다. */
+.assistant-workspace .assistant-compose:has(> .assistant-compose-options > details:only-child:not([open])):has(> .assistant-actions > button[type=submit]:only-child) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  & > :not(.assistant-actions,.assistant-compose-options) { flex-basis: 100% }
+  & > .assistant-prompt-hint { border-bottom: 1px solid var(--ui-line,#e7ebf2); padding-bottom: 10px }
+  & > :is(.assistant-compose-options,.assistant-actions) {
+    flex: 0 1 auto; max-width: 100%; padding-top: 0; border-top: 0;
+  }
+  & > .assistant-actions { margin-inline-start: auto }
+}

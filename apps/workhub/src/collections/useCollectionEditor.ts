@@ -34,7 +34,7 @@ import {
 } from './unit-inputs'
 import { formatCollectionRecordedTime } from './submission-summary'
 import { collectionSubmissionGuidance } from './submission-guidance'
-import { stageTemplates } from './template-staging'
+import { replaceStagedTemplate, stageTemplates } from './template-staging'
 import { COLLECTION_TEXT_LIMITS } from './text-limits'
 import {
   blank,
@@ -1001,17 +1001,16 @@ export function useCollectionEditor({
     if (current.editor?.saving)
       setSession({ ...current, editor: { ...current.editor, saving: false } })
   }
-  function selectTemplates(files: File[]) {
+  function selectTemplates(files: File[], replaceId?: string) {
     const current = sessionRef.current,
       editor = current.editor
     if (blocked || !editor?.input.fileCollection || !files.length) return
     try {
-      const staged = stageTemplates(
-        editor.staged ?? [],
-        files,
-        collectionDocumentPolicy(editor.input.fileCollection.policy, readiness?.policy),
-        editor.input.fileCollection.templates.length,
-      )
+      const policy = collectionDocumentPolicy(editor.input.fileCollection.policy, readiness?.policy)
+      const attached = editor.input.fileCollection.templates.length
+      const staged = replaceId === undefined
+        ? stageTemplates(editor.staged ?? [], files, policy, attached)
+        : replaceStagedTemplate(editor.staged ?? [], replaceId, files, policy, attached)
       // 새 초안의 첫 양식 이름만 제목 후보로 채운다. 직접 쓴 제목·기존 초안은 바꾸지 않는다.
       const candidate = files[0].name.replace(/\.(?:hwpx|xlsx)$/i, '').normalize('NFC').trim()
       const title = !editor.original && !editor.input.title.trim() && !editor.staged?.length && !editor.input.fileCollection.templates.length && files.length === 1 && candidate.length <= COLLECTION_TEXT_LIMITS.title

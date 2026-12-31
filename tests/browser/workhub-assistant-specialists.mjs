@@ -47,7 +47,7 @@ try{
    assert.equal(await page.getByLabel('문서 본문',{exact:true}).count(),0)
    await button('질문형 수합 양식').click();await button('내 문서함').click();await button('새 문서 작성').and(page.locator(':enabled')).waitFor()
    assert.equal(await page.getByLabel('문서 본문',{exact:true}).count(),0)
-   await button('작업 마치기').click();await input().waitFor();await command('인수인계 매뉴얼 준비해줘')
+   await button('업무 창 닫기').click();await input().waitFor();await command('인수인계 매뉴얼 준비해줘')
    await page.getByLabel('문서 본문',{exact:true}).waitFor();assert.match(await page.getByLabel('문서 본문',{exact:true}).inputValue(),/연간 일정/)
    await noWrite()
  })
@@ -73,7 +73,7 @@ try{
    await command('수업 기록 준비해줘');await page.getByText('수업 등록·자료 관리',{exact:true}).click();await button('수업·담당 등록').click();await page.getByLabel('수업 이름',{exact:true}).fill('보존할 수업 입력')
    // 자식 편집기의 effect가 부모 이동 잠금에 반영된 렌더를 기다린다. 잠금 기대값은 유지한다.
    await button('대화 보기').and(page.locator(':disabled')).waitFor()
-   assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('작업 마치기').isDisabled(),true);assert.equal(await page.getByRole('button',{name:'시간표',exact:true}).first().isDisabled(),true);assert.equal(await page.getByLabel('수업 이름',{exact:true}).inputValue(),'보존할 수업 입력');await noWrite();await button('취소').click();await button('대화 보기').click();await command('교사 명부 보여줘');await page.getByLabel('학교 관리 업무',{exact:true}).waitFor();assert.equal(await page.getByLabel('학교 관리 업무',{exact:true}).inputValue(),'teachers');await noWrite()
+   assert.equal(await button('대화 보기').isDisabled(),true);assert.equal(await button('업무 창 닫기').isDisabled(),true);assert.equal(await page.getByRole('button',{name:'시간표',exact:true}).first().isDisabled(),true);assert.equal(await page.getByLabel('수업 이름',{exact:true}).inputValue(),'보존할 수업 입력');await noWrite();await button('취소').click();await button('대화 보기').click();await command('교사 명부 보여줘');await page.getByLabel('학교 관리 업무',{exact:true}).waitFor();assert.equal(await page.getByLabel('학교 관리 업무',{exact:true}).inputValue(),'teachers');await noWrite()
  })
  await check('업무 진입 뒤 신원이 무효화되면 작업 원문과 변경 버튼을 숨긴다',async()=>{
    await command('수업 기록 준비해줘');await page.getByRole('heading',{name:'수업·기록 이어서',exact:true}).waitFor();await page.evaluate(()=>window.qa.deny());await page.locator('.connected-empty').waitFor();assert.equal(await page.locator('.assistant-delivery-work').count(),0);await noWrite()

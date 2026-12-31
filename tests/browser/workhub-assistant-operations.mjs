@@ -261,7 +261,10 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
     assert.equal(await card().evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
     assert.equal(await card().getByRole('button', { name: '확인한 변경 저장' }).isVisible(), true)
-    assert.equal(await card().locator('.workspace-operation-note').evaluate(el => getComputedStyle(el).fontSize), '24px')
+    const target = card().locator('.workspace-operation-context dd').last()
+    assert.match(await target.innerText(), /선택한 개인 할 일 1건 · 원본 v2/)
+    assert.equal(await target.evaluate(el => getComputedStyle(el).fontSize), '24px')
+    assert.equal(await target.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
     await capture('assistant-operation-mobile')
   })
   await test('어두운 테마와 큰 글씨의 기존 디자인 설정을 검토 카드에도 반영한다', async () => {

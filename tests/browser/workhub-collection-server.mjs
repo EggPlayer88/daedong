@@ -596,6 +596,10 @@ try {
     await click('새 수합 만들기')
     await page.getByLabel('양식 파일 선택',{exact:true}).setInputFiles({...file('교원 연수.xlsx'),buffer:Buffer.from(bytes)})
     await click('예시 공유 확인 후 계속')
+    // 같은 이름의 파일로 교체해도 이전 원본에 대한 공유 확인은 이어지지 않는다.
+    await page.getByRole('button',{name:'간편 작성으로 받기',exact:true}).waitFor()
+    await page.getByLabel('교원 연수.xlsx 변경',{exact:true}).setInputFiles({...file('교원 연수.xlsx'),buffer:Buffer.from(bytes)})
+    await click('예시 공유 확인 후 계속')
     await click('간편 작성으로 받기')
     await click('학생용 항목 빼기 · 3개만 받기')
     assert.equal(await page.getByLabel('선택지 2',{exact:true}).inputValue(),'교사')

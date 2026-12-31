@@ -4,31 +4,24 @@ import { GuidedAnswersSection } from './GuidedAnswersSection'
 import { GuidedFileSection } from './GuidedFileSection'
 import { GuidedPublicationSection } from './GuidedPublicationSection'
 import libraryStyles from './library-ui.css?inline'
-import { GUIDED_LIMITS, type Question } from './guided-contracts'
+import guidedStyles from './guided-flow.css?inline'
 import { GuidedAiReview } from './GuidedAiReview'
-import { GuidedAnchorPicker } from './GuidedAnchorPicker'
 import { GuidedSetupPanel } from './GuidedSetupPanel'
 import type { useGuidedEditor } from './useGuidedEditor'
 export function GuidedEditorView({ model, presentation = 'page' }: { model: ReturnType<typeof useGuidedEditor>; presentation?: 'page' | 'assistant' }) {
   const {
-    addQuestion,
     aiBusy,
     aiOrigin,
     aiSuggestion,
     answerDirty,
     busy,
     canCreate,
-    changeQuestion,
-    command,
     conflict,
-    currentArtifact,
     currentStep,
     cursor,
     denied,
     dirty,
     dismissed,
-    download,
-    downloaded,
     editable,
     error,
     execute,
@@ -45,28 +38,17 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
     moveToStep,
     nextHint,
     notice,
-    onOpenCollection,
     onOpenFileCollections,
-    onRequestAi,
-    onRequestGuidedAi,
     onRequestGuidedSetupAi,
-    onUseGenerated,
     open,
     pending,
-    publishConfirmed,
     questions,
-    render,
-    requestHelp,
     requestSetupHelp,
-    response,
     restoreSelection,
     restoring,
     resumeError,
     resumeId,
-    reviewed,
     revision,
-    saveAnswers,
-    saveMapping,
     selected,
     service,
     setAiBusy,
@@ -75,18 +57,13 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
     setDownloaded,
     setFolded,
     setInput,
-    setPublishConfirmed,
     setQuestions,
     setReviewed,
     setSetupBusy,
-    setTarget,
-    setTitle,
     setUploadTitle,
     setupAiSuggestion,
     setupOrigin,
     steps,
-    target,
-    targets,
     template,
     title,
     uploadTitle,
@@ -99,6 +76,7 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
       aria-label="질문형 수합 양식"
     >
       <style>{libraryStyles}</style>
+      <style>{guidedStyles}</style>
       <header className="documents-header ws-page-intro">
         <div>
           <h2>질문으로 채우는 HWPX</h2>
@@ -278,7 +256,7 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
                 </button>
               )}
             </section></DocumentPaneSection>
-            <section className="documents-panel" aria-label="선택한 질문형 양식">
+            <section className="documents-panel guided-flow" aria-label="선택한 질문형 양식">
               {!template ? (
                 <div className="ws-selection-empty"><span aria-hidden="true">📝</span><h3>사용할 양식을 선택하세요</h3><p className="documents-muted">답변을 작성하고 HWPX로 내려받을 수 있어요.</p></div>
               ) : (
@@ -293,15 +271,14 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
                   ) : (
                     <>
                       <div className="library-step-guide">
-                        <p>
-                          <strong>지금 할 일</strong> · {nextHint}
-                        </p>
                         <nav className="library-steps" aria-label="질문형 양식 작업 단계">
                           {steps.map((step, index) => (
                             <button
                               type="button"
                               key={step.id}
                               disabled={!step.available}
+                              aria-label={step.label}
+                              aria-describedby={step.summary ? `${id}-status-${step.id}` : undefined}
                               aria-current={
                                 !pending && !conflict && currentStep === step.id
                                   ? 'step'
@@ -310,10 +287,14 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
                               onClick={() => moveToStep(step.id)}
                             >
                               <span aria-hidden="true">{index + 1}</span>
-                              {step.label}
+                              <strong>
+                                {step.label}
+                                {step.summary && <small id={`${id}-status-${step.id}`}>{step.summary}</small>}
+                              </strong>
                             </button>
                           ))}
                         </nav>
+                        <p role="status">{nextHint}</p>
                       </div>
                       {conflict && (
                         <div className="documents-status">
@@ -331,40 +312,47 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
                         </div>
                       )}
                       {editable && template.inspection && selected && (
-                        <GuidedSetupPanel
-                          key={`${template.id}:${template.version}`}
-                          member={member}
-                          revision={revision}
-                          selected={selected}
-                          questions={questions}
-                          title={title}
-                          service={service}
-                          disabled={
-                            busy ||
-                            Boolean(pending) ||
-                            aiBusy ||
-                            restoring ||
-                            loading ||
-                            Boolean(loadError) ||
-                            denied ||
-                            dirty
-                          }
-                          origin={setupOrigin}
-                          suggestion={setupAiSuggestion}
-                          onBusyChange={setSetupBusy}
-                          onApply={(next) => {
-                            setQuestions(next)
-                            setReviewed(false)
-                            setDownloaded(false)
-                          }}
-                          onRequestAi={onRequestGuidedSetupAi ? requestSetupHelp : undefined}
-                          onOpenFileCollections={onOpenFileCollections}
-                        />
+                        <div hidden={currentStep !== 'mapping' || mapDirty || answerDirty}>
+                          <GuidedSetupPanel
+                            key={`${template.id}:${template.version}`}
+                            member={member}
+                            revision={revision}
+                            selected={selected}
+                            questions={questions}
+                            title={title}
+                            service={service}
+                            disabled={
+                              busy ||
+                              Boolean(pending) ||
+                              aiBusy ||
+                              restoring ||
+                              loading ||
+                              Boolean(loadError) ||
+                              denied ||
+                              dirty
+                            }
+                            origin={setupOrigin}
+                            suggestion={setupAiSuggestion}
+                            onBusyChange={setSetupBusy}
+                            onApply={(next) => {
+                              setQuestions(next)
+                              setReviewed(false)
+                              setDownloaded(false)
+                              moveToStep('mapping')
+                            }}
+                            onRequestAi={onRequestGuidedSetupAi ? requestSetupHelp : undefined}
+                            onOpenFileCollections={onOpenFileCollections}
+                          />
+                        </div>
                       )}
-                      <GuidedMappingSection model={model} />
-                      <GuidedAnswersSection model={model} />
-                      <GuidedFileSection model={model} />
-                      <GuidedPublicationSection model={model} />
+                      {currentStep === 'mapping' && <GuidedMappingSection model={model} />}
+                      {currentStep === 'answers' && <GuidedAnswersSection model={model} />}
+                      {(currentStep === 'file' || currentStep === 'connect') && (
+                        <>
+                          <GuidedFileSection model={model} />
+                          <GuidedPublicationSection model={model} />
+                        </>
+                      )}
                       {(dirty || pending) && (
                         <button type="button" disabled={busy} onClick={() => setFolded(true)}>
                           입력 보관하고 접기

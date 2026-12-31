@@ -41,7 +41,7 @@ try{
    assert.deepEqual(await page.evaluate(()=>window.remaining.requests.find(r=>r.id==='received-1').status),'completion_requested');assert.deepEqual((await writes('cooperation')).map(c=>[c.p_command.action,c.p_command.expectedVersion]),[['accept',1],['request_completion',2]]);assert.deepEqual(await counts(),[2,0])
  })
  await test('협업 작성 중 다른 업무로 덮어쓰지 않고 취소 확인을 거쳐 원래 대화로 돌아온다',async()=>{
-   await coopDraft();await button('대화 보기').and(page.locator(':disabled')).waitFor();assert.equal(await button('작업 마치기').isDisabled(),true);await button('작성 취소').click();await button('계속 작성').click();assert.equal(await page.getByLabel('요청 제목',{exact:true}).inputValue(),'대화에서 요청한 협의 자료');await button('작성 취소').click();await button('입력 버리기').click();await button('대화 보기').click();await input().waitFor();assert.deepEqual(await counts(),[0,0])
+   await coopDraft();await button('대화 보기').and(page.locator(':disabled')).waitFor();assert.equal(await button('업무 창 닫기').isDisabled(),true);await button('작성 취소').click();await button('계속 작성').click();assert.equal(await page.getByLabel('요청 제목',{exact:true}).inputValue(),'대화에서 요청한 협의 자료');await button('작성 취소').click();await button('입력 버리기').click();await button('대화 보기').click();await input().waitFor();assert.deepEqual(await counts(),[0,0])
  })
  await test('학교 자료는 초안과 게시를 분리하고 현재 판·사유를 명시 확인한다',async()=>{
    const article=await saveKnowledge();assert.deepEqual(await counts(),[0,1]);assert.equal(await page.evaluate(()=>window.remaining.sources.at(-1).status),'draft');assert.equal(await article.getByRole('button',{name:'이 자료로 질문',exact:true}).isDisabled(),true)

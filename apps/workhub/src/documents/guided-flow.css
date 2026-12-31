@@ -1,0 +1,110 @@
+/* 단계를 접어도 저장 상태와 돌아갈 위치는 현재 양식 안에서 확인할 수 있다. */
+.document-library-ui .guided-flow {
+  container-type: inline-size;
+  grid-template-columns: minmax(0,1fr);
+  align-content: start;
+}
+.document-library-ui .guided-flow .library-steps {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+}
+.document-library-ui .guided-flow .library-steps:has(> :last-child:nth-child(3)) {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.document-library-ui .guided-flow .library-steps button {
+  min-width: 0;
+  min-height: var(--dd-hit,44px);
+  font-size: var(--dd-small,var(--ui-small-size,.9rem));
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.document-library-ui .guided-flow .library-steps button[aria-current=step] {
+  background: var(--ui-accent-soft,#edf2ff);
+  color: var(--ui-accent,#195ad6);
+}
+.document-library-ui .guided-flow .library-steps button[aria-current=step] > span {
+  background: var(--ui-accent,#195ad6);
+  color: var(--ui-on-accent,#fff);
+}
+.document-library-ui .guided-flow .library-steps strong {
+  min-width: 0;
+  font-weight: 650;
+}
+.document-library-ui .guided-flow .library-steps small {
+  display: block;
+  font-weight: 500;
+  font-size: var(--dd-small,var(--ui-small-size,.875rem));
+}
+.document-library-ui .guided-flow .library-step-guide p {
+  font-size: var(--dd-small,var(--ui-small-size,.875rem));
+  color: var(--ui-text,#172439);
+}
+.document-library-ui .guided-flow .guided-mapping-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.document-library-ui .guided-flow .documents-editor[data-document-step] {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr);
+}
+.document-library-ui .guided-flow .documents-editor[data-document-step] > .guided-question {
+  border-block-start: 1px solid var(--ui-line,#dce3ee);
+  padding-block-start: .7rem;
+}
+.document-library-ui .guided-flow .documents-editor > .guided-question > legend {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  padding: 0 .6rem 0 0;
+  color: var(--ui-text,#172439);
+}
+.document-library-ui .guided-flow .guided-question-delete { align-self: end }
+.document-library-ui .guided-flow .documents-muted {
+  font-size: var(--dd-small,var(--ui-small-size,.875rem));
+}
+.document-library-ui .guided-flow [data-document-step=file] {
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: .2rem .75rem;
+  padding: .75rem 1rem;
+}
+.document-library-ui .guided-flow [data-document-step=file] button {
+  grid-area: 1 / 2 / 3;
+}
+.document-library-ui .guided-flow [data-document-step=file] .documents-check {
+  grid-column: 1/-1;
+}
+.document-library-ui .guided-flow :is(summary,.documents-check) {
+  min-height: var(--dd-hit,44px);
+}
+.document-library-ui .guided-flow :is([data-document-step], input, select, textarea, button) {
+  scroll-margin-block: 5rem;
+}
+@container (max-width: 42em) {
+  .document-library-ui .guided-flow [data-document-step=file] {
+    grid-template-columns: minmax(0,1fr);
+    gap: .6rem;
+  }
+  .document-library-ui .guided-flow [data-document-step=file] button { grid-area: auto }
+  .document-library-ui .guided-flow .library-steps {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .document-library-ui .guided-flow .guided-question {
+    grid-template-columns: minmax(0,1fr);
+  }
+}
+@container (max-width: 23em) {
+  .document-library-ui .guided-flow .library-steps:has(> :last-child:nth-child(3)),
+  .document-library-ui .guided-flow .library-steps {
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,8em),1fr));
+  }
+  .document-library-ui .guided-flow .library-steps button { padding: .45rem; gap: .35rem }
+  .document-library-ui .guided-flow .library-steps strong { flex: 1 }
+  .document-library-ui .guided-flow .documents-actions button { flex-basis: 100% }
+}

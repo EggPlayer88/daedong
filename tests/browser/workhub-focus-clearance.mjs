@@ -54,12 +54,24 @@ try {
         await page.keyboard.press('Tab')
       }
       await focused(add, '공동 제출 단위 추가')
+      // 대상 다음에 배치된 안내란도 고정 메뉴에 가리지 않고 키보드로 편집할 수 있어야 한다.
+      await page.keyboard.press('Tab')
+      const instructions = form.getByLabel('안내 내용', { exact: true })
+      await focused(instructions, '안내 내용')
+      const original = await instructions.inputValue()
+      await page.keyboard.press('Control+End')
+      await page.keyboard.insertText('12월 제출')
+      await page.keyboard.press('Tab')
+      await focused(form.locator('summary').filter({ hasText: '제출 후 검토' }), '제출 후 검토')
+      await page.keyboard.press('Shift+Tab')
+      await focused(instructions, '안내 내용으로 복귀')
       await page.keyboard.press('Tab')
       for (const label of ['제출 후 검토', '함께 받을 답변']) {
         await focused(form.locator('summary').filter({ hasText: label }), label)
         await page.keyboard.press('Tab')
       }
       await focused(form.getByRole('button', { name: '수합 초안 저장', exact: true }), '초안 저장')
+      assert.equal(await instructions.inputValue(), original + '12월 제출')
       if (width === 390) await page.screenshot({ path: join(output, 'collection-options.png') })
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
       await noWrites()

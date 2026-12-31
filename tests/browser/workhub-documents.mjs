@@ -117,8 +117,8 @@ try{
  await test('질문형 저장 응답유실도 입력·기존 키를 유지한다',async()=>{await page.getByRole('button',{name:/참가 확인 양식/}).click();await page.getByLabel('참여 인원 (필수)',{exact:true}).fill('12');await page.getByRole('button',{name:'답변 임시 저장'}).click();await page.getByRole('button',{name:'같은 양식 요청 다시 확인'}).waitFor();assert.equal(await page.evaluate(()=>window.pending.count()),1);await page.getByRole('button',{name:'같은 양식 요청 다시 확인'}).click();await page.getByText(/저장을 확인했습니다/).waitFor();const calls=await page.evaluate(()=>window.calls);assert.deepEqual(calls[0],calls[1]);assert.equal(await page.getByLabel('참여 인원 (필수)',{exact:true}).inputValue(),'12')},'guided-unknown')
  await test('매핑 저장 뒤 목록과 본문은 같은 판을 표시하고 숫자 단위 치환을 안내한다',async()=>{
   const item=page.getByRole('button',{name:/참가 확인 양식/});await item.click();
-  await page.getByLabel('질문 내용',{exact:true}).fill('참여 인원 확인');
-  await page.getByRole('button',{name:'질문과 입력 위치 저장',exact:true}).click();await page.getByText(/저장을 확인했습니다/).waitFor();
+  await page.getByRole('button',{name:'질문 연결',exact:true}).click();await page.getByLabel('질문 내용',{exact:true}).fill('참여 인원 확인');
+  await page.getByRole('button',{name:'질문 저장하고 시험하기',exact:true}).click();await page.getByText(/저장을 확인했습니다/).waitFor();
   assert.match(await item.innerText(),/v3/);await page.getByText(/원본의 %, 명, 원 등 단위는 자동으로 남지 않습니다/).waitFor();
  },'guided-manager');
  await test('게시 연결 대상이 비면 현재 공개 조건을 설명하고 게시 요청을 보내지 않는다',async()=>{
@@ -129,7 +129,7 @@ try{
   assert.equal(await page.getByRole('button',{name:'확인한 양식 게시'}).isDisabled(),true);
   assert.equal(await page.evaluate(()=>window.calls.filter(x=>x.command?.kind==='publish').length),0);
  },'guided-manager');
- await test('담당자는 원문 칸을 보고 질문을 지정하고 예시파일 확인 전 게시하지 못한다',async()=>{await page.getByRole('button',{name:/참가 확인 양식/}).click();await page.getByText(/원본의 입력 가능한 위치 보기/).click();assert.match(await page.locator('body').innerText(),/표 셀 1행 2열/);await page.getByLabel('질문 내용',{exact:true}).fill('실제 참여 인원');await page.getByRole('button',{name:'질문과 입력 위치 저장'}).click();await page.getByText(/저장을 확인했습니다/).waitFor();assert.equal(await page.getByRole('button',{name:'확인한 양식 게시'}).count(),0);const command=await page.evaluate(()=>window.calls[0].command);assert.equal(command.mapping.questions[0].sourceText,'참여 인원');assert.equal(command.mapping.questions[0].anchorId,'Contents/section0.xml:p000000')},'guided-manager')
+ await test('담당자는 원문 칸을 보고 질문을 지정하고 예시파일 확인 전 게시하지 못한다',async()=>{await page.getByRole('button',{name:/참가 확인 양식/}).click();await page.getByRole('button',{name:'질문 연결',exact:true}).click();await page.getByText(/원본의 입력 가능한 위치 보기/).click();assert.match(await page.locator('body').innerText(),/표 셀 1행 2열/);await page.getByLabel('질문 내용',{exact:true}).fill('실제 참여 인원');await page.getByRole('button',{name:'질문 저장하고 시험하기'}).click();await page.getByText(/저장을 확인했습니다/).waitFor();assert.equal(await page.getByRole('button',{name:'확인한 양식 게시'}).count(),0);const command=await page.evaluate(()=>window.calls[0].command);assert.equal(command.mapping.questions[0].sourceText,'참여 인원');assert.equal(command.mapping.questions[0].anchorId,'Contents/section0.xml:p000000')},'guided-manager')
  await test('양식 업로드 뒤 분석 응답유실에도 원본·두 키를 보존하고 파일을 중복 업로드하지 않는다',async()=>{await page.getByLabel('양식 이름',{exact:true}).fill('원본 양식');await page.getByLabel('HWPX 양식 선택',{exact:true}).setInputFiles({name:'원본.hwpx',mimeType:'application/hwp+zip',buffer:Buffer.from([80,75,3,4,1,2,3])});await page.getByRole('button',{name:'같은 양식 요청 다시 확인'}).waitFor();assert.equal(await page.evaluate(()=>window.pending.count()),1);await page.evaluate(()=>window.unmount());await page.getByRole('heading',{name:'질문으로 채우는 HWPX'}).waitFor({state:'detached'});await page.evaluate(()=>window.remount());await page.getByRole('button',{name:'같은 양식 요청 다시 확인'}).click();await page.getByText(/양식의 실제 문단을 읽었습니다/).waitFor();const operations=await page.evaluate(()=>window.operations);assert.equal(operations.filter(x=>x.kind==='upload').length,1);assert.equal(new Set(operations.filter(x=>x.kind==='prepare').map(x=>x.key)).size,1);assert.equal(new Set(operations.filter(x=>x.kind==='inspect').map(x=>x.key)).size,1);assert.equal(await page.evaluate(()=>window.pending.count()),0)},'guided-manager')
  await test('초안 수합은 대상 확인 뒤 양식과 함께 게시하고 유실 응답은 원번호로 복구한다',async()=>{
   await page.getByRole('button',{name:/참가 확인 양식/}).click();await page.getByLabel('참여 인원 (필수)',{exact:true}).fill('20');await page.getByRole('button',{name:'답변 임시 저장'}).click();await page.getByText(/저장을 확인했습니다/).waitFor();await page.getByRole('button',{name:'저장한 답변으로 HWPX 생성'}).click();await page.getByRole('button',{name:'생성 HWPX 내려받기'}).click();await page.getByLabel('파일을 열어 내용과 칸 배치를 확인했습니다').check();await page.getByLabel('연결할 파일형 수합 요청',{exact:true}).selectOption('collection');
@@ -138,7 +138,7 @@ try{
  },'guided-manager-bundle')
  await test('320px 문서 작성에서 가로 스크롤이 생기지 않는다',async()=>{await page.setViewportSize({width:320,height:740});await compose();assert.equal(await page.evaluate(()=>window.document.documentElement.scrollWidth<=innerWidth+1),true);await page.setViewportSize({width:390,height:844})})
  await test('미연결 빈 문단을 먼저 보여 주고 명시 연결·삭제 때만 후보를 갱신한다',async()=>{
-  await page.getByRole('button',{name:/참가 확인 양식/}).click();await page.getByText(/원본의 입력 가능한 위치 보기/).click();
+  await page.getByRole('button',{name:/참가 확인 양식/}).click();await page.getByRole('button',{name:'질문 연결',exact:true}).click();await page.getByText(/원본의 입력 가능한 위치 보기/).click();
   const picker=page.locator('details').filter({has:page.getByLabel('빈 문단 후보만 보기')});
   assert.equal(await page.getByLabel('빈 문단 후보만 보기').isChecked(),true);
   assert.equal(await picker.getByRole('button',{name:'이 위치에 질문 연결'}).count(),1);

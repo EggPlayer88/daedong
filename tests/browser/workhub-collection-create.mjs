@@ -169,6 +169,27 @@ try {
     assert.equal(await page.evaluate(() => window.fileCalls.filter(v => v.kind === 'complete').length), 2)
     const downloading = page.waitForEvent('download'); await button('학급 운영계획.hwpx 다운로드').click(); assert.equal((await downloading).suggestedFilename(), '학급 운영계획.hwpx')
   })
+  await test('선택한 양식 한 개를 바꿀 때 열기 취소·검사 실패·파일 추가에도 제목과 대상이 유지된다', async () => {
+    const change = page.getByLabel('원본.hwpx 변경', { exact: true })
+    await picker().setInputFiles([hwpx('원본.hwpx'), hwpx('부록.hwpx')])
+    await change.setInputFiles([])
+    await change.setInputFiles(hwpx('다른형식.pdf'))
+    await button('원본.hwpx 선택 취소').waitFor()
+    const dialog = page.waitForEvent('filechooser')
+    await change.focus()
+    await page.keyboard.press('Enter')
+    const choice = await dialog
+    assert.equal(choice.isMultiple(), false)
+    await choice.setFiles(hwpx('새양식.hwpx'))
+    await button('새양식.hwpx 선택 취소').waitFor()
+    await picker().setInputFiles(hwpx('안내.hwpx'))
+    assert.deepEqual(await page.evaluate(() => [window.calls, window.fileCalls]), [[], []])
+    await button('수합 초안 저장').click(); await saved(3)
+    assert.deepEqual(await page.evaluate(() => window.request.fileCollection.templates.map(f => f.name)), ['새양식.hwpx', '부록.hwpx', '안내.hwpx'])
+    assert.equal(await page.evaluate(() => window.request.title), '1학기 학급 운영계획')
+    assert.equal(await page.evaluate(() => window.request.dueDate), '2026-10-31')
+    assert.deepEqual(await page.evaluate(() => window.request.units.map(u => u.responsibleMemberId)), ['m0'])
+  })
   await test('파일 선택 취소와 형식·빈 파일·용량·개수 초과는 저장 전에 처리한다', async () => {
     await picker().setInputFiles(hwpx('취소.hwpx')); await button('취소.hwpx 선택 취소').click()
     for (const invalid of [{ ...hwpx('오류.pdf') }, { ...hwpx('빈.hwpx'), buffer: Buffer.alloc(0) }, { ...hwpx('큰.hwpx'), buffer: Buffer.alloc(1025) }]) {

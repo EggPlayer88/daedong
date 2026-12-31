@@ -1,0 +1,115 @@
+/* 대화 안에서는 한 열, 넓은 업무 화면에서는 오른쪽에 제출 대상을 둔다. */
+.collection-coherent .cs-composer.wh-composer {
+  container: cs-form / inline-size;
+  --cs-caption: var(--dd-small, var(--ui-small-size, .875rem));
+  --cs-subtle: var(--dd-muted, var(--ui-muted, #546379));
+  --cs-tint: var(--dd-quiet, var(--ui-surface-muted, #f4f6fa));
+  --cs-emphasis: var(--dd-brand, var(--ui-accent, #195ad6));
+}
+.collection-coherent .cs-composer .cs-compose-columns {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0;
+}
+.collection-coherent .cs-composer .cs-compose-columns .cs-basics { margin: 0 }
+.collection-coherent .cs-composer :is(input, textarea)::placeholder { color: var(--cs-subtle); opacity: 1 }
+.collection-coherent .cs-compose-instructions label { font-size: var(--cs-caption); font-weight: 630 }
+@container cs-form (min-width: 741px) {
+  .collection-coherent[data-cs-page] .cs-composer .cs-compose-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
+    grid-template-rows: auto 1fr;
+  }
+  .collection-coherent[data-cs-page] .cs-composer .cs-target-section { grid-area: 1 / 2 / 3 / 3 }
+  .collection-coherent[data-cs-page] .cs-composer.wh-composer .cs-compose-columns .cs-compose-instructions { padding-top: 0 }
+  .collection-coherent[data-cs-page] .cs-composer .cs-compose-columns .cs-compose-basics { border: 0 }
+}
+@container cs-form (max-width: 740px) {
+  .collection-coherent .cs-composer.wh-composer .cs-compose-columns .cs-compose-section {
+    border: 0;
+    padding: 12px 0;
+  }
+  .collection-coherent .cs-composer.wh-composer .cs-compose-columns .cs-compose-basics > h4 { display: none }
+  .collection-coherent .cs-composer.wh-composer .cs-compose-columns .cs-basics { gap: 10px }
+  .collection-coherent .cs-composer .cs-compose-columns .cs-target-section { padding-top: 2px }
+  .collection-coherent .cs-composer .cs-compose-columns .cs-compose-instructions {
+    border-top: 1px solid var(--dd-line, var(--ui-line, #d8dfe8));
+  }
+}
+
+/* 선택 전에는 드롭 영역, 선택 후에는 각 파일 행에서 바로 바꾸거나 뺀다. */
+.collection-coherent .cs-composer.wh-composer .qf-start .cs-compose-section:has(.cs-staged[data-selected]) {
+  padding: 6px 0 0;
+}
+.collection-coherent .cs-staged[data-selected] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+}
+.collection-coherent .cs-composer.wh-composer .cs-staged[data-selected] h4 {
+  justify-content: flex-start;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+}
+.collection-coherent .cs-staged-files, .collection-coherent .cs-staged .ci-format { grid-column: 1 / -1 }
+.collection-coherent .cs-staged-files { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px }
+.collection-coherent .cs-staged-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px 8px 12px;
+  border-radius: var(--dd-control, 12px);
+  background: var(--cs-tint);
+}
+.collection-coherent .cs-staged-name {
+  font-weight: 620;
+  font-size: var(--cs-caption);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.collection-coherent .cs-staged-name small, .collection-coherent .cs-staged .ci-format summary {
+  font-size: var(--cs-caption);
+  font-weight: 500;
+  color: var(--cs-subtle);
+}
+.collection-coherent .cs-staged-name small { display: block }
+.collection-coherent .cs-staged :is(.cs-staged-action, .cs-staged-remove) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 6px;
+  font-size: var(--cs-caption);
+  font-weight: 620;
+  border: 0;
+  border-radius: var(--dd-control, 10px);
+  cursor: pointer;
+}
+.collection-coherent .cs-staged .cs-staged-action { position: relative; color: var(--cs-emphasis) }
+.collection-coherent .cs-staged-files .cs-staged-remove { position: relative }
+.collection-coherent .cs-staged-remove::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -2px;
+  height: 1em;
+  border-inline-start: 1px solid var(--dd-field, var(--ui-line, #d8dfe8));
+}
+.collection-coherent .cs-staged-action input.cs-sr-only { min-height: 0; width: 1px; padding: 0; border: 0 }
+.collection-coherent .cs-staged-action:focus-within { outline: 3px solid var(--cs-emphasis); outline-offset: 1px }
+.collection-coherent .cs-staged .cs-staged-action:hover { background: var(--dd-sky, var(--ui-accent-soft, #edf4ff)) }
+.collection-coherent .cs-staged .cs-staged-action:has(input:disabled) { color: var(--cs-subtle); cursor: default }
+.collection-coherent .qf-start .qf-file-status {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  gap: 2px;
+  font-size: var(--cs-caption);
+  word-break: keep-all;
+}
+@container cs-form (max-width: 290px) {
+  .collection-coherent .cs-staged-files li { grid-template-columns: 1fr 1fr; padding: 10px }
+  .collection-coherent .cs-staged-name { grid-column: 1 / -1 }
+}
