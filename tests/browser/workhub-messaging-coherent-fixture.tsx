@@ -29,8 +29,9 @@ const server: MessagingServer = {
     }))
     return { items: structuredClone([...people, ...extra].filter(person => (person.name + person.department).includes(query))), nextCursor: null }
   },
-  threads: async (_, query) => {
-    const items = structuredClone(threads.filter(thread => (thread.title + thread.participants.map(person => person.name).join(' ')).includes(query)))
+  threads: async (_, query, unreadOnly) => {
+    const items = structuredClone(threads.filter(thread => (!unreadOnly || thread.unreadCount > 0)
+      && (thread.title + thread.participants.map(person => person.name).join(' ')).includes(query)))
     if (w.qa.notice && items[0]) Object.assign(items[0], w.qa.notice === 'mine'
       ? { latestSequence: 4, unreadCount: 3 } : { latestSequence: 1, unreadCount: 1 })
     return { items, nextCursor: null }
@@ -70,7 +71,14 @@ const server: MessagingServer = {
     { id: 'message-2', schoolId: member.schoolId, threadId: id, senderMemberId: member.id, senderName: member.name, sequence: 2, body: '자료 확인했습니다. 학급별 준비 사항을 정리해서 공유하겠습니다.', createdAt: time, attachments: [] },
   ], nextCursor: null }
   },
-  inbox: async () => ({ items: [], nextCursor: null }),
+  inbox: async (_, unreadOnly, cursor) => {
+    if (!w.qa.notices) return { items: [], nextCursor: null }
+    const item = { id: 'first', schoolId: member.schoolId, ownerMemberId: member.id, version: 1, readAt: null,
+      title: '제출 일정 안내', body: '학년별 자료를 확인해 주세요.', createdAt: time,
+      source: { module: 'collections' as const, id: 'collection' } }
+    if (!cursor) return { items: [item], nextCursor: 'older' }
+    return { items: unreadOnly ? [] : [{ ...item, id: 'older', title: '평가 계획', readAt: time }], nextCursor: null }
+  },
   mutate: async (_, command, key) => {
     w.qa.writes.push(structuredClone({ command, key }))
     if (receipts.has(key)) return structuredClone(receipts.get(key)!)

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 import { loadBrowserModule } from './helpers/load-browser-module.mjs'
 
-const { picker, preview, delivery, confirmationSenders, confirmationFor } = await loadBrowserModule(`
+const { picker, preview, delivery, confirmationSenders, confirmationFor, matchingNotices, searchSummary } = await loadBrowserModule(`
   export { confirmationSenders, confirmationFor } from '../apps/workhub/src/messaging/notice-replies'
   import { renderToStaticMarkup } from 'react-dom/server'
   import { MessageRecipientPicker } from '../apps/workhub/src/messaging/MessageRecipientPicker'
   import { MessagePreview } from '../apps/workhub/src/messaging/MessagePreview'
   import { SentDeliveryPanel } from '../apps/workhub/src/messaging/SentDeliveryPanel'
+  import { NoticeSearch, matchingNotices } from '../apps/workhub/src/messaging/NoticeGroups'
+  export { matchingNotices }
+  export const searchSummary = props => renderToStaticMarkup(<NoticeSearch onChange={()=>{}} {...props} />)
   export const picker = props => renderToStaticMarkup(<MessageRecipientPicker {...props}>선택 목록</MessageRecipientPicker>)
   export const preview = attempt => renderToStaticMarkup(<MessagePreview attempt={attempt} busy={false} onConfirm={()=>{}} onEdit={()=>{}} />)
   export const delivery = record => renderToStaticMarkup(<SentDeliveryPanel record={record} disabled={false} hasDraft={false} onOpen={()=>{}} onDismiss={()=>{}} />)
@@ -16,6 +19,25 @@ const attempt = { key: 'request-1', command: { kind: 'start', mode: 'individual'
 const record = { scope: 'scope', mode: 'individual', title: '', recipients: people, receipt: { requestKey: attempt.key, kind: 'start', recordedAt: '2026-11-25T03:00:00Z', deliveries: people.map(person => ({ threadId: 'thread-' + person.memberId, messageId: 'message-' + person.memberId, recipientMemberIds: [person.memberId], sequence: 1 })), threadId: null, throughSequence: null, noticeId: null, version: null } }
 let count = 0
 function test(name, run) { run(); count++; console.log('  ✓ ' + name) }
+test('알림 검색은 불러온 제목·본문·업무 이름만 사용하고 일부 결과와 실패를 구별한다', () => {
+  const items = [
+    { title: '최종 확인', body: '1학년\n   협의회', source: { module: 'collections', id: 'private-source' } },
+    { title: 'HWPX 첨부', body: '결과 안내', source: null },
+  ]
+  const before = structuredClone(items)
+  for (const keyword of ['1학년 협의회', '문서 수합', '확인'.normalize('NFD')]) {
+    assert.deepEqual(matchingNotices(items, keyword), [items[0]])
+  }
+  assert.deepEqual(matchingNotices(items, 'hwpx'), [items[1]])
+  assert.deepEqual(matchingNotices(items, 'private-source'), [])
+  for (const invalid of [null, '잘못된 목록']) assert.deepEqual(matchingNotices(invalid, '확인'), [])
+  const props = { query: '없음', inbox: { items, nextCursor: '다음' }, count: 0 }
+  assert.match(searchSummary(props), /불러온 알림 2건 중 0건 일치 · 알림을 더 불러오면 이어서 찾습니다/)
+  for (const state of [{ loading: true }, { failed: true }]) {
+    assert.doesNotMatch(searchSummary({ ...props, ...state }), /0건 일치/)
+  }
+  assert.deepEqual(items, before)
+})
 test('선택된 수신자의 이름·수·전송방식 요약을 접힌 선택 목록 위에 표시한다', () => {
   const before = structuredClone(people), html = picker({ people, peers: people, mode: 'individual', disabled: false })
   assert.match(html, /2명/); assert.match(html, /김교사 · 교무부, 이교사 · 연구부/); assert.match(html, /각자에게 개별 전송/)

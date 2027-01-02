@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useComposerViewport } from '../app/useComposerViewport'
 import { Glyph } from '../design/Symbol'
 import type { ThreadSummary } from './contracts'
@@ -7,7 +7,7 @@ import { MessagePreview } from './MessagePreview'
 import { SentDeliveryPanel } from './SentDeliveryPanel'
 import { recipientLabel, sortedRecipients } from './deliveries'
 import { MessageAttachments } from './MessageAttachments'
-import { NoticeGroups } from './NoticeGroups'
+import { matchingNotices, NoticeGroups, NoticeSearch } from './NoticeGroups'
 import { MessageSearch } from './MessageSearch'
 import { MessageList } from './MessageList'
 import { RecipientGroups } from './RecipientGroups'
@@ -32,7 +32,10 @@ function threadTitle(thread: ThreadSummary, memberId: string) {
 function threadContext(thread: ThreadSummary, memberId: string) {
   if (thread.kind === 'group') return `단체 대화 · ${thread.participants.length}명`
   const other = thread.participants.find(person => person.memberId !== memberId)
-  return thread.title && other?.name && !thread.title.includes(other.name) ? other.name : '1:1 대화'
+  if (thread.title && other?.name && !thread.title.includes(other.name)) {
+    return recipientLabel(other)
+  }
+  return other?.department || '1:1 대화'
 }
 
 export function MessagingView({ model }: { model: ReturnType<typeof useMessagingWorkspace> }) {
@@ -103,6 +106,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
     prepare,
     preview,
     query,
+    search,
     readiness,
     readyError,
     recipientError,
@@ -143,12 +147,36 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
   const assistant = model.presentation === 'assistant'
   // AI 안에서 연 수신 알림은 위의 알림 복귀만 쓴다. 발송 결과는 해당 대화의 접수증이 있을 때만 표시한다.
   const backToList = !assistant || showThreadList
-  const threadBack = backToList
+  // 검색한 글 옆에 복귀 버튼이 있을 때는 위쪽에 같은 동작을 반복하지 않는다.
+  const returnAtMessage = model.fromSearch && messages.some(message => message.id === model.highlightedMessageId)
+  const threadBack = returnAtMessage ? undefined : backToList
     ? model.fromSearch ? '검색 결과로 돌아가기' : '대화 목록'
     : openRequest?.fromInbox ? undefined
     : delivered?.receipt.deliveries.some(item => item.threadId === openedId) ? '발송 결과로 돌아가기' : '대화 닫기'
   const workspace = useRef<HTMLElement>(null)
   useComposerViewport(workspace)
+  const threadSearch = useRef<HTMLInputElement>(null)
+  const unreadFilter = useRef<HTMLInputElement>(null)
+  function includeRead() {
+    setUnreadOnly(false)
+    unreadFilter.current?.focus()
+  }
+  const [noticeQuery, setNoticeQuery] = useState('')
+  const notices = matchingNotices(inbox.items, noticeQuery)
+  const originNotice = useRef<{ id: string; thread: string }>()
+  const returning = useRef<{ id: string; previous: typeof inbox }>()
+  const noticeButton = useRef<HTMLButtonElement>(null)
+  // 원본을 열었던 알림이 새 목록에도 남아 있을 때만 같은 항목을 펼쳐 초점을 돌려준다.
+  useEffect(() => {
+    if (!returning.current || loadingInbox || returning.current.previous === inbox) return
+    returning.current = undefined
+    if (tab !== 'inbox') return
+    const button = noticeButton.current
+    button?.closest('details')?.setAttribute('open', '')
+    const target = button ?? workspace.current?.querySelector<HTMLInputElement>('.messaging-inbox input')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [inbox, loadingInbox, tab])
   const groupTitle = useRef<HTMLInputElement>(null)
   const writing = usable && composing && !folded && !draft.thread && !pending
   const findTeachers = () => {
@@ -173,7 +201,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
   const listFilters = (
     <div className="messaging-list-controls">
       <label className="messaging-check">
-        <input type="checkbox" checked={unreadOnly} onChange={(event) => setUnreadOnly(event.target.checked)} />
+        <input type="checkbox" ref={unreadFilter} checked={unreadOnly} onChange={(event) => setUnreadOnly(event.target.checked)} />
         읽지 않은 항목만
       </label>
       <button type="button" disabled={busy || loadingThreads || loadingInbox} onClick={() => setRefresh((value) => value + 1)}>
@@ -448,7 +476,12 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
       </header>
       {openRequest && (openRequest.fromInbox ? tab === 'messages' : onReturnToSource) && (
         <div className="messaging-actions messaging-origin">
-          <button type="button" disabled={navigationLocked} onClick={openRequest.fromInbox ? returnToInbox : onReturnToSource}>
+          <button type="button" disabled={navigationLocked} onClick={openRequest.fromInbox ? () => {
+            const origin = originNotice.current
+            if (origin?.thread === openRequest.id) returning.current = { id: origin.id, previous: inbox }
+            originNotice.current = undefined
+            returnToInbox()
+          } : onReturnToSource}>
             {!assistant && <Glyph name="back" />}
             {openRequest.fromInbox ? '업무 알림으로 돌아가기' : '홈으로 돌아가기'}
           </button>
@@ -609,6 +642,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     {!assistant && <Glyph name="search" />}
                     <input
                       type="search"
+                      ref={threadSearch}
                       id={`${id}-search`}
                       placeholder="대화 제목·참여자"
                       value={query}
@@ -618,6 +652,16 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   </label>
                   <button type="submit">검색</button>
                 </form>
+                {!assistant && search && <div className="messaging-applied-search">
+                  {query !== search || loadingThreads || threadError
+                    ? <span>적용한 검색어 · <strong>{search}</strong></span>
+                    : <span role="status">{threads.nextCursor ? '불러온 대화' : '검색 결과'} {threads.items.length}건</span>}
+                  <button type="button" aria-label="대화 검색 지우기" onClick={() => {
+                    setQuery('')
+                    setSearch('')
+                    threadSearch.current?.focus()
+                  }}>지우기</button>
+                </div>}
                 {listFilters}
                 {!assistant && <MessageSearch key={model.searchScope} model={model} />}
                 </div>
@@ -653,7 +697,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 {!loadingThreads && !threadError && !threads.items.length && (
                   <div className="messaging-empty">
                     <strong>조건에 맞는 대화가 없습니다.</strong>
-                    {(unreadOnly || query) && <p>검색어나 읽지 않은 항목만 보기 조건을 확인해 주세요.</p>}
+                    {unreadOnly && <button type="button" onClick={includeRead}>읽은 대화도 보기</button>}
                   </div>
                 )}
                 {threads.nextCursor && (
@@ -667,13 +711,13 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                 )}
               </section>}
               <section className="messaging-panel messaging-thread-detail" aria-label="선택한 대화">
-                {openedId && threadBack && (
+                {openedId && (threadBack || (!assistant && messages.length > 5)) && (
                   <div className="messaging-actions messaging-thread-nav">
-                    <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}
+                    {threadBack && <button type="button" disabled={busy || fileLocked || Boolean(preview)} onClick={closeThread}
                       aria-label={backToList && !model.fromSearch ? '대화 목록으로 돌아가기' : undefined}>
                       {!assistant && <Glyph name="back" />}
                       {threadBack}
-                    </button>
+                    </button>}
                     {!assistant && messages.length > 5 && <button type="button" onClick={() => {
                       const latest = model.messageList.current?.querySelector<HTMLLIElement>('li:last-child')
                       latest?.focus({ preventScroll: true })
@@ -719,7 +763,8 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                     <MessageList model={model} />
                     {loadingMessages && <p className={liveActive ? 'messaging-sr-only' : undefined} role="status">메시지를 불러오는 중…</p>}
                     <div className="messaging-actions messaging-reply-actions">
-                      <button
+                      {!(replyAtConversation && composing && !folded) && <button
+                        ref={model.replyButton}
                         type="button"
                         className="messaging-primary"
                         disabled={
@@ -732,7 +777,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                         onClick={() => start(selected)}
                       >
                         {!assistant && <Glyph name="chat" />}답장
-                      </button>
+                      </button>}
                       {earlierUnread === 0 ? (
                         <button type="button" disabled={readDisabled} onClick={markThroughOpened}
                           aria-label="화면에 연 메시지까지 읽음 표시" title="화면에 연 메시지까지 읽음 표시">
@@ -800,7 +845,13 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
             </div>
           ) : (
             <section className="messaging-panel messaging-inbox" aria-label="내 업무 알림">
-              {listFilters}
+              <div className="messaging-inbox-tools">
+                {!assistant && (inbox.items.length > 0 || noticeQuery) && <NoticeSearch
+                  query={noticeQuery} onChange={setNoticeQuery} inbox={inbox} count={notices.length}
+                  loading={loadingInbox} failed={Boolean(inboxError)}
+                />}
+                {listFilters}
+              </div>
               {!!inbox.items.length && (
                 <details className="messaging-muted messaging-inbox-guidance">
                   <summary>{inbox.items.some(item => item.source?.module === 'messages')
@@ -811,7 +862,7 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
               )}
               {inboxError && <p role="alert">{inboxError}</p>}
               {loadingInbox && <p role="status">알림을 불러오는 중…</p>}
-              <NoticeGroups inbox={inbox}>{(item) => (
+              <NoticeGroups inbox={{ ...inbox, items: notices }}>{(item) => (
                 <article
                   key={item.id}
                   className="messaging-notice"
@@ -846,9 +897,14 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                       <button
                         type="button"
                         className="messaging-notice-open"
+                        ref={returning.current?.id === item.id ? noticeButton : undefined}
                         aria-label={openingSource === item.id ? undefined : `${sourceLabels[item.source.module]} 원본 열기`}
                         disabled={navigationLocked || Boolean(openingSource)}
-                        onClick={() => void openNoticeSource(item)}
+                        onClick={() => {
+                          originNotice.current = !assistant && item.source?.module === 'messages'
+                            ? { id: item.id, thread: item.source.id } : undefined
+                          void openNoticeSource(item)
+                        }}
                       >
                         {openingSource === item.id
                           ? `${sourceLabels[item.source.module]} 원본 확인 중…`
@@ -860,15 +916,16 @@ export function MessagingView({ model }: { model: ReturnType<typeof useMessaging
                   {sourceError?.noticeId === item.id && <p role="alert">{sourceError.message}</p>}
                 </article>
               )}</NoticeGroups>
-              {!loadingInbox && !inboxError && inbox.items.length === 0 && (
+              {!loadingInbox && !inboxError && !notices.length && (
                 <div className="messaging-empty">
                   {!assistant && <Glyph name="alert" />}
                   <strong>조건에 맞는 알림이 없습니다.</strong>
-                  <p>
-                    {unreadOnly
-                      ? '읽지 않은 항목만 보기를 해제하면 읽은 알림도 확인할 수 있습니다.'
-                      : '새 알림이 도착하면 이곳에서 확인할 수 있습니다.'}
-                  </p>
+                  {unreadOnly ? <>
+                    <p>읽지 않은 항목만 보기를 해제하면 읽은 알림도 확인할 수 있습니다.</p>
+                    <button type="button" onClick={includeRead}>읽은 알림도 보기</button>
+                  </> : noticeQuery.trim()
+                    ? <p>알림 제목이나 내용, 업무 이름으로 다시 찾아보세요.</p>
+                    : <p>새 알림이 도착하면 이곳에서 확인할 수 있습니다.</p>}
                 </div>
               )}
               {inbox.nextCursor && (
