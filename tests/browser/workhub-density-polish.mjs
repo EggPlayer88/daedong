@@ -76,10 +76,12 @@ async function display(width, height) {
   }, width)
 }
 async function capture(name) {
-  assert.deepEqual(await page.evaluate(() => {
+  assert.deepEqual(await page.locator('.ws-shell').evaluate(shell => {
     const faults = []
     if (document.documentElement.scrollWidth > innerWidth + 1) faults.push('문서 가로 넘침')
-    for (const el of document.querySelectorAll('.ws-shell button, .ws-shell [type=search], .home-overview-content, .event-title, .task-card h3, .cs-list-meta span, .messaging-badge')) {
+    const controls = shell.querySelectorAll('button, [type=search], .home-overview-content, .event-title, .task-card h3, .cs-list-meta span, .messaging-badge')
+    if (!controls.length) faults.push('검사할 업무 화면 요소가 없음')
+    for (const el of controls) {
       const rect = el.getBoundingClientRect()
       if (!rect.width || !rect.height) continue
       if (rect.left < -1 || rect.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1 ||

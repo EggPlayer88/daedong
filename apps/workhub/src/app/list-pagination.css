@@ -1,1 +1,29 @@
-.list-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:16px 0;padding:12px 0;border-top:1px solid #dce5dd;overflow-wrap:anywhere}.list-pagination p{margin:0;font-size:.8rem;line-height:1.7;color:#415e52}.list-pagination-actions{display:flex;flex-wrap:wrap;gap:8px}.list-pagination-actions button{min-width:44px;min-height:44px;padding:8px 12px;border:1px solid #becfc4;border-radius:7px;background:#fffefa;color:#2d5b4b;font:inherit;font-size:.8rem;line-height:1.5;cursor:pointer}.list-pagination-actions button:disabled{opacity:.5;cursor:not-allowed}.list-pagination-actions button:focus-visible{outline:3px solid #a86616;outline-offset:3px}@media(max-width:520px){.list-pagination{align-items:flex-start;flex-direction:column}.list-pagination-actions{width:100%}.list-pagination-actions button{flex:1;padding-inline:8px}}
+/* 긴 목록은 현재 범위와 이동 버튼을 한 단위로 읽는다. 좁은 패널에서는 두 줄로 정렬한다. */
+.list-pagination {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 16px; margin: 16px 0; padding-block: 12px;
+  border-top: 1px solid var(--ui-line,#dce1e8); min-width: 0;
+  container: list-pages / inline-size;
+}
+.list-pagination p {
+  margin: 0; font-size: var(--ui-small-size,.875rem); line-height: 1.55;
+  color: var(--ui-muted,#515f74); font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; word-break: keep-all;
+}
+.list-pagination-actions { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0 }
+.list-pagination-actions button {
+  min-width: 44px; min-height: var(--dd-hit,44px); padding: 8px 12px;
+  border: 1px solid var(--ui-line,#dce1e8); border-radius: var(--ui-control-radius,10px);
+  background: var(--ui-surface,#fff); color: var(--ui-text,#172439);
+  font: inherit; font-size: var(--ui-small-size,.875rem); line-height: 1.45;
+  font-weight: 600; word-break: keep-all; cursor: pointer;
+}
+.list-pagination-actions button:disabled { opacity: .55; cursor: not-allowed }
+.list-pagination-actions button:focus-visible { outline: 3px solid var(--ui-focus,#195ad6); outline-offset: 2px }
+@container list-pages (max-width: 36rem) {
+  .list-pagination-actions { width: 100%; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)) }
+  .list-pagination-actions button { padding-inline: 4px }
+}
+@container list-pages (max-width: 16em) {
+  .list-pagination-actions { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}

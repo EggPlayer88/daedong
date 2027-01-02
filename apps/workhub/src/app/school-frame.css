@@ -246,10 +246,37 @@
 .ws-shell.dd-ui :is(.ws-related,.wf-tabs,.students-tabs,.documents-tabs,.knowledge-tabs,.teaching-tabs,.school-admin-tabs) > button {
   min-height: var(--dd-hit); font-size: var(--dd-small); letter-spacing: -.018em; line-height: 1.45;
 }
+.ws-shell.dd-ui .ws-related > button { min-width: var(--dd-hit) }
 .ws-shell.dd-ui .ws-related button[aria-current=page] { border-color: var(--dd-brand); color: var(--dd-brand); font-weight: 720 }
 .ws-shell.dd-ui :is(.task-panel,.wf-panel,.messaging-workspace,.students-panel,.knowledge-editor,.documents-editor,.teaching-card,.school-admin-card,.ws-search-dialog,.ttops-tabs)
   :is(input:not([type]),input:is([type=text],[type=search],[type=date]),textarea,select):not(:disabled):not([aria-invalid=true]):not(:focus) {
   border-color: color-mix(in srgb, var(--dd-field) 62%, var(--dd-line));
+}
+.ws-shell.dd-ui :is(.task-panel,.wf-panel,.messaging-workspace,.students-panel,.knowledge-editor,.documents-editor,.teaching-card,.school-admin-card,.ws-search-dialog,.dd-list-filters,.cooperation-filters)
+  :is(input:not([type]),input:is([type=text],[type=search],[type=date]),textarea,select):not(:disabled):not([readonly]):not([aria-invalid=true]):not(:focus) {
+  border-color: var(--dd-field);
+}
+/* 학교와 기준일은 상단에서 읽을 수 있게 두고 같은 업무명은 본문에 한 번만 보인다.
+   비서 안의 작성기·독립 창·다른 제목을 쓰는 질문형 편집기는 이 범위 밖이다. */
+.ws-shell.dd-ui .main-content > .page-header ~ :is(.teaching-page,.cooperation-workspace,.knowledge) > .ws-page-intro > div:first-child:has(> h2:only-child),
+.ws-shell.dd-ui .main-content > .page-header ~ .documents-workspace:not(.documents-assistant-pane) > section.document-library-ui > .documents-header > div:first-child:has(> h2:only-child) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.ws-shell.dd-ui .main-content > .page-header ~ :is(.teaching-page,.cooperation-workspace,.knowledge) > .ws-page-intro:has(h2:focus-visible),
+.ws-shell.dd-ui .main-content > .page-header ~ .documents-workspace > section.document-library-ui > .documents-header:has(h2:focus-visible) {
+  outline: 3px solid var(--ui-focus); outline-offset: 3px; border-radius: var(--dd-control);
+}
+.ws-shell.dd-ui .main-content > .page-header ~ :is(.teaching-page,.cooperation-workspace,.knowledge) > .ws-page-intro,
+.ws-shell.dd-ui .main-content > .page-header ~ .documents-workspace > section.document-library-ui > .documents-header:has(> div:first-child > h2:only-child) {
+  margin-bottom: 0; padding-block: 0; justify-content: flex-start;
+}
+@media(max-width:720px) {
+  .ws-shell.dd-ui .ws-content:is([data-page=documents],[data-page=knowledge],[data-page=students],[data-page=cooperation],[data-page=schoolAdmin]) > .main-content > .page-header {
+    text-align: start; align-items: flex-start; margin-bottom: 14px;
+  }
+  .ws-shell.dd-ui .ws-content:is([data-page=documents],[data-page=knowledge],[data-page=students],[data-page=cooperation],[data-page=schoolAdmin]) > .main-content > .page-header .eyebrow {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
 }
 .ws-shell.dd-ui :is(.main-content,.ws-search-dialog,.ws-mobile-sheet) :is(input,textarea)::placeholder {
   color: var(--dd-muted); opacity: 1;

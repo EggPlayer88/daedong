@@ -114,6 +114,7 @@
 .document-library-ui .library-browse-grid>.documents-pane-section>.documents-filters,
 .document-library-ui .library-browse-grid>.documents-pane-section>.documents-status,
 .document-library-ui .library-browse-grid>.documents-pane-section>[role=status]{grid-column:1/-1}
+.document-library-ui .library-browse-grid[data-empty],
 .documents-assistant-pane .documents-grid{grid-template-columns:minmax(0,1fr)}
 .documents-assistant-pane .library-metadata,.documents-assistant-pane .library-upload,.documents-assistant-pane .guided-question{grid-template-columns:minmax(0,1fr)}
 .documents-assistant-pane .documents-header{flex-wrap:wrap}
