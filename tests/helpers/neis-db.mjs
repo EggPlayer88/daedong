@@ -3,6 +3,13 @@ import {btree_gist} from '@electric-sql/pglite/contrib/btree_gist'
 import {readFileSync} from 'node:fs'
 const root=new URL('../../',import.meta.url)
 const sql=p=>readFileSync(new URL(p,root),'utf8')
+// 초기 등록과 같은 학교 현지 날짜로 3월부터 이듬해 2월 말까지를 만든다.
+export function neisTestYear(schoolDate) {
+ const [calendarYear,month]=schoolDate.split('-').map(Number)
+ const year=month<3?calendarYear-1:calendarYear
+ const lastDay=new Date(Date.UTC(year+1,2,0)).toISOString().slice(0,10)
+ return {year,lastDay}
+}
 export async function neisDatabase(){
  const db=new PGlite({extensions:{btree_gist}})
  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth; CREATE SCHEMA storage; CREATE SCHEMA extensions;
@@ -19,8 +26,10 @@ export async function neisDatabase(){
  await db.exec("UPDATE public.users SET role='superadmin',is_active=true")
  await db.exec(sql('database/workhub/r0/R0-01_B01_기반.sql'))
  await db.exec(sql('database/workhub/r0/R0-02_B02_일정업무.sql'))
- const year=new Date().getUTCFullYear()
- const data={admin_user_id:uid,approval_ref:'격리 DB 합성 시험',school_code:'neis-test',school_name:'나이스 시험 학교',school_level:'middle',grade_count:3,timezone:'Asia/Seoul',school_year:year,year_first_day:year+'-03-01',year_last_day:(year+1)+'-02-28',terms:[{term_no:1,label:'1학기',first_day:year+'-03-01',last_day:year+'-08-15'},{term_no:2,label:'2학기',first_day:year+'-08-16',last_day:(year+1)+'-02-28'}]}
+ const timezone='Asia/Seoul'
+ const {today}=(await db.query('SELECT workhub_private.today_in($1)::text AS today',[timezone])).rows[0]
+ const {year,lastDay}=neisTestYear(today)
+ const data={admin_user_id:uid,approval_ref:'격리 DB 합성 시험',school_code:'neis-test',school_name:'나이스 시험 학교',school_level:'middle',grade_count:3,timezone,school_year:year,year_first_day:year+'-03-01',year_last_day:lastDay,terms:[{term_no:1,label:'1학기',first_day:year+'-03-01',last_day:year+'-08-15'},{term_no:2,label:'2학기',first_day:year+'-08-16',last_day:lastDay}]}
  await db.query('SELECT workhub_private.bootstrap_first_school($1::jsonb)',[JSON.stringify(data)])
  // 실제 P2 원문의 공통 exact 함수만 가져온다. N1은 P2 표·쓰기 함수에 의존하지 않는다.
  const p2=sql('database/workhub/p2/P2-01_일정일괄_협업_모델.sql')
@@ -33,5 +42,5 @@ export async function neisDatabase(){
  const value=async(name,args=[]) => (await db.query('SELECT public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') value',args)).rows[0].value
  const as=async(role,fn)=>{await db.exec('SET ROLE '+role);await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[uid]);try{return await fn()}finally{await db.exec('RESET ROLE')}}
  await db.query("INSERT INTO neis_private.connections(school_id,office_code,school_code,school_name,active)VALUES($1,'K10','7892043','나이스 시험 학교',true)",[member.school_id])
- return{db,uid,year,member,before,value,as,sql}
+ return{db,uid,year,lastDay,member,before,value,as,sql}
 }

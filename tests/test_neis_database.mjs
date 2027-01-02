@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import {neisDatabase} from './helpers/neis-db.mjs'
+import {neisDatabase,neisTestYear} from './helpers/neis-db.mjs'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
 const m=await loadBrowserModule("export * from '../apps/workhub/src/neis/contracts'")
-const {db,uid,year,member,value,as,before}=await neisDatabase()
+const {db,uid,year,lastDay,member,value,as,before}=await neisDatabase()
 let count=0
 const ck=async(name,fn)=>{await fn();count++;console.log('  ✓ '+name)}
-const a=year+'-03-01',b=(year+1)+'-02-28',school=member.school_id,mid=member.id
+const a=year+'-03-01',b=lastDay,school=member.school_id,mid=member.id
 const context=await as('authenticated',()=>value('workhub_context')),members=context.memberships,actor=members.find(x=>x.id===mid),r={kind:'schedule',year,from:a,to:b}
 const status=()=>as('authenticated',()=>value('workhub_neis_status',[mid,'schedule',year,a,b]))
 const item=(patch={})=>({identity:'a'.repeat(64),contentHash:'b'.repeat(64),loadedOn:a,date:year+'-11-20',title:'합성 학사일정',content:'학사 내용',grades:[1,2,3],dayKind:'해당없음',course:'중학교',session:'주간',...patch})
@@ -17,6 +17,11 @@ async function update(items,error=null){
 const selected=s=>({id:s.id,version:s.version,decision:'apply',eventId:s.eventId,eventVersion:s.current?.version??null,replaces:null,overwrite:false})
 const apply=(selections,key)=>as('authenticated',()=>value('workhub_neis_apply',[mid,selections,key]))
 try{
+ await ck('시험 학교는 1월과 윤년 2월까지 같은 학년이고 3월에 넘어간다',async()=>{
+  assert.deepEqual(neisTestYear('2027-01-01'),{year:2026,lastDay:'2027-02-28'})
+  assert.deepEqual(neisTestYear('2028-02-29'),{year:2027,lastDay:'2028-02-29'})
+  assert.deepEqual(neisTestYear('2028-03-01'),{year:2028,lastDay:'2029-02-28'})
+ })
  await ck('기존 R0 public·내부 함수 원문을 변경하지 않는다',async()=>{
  const after=(await db.query("SELECT md5(string_agg(pg_get_functiondef(p.oid),'' ORDER BY p.oid)) hash FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('workhub_private','public') AND p.proname NOT LIKE 'workhub_neis_%'")).rows[0].hash
  assert.equal(before,after)

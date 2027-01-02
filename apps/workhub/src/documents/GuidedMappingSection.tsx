@@ -1,5 +1,5 @@
 import { GUIDED_LIMITS, type Question } from './guided-contracts'
-import { GuidedAnchorPicker } from './GuidedAnchorPicker'
+import { GuidedAnchorPicker, guidedLocation } from './GuidedAnchorPicker'
 import type { useGuidedEditor } from './useGuidedEditor'
 
 // 상태·명령은 컨트롤러가 소유하고 이 단계는 표시와 사용자 입력 전달만 맡는다.
@@ -22,6 +22,8 @@ export function GuidedMappingSection({
     | 'setTitle'
     | 'template'
     | 'title'
+    | 'undoCount'
+    | 'undoSetup'
   >
 }) {
   const {
@@ -38,10 +40,16 @@ export function GuidedMappingSection({
     setTitle,
     template,
     title,
+    undoCount,
+    undoSetup,
   } = model
   if (!template) return null
   // 새 판을 저장하면 시험 답변이 초기화되므로 미저장 답변이 있는 동안은 원본 위치만 확인한다.
   const locked = model.locked || answerDirty
+  function locationOf(anchorId: string) {
+    const anchor = template?.inspection?.anchors.find(item => item.id === anchorId)
+    return anchor ? guidedLocation(anchor) : '연결한 원본 위치'
+  }
   const firstBlank = questions.findIndex((q) => !q.label.trim())
   const missing = !title.trim()
     ? '양식 이름을 입력하세요.'
@@ -65,6 +73,14 @@ export function GuidedMappingSection({
               <button type="button" onClick={() => moveToStep('answers')}>답변 작성으로 돌아가기</button>
             )}
           </div>
+          {undoCount > 0 && (
+            <div className="guided-mapping-heading guided-undo">
+              <p role="status">제안을 반영했습니다. 저장 전까지 직접 수정한 질문은 남기고 되돌릴 수 있습니다.</p>
+              <button type="button" disabled={locked} onClick={undoSetup}>
+                제안 {undoCount}개 되돌리기
+              </button>
+            </div>
+          )}
           <label htmlFor={`${id}-title`}>
             양식 이름
             <input
@@ -90,10 +106,10 @@ export function GuidedMappingSection({
             <fieldset className="guided-question" key={q.id} disabled={locked}>
               <legend>질문 {index + 1}</legend>
               <details className="documents-muted">
-                <summary>연결한 원본 위치</summary>
+                <summary>{locationOf(q.anchorId)}</summary>
                 <code>{q.anchorId}</code>
               </details>
-              <p className="documents-body">바뀔 원문: {q.sourceText || '(빈 칸)'}</p>
+              <p className="documents-body">바뀔 원문 · {q.sourceText.trim() ? q.sourceText : '(빈 칸)'}</p>
               <label htmlFor={`${id}-${q.id}-label`}>
                 질문 내용
                 <input

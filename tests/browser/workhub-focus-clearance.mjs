@@ -1,7 +1,7 @@
 // 합성 교사로 비서 수합 초안부터 원본 작성기까지 이동한다. 고정 영역 아래에 숨은 초점도 검사한다.
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { browser, page, output, test, passed, noWrites } from './workhub-cross-module-harness.mjs'
+import { browser, page, output, test, passed, noWrites, go } from './workhub-cross-module-harness.mjs'
 
 const button = name => page.getByRole('button', { name, exact: true })
 const prompt = page.getByLabel('질문 또는 부탁할 일', { exact: true })
@@ -101,6 +101,36 @@ try {
     await focused(detail.getByRole('button', { name: '미리 준비할 일로 돌아가기' }), '목록 복귀')
     await page.keyboard.press('Enter')
     await event.waitFor()
+    await noWrites()
+    assert.deepEqual(await page.evaluate(() => [window.cross.aiCalls, window.cross.storageCalls]), [[], []])
+  })
+  await test('공통 제목과 작업 버튼은 큰 글씨로도 한 번만 보이고 빈 문서함은 선택을 요구하지 않는다', async () => {
+    await page.setViewportSize({ width: 320, height: 630 })
+    const shell = page.locator('.ws-shell')
+    await shell.evaluate(el => { el.dataset.textSize = 'large'; el.dataset.theme = 'dark' })
+    for (const [label, target] of [
+      ['문서함', '새 문서 작성'], ['학교 자료', '파일에서 자료 가져오기'],
+      ['협업 요청', '새 협업 요청'], ['수업과 학생', '자료 새로 확인']
+    ]) {
+      await go(label)
+      await button(target).waitFor()
+      const main = shell.locator('.ws-content > main')
+      await main.getByRole('heading', { level: 1, name: label, exact: true }).waitFor()
+      assert.equal(await main.evaluate((el, title) => [...el.querySelectorAll('h1,h2')].filter(h =>
+        h.textContent.trim() === title && h.getBoundingClientRect().width > 1 &&
+        h.parentElement.getBoundingClientRect().width > 1).length, label), 1, label)
+      assert.ok(await button(target).evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.height >= 44
+      }), target)
+      assert.ok(await main.evaluate(el => el.scrollWidth <= el.clientWidth + 1), label)
+      if (label === '문서함') {
+        await main.getByText('조건에 맞는 문서가 없습니다.').waitFor()
+        assert.equal(await main.getByText('문서를 선택하세요').count(), 0)
+        await button('질문형 수합 양식').click()
+        assert.ok((await main.getByRole('heading', {name:'질문으로 채우는 HWPX'}).boundingBox()).width > 30)
+      }
+    }
     await noWrites()
     assert.deepEqual(await page.evaluate(() => [window.cross.aiCalls, window.cross.storageCalls]), [[], []])
   })

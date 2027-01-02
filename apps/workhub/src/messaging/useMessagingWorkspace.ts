@@ -179,6 +179,7 @@ export function useMessagingWorkspace({
   const serverGeneration = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null),
     composerHeading = useRef<HTMLHeadingElement>(null),
+    replyButton = useRef<HTMLButtonElement>(null),
     composerInput = useRef<HTMLTextAreaElement>(null),
     id = useId()
   const enabled = activeAt(member, date),
@@ -187,7 +188,15 @@ export function useMessagingWorkspace({
     locked = busy || fileLocked || Boolean(pending || preview || openingSource)
   // 작성 화면이 열리는 순간 한 번만 옮긴다. 뒤늦은 초점 이동은 제목 입력을 본문에 섞을 수 있다.
   const composerFocus = useRef<'heading' | 'body' | null>(null)
+  const closingReply = useRef(false)
   useBrowserLayoutEffect(() => {
+    if (closingReply.current && !composing) {
+      closingReply.current = false
+      const button = replyButton.current
+      if (button && !button.disabled) button.focus()
+      else threadHeading.current?.focus()
+      return
+    }
     const target = composerFocus.current
     composerFocus.current = null
     if (!target || !usable || !composing || folded || locked) return
@@ -752,7 +761,9 @@ export function useMessagingWorkspace({
     setPreview(null)
     setDiscardTarget(null)
     memory.remove()
-    heading.current?.focus()
+    // 답장을 닫을 때 화면 맨 위로 보내지 않고 같은 대화의 답장 버튼으로 돌려준다.
+    if (draft.thread && draft.thread.id === openedId && tab === 'messages') closingReply.current = true
+    else heading.current?.focus()
   }
   function prepare(event: FormEvent) {
     event.preventDefault()
@@ -1173,6 +1184,7 @@ export function useMessagingWorkspace({
     prepare,
     preview,
     query,
+    search,
     readiness,
     readyError,
     recipientError,
@@ -1180,6 +1192,7 @@ export function useMessagingWorkspace({
     recipientQuery,
     recipients,
     refreshReplyParticipants,
+    replyButton,
     replyBlocked,
     replyUnavailable,
     resumeDraft,

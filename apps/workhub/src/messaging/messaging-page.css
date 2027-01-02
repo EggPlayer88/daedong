@@ -13,6 +13,24 @@
 .messaging-workspace[data-presentation=page] .messaging-list-search input[type=search] {
   min-width: 0; padding-left: 40px; margin: 0; font-weight: 500;
 }
+.messaging-workspace .messaging-applied-search {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--ui-muted); font-size: var(--ui-small-size); overflow-wrap: anywhere;
+}
+.messaging-workspace .messaging-applied-search strong { color: var(--ui-text) }
+.messaging-workspace .messaging-applied-search button {
+  flex: none; background: transparent; border-color: transparent; color: var(--ui-accent); padding-inline: 8px;
+}
+.messaging-workspace .messaging-inbox-tools {
+  display: flex; align-items: start; flex-wrap: wrap; gap: 4px 20px;
+}
+.messaging-workspace .messaging-notice-search { flex: 1 1 19em; min-width: 0 }
+.messaging-workspace .messaging-notice-search input { font: inherit }
+.messaging-workspace .messaging-notice-search p { margin-top: 6px; line-height: 1.5 }
+.messaging-workspace .messaging-inbox-tools .messaging-list-controls { flex: auto }
+.messaging-workspace .messaging-notice-unread {
+  margin-inline-start: 10px; white-space: nowrap; font-size: var(--ui-small-size);
+}
 .messaging-workspace[data-presentation=page] .messaging-avatar {
   display: grid; place-items: center; width: 40px; height: 40px; border-radius: 15px;
   color: var(--dd-success, var(--wh-accent)); background: var(--dd-mint, var(--wh-accent-soft));
@@ -84,7 +102,7 @@
   & .messaging-list strong { min-width: 0; font-weight: 680; line-height: 1.45; letter-spacing: -.02em }
   & .messaging-list li > button:not(:has(.messaging-badge)) strong,
   & .messaging-list small { grid-column: 1 / -1 }
-  & .messaging-list small { font-size: var(--dd-label) }
+  & .messaging-list small { font-size: var(--dd-small) }
   & .messaging-list button[aria-current=true] { background: var(--dd-sky) }
   & .messaging-list button[aria-current=true] small { color: var(--dd-body) }
   & .messaging-list button[aria-current=true] .messaging-avatar { color: var(--dd-brand); background: var(--dd-paper) }
@@ -256,7 +274,7 @@
   & .messaging-notice-group > strong { font-size: var(--dd-small); color: var(--dd-body) }
   & .messaging-notice-group > details { padding-inline-start: 12px; border-inline-start: 2px solid var(--dd-line) }
   & .messaging-notice-meta { font-size: var(--dd-small) }
-  & .messaging-notice-meta time { margin-left: auto; width: auto; font-size: var(--dd-label) }
+  & .messaging-notice-meta time { margin-left: auto; width: auto; font-size: var(--dd-small) }
   & .messaging-notice-state { font-size: var(--dd-label); font-weight: 650 }
   & .messaging-notice .messaging-body { color: var(--dd-body); line-height: 1.55 }
   & .messaging-notice .messaging-actions { display: flex; flex-wrap: wrap }
@@ -276,6 +294,9 @@
     grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px;
   }
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice .messaging-notice-meta { grid-column: 1 / -1 }
+  /* 이미 읽었고 열 수 있는 원본도 없으면 동작 칸이 비어 있다. 본문을 제목 아래에 유지한다. */
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice > :is(h3,.messaging-body) { grid-column: 1 }
+  .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice > [role=alert] { grid-column: 1 / -1 }
   .dd-ui .messaging-workspace[data-presentation=page] .messaging-notice .messaging-actions {
     grid-column: 2; grid-row: 2 / span 2; align-self: center;
   }

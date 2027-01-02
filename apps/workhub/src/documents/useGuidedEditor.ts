@@ -73,6 +73,7 @@ export function useGuidedEditor({
     [aiBusy, setAiBusy] = useState(false),
     [dismissed, setDismissed] = useState(saved?.dismissed ?? '')
   const [publishConfirmed, setPublishConfirmed] = useState(false)
+  const [addedQuestions, setAddedQuestions] = useState<Question[]>([])
   const [requestedStep, setRequestedStep] = useState<string | null>(null)
   const [focusStep, setFocusStep] = useState<string | null>(null)
   const targetsFor = (id: string) =>
@@ -216,6 +217,7 @@ export function useGuidedEditor({
     }
   }, [service, revision, date])
   function useDetail(value: TemplateDetail) {
+    setAddedQuestions([])
     setRequestedStep(null)
     setPublishConfirmed(false)
     setSelected(value)
@@ -374,6 +376,8 @@ export function useGuidedEditor({
         }
       }
       if (next.kind === 'upload') setUploadTitle('')
+      // 저장이 확인되면 이어지는 새 판 조회가 실패해도 저장 전 되돌리기를 닫는다.
+      if (next.kind === 'command' && next.command.kind === 'save_mapping') setAddedQuestions([])
       setNotice(
         next.kind === 'upload'
           ? '양식의 실제 문단을 읽었습니다. 질문과 채울 칸을 직접 확인해 주세요.'
@@ -539,6 +543,23 @@ export function useGuidedEditor({
     setQuestions((value) => value.map((q, i) => (i === index ? { ...q, ...patch } : q)))
     setReviewed(false)
   }
+  function applySetup(next: Question[]) {
+    setAddedQuestions(next.slice(questions.length))
+    setQuestions(next)
+    setReviewed(false)
+    setDownloaded(false)
+    moveToStep('mapping')
+  }
+  // 직접 편집한 질문은 새 객체가 된다. 반영 직후와 같은 질문만 되돌린다.
+  const undoCount = questions.filter(question => addedQuestions.includes(question)).length
+  function undoSetup() {
+    if (!editable || locked || answerDirty || !undoCount) return
+    const remaining = questions.filter(question => !addedQuestions.includes(question))
+    setQuestions(remaining)
+    setAddedQuestions([])
+    const unchanged = title === template?.title && canonical(remaining) === canonical(template.mapping?.questions ?? [])
+    setFocusStep(unchanged ? 'proposals' : 'mapping')
+  }
   function requestSetupHelp(next: GuidedSetupAiRequest) {
     if (!onRequestGuidedSetupAi || !selected) return
     memory.save(
@@ -683,6 +704,9 @@ export function useGuidedEditor({
 
   return {
     addQuestion,
+    applySetup,
+    undoCount,
+    undoSetup,
     aiBusy,
     aiOrigin,
     aiSuggestion,

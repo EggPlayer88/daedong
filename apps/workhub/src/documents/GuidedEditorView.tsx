@@ -10,6 +10,7 @@ import { GuidedSetupPanel } from './GuidedSetupPanel'
 import type { useGuidedEditor } from './useGuidedEditor'
 export function GuidedEditorView({ model, presentation = 'page' }: { model: ReturnType<typeof useGuidedEditor>; presentation?: 'page' | 'assistant' }) {
   const {
+    applySetup,
     aiBusy,
     aiOrigin,
     aiSuggestion,
@@ -57,7 +58,6 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
     setDownloaded,
     setFolded,
     setInput,
-    setQuestions,
     setReviewed,
     setSetupBusy,
     setUploadTitle,
@@ -321,6 +321,7 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
                             questions={questions}
                             title={title}
                             service={service}
+                            mapDirty={mapDirty}
                             disabled={
                               busy ||
                               Boolean(pending) ||
@@ -334,12 +335,7 @@ export function GuidedEditorView({ model, presentation = 'page' }: { model: Retu
                             origin={setupOrigin}
                             suggestion={setupAiSuggestion}
                             onBusyChange={setSetupBusy}
-                            onApply={(next) => {
-                              setQuestions(next)
-                              setReviewed(false)
-                              setDownloaded(false)
-                              moveToStep('mapping')
-                            }}
+                            onApply={applySetup}
                             onRequestAi={onRequestGuidedSetupAi ? requestSetupHelp : undefined}
                             onOpenFileCollections={onOpenFileCollections}
                           />
