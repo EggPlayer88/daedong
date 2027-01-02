@@ -21,6 +21,8 @@ const member=w.connected?data.memberships.find(m=>m.id==='gaon-soyeon')!:localMe
 let current=member
 const anchor=(n:number,sourceText:string,row:number,column:number)=>({id:`Contents/section0.xml:p${String(n).padStart(6,'0')}`,section:'Contents/section0.xml',paragraph:n,sourceText,sourceHash:'a'.repeat(64),cell:{row:String(row),column:String(column)}})
 const anchors=[anchor(0,'활동명:',0,0),anchor(1,'',0,1),anchor(2,'실시일:',1,0),anchor(3,'',1,1),anchor(4,'기존 계획 원문을 보존합니다',2,1)]
+// 복합 문단 다음의 빈칸에는 참고할 수 있는 앞 문단이 없다.
+if(w.complex)anchors.push(anchor(6,'',3,1))
 const mapping={profile:'explicit_paragraph_v1',templateSha256:'b'.repeat(64),questions:[{id:'existing-question',label:'기존 질문',kind:'longtext',required:true,maxLength:500,options:[],anchorId:anchors[4].id,sourceText:anchors[4].sourceText,sourceHash:anchors[4].sourceHash}]}
 let template:any={id:'setup-template',schoolId:member.schoolId,ownerMemberId:member.id,title:'가상 학교 행사 양식',version:2,state:'draft',inspection:{profile:'explicit_paragraph_v1',templateSha256:'b'.repeat(64),anchors,unsupportedParagraphs:w.complex?2:0},mapping,collectionRequestId:null,canManage:true}
 let response:any={id:'setup-response',templateId:template.id,templateVersion:2,schoolId:member.schoolId,ownerMemberId:member.id,version:3,answers:{'existing-question':'저장된 기존 답변'},preview:true,artifact:null}

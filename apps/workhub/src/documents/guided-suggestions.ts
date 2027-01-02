@@ -1,5 +1,5 @@
 import policy from '../../../main/api/workhub-documents/_assets/guided-suggestions.json'
-import { exact, ServiceError, text, validateLocalInput } from '../services/service-values'
+import { canonical, exact, ServiceError, text, validateLocalInput } from '../services/service-values'
 import {GUIDED_LIMITS,inspection as parseInspection,questionMapping,type Anchor,type Inspection,type Question,type QuestionKind} from './guided-contracts'
 
 export const GUIDED_SUGGESTIONS_POLICY=policy
@@ -39,8 +39,11 @@ export function recommendGuidedMode(inspection:Inspection,questions:Question[]):
 }
 
 // 표 식별자가 없는 계약이므로 행·열만 보고 같은 표의 항목 이름이라고 단정하지 않는다.
+function previousAnchor(source: Inspection, anchor: Anchor) {
+ return source.anchors.find(item=>item.section===anchor.section&&item.paragraph===anchor.paragraph-1)
+}
 function previousContext(source:Inspection,anchor:Anchor):string{
- const previous=source.anchors.find(item=>item.section===anchor.section&&item.paragraph===anchor.paragraph-1)
+ const previous=previousAnchor(source,anchor)
  if(!previous||Array.from(previous.sourceText).length>policy.contextCharacters)return ''
  return previous.sourceText
 }
@@ -51,11 +54,57 @@ function suggestedLabel(context:string):string{
 }
 
 export function createGuidedCandidates(inspection:Inspection,questions:Question[]):GuidedCandidate[]{
- const {source,existing,linked}=checkedSource(inspection,questions)
+ return candidatesFrom(checkedSource(inspection,questions))
+}
+
+function candidatesFrom({source, existing, linked}: ReturnType<typeof checkedSource>): GuidedCandidate[] {
  return source.anchors.filter(anchor=>!anchor.sourceText.trim()&&!linked.has(anchor.id)).slice(0,GUIDED_LIMITS.maxQuestions-existing.length).map(anchor=>{
   const context=previousContext(source,anchor)
   return{anchorId:anchor.id,sourceText:anchor.sourceText,sourceHash:anchor.sourceHash,label:suggestedLabel(context),context,kind:'text',required:false,maxLength:Math.min(policy.defaultAnswerCharacters,GUIDED_LIMITS.maxAnswerCharacters),options:[]}
  })
+}
+
+function labelKey(value: string) {
+  return value.normalize('NFKC').replace(/\s+/gu, '').replace(/:$/, '').toLowerCase()
+}
+function cellKey(anchor: Anchor) {
+  if (!anchor.cell || !anchor.cell.row || !anchor.cell.column) return ''
+  return [anchor.section, Number(anchor.cell.row), Number(anchor.cell.column)].join('/')
+}
+
+// 일괄 선택은 원본에서 한 번만 나온 짧은 항목명과 바로 다음 빈 문단에만 허용한다.
+// 표 번호가 없으므로 좌표가 반복되거나 행·열 정보가 빠지면 담당자가 직접 고른다.
+export function guidedBatchIds(inspection: Inspection, questions: Question[], rows: GuidedCandidate[]): string[] {
+  const checked = checkedSource(inspection, questions)
+  const { source, existing, linked } = checked
+  const defaults = candidatesFrom(checked)
+  const labels = new Map<string, number>(), cells = new Map<string, number>()
+  const count = (counts: Map<string, number>, key: string) => {
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  for (const anchor of source.anchors) {
+    count(labels, labelKey(anchor.sourceText))
+    count(cells, cellKey(anchor))
+  }
+  for (const question of existing) count(labels, labelKey(question.label))
+  const untouched = new Set<string>()
+  for (const row of rows) {
+    const candidate = defaults.find(item => item.anchorId === row.anchorId)
+    if (candidate && canonical(candidate) === canonical(row)) untouched.add(row.anchorId)
+    else count(labels, labelKey(row.label))
+  }
+  return defaults.filter(candidate => {
+    const { label, anchorId } = candidate
+    if (!untouched.has(anchorId) || !/^[\p{L}][\p{L}\p{M}\p{Nd} ·_-]*$/u.test(label) ||
+        labels.get(labelKey(label)) !== 1) return false
+    const blank = source.anchors.find(item => item.id === anchorId)!
+    const previous = previousAnchor(source, blank)
+    if (!previous || linked.has(previous.id)) return false
+    if (!blank.cell || !previous.cell) return !blank.cell && !previous.cell
+    return cells.get(cellKey(blank)) === 1 && cells.get(cellKey(previous)) === 1 &&
+      Number(previous.cell.row) === Number(blank.cell.row) &&
+      Number(previous.cell.column) + 1 === Number(blank.cell.column)
+  }).map(candidate => candidate.anchorId)
 }
 
 export function applyGuidedCandidates(inspection:Inspection,existingQuestions:Question[],selectedCandidates:GuidedCandidate[],makeId:()=>string=()=>`q-${crypto.randomUUID()}`):Question[]{

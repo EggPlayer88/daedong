@@ -65,6 +65,77 @@
   color: var(--ui-text,#172439);
 }
 .document-library-ui .guided-flow .guided-question-delete { align-self: end }
+.document-library-ui .guided-flow .guided-setup {
+  grid-template-columns: minmax(0,1fr);
+  gap: .7rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.document-library-ui .guided-setup .documents-actions button[aria-pressed=true],
+.document-library-ui .guided-setup .guided-batch:not(:disabled) {
+  background: var(--ui-accent-soft,#edf2ff);
+  border-color: var(--ui-accent,#195ad6);
+  color: var(--ui-accent,#195ad6);
+  font-weight: 650;
+}
+.document-library-ui .guided-flow .documents-check input[type=checkbox] {
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+}
+.document-library-ui .guided-setup .guided-candidate {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.6fr);
+  gap: .4rem 1rem;
+  align-items: start;
+  min-width: 0;
+  margin: 0;
+  padding: .85rem 0 .4rem;
+  border: 0;
+  border-block-start: 1px solid var(--ui-line,#dce3ee);
+}
+.document-library-ui .guided-candidate .documents-check span,
+.document-library-ui .guided-candidate .documents-check strong {
+  display: block;
+}
+.document-library-ui .guided-candidate .documents-check:has(input:checked) strong {
+  color: var(--ui-accent,#195ad6);
+}
+.document-library-ui .guided-candidate :is(input:not([type=checkbox]),select,textarea) {
+  display: block;
+  margin-block-start: .25rem;
+  padding: .55rem .65rem;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--dd-hit,44px);
+  background: var(--ui-surface,#fff);
+  color: inherit;
+  border: 1px solid var(--dd-field,var(--ui-muted,#626e7e));
+  border-radius: var(--dd-control,.65rem);
+}
+.document-library-ui .guided-candidate summary {
+  font-size: var(--dd-small,var(--ui-small-size,.875rem));
+}
+.document-library-ui .guided-candidate-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,9em),1fr));
+  align-items: end;
+  gap: .6rem;
+}
+.document-library-ui .guided-candidate-options > label:has(textarea) { grid-column: 1/-1 }
+.document-library-ui .guided-undo {
+  padding: .8rem;
+  background: var(--ui-accent-soft,#edf2ff);
+  border-radius: var(--dd-control,.65rem);
+}
+.document-library-ui .guided-undo p { flex: 1 1 16rem }
+.document-library-ui .guided-apply {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: .35rem;
+  border-block-start: 1px solid var(--ui-line,#dce3ee);
+  padding-block-start: .75rem;
+}
 .document-library-ui .guided-flow .documents-muted {
   font-size: var(--dd-small,var(--ui-small-size,.875rem));
 }
@@ -95,7 +166,8 @@
   .document-library-ui .guided-flow .library-steps {
     grid-template-columns: repeat(2,minmax(0,1fr));
   }
-  .document-library-ui .guided-flow .guided-question {
+  .document-library-ui .guided-flow .guided-question,
+  .document-library-ui .guided-flow .guided-candidate {
     grid-template-columns: minmax(0,1fr);
   }
 }

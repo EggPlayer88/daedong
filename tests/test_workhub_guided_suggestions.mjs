@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {loadBrowserModule} from './helpers/load-browser-module.mjs'
-const {recommendGuidedMode,createGuidedCandidates,applyGuidedCandidates,GUIDED_SUGGESTIONS_POLICY:p,GUIDED_LIMITS:limits,renderSetup}=await loadBrowserModule(`
+const {recommendGuidedMode,createGuidedCandidates,applyGuidedCandidates,guidedBatchIds,GUIDED_SUGGESTIONS_POLICY:p,GUIDED_LIMITS:limits,renderSetup}=await loadBrowserModule(`
  export * from '../apps/workhub/src/documents/guided-suggestions'
  export {GUIDED_LIMITS} from '../apps/workhub/src/documents/guided-contracts'
  import {renderToStaticMarkup} from 'react-dom/server'
@@ -22,6 +22,49 @@ const ready=(candidate,changes={})=>({...candidate,label:'입력할 내용',...c
 let passed=0
 function check(name,fn){fn();passed++;console.log('  ✓ '+name)}
 const throws=(fn,code='INVALID_INPUT')=>assert.throws(fn,error=>error.code===code)
+const batch=(source,existing=[])=>guidedBatchIds(source,existing,createGuidedCandidates(source,existing))
+const cell=(n,sourceText,row,column)=>a(n,sourceText,undefined,{row:String(row),column:String(column)})
+
+check('일괄 선택은 본문과 표의 바로 앞 항목명만 원본 순서대로 추천한다',()=>{
+ const source=inspection([a(0,'활동명：'),a(1,'  '),a(2,'설명'),a(3),cell(5,'실시일:',0,0),cell(6,'',0,1),a(7)])
+ const before=structuredClone(source)
+ assert.deepEqual(batch(source),[a(1).id,a(6).id])
+ assert.deepEqual(source,before)
+})
+check('구역이나 행을 넘는 항목·표 좌표 누락·건너뛴 열·같은 칸의 여러 문단은 직접 확인한다',()=>{
+ for(const anchors of [
+  [a(0,'활동명:'),a(1,'','Contents/section1.xml')],
+  [a(0,'활동명:'),cell(1,'',0,1)],
+  [cell(0,'활동명:',0,0),a(1)],
+  [cell(0,'활동명:',0,0),cell(1,'',1,1)],
+  [cell(0,'활동명:',0,''),cell(1,'',0,1)],
+  [cell(0,'활동명:',0,0),cell(1,'',0,2)],
+  [cell(0,'활동명:',0,0),cell(1,'',0,1),cell(2,'',0,1)],
+  [cell(0,'활동명:',0,0),cell(1,'',0,1),cell(5,'실시일:',0,0),cell(6,'',0,1)],
+ ])assert.deepEqual(batch(inspection(anchors)),[])
+})
+check('이름이 겹치거나 기존 질문이 앞 문단을 바꾸는 위치는 추천하지 않는다',()=>{
+ const source=inspection([a(0,'실시일:'),a(1),a(2,'실시 일：'),a(3),a(4,'행사명:'),a(5),a(6,'원문')])
+ assert.deepEqual(batch(source),[a(5).id])
+ assert.deepEqual(batch(source,[q(a(4,'행사명:'))]),[])
+ assert.deepEqual(batch(source,[{...q(a(6,'원문')),label:'행사 명'}]),[])
+ assert.deepEqual(batch(source,[q(a(1))]),[a(5).id])
+})
+check('다른 위치와 겹치는 이름은 질문 수 한도 밖까지 확인한다',()=>{
+ const source=inspection([a(0,'행사명:'),...Array.from({length:limits.maxQuestions},(_,i)=>a(i+1)),a(limits.maxQuestions+1,'행사명：'),a(limits.maxQuestions+2)])
+ assert.deepEqual(batch(source),[])
+})
+check('긴 항목·여러 줄·복수 구분자·마크업과 빈 이름은 일괄 선택하지 않는다',()=>{
+ for(const value of [':','항목: 부가 설명:', '활동\n종류:', '항'.repeat(p.labelCharacters)+':', '<script>:', '---:', '내용이 없는 설명'])assert.deepEqual(batch(inspection([a(0,value),a(1)])),[])
+})
+check('직접 고친 질문과 답변 형식은 추천에서 빼고 다른 수정과 충돌하지 않는다',()=>{
+ const source=inspection([a(0,'활동명:'),a(1),a(2,'실시일:'),a(3)])
+ const rows=createGuidedCandidates(source,[])
+ rows[0].required=true
+ assert.deepEqual(guidedBatchIds(source,[],rows),[a(3).id])
+ rows[0].label='실시 일'
+ assert.deepEqual(guidedBatchIds(source,[],rows),[])
+})
 
 check('단순 빈 문단은 질문형 검토 후보로 안내하고 적합성을 보장하지 않는다',()=>{
  const r=recommendGuidedMode(inspection([a(0,'제목'),a(1),a(2,'  ')]),[])
@@ -105,6 +148,16 @@ check('처음 렌더는 방식 안내와 선택만 제공하고 후보 선택·�
 })
 check('복합 검사 결과의 최초 화면은 원본 확인 후 선택을 안내한다',()=>{
  const html=renderSetup(panelProps(inspection([a(0)],2),()=>{}));assert.match(html,/원본 확인 후 방식 선택/);assert.match(html,/원형을 유지/);assert(!html.includes('<strong>파일형 수합 우선 검토</strong>'));assert.match(html,/담당자가 방식을 정하며/)
+})
+check('추천 개수와 위치를 보이되 선택과 반영은 직접 해야 한다',()=>{
+ let calls=0
+ const html=renderSetup(panelProps(inspection([cell(0,'이름:',0,0),cell(1,'',0,1),a(2)]),()=>calls++),'guided')
+ assert.match(html,/추천 1개 선택/)
+ assert.match(html,/표 셀 1행 2열/)
+ assert.match(html,/직접 확인 2/)
+ assert(!html.includes('checked=""'))
+ assert.match(html,/<button[^>]*disabled=""[^>]*>선택한 연결 제안 반영<\/button>/)
+ assert.equal(calls,0)
 })
 check('선택 화면에 복원한 원문·질문 제안은 HTML로 실행되지 않고 확인 전 반영이 잠긴다',()=>{
  let calls=0;const payload='<img src=x onerror=alert(1)>:',html=renderSetup(panelProps(inspection([a(0,payload),a(1)]),()=>calls++),'guided');assert.match(html,/&lt;img src=x onerror=alert\(1\)&gt;/);assert(!html.includes('<img'));assert(!html.includes('checked=""'));assert.match(html,/<button[^>]*disabled=""[^>]*>선택한 연결 제안 반영<\/button>/);assert.equal(calls,0)
